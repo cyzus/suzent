@@ -523,6 +523,105 @@ def _is_win32_hwnd_foreground(window_id: int) -> bool:
         return False
 
 
+def _detect_default_browser_hint() -> str | None:
+    """Best-effort detection of the OS default HTTPS browser stem (e.g. 'chrome', 'msedge', 'firefox')."""
+    token_map = (
+        ("chrome", "chrome"),
+        ("msedge", "msedge"),
+        ("edge", "msedge"),
+        ("firefox", "firefox"),
+        ("safari", "safari"),
+        ("brave", "brave"),
+        ("vivaldi", "vivaldi"),
+        ("opera", "opera"),
+        ("thebrowser", "arc"),
+        ("arc", "arc"),
+        ("chromium", "chromium"),
+    )
+
+    if os.name == "nt":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+            ) as key:
+                prog_id, _ = winreg.QueryValueEx(key, "ProgId")
+                low = str(prog_id or "").lower()
+                for needle, stem in token_map:
+                    if needle in low:
+                        return stem
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            import plistlib
+
+            ls_plist = (
+                Path.home()
+                / "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist"
+            )
+            if ls_plist.is_file():
+                data = plistlib.loads(ls_plist.read_bytes())
+                for entry in data.get("LSHandlers") or []:
+                    if (
+                        isinstance(entry, dict)
+                        and str(entry.get("LSHandlerURLScheme") or "").lower()
+                        == "https"
+                    ):
+                        role_all = str(entry.get("LSHandlerRoleAll") or "").lower()
+                        for needle, stem in token_map:
+                            if needle in role_all:
+                                return stem
+        except Exception:
+            pass
+    else:
+        raw_env = (os.environ.get("BROWSER") or "").lower()
+        for needle, stem in token_map:
+            if needle in raw_env:
+                return stem
+        try:
+            mimeapps = Path.home() / ".config/mimeapps.list"
+            if mimeapps.is_file():
+                for ln in mimeapps.read_text(
+                    encoding="utf-8", errors="ignore"
+                ).splitlines():
+                    if "x-scheme-handler/https" in ln.lower():
+                        low = ln.lower()
+                        for needle, stem in token_map:
+                            if needle in low:
+                                return stem
+        except Exception:
+            pass
+    return None
+
+
+def _os_virtual_screen_rect(
+    primary_w: float, primary_h: float, scale: float
+) -> tuple[float, float, float, float]:
+    """Return ``(min_x, min_y, max_x, max_y)`` covering the multi-monitor virtual desktop."""
+    min_x, min_y, max_x, max_y = 0.0, 0.0, float(primary_w), float(primary_h)
+    if os.name == "nt":
+        try:
+            u32 = ctypes.windll.user32
+            vx = float(u32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
+            vy = float(u32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
+            vw = float(u32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+            vh = float(u32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+            if vw > 0 and vh > 0:
+                # If the process has not yet been switched to Per-Monitor DPI awareness,
+                # GetSystemMetrics reports logical pixels smaller than physical primary_w.
+                mult = float(scale) if (scale > 1.01 and vw < primary_w * 0.9) else 1.0
+                min_x = min(min_x, vx * mult)
+                min_y = min(min_y, vy * mult)
+                max_x = max(max_x, (vx + vw) * mult)
+                max_y = max(max_y, (vy + vh) * mult)
+        except Exception:
+            pass
+    return (min_x, min_y, max_x, max_y)
+
+
 class CuaDesktopDriver:
     """High-level async desktop driver backed by in-process ``cua_driver.CuaDriver``."""
 
@@ -533,6 +632,12 @@ class CuaDesktopDriver:
         self._owns_driver = raw_driver is None
         self._session_name = session_name
         self._screen_size_cache: tuple[float, float, float] | None = None
+        # Maps (pid, window_id) -> (phys_x, phys_y, phys_w, phys_h, cua_shot_w, cua_shot_h)
+        # so multi-monitor windows outside primary [0..sw, 0..sh] preserve physical coordinates
+        # and can dispatch window-scoped ActionTarget.WINDOW clicks/drags accurately.
+        self._cua_window_spaces: dict[
+            tuple[int, int], tuple[float, float, float, float, int, int]
+        ] = {}
         self._cursor_initialized = False
 
     def _load_cua_module(self) -> Any:
@@ -759,6 +864,8 @@ class CuaDesktopDriver:
         """Focus an already-running app window, open a web URL/service, or launch an installed app."""
         web_url = _resolve_web_url(app_query)
         if web_url is not None:
+            from urllib.parse import urlparse
+
             await emit_desktop_overlay(
                 "key",
                 combo="OPEN",
@@ -766,22 +873,138 @@ class CuaDesktopDriver:
                 duration_ms=1600,
                 space="physical",
             )
+            before_wins = await self.list_windows(
+                include_minimized=True, exclude_suzent=True
+            )
+            before_browsers = {
+                w.window_id: w for w in before_wins if is_browser_app_name(w.app_name)
+            }
+            before_top_id = before_wins[0].window_id if before_wins else None
+            default_browser = await asyncio.to_thread(_detect_default_browser_hint)
+            host = (urlparse(web_url).hostname or "").lower()
+            host_tokens = [
+                tok
+                for tok in host.replace("www.", "").split(".")
+                if len(tok) >= 3
+                and tok not in {"com", "org", "net", "edu", "gov", "io"}
+            ]
+
             await asyncio.to_thread(webbrowser.open, web_url, 2)
-            await asyncio.sleep(0.45)
+
             target_bwin: WindowSummary | None = None
-            for browser_hint in (
-                "msedge",
-                "chrome",
-                "firefox",
-                "safari",
-                "arc",
-                "brave",
-            ):
-                bwin = await self.find_window(browser_hint, include_minimized=False)
-                if bwin is not None:
-                    target_bwin = await self.bring_to_front(bwin)
+            for attempt in range(8):
+                await asyncio.sleep(0.22 if attempt > 0 else 0.30)
+                after_wins = await self.list_windows(
+                    include_minimized=False, exclude_suzent=True
+                )
+                after_browsers = [
+                    w for w in after_wins if is_browser_app_name(w.app_name)
+                ]
+                if not after_browsers:
+                    continue
+
+                # 1. Newly spawned browser window not present before webbrowser.open.
+                spawned = next(
+                    (w for w in after_browsers if w.window_id not in before_browsers),
+                    None,
+                )
+                if spawned is not None:
+                    target_bwin = spawned
                     break
+
+                # 2. Existing browser window whose title updated (new tab switched in).
+                retitled = next(
+                    (
+                        w
+                        for w in after_browsers
+                        if before_browsers[w.window_id].title != w.title
+                    ),
+                    None,
+                )
+                if retitled is not None:
+                    target_bwin = retitled
+                    break
+
+                # 3. Browser window promoted into OS foreground / top of Z-order by webbrowser.open.
+                fg_browser = next(
+                    (
+                        w
+                        for w in after_browsers
+                        if _is_win32_hwnd_foreground(w.window_id)
+                    ),
+                    None,
+                )
+                if fg_browser is not None and (
+                    fg_browser.window_id != before_top_id
+                    or (
+                        default_browser is not None
+                        and default_browser in fg_browser.app_name.lower()
+                    )
+                ):
+                    target_bwin = fg_browser
+                    break
+                if (
+                    after_wins
+                    and is_browser_app_name(after_wins[0].app_name)
+                    and after_wins[0].window_id != before_top_id
+                ):
+                    target_bwin = after_wins[0]
+                    break
+
+                # 4. Browser window already showing a title matching the requested host.
+                if host_tokens:
+                    host_hit = next(
+                        (
+                            w
+                            for w in after_browsers
+                            if any(tok in w.title.lower() for tok in host_tokens)
+                            and (
+                                default_browser is None
+                                or default_browser in w.app_name.lower()
+                            )
+                        ),
+                        None,
+                    )
+                    if host_hit is not None and attempt >= 1:
+                        target_bwin = host_hit
+                        break
+
+                # 5. After giving the OS ~0.75s to focus/retitle, prefer the OS default browser.
+                if default_browser is not None and attempt >= 2:
+                    def_hit = next(
+                        (
+                            w
+                            for w in after_browsers
+                            if default_browser in w.app_name.lower()
+                        ),
+                        None,
+                    )
+                    if def_hit is not None:
+                        target_bwin = def_hit
+                        break
+
+            if target_bwin is None:
+                fallback_wins = await self.list_windows(
+                    include_minimized=False, exclude_suzent=True
+                )
+                if default_browser is not None:
+                    target_bwin = next(
+                        (
+                            w
+                            for w in fallback_wins
+                            if is_browser_app_name(w.app_name)
+                            and default_browser in w.app_name.lower()
+                        ),
+                        None,
+                    )
+                if target_bwin is None:
+                    target_bwin = next(
+                        (w for w in fallback_wins if is_browser_app_name(w.app_name)),
+                        None,
+                    )
+
             if target_bwin is not None:
+                target_bwin = await self.bring_to_front(target_bwin)
                 await self._wait_for_browser_web_dom(target_bwin, max_wait_s=2.2)
                 refreshed = await self.find_window(
                     None, window_id=target_bwin.window_id, include_minimized=False
@@ -1184,6 +1407,16 @@ class CuaDesktopDriver:
         )
         iw = int(getattr(ws, "screenshot_width", None) or max(1, round(ww)))
         ih = int(getattr(ws, "screenshot_height", None) or max(1, round(wh)))
+        self._cua_window_spaces[(target_win.pid, target_win.window_id)] = (
+            wx,
+            wy,
+            max(1.0, ww),
+            max(1.0, wh),
+            max(1, iw),
+            max(1, ih),
+        )
+        if len(self._cua_window_spaces) > 24:
+            self._cua_window_spaces.pop(next(iter(self._cua_window_spaces)), None)
         region = CaptureRegion(
             x=wx,
             y=wy,
@@ -1241,8 +1474,107 @@ class CuaDesktopDriver:
             pass
         return None
 
+    async def _clamp_virtual_point(
+        self,
+        px: int,
+        py: int,
+        *,
+        bounds: dict[str, float] | None = None,
+        window_target: tuple[int, int] | None = None,
+    ) -> tuple[int, int, bool]:
+        """Clamp ``(px, py)`` to the full multi-monitor virtual desktop (never forcing secondary monitors onto primary).
+
+        Returns ``(clamped_x, clamped_y, is_on_primary_display)``.
+        """
+        sw, sh, scale = await self.screen_geometry()
+        min_x, min_y, max_x, max_y = _os_virtual_screen_rect(sw, sh, scale)
+        for wx, wy, ww, wh, _iw, _ih in self._cua_window_spaces.values():
+            min_x = min(min_x, wx)
+            min_y = min(min_y, wy)
+            max_x = max(max_x, wx + ww)
+            max_y = max(max_y, wy + wh)
+        if bounds is not None:
+            bx = float(bounds.get("x", px))
+            by = float(bounds.get("y", py))
+            bw = max(0.0, float(bounds.get("width", 0.0)))
+            bh = max(0.0, float(bounds.get("height", 0.0)))
+            min_x = min(min_x, bx)
+            min_y = min(min_y, by)
+            max_x = max(max_x, bx + bw)
+            max_y = max(max_y, by + bh)
+        if window_target is not None and window_target not in self._cua_window_spaces:
+            # Lazily inspect live windows if an uncached secondary-monitor window was targeted
+            try:
+                for w in await self.list_windows(include_minimized=False):
+                    min_x = min(min_x, w.x)
+                    min_y = min(min_y, w.y)
+                    max_x = max(max_x, w.x + w.width)
+                    max_y = max(max_y, w.y + w.height)
+                    if (
+                        (w.pid, w.window_id) == window_target
+                        and w.width > 0
+                        and w.height > 0
+                    ):
+                        self._cua_window_spaces[window_target] = (
+                            w.x,
+                            w.y,
+                            w.width,
+                            w.height,
+                            max(1, round(w.width)),
+                            max(1, round(w.height)),
+                        )
+            except Exception:
+                pass
+        elif not (min_x <= px <= max_x and min_y <= py <= max_y):
+            # Target point may lie on a secondary monitor whose windows haven't been queried yet
+            try:
+                for w in await self.list_windows(include_minimized=False):
+                    min_x = min(min_x, w.x)
+                    min_y = min(min_y, w.y)
+                    max_x = max(max_x, w.x + w.width)
+                    max_y = max(max_y, w.y + w.height)
+            except Exception:
+                pass
+
+        lo_x = round(min_x) + 2
+        hi_x = max(lo_x, round(max_x) - 2)
+        lo_y = round(min_y) + 2
+        hi_y = max(lo_y, round(max_y) - 2)
+        cx = max(lo_x, min(hi_x, int(px)))
+        cy = max(lo_y, min(hi_y, int(py)))
+        on_primary = 0 <= cx < int(sw) and 0 <= cy < int(sh)
+        return cx, cy, on_primary
+
+    def _resolve_window_local_point(
+        self,
+        px: int,
+        py: int,
+        *,
+        window_target: tuple[int, int] | None = None,
+    ) -> tuple[int, int, float, float] | None:
+        """Map physical ``(px, py)`` to ``(pid, window_id, win_local_x, win_local_y)`` if inside a known window."""
+        candidates: list[
+            tuple[tuple[int, int], tuple[float, float, float, float, int, int]]
+        ] = []
+        if window_target is not None and window_target in self._cua_window_spaces:
+            candidates.append((window_target, self._cua_window_spaces[window_target]))
+        for key, space in reversed(list(self._cua_window_spaces.items())):
+            if key != window_target:
+                candidates.append((key, space))
+        for (pid, wid), (wx, wy, ww, wh, iw, ih) in candidates:
+            if wx <= px <= wx + ww and wy <= py <= wy + wh and ww > 0 and wh > 0:
+                lx = (float(px) - wx) * (float(iw) / ww)
+                ly = (float(py) - wy) * (float(ih) / wh)
+                return (
+                    pid,
+                    wid,
+                    max(1.0, min(float(iw) - 1.0, lx)),
+                    max(1.0, min(float(ih) - 1.0, ly)),
+                )
+        return None
+
     async def _glide_pointer_to(
-        self, px: int, py: int
+        self, px: int, py: int, *, on_primary: bool = True
     ) -> tuple[float | None, float | None]:
         """Smoothly glide the OS pointer to physical ``(px, py)`` in ~90 ms for visible feedback."""
         start = await self._current_cursor_phys()
@@ -1253,6 +1585,8 @@ class CuaDesktopDriver:
             cd = self._load_cua_module()
             if not hasattr(drv, "move_cursor"):
                 return fx, fy
+            move_target = cd.ActionTarget.DESKTOP("primary") if on_primary else None
+            move_scope = None if on_primary else cd.DesktopScope.DESKTOP
             if start is not None:
                 dx = px - start[0]
                 dy = py - start[1]
@@ -1267,8 +1601,8 @@ class CuaDesktopDriver:
                             cd.MoveCursorInput(
                                 x=float(mx),
                                 y=float(my),
-                                target=cd.ActionTarget.DESKTOP("primary"),
-                                scope=None,
+                                target=move_target,
+                                scope=move_scope,
                                 session=self._session_name,
                             )
                         )
@@ -1279,8 +1613,8 @@ class CuaDesktopDriver:
                 cd.MoveCursorInput(
                     x=float(px),
                     y=float(py),
-                    target=cd.ActionTarget.DESKTOP("primary"),
-                    scope=None,
+                    target=move_target,
+                    scope=move_scope,
                     session=self._session_name,
                 )
             )
@@ -1316,6 +1650,7 @@ class CuaDesktopDriver:
             button=button,
             label=f"#{el.num} ({el.describe()})",
             bounds=el.bounds_dict(),
+            window_target=(el.pid, el.window_id),
         )
 
     async def click_phys_point(
@@ -1327,14 +1662,17 @@ class CuaDesktopDriver:
         button: str = "left",
         label: str | None = None,
         bounds: dict[str, float] | None = None,
+        window_target: tuple[int, int] | None = None,
     ) -> str:
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
-        sw, sh, _ = await self.screen_geometry()
-        clamped_x = max(2, min(int(sw) - 2, int(px)))
-        clamped_y = max(2, min(int(sh) - 2, int(py)))
+        clamped_x, clamped_y, on_primary = await self._clamp_virtual_point(
+            px, py, bounds=bounds, window_target=window_target
+        )
 
-        fx, fy = await self._glide_pointer_to(clamped_x, clamped_y)
+        fx, fy = await self._glide_pointer_to(
+            clamped_x, clamped_y, on_primary=on_primary
+        )
         await emit_desktop_overlay(
             "click",
             x=float(clamped_x),
@@ -1354,19 +1692,64 @@ class CuaDesktopDriver:
             "right": cd.ClickButton.RIGHT,
             "middle": cd.ClickButton.MIDDLE,
         }.get(button, cd.ClickButton.LEFT)
-        res = await drv.click(
-            cd.ClickInput(
-                target=cd.ActionTarget.DESKTOP("primary"),
-                position=cd.ClickPosition.COORDINATES(
-                    float(clamped_x), float(clamped_y)
-                ),
-                delivery_mode=cd.InputDeliveryMode.FOREGROUND,
-                session=self._session_name,
-                button=btn_enum,
-                count=count,
+
+        # Secondary-monitor coordinates lie outside ActionTarget.DESKTOP("primary"):
+        # prefer window-scoped ActionTarget.WINDOW(pid, window_id) when the target window
+        # is known, falling back to unscoped virtual-desktop coordinates ("scope": "desktop").
+        win_local = (
+            None
+            if on_primary
+            else self._resolve_window_local_point(
+                clamped_x, clamped_y, window_target=window_target
             )
         )
-        if getattr(res, "is_error", False):
+        if win_local is not None:
+            w_pid, w_id, lx, ly = win_local
+            res = await drv.click(
+                cd.ClickInput(
+                    target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
+                    position=cd.ClickPosition.COORDINATES(lx, ly),
+                    delivery_mode=cd.InputDeliveryMode.FOREGROUND,
+                    session=self._session_name,
+                    button=btn_enum,
+                    count=count,
+                )
+            )
+        elif on_primary:
+            res = await drv.click(
+                cd.ClickInput(
+                    target=cd.ActionTarget.DESKTOP("primary"),
+                    position=cd.ClickPosition.COORDINATES(
+                        float(clamped_x), float(clamped_y)
+                    ),
+                    delivery_mode=cd.InputDeliveryMode.FOREGROUND,
+                    session=self._session_name,
+                    button=btn_enum,
+                    count=count,
+                )
+            )
+        else:
+            tool_out = await self._call_tool_json(
+                "click",
+                {
+                    "scope": "desktop",
+                    "x": float(clamped_x),
+                    "y": float(clamped_y),
+                    "button": button,
+                    "count": count,
+                    "session": self._session_name,
+                },
+            )
+            if not tool_out["ok"]:
+                err_txt = tool_out["text"] or "click failed"
+                if (
+                    "foreground_unavailable" not in err_txt
+                    or "after the click" not in err_txt
+                ):
+                    raise RuntimeError(err_txt)
+            res = None
+
+        if res is not None and getattr(res, "is_error", False):
             err_txt = str(getattr(res, "text", "click failed") or "click failed")
             # Clicking a taskbar button (explorer.exe Shell_TrayWnd) transfers focus to the
             # launched/switched app window *after* the click; cua-driver's post-click HWND
@@ -1395,6 +1778,7 @@ class CuaDesktopDriver:
             py,
             label=f"#{el.num} ({el.describe()})",
             bounds=el.bounds_dict(),
+            window_target=(el.pid, el.window_id),
         )
 
     async def hover_phys_point(
@@ -1404,11 +1788,14 @@ class CuaDesktopDriver:
         *,
         label: str | None = None,
         bounds: dict[str, float] | None = None,
+        window_target: tuple[int, int] | None = None,
     ) -> str:
-        sw, sh, _ = await self.screen_geometry()
-        clamped_x = max(2, min(int(sw) - 2, int(px)))
-        clamped_y = max(2, min(int(sh) - 2, int(py)))
-        fx, fy = await self._glide_pointer_to(clamped_x, clamped_y)
+        clamped_x, clamped_y, on_primary = await self._clamp_virtual_point(
+            px, py, bounds=bounds, window_target=window_target
+        )
+        fx, fy = await self._glide_pointer_to(
+            clamped_x, clamped_y, on_primary=on_primary
+        )
         await emit_desktop_overlay(
             "move",
             x=float(clamped_x),
@@ -1431,16 +1818,19 @@ class CuaDesktopDriver:
         to_y: int,
         *,
         label: str | None = None,
+        window_target: tuple[int, int] | None = None,
     ) -> str:
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
-        sw, sh, _ = await self.screen_geometry()
-        fx = max(2, min(int(sw) - 2, int(from_x)))
-        fy = max(2, min(int(sh) - 2, int(from_y)))
-        tx = max(2, min(int(sw) - 2, int(to_x)))
-        ty = max(2, min(int(sh) - 2, int(to_y)))
+        fx, fy, from_primary = await self._clamp_virtual_point(
+            from_x, from_y, window_target=window_target
+        )
+        tx, ty, to_primary = await self._clamp_virtual_point(
+            to_x, to_y, window_target=window_target
+        )
+        both_primary = from_primary and to_primary
 
-        await self._glide_pointer_to(fx, fy)
+        await self._glide_pointer_to(fx, fy, on_primary=from_primary)
         await emit_desktop_overlay(
             "drag",
             x=float(tx),
@@ -1451,21 +1841,55 @@ class CuaDesktopDriver:
             duration_ms=360,
             space="physical",
         )
-        res = await drv.drag(
-            cd.DragInput(
-                from_x=float(fx),
-                from_y=float(fy),
-                to_x=float(tx),
-                to_y=float(ty),
-                target=cd.ActionTarget.DESKTOP("primary"),
-                scope=None,
-                session=self._session_name,
-                duration_ms=260,
-                steps=12,
-                button=cd.ClickButton.LEFT,
-                modifier=None,
-            )
+
+        win_from = (
+            None
+            if both_primary
+            else self._resolve_window_local_point(fx, fy, window_target=window_target)
         )
+        win_to = (
+            None
+            if both_primary
+            else self._resolve_window_local_point(tx, ty, window_target=window_target)
+        )
+        if (
+            win_from is not None
+            and win_to is not None
+            and (win_from[0], win_from[1]) == (win_to[0], win_to[1])
+        ):
+            res = await drv.drag(
+                cd.DragInput(
+                    from_x=win_from[2],
+                    from_y=win_from[3],
+                    to_x=win_to[2],
+                    to_y=win_to[3],
+                    target=cd.ActionTarget.WINDOW(
+                        pid=win_from[0], window_id=win_from[1]
+                    ),
+                    scope=None,
+                    session=self._session_name,
+                    duration_ms=260,
+                    steps=12,
+                    button=cd.ClickButton.LEFT,
+                    modifier=None,
+                )
+            )
+        else:
+            res = await drv.drag(
+                cd.DragInput(
+                    from_x=float(fx),
+                    from_y=float(fy),
+                    to_x=float(tx),
+                    to_y=float(ty),
+                    target=cd.ActionTarget.DESKTOP("primary") if both_primary else None,
+                    scope=None if both_primary else cd.DesktopScope.DESKTOP,
+                    session=self._session_name,
+                    duration_ms=260,
+                    steps=12,
+                    button=cd.ClickButton.LEFT,
+                    modifier=None,
+                )
+            )
         if getattr(res, "is_error", False):
             raise RuntimeError(getattr(res, "text", "drag failed"))
         return f"ok: dragged ({fx},{fy}) -> ({tx},{ty})"

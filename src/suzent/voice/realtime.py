@@ -298,6 +298,20 @@ def build_front_desk_agent(
     agent.tool_plain(cancel_task)
 
     if desktop is not None:
+        from suzent.desktop.session import (
+            redact_sensitive_text,
+            resolve_chat_desktop_denial,
+        )
+
+        def _voice_desktop_denial(
+            action: str, args: dict[str, Any] | None = None
+        ) -> str | None:
+            if hasattr(desktop, "denial_reason"):
+                reason = desktop.denial_reason(action=action, args=args)
+                if reason:
+                    return str(reason)
+            cid = getattr(desktop, "chat_id", None) or getattr(router, "chat_id", None)
+            return resolve_chat_desktop_denial(cid, action=action, args=args)
 
         async def desktop_act(
             lines: list[str],
@@ -314,8 +328,15 @@ def build_front_desk_agent(
             Never pass raw coordinates. Only set confirmed_by_user=True after asking the user
             out loud and hearing an explicit confirmation in a new turn.
             """
+            denial = _voice_desktop_denial(
+                "act", {"action": "act", "lines": lines, "app": app}
+            )
+            if denial:
+                return f"denied: {denial}"
             if on_desktop_action is not None and lines:
-                preview = " → ".join(str(x).strip() for x in lines[:2])
+                preview = " → ".join(
+                    redact_sensitive_text(str(x).strip()) for x in lines[:2]
+                )
                 if len(lines) > 2:
                     preview += f" (+{len(lines) - 2})"
                 res_cb = on_desktop_action(preview[:72])
@@ -328,7 +349,7 @@ def build_front_desk_agent(
                 confirmed_by_user=confirmed_by_user,
             )
             if on_desktop_action is not None:
-                short_status = out.splitlines()[0][:72]
+                short_status = redact_sensitive_text(out.splitlines()[0][:72])
                 res_cb2 = on_desktop_action(short_status)
                 if hasattr(res_cb2, "__await__"):
                     await res_cb2
@@ -360,11 +381,28 @@ def build_front_desk_agent(
 
         async def desktop_find(target: str, app: str | None = None) -> str:
             """Locate a UI element on screen by description and return its #N ref and @x,y grid position."""
+            denial = _voice_desktop_denial(
+                "find", {"action": "find", "target": target, "app": app}
+            )
+            if denial:
+                return json.dumps(
+                    {
+                        "ok": False,
+                        "found": False,
+                        "denied": True,
+                        "error": f"denied: {denial}",
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
             res = await desktop.find_target(target, app=app)
             return json.dumps(res, ensure_ascii=False, separators=(",", ":"))
 
         async def desktop_windows() -> str:
             """List currently open desktop application windows."""
+            denial = _voice_desktop_denial("windows", {"action": "windows"})
+            if denial:
+                return f"denied: {denial}"
             try:
                 return await desktop.list_windows_text()
             except DesktopUnavailableError as exc:
@@ -378,6 +416,9 @@ def build_front_desk_agent(
             Call this whenever the user asks what is currently on their screen/browser and live screen
             streaming is not active, or when you need to visually inspect a window before acting.
             """
+            denial = _voice_desktop_denial("observe", {"action": "observe", "app": app})
+            if denial:
+                return f"denied: {denial}"
             try:
                 frame, _table, text = await desktop.observe_for_planner(
                     app=app, include_screenshot=True
@@ -877,6 +918,20 @@ class VoiceBridge:
             self._last_sent_frame = None
             logger.info("Voice {} screen_watch disabled", self._key)
             await self._send_json({"type": "screen_watch", "enabled": False})
+            return
+
+        from suzent.desktop.session import resolve_chat_desktop_denial
+
+        denial = (
+            self.desktop.denial_reason(action="observe")
+            if hasattr(self.desktop, "denial_reason")
+            else None
+        ) or resolve_chat_desktop_denial(self.chat_id, action="observe")
+        if denial:
+            self._screen_watch_enabled = False
+            await self._send_json(
+                {"type": "screen_watch", "enabled": False, "error": f"denied: {denial}"}
+            )
             return
 
         # Probe host capture once immediately so unavailable errors report synchronously.

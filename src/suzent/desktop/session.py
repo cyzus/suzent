@@ -427,6 +427,51 @@ def resolve_chat_permission_mode(chat_id: str | None) -> PermissionMode:
     return PermissionMode.AUTO
 
 
+def resolve_chat_desktop_denial(
+    chat_id: str | None,
+    *,
+    action: str = "act",
+    args: dict[str, Any] | None = None,
+) -> str | None:
+    """Return a denial reason if ``chat_id`` explicitly blocks DesktopTool / desktop."""
+    if not chat_id:
+        return None
+    try:
+        from suzent.database import get_database
+
+        chat = get_database().get_chat(chat_id)
+        cfg = (chat.config or {}) if chat else {}
+        policy = cfg.get("tool_approval_policy")
+        if isinstance(policy, dict) and (
+            policy.get("DesktopTool") == "always_deny"
+            or policy.get("desktop") == "always_deny"
+        ):
+            return "Desktop tool is denied by chat tool approval policy."
+
+        raw_rules = cfg.get("permission_rules")
+        if isinstance(raw_rules, list) and raw_rules:
+            from suzent.permissions.models import CommandDecision, PermissionRule
+            from suzent.permissions.rules import find_rule
+
+            rules = [
+                r if isinstance(r, PermissionRule) else PermissionRule.model_validate(r)
+                for r in raw_rules
+                if isinstance(r, (PermissionRule, dict))
+            ]
+            eval_args = dict(args or {"action": action})
+            eval_args.setdefault("action", action)
+            for tool_key in ("desktop", "DesktopTool"):
+                deny_rule = find_rule(rules, tool_key, eval_args, CommandDecision.DENY)
+                if deny_rule is not None:
+                    return (
+                        deny_rule.description
+                        or "Desktop action denied by a permission rule."
+                    )
+    except Exception:
+        pass
+    return None
+
+
 def _parse_normalized_combo(combo: str) -> tuple[frozenset[str], str]:
     parts = [p.strip().lower() for p in combo.split("+") if p.strip()]
     if not parts:
@@ -562,6 +607,9 @@ class DesktopSession:
         permission_mode_resolver: Callable[[str | None], PermissionMode] = (
             resolve_chat_permission_mode
         ),
+        denial_policy_resolver: Callable[..., str | None] = (
+            resolve_chat_desktop_denial
+        ),
     ) -> None:
         self.chat_id = chat_id
         self.driver = driver or CuaDesktopDriver()
@@ -569,10 +617,18 @@ class DesktopSession:
         self._decide_fn = decide_fn
         self.resolver = resolver or DesktopResolver(decide_fn=decide_fn)
         self._permission_mode_resolver = permission_mode_resolver
+        self._denial_policy_resolver = denial_policy_resolver
         self._lock = asyncio.Lock()
         self._utterance_seq: int = 0
         self._pending_confirmations: dict[str, int] = {}
         self._active_app_hint: str | None = None
+
+    def denial_reason(
+        self, *, action: str = "act", args: dict[str, Any] | None = None
+    ) -> str | None:
+        """Check whether the owning chat explicitly denies desktop tool access."""
+        resolver = getattr(self, "_denial_policy_resolver", resolve_chat_desktop_denial)
+        return resolver(getattr(self, "chat_id", None), action=action, args=args)
 
     def note_user_utterance(self) -> None:
         """Increment spoken/typed user turn counter for challenge-response confirmation."""
@@ -583,6 +639,9 @@ class DesktopSession:
         await self.driver.close()
 
     async def list_windows_text(self) -> str:
+        denial = self.denial_reason(action="windows")
+        if denial:
+            return f"denied: {denial}"
         wins = await self.driver.list_windows(
             include_minimized=True, exclude_suzent=False
         )
@@ -606,6 +665,8 @@ class DesktopSession:
         When ``app`` is None (unscoped screen watch), always inspect the actual current
         foreground window rather than pinning to an older ``_active_app_hint``.
         """
+        if self.denial_reason(action="observe", args={"action": "observe", "app": app}):
+            return None, None
         async with self._lock:
             frame, table = await self.driver.observe(
                 self.store,
@@ -659,6 +720,12 @@ class DesktopSession:
         include_screenshot: bool = True,
     ) -> tuple[DesktopFrame | None, ElementTable | None, str]:
         """Capture window/desktop screenshot + Freefall ``#N role "label" @cx,cy`` summary."""
+        denial = self.denial_reason(
+            action="observe",
+            args={"action": "observe", "app": app, "window_id": window_id},
+        )
+        if denial:
+            return None, None, f"denied: {denial}"
         async with self._lock:
             if app:
                 self._active_app_hint = app
@@ -884,6 +951,17 @@ class DesktopSession:
         self, target: str, *, app: str | None = None
     ) -> dict[str, Any]:
         """Locate ``target`` using the 3-tier resolver, refreshing the ElementTable if needed."""
+        denial = self.denial_reason(
+            action="find", args={"action": "find", "target": target, "app": app}
+        )
+        if denial:
+            return {
+                "ok": False,
+                "found": False,
+                "denied": True,
+                "error": f"denied: {denial}",
+                "target": target,
+            }
         async with self._lock:
             if app:
                 self._active_app_hint = app
@@ -1098,6 +1176,13 @@ class DesktopSession:
             return "invalid_argument: Provide at least one command line."
         if len(raw_lines) > ACT_LINE_LIMIT:
             return f"invalid_argument: At most {ACT_LINE_LIMIT} command lines per call (got {len(raw_lines)})."
+
+        denial = self.denial_reason(
+            action="act",
+            args={"action": "act", "lines": raw_lines, "app": app},
+        )
+        if denial:
+            return f"denied: {denial}"
 
         parsed: list[DesktopCommand] = []
         for raw_ln in raw_lines:
@@ -1476,14 +1561,26 @@ class DesktopSession:
             )
             return f"ok: focused {win.app_name} ({win.title})"
 
+        table_win_target: tuple[int, int] | None = (
+            (self.store.latest_table.pid, self.store.latest_table.window_id)
+            if self.store.latest_table is not None
+            else None
+        )
+
         if cmd.verb == "drag":
             assert resolved is not None and resolved_to is not None
+            drag_wt = (
+                (resolved.element.pid, resolved.element.window_id)
+                if resolved.element is not None
+                else table_win_target
+            )
             return await self.driver.drag_phys_points(
                 resolved.phys_x,
                 resolved.phys_y,
                 resolved_to.phys_x,
                 resolved_to.phys_y,
                 label=f"{resolved.label} -> {resolved_to.label}",
+                window_target=drag_wt,
             )
 
         if cmd.verb == "hover":
@@ -1501,6 +1598,7 @@ class DesktopSession:
                         "width": 28.0,
                         "height": 28.0,
                     },
+                    window_target=table_win_target,
                 )
             return f"{out} [{resolved.via}]"
 
@@ -1513,10 +1611,12 @@ class DesktopSession:
                     resolved.element, count=count, button=button
                 )
             else:
+                win_target = table_win_target
                 if self._active_app_hint:
                     win = await self.driver.find_window(self._active_app_hint)
                     if win is not None:
                         await self.driver.bring_to_front(win)
+                        win_target = (win.pid, win.window_id)
                 out = await self.driver.click_phys_point(
                     resolved.phys_x,
                     resolved.phys_y,
@@ -1529,6 +1629,7 @@ class DesktopSession:
                         "width": 28.0,
                         "height": 28.0,
                     },
+                    window_target=win_target,
                 )
             return f"{out} [{resolved.via}]"
 

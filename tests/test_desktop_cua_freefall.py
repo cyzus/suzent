@@ -1251,3 +1251,250 @@ async def test_numbered_ref_revalidates_identity_or_rejects_stale_on_table_refre
     assert res_stale.startswith("not_found:")
     assert "stale" in res_stale
     assert clicked_labels == ["Settings"]
+
+
+@pytest.mark.asyncio
+async def test_voice_enforces_chat_desktop_denial_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.database as db_mod
+    from suzent.voice.realtime import build_front_desk_agent
+
+    executed: list[str] = []
+
+    class _FakeChat:
+        def __init__(self, policy: dict[str, str]) -> None:
+            self.config = {
+                "permission_mode": "auto",
+                "tool_approval_policy": policy,
+            }
+
+    policies_by_chat = {
+        "chat-deny-cls": _FakeChat({"DesktopTool": "always_deny"}),
+        "chat-deny-alias": _FakeChat({"desktop": "always_deny"}),
+    }
+
+    class _FakeDB:
+        def get_chat(self, cid: str):
+            return policies_by_chat.get(cid)
+
+    monkeypatch.setattr(db_mod, "get_database", lambda: _FakeDB())
+
+    class _RecordingDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def press_combo(self, combo, *, win=None):
+            executed.append(combo)
+            return f"ok: pressed {combo}"
+
+        async def list_windows(self, **_kw):
+            executed.append("list_windows")
+            return []
+
+    class _StubRouter:
+        chat_id = "chat-deny-cls"
+
+        async def delegate(self, req: str) -> str:
+            return req
+
+        async def cancel_task(self) -> str:
+            return "cancelled"
+
+    for cid in ("chat-deny-cls", "chat-deny-alias"):
+        sess = DesktopSession(cid, driver=_RecordingDriver())
+        ag = build_front_desk_agent(_StubRouter(), desktop=sess)  # type: ignore[arg-type]
+        tools = ag._function_toolset.tools
+        act_res = await tools["desktop_act"].function(lines=["press enter"])
+        look_res = await tools["desktop_look"].function()
+        win_res = await tools["desktop_windows"].function()
+        find_res = await tools["desktop_find"].function(target="Search")
+        assert act_res.startswith("denied:")
+        assert look_res.startswith("denied:")
+        assert win_res.startswith("denied:")
+        assert '"denied":true' in find_res
+        assert executed == []
+
+
+@pytest.mark.asyncio
+async def test_secondary_monitor_coordinates_preserved_for_click_hover_and_drag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.driver as drv_mod
+
+    overlay_events: list[dict[str, object]] = []
+
+    async def _capture_overlay(action: str, **kwargs: object) -> None:
+        overlay_events.append({"action": action, **kwargs})
+
+    monkeypatch.setattr(drv_mod, "emit_desktop_overlay", _capture_overlay)
+    monkeypatch.setattr(
+        drv_mod, "_os_virtual_screen_rect", lambda w, h, _s: (0.0, 0.0, 3840.0, 1080.0)
+    )
+
+    clicks: list[tuple[object, object]] = []
+    moves: list[tuple[float, float, object, object]] = []
+    drags: list[tuple[float, float, float, float, object, object]] = []
+
+    class _FakeCD:
+        class ActionTarget:
+            @staticmethod
+            def DESKTOP(display_id: str):
+                return ("desktop", display_id)
+
+            @staticmethod
+            def WINDOW(*, pid: int, window_id: int):
+                return ("window", pid, window_id)
+
+        class ClickPosition:
+            @staticmethod
+            def COORDINATES(x: float, y: float):
+                return (x, y)
+
+        class InputDeliveryMode:
+            FOREGROUND = "foreground"
+
+        class ClickButton:
+            LEFT = "left"
+            RIGHT = "right"
+            MIDDLE = "middle"
+
+        class DesktopScope:
+            DESKTOP = "desktop"
+
+        class MoveCursorInput:
+            def __init__(self, *, x, y, target, scope, session):
+                self.x, self.y, self.target, self.scope = x, y, target, scope
+
+        class ClickInput:
+            def __init__(self, *, target, position, **_kw):
+                self.target, self.position = target, position
+
+        class DragInput:
+            def __init__(self, *, from_x, from_y, to_x, to_y, target, scope, **_kw):
+                self.from_x, self.from_y, self.to_x, self.to_y = (
+                    from_x,
+                    from_y,
+                    to_x,
+                    to_y,
+                )
+                self.target, self.scope = target, scope
+
+    class _RawMultiMonDriver:
+        async def call_tool(self, name: str, payload: str):
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+        async def move_cursor(self, inp):
+            moves.append((inp.x, inp.y, inp.target, inp.scope))
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def click(self, inp):
+            clicks.append((inp.target, inp.position))
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def drag(self, inp):
+            drags.append(
+                (inp.from_x, inp.from_y, inp.to_x, inp.to_y, inp.target, inp.scope)
+            )
+            return SimpleNamespace(is_error=False, text="ok")
+
+    drv = CuaDesktopDriver(raw_driver=_RawMultiMonDriver())
+    drv._screen_size_cache = (1920.0, 1080.0, 1.0)
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: _FakeCD)
+    # Register an observed window on secondary monitor [1920..3840, 0..1080] with 960x540 CUA screenshot
+    drv._cua_window_spaces[(77, 888)] = (1920.0, 0.0, 1920.0, 1080.0, 960, 540)
+
+    # 1. Click at (2200, 500) on secondary monitor must NOT clamp to 1918 and must target WINDOW(77, 888)!
+    out_click = await drv.click_phys_point(2200, 500, window_target=(77, 888))
+    assert "(2200,500)" in out_click
+    assert clicks == [(("window", 77, 888), (140.0, 250.0))]
+    assert moves[-1] == (2200.0, 500.0, None, "desktop")
+
+    # 2. Hover at (2500, 400) preserves physical coordinates!
+    out_hover = await drv.hover_phys_point(2500, 400, window_target=(77, 888))
+    assert "(2500,400)" in out_hover
+    assert overlay_events[-1]["x"] == 2500.0 and overlay_events[-1]["y"] == 400.0
+
+    # 3. Drag on secondary monitor inside same window dispatches window-local DragInput;
+    # cross-window secondary drag dispatches desktop-scoped physical coordinates!
+    out_drag = await drv.drag_phys_points(2100, 300, 2500, 700, window_target=(77, 888))
+    assert "(2100,300) -> (2500,700)" in out_drag
+    assert drags[-1] == (90.0, 150.0, 290.0, 350.0, ("window", 77, 888), None)
+
+
+@pytest.mark.asyncio
+async def test_launch_or_focus_url_selects_browser_that_opened_url_not_hardcoded_edge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import webbrowser
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import WindowSummary
+
+    opened_urls: list[str] = []
+    focused_ids: list[int] = []
+    url_opened = False
+
+    def _fake_open(url: str, new: int = 0) -> bool:
+        nonlocal url_opened
+        opened_urls.append(url)
+        url_opened = True
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", _fake_open)
+    monkeypatch.setattr(drv_mod, "_detect_default_browser_hint", lambda: "chrome")
+    monkeypatch.setattr(drv_mod, "_is_win32_hwnd_foreground", lambda wid: wid == 202)
+
+    edge_win = WindowSummary(
+        pid=10,
+        window_id=101,
+        app_name="msedge.exe",
+        title="Unrelated Work Page - Microsoft Edge",
+        x=0,
+        y=0,
+        width=1200,
+        height=800,
+    )
+    chrome_before = WindowSummary(
+        pid=20,
+        window_id=202,
+        app_name="chrome.exe",
+        title="New Tab - Google Chrome",
+        x=40,
+        y=40,
+        width=1200,
+        height=800,
+    )
+    chrome_after = WindowSummary(
+        pid=20,
+        window_id=202,
+        app_name="chrome.exe",
+        title="Google Docs - Google Chrome",
+        x=40,
+        y=40,
+        width=1200,
+        height=800,
+    )
+
+    class _DualBrowserDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def list_windows(self, **_kw):
+            if not url_opened:
+                return [edge_win, chrome_before]
+            # Even if Edge stays in list, Chrome retitled/foregrounded after webbrowser.open!
+            return [edge_win, chrome_after]
+
+        async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+            focused_ids.append(win.window_id)
+            return win
+
+        async def _wait_for_browser_web_dom(self, win: WindowSummary, **_kw) -> None:
+            return None
+
+    drv = _DualBrowserDriver()
+    chosen = await drv.launch_or_focus("docs.google.com")
+    assert opened_urls == ["https://docs.google.com"]
+    assert chosen.window_id == 202
+    assert chosen.app_name == "chrome.exe"
+    assert focused_ids == [202]
