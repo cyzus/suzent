@@ -75,6 +75,8 @@ _pr_cache: dict[tuple[str, str], CachedPRStatus] = {}
 _in_flight: set[tuple[str, str]] = set()
 _pending_notify: dict[tuple[str, str], set[str]] = {}
 _etag_cache: dict[str, tuple[str, Any]] = {}
+_repo_identity_cache: dict[str, tuple[float, tuple[str, str] | None]] = {}
+_REPO_IDENTITY_TTL_SECONDS = 300.0
 _gh_path_checked = False
 _gh_path_cached: str | None = None
 
@@ -87,6 +89,7 @@ def clear_pr_status_cache() -> None:
         _in_flight.clear()
         _pending_notify.clear()
         _etag_cache.clear()
+        _repo_identity_cache.clear()
     _gh_path_checked = False
     _gh_path_cached = None
 
@@ -234,6 +237,27 @@ def _get_origin_remote_url(repo_root: Path) -> str | None:
     if completed is None or completed.returncode != 0:
         return None
     return completed.stdout.strip() or None
+
+
+def get_repo_github_identity(repo_root: Path) -> tuple[str, str] | None:
+    """Resolve and cache a checkout's normalized GitHub `(owner, repo)` identity."""
+    key = _canonical_repo_key(repo_root)
+    now = time.monotonic()
+    with _cache_lock:
+        cached = _repo_identity_cache.get(key)
+        if cached is not None and (now - cached[0]) < _REPO_IDENTITY_TTL_SECONDS:
+            return cached[1]
+    parsed = _parse_github_owner_repo(_get_origin_remote_url(repo_root))
+    normalized = (parsed[0].lower(), parsed[1].lower()) if parsed else None
+    with _cache_lock:
+        _repo_identity_cache[key] = (now, normalized)
+    return normalized
+
+
+def _with_fetched_at(cached: CachedPRStatus | None) -> dict[str, Any] | None:
+    if cached is None or cached.pr is None:
+        return None
+    return {**cached.pr, "_fetched_at": cached.fetched_at}
 
 
 def _summarize_check_rollup(raw_rollup: Any) -> dict[str, Any]:
@@ -644,7 +668,9 @@ def fetch_pr_status_sync(
         _pr_cache[key] = entry
         if pr and pr.get("owner") and pr.get("repo") and pr.get("number"):
             num_key = _number_cache_key(pr["owner"], pr["repo"], int(pr["number"]))
-            _pr_cache[num_key] = entry
+            existing_num = _pr_cache.get(num_key)
+            if existing_num is None or now >= existing_num.fetched_at:
+                _pr_cache[num_key] = entry
     return pr
 
 
@@ -661,14 +687,37 @@ def fetch_pr_by_number_sync(
         pr = _probe_by_number_via_github_api(owner, repo, number)
 
     ttl = _ttl_for_pr(pr)
+    now = time.monotonic()
     key = _number_cache_key(owner, repo, number)
+    owner_l = owner.strip().lower()
+    repo_l = repo.strip().lower()
     with _cache_lock:
         _pr_cache[key] = CachedPRStatus(
             pr=pr,
             head_sha=str(pr.get("head_sha") or "") if pr else "",
-            fetched_at=time.monotonic(),
+            fetched_at=now,
             ttl=ttl,
         )
+        # Keep any matching branch-keyed cache entries synchronized so repository
+        # cards don't keep returning stale CI/review/merge status after a by-number refresh.
+        if pr is not None:
+            for cache_key, existing in list(_pr_cache.items()):
+                if cache_key == key:
+                    continue
+                existing_pr = existing.pr
+                if (
+                    existing_pr
+                    and existing_pr.get("number") == number
+                    and str(existing_pr.get("owner") or "").lower() == owner_l
+                    and str(existing_pr.get("repo") or "").lower() == repo_l
+                    and now >= existing.fetched_at
+                ):
+                    _pr_cache[cache_key] = CachedPRStatus(
+                        pr=pr,
+                        head_sha=existing.head_sha or str(pr.get("head_sha") or ""),
+                        fetched_at=now,
+                        ttl=ttl,
+                    )
     return pr
 
 
@@ -713,15 +762,16 @@ def get_pr_status_nonblocking(
     with _cache_lock:
         cached = _pr_cache.get(key)
         cached_pr = cached.pr if cached is not None else None
+        cached_return = _with_fetched_at(cached)
         needs_refresh = (
             force_refresh or cached is None or not cached.is_fresh(head_sha, now)
         )
         if not needs_refresh:
-            return cached_pr
+            return cached_return
         if chat_id:
             _pending_notify.setdefault(key, set()).add(chat_id)
         if key in _in_flight:
-            return cached_pr
+            return cached_return
         _in_flight.add(key)
 
     previous_pr = cached_pr
@@ -752,7 +802,7 @@ def get_pr_status_nonblocking(
         daemon=True,
     )
     thread.start()
-    return cached_pr
+    return cached_return
 
 
 def get_pr_by_number_nonblocking(
@@ -773,13 +823,14 @@ def get_pr_by_number_nonblocking(
     with _cache_lock:
         cached = _pr_cache.get(key)
         cached_pr = cached.pr if cached is not None else None
+        cached_return = _with_fetched_at(cached)
         needs_refresh = force_refresh or cached is None or not cached.is_fresh("", now)
         if not needs_refresh:
-            return cached_pr
+            return cached_return
         if chat_id:
             _pending_notify.setdefault(key, set()).add(chat_id)
         if key in _in_flight:
-            return cached_pr
+            return cached_return
         _in_flight.add(key)
 
     previous_pr = cached_pr
@@ -805,4 +856,4 @@ def get_pr_by_number_nonblocking(
         daemon=True,
     )
     thread.start()
-    return cached_pr
+    return cached_return

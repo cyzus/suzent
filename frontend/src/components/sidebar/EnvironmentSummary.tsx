@@ -631,7 +631,7 @@ export function EnvironmentGitCard({
 /** Compact standalone card for session-linked PRs not attached to a currently checked-out repo branch. */
 export function PullRequestCard({ pr }: { pr: GitPullRequestStatus }): JSX.Element {
   return (
-    <div className="rounded-sm border border-neutral-200 bg-neutral-50/70 p-2 text-xs dark:border-zinc-700/80 dark:bg-zinc-800/50">
+    <div className="rounded-sm border-2 border-brutal-black bg-neutral-50/70 p-2 text-xs shadow-none dark:border-zinc-600 dark:bg-zinc-800/50">
       <PrStatusContent pr={pr} showBranch />
     </div>
   );

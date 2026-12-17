@@ -260,6 +260,12 @@ def test_chat_git_status_surfaces_linked_prs_and_manual_worktree_on_main(
 
     repo = tmp_path / "suzent"
     _init_git_repo(repo, branch="main")
+    subprocess.run(
+        ["git", "remote", "add", "origin", "https://github.com/cyzus/suzent.git"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
     (repo / "README.md").write_text("main\n", encoding="utf-8")
     subprocess.run(
         ["git", "add", "README.md"], cwd=repo, check=True, capture_output=True
@@ -355,3 +361,143 @@ def test_chat_git_status_surfaces_linked_prs_and_manual_worktree_on_main(
     assert after["repositories"][0]["branch"] == "main"
     assert len(after["pull_requests"]) == 1
     assert after["pull_requests"][0]["number"] == 1100
+
+
+def test_linked_pr_matches_repo_identity_and_reconciles_by_freshness(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    from suzent.core import git_pr_status as prs
+    from suzent.core.repository_context import RepositoryContextRoots
+
+    prs.clear_pr_status_cache()
+
+    repo_a = tmp_path / "suzent"
+    _init_git_repo(repo_a, branch="feat/shared")
+    subprocess.run(
+        ["git", "remote", "add", "origin", "https://github.com/cyzus/suzent.git"],
+        cwd=repo_a,
+        check=True,
+        capture_output=True,
+    )
+    (repo_a / "a.txt").write_text("a\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.txt"], cwd=repo_a, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "init a"], cwd=repo_a, check=True, capture_output=True
+    )
+
+    repo_b = tmp_path / "other"
+    _init_git_repo(repo_b, branch="feat/shared")
+    subprocess.run(
+        ["git", "remote", "add", "origin", "https://github.com/cyzus/other-repo.git"],
+        cwd=repo_b,
+        check=True,
+        capture_output=True,
+    )
+    (repo_b / "b.txt").write_text("b\n", encoding="utf-8")
+    subprocess.run(["git", "add", "b.txt"], cwd=repo_b, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "init b"], cwd=repo_b, check=True, capture_output=True
+    )
+
+    project_dir = tmp_path / "sandbox_project"
+    project_dir.mkdir()
+    fake_roots = RepositoryContextRoots(
+        project_dir=project_dir,
+        working_dir=repo_a,
+        repository_root=repo_a,
+        home_dir=tmp_path,
+        asset_directories=(repo_a, repo_b),
+    )
+    monkeypatch.setattr(
+        "suzent.core.git_status.resolve_repository_context",
+        lambda chat_id, cwd=None, custom_volumes=None: fake_roots,
+    )
+
+    class FakeDB:
+        def get_chat(self, chat_id: str, **_kwargs):
+            return SimpleNamespace(
+                id=chat_id,
+                config={
+                    "linked_prs": [
+                        {
+                            "owner": "cyzus",
+                            "repo": "suzent",
+                            "number": 1101,
+                            "url": "https://github.com/cyzus/suzent/pull/1101",
+                        }
+                    ]
+                },
+            )
+
+    monkeypatch.setattr("suzent.database.get_database", lambda: FakeDB())
+
+    # Repo A has an older branch-cached PR (fetched_at=10.0), Repo B has no PR.
+    def fake_branch_pr(repo_root: Path, branch: str, **_kwargs):
+        if repo_root.resolve() == repo_a.resolve():
+            return {
+                "number": 1101,
+                "title": "PR from branch cache",
+                "state": "OPEN",
+                "is_draft": False,
+                "url": "https://github.com/cyzus/suzent/pull/1101",
+                "head_branch": "feat/shared",
+                "owner": "cyzus",
+                "repo": "suzent",
+                "review_status": "NONE",
+                "merge_state": "BLOCKED",
+                "ci_status": "PENDING",
+                "ci_passed": 2,
+                "ci_failed": 0,
+                "ci_pending": 3,
+                "ci_total": 5,
+                "_fetched_at": 10.0,
+            }
+        return None
+
+    # By-number cache refreshed later (fetched_at=25.0) with updated CI/review/state.
+    def fake_number_pr(owner: str, repo_name: str, number: int, **_kwargs):
+        return {
+            "number": number,
+            "title": "PR from fresher number cache",
+            "state": "MERGED",
+            "is_draft": False,
+            "url": f"https://github.com/{owner}/{repo_name}/pull/{number}",
+            "head_branch": "feat/shared",
+            "owner": owner,
+            "repo": repo_name,
+            "review_status": "APPROVED",
+            "merge_state": "CLEAN",
+            "ci_status": "PASSING",
+            "ci_passed": 5,
+            "ci_failed": 0,
+            "ci_pending": 0,
+            "ci_total": 5,
+            "_fetched_at": 25.0,
+        }
+
+    monkeypatch.setattr(
+        "suzent.core.git_pr_status.get_pr_status_nonblocking", fake_branch_pr
+    )
+    monkeypatch.setattr(
+        "suzent.core.git_pr_status.get_pr_by_number_nonblocking", fake_number_pr
+    )
+
+    status = get_chat_git_status("chat-multi-repo")
+    by_name = {repo["name"]: repo for repo in status["repositories"]}
+
+    # Repo A receives the fresher by-number PR status (not stale branch cache).
+    assert by_name["suzent"]["pr"]["state"] == "MERGED"
+    assert by_name["suzent"]["pr"]["ci_status"] == "PASSING"
+    assert by_name["suzent"]["pr"]["review_status"] == "APPROVED"
+    assert "_fetched_at" not in by_name["suzent"]["pr"]
+
+    # Repo B shares the branch name `feat/shared` but is a different GitHub repo:
+    # it must NOT inherit suzent's PR.
+    assert by_name["other"]["pr"] is None
+
+    assert len(status["pull_requests"]) == 1
+    assert status["pull_requests"][0]["state"] == "MERGED"
+    assert status["pull_requests"][0]["ci_passed"] == 5
+    prs.clear_pr_status_cache()

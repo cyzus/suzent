@@ -324,6 +324,8 @@ describe('GitStatusSection linked PRs and CI/Review badges', () => {
     expect(html).toContain('feat/assembly-slab-snap');
     expect(html).toContain('CI 12/12');
     expect(html).toContain('Approved');
+    expect(html).toContain('border-2 border-brutal-black');
+    expect(html).toContain('shadow-none');
   });
 
   it('deduplicates PRs already shown on a repository card and renders failing CI / conflicts', () => {
