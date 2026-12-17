@@ -247,3 +247,103 @@ def test_acp_tool_extraction_skips_non_shell_and_captures_shell(monkeypatch) -> 
     )
     assert len(seen) == 1
     assert seen[0][1] == "gh pr create --fill"
+
+
+def test_background_command_preserves_pr_url_past_output_truncation(
+    monkeypatch,
+) -> None:
+    from suzent.core.background_commands import BackgroundCommands
+
+    captured: list[dict] = []
+    monkeypatch.setattr(
+        cap,
+        "observe_shell_pr_activity",
+        lambda chat_id, cmd, out, **kw: captured.append(
+            {"chat_id": chat_id, "prs": cap.extract_opened_prs(cmd, out)}
+        ),
+    )
+
+    bg = BackgroundCommands()
+    bg.register(
+        "chat-bg",
+        "proc-1",
+        "Create PR and watch checks",
+        "host",
+        command="gh pr create --fill && gh pr checks --watch",
+        initial_output="Creating pull request...\nhttps://github.com/cyzus/suzent/pu",
+    )
+    # Complete the split PR URL line across chunks, then emit >8KB of noisy logs.
+    bg.observe(
+        "chat-bg",
+        "proc-1",
+        {"output": "ll/1105\n" + ("log line\n" * 600), "offset": 5000, "done": False},
+    )
+    bg.observe(
+        "chat-bg",
+        "proc-1",
+        {
+            "output": ("more logs\n" * 600),
+            "offset": 12000,
+            "done": True,
+            "exit_code": 0,
+        },
+    )
+
+    assert len(captured) == 1
+    assert captured[0]["prs"] == [
+        {
+            "owner": "cyzus",
+            "repo": "suzent",
+            "number": 1105,
+            "url": "https://github.com/cyzus/suzent/pull/1105",
+        }
+    ]
+
+
+def test_concurrent_parent_pr_bubbling_preserves_all_entries(monkeypatch) -> None:
+    import threading
+    import time
+
+    chats: dict[str, dict] = {
+        "child-a": {"parent_chat_id": "parent"},
+        "child-b": {"parent_chat_id": "parent"},
+        "parent": {},
+    }
+
+    class SlowFakeDB:
+        def get_chat(self, chat_id: str, **_kwargs):
+            snap = dict(chats[chat_id])
+            if chat_id == "parent":
+                time.sleep(0.03)
+            return SimpleNamespace(id=chat_id, config=snap)
+
+        def merge_chat_config(self, chat_id: str, updates: dict):
+            chats[chat_id].update(updates)
+            return True
+
+    monkeypatch.setattr("suzent.database.get_database", lambda: SlowFakeDB())
+    monkeypatch.setattr("suzent.core.stream_registry.emit_bus_event", lambda _p: None)
+    monkeypatch.setattr(
+        "suzent.core.git_pr_status.invalidate_pr_cache", lambda **_k: None
+    )
+
+    barrier = threading.Barrier(2)
+
+    def worker(chat_id: str, number: int) -> None:
+        barrier.wait()
+        cap.observe_shell_pr_activity(
+            chat_id,
+            "gh pr create --fill",
+            f"https://github.com/cyzus/suzent/pull/{number}\n",
+            exit_code=0,
+        )
+
+    t1 = threading.Thread(target=worker, args=("child-a", 1101))
+    t2 = threading.Thread(target=worker, args=("child-b", 1102))
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    parent_numbers = {pr["number"] for pr in chats["parent"].get("linked_prs", [])}
+    assert parent_numbers == {1101, 1102}

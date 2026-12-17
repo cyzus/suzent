@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,8 @@ from typing import Any
 from suzent.logger import get_logger
 
 logger = get_logger(__name__)
+
+_config_write_lock = threading.Lock()
 
 _MAX_COMMAND_SCAN = 32 * 1024
 _MAX_OUTPUT_HALF_SCAN = 16 * 1024
@@ -478,6 +481,21 @@ def _emit_git_status_refresh(chat_id: str, *, force_refresh: bool = False) -> No
         logger.debug(f"Failed to emit git_status_updated for {chat_id}: {exc}")
 
 
+def extract_standalone_pr_url_lines(text: str) -> list[str]:
+    """Return deduplicated standalone GitHub PR URL lines found in ``text``."""
+    if not text or "/pull/" not in text:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _PR_URL_LINE_RE.finditer(text):
+        url = f"https://github.com/{match.group(1)}/{match.group(2)}/pull/{int(match.group(3))}"
+        key = url.lower()
+        if key not in seen:
+            seen.add(key)
+            found.append(url)
+    return found
+
+
 def _record_prs_for_chat(
     chat_id: str,
     opened_prs: list[dict[str, Any]],
@@ -488,25 +506,30 @@ def _record_prs_for_chat(
     from suzent.database import get_database
 
     db = get_database()
-    chat = db.get_chat(chat_id, include_agent_state=False, copy_messages=False)
-    if chat is None:
-        return False
-    cfg = chat.config if isinstance(chat.config, dict) else {}
-    existing = cfg.get("linked_prs") if isinstance(cfg.get("linked_prs"), list) else []
-    merged, changed = _merge_linked_prs(existing, opened_prs)
-    if changed:
-        db.merge_chat_config(chat_id, {"linked_prs": merged})
+    parent_id: str | None = None
+    with _config_write_lock:
+        chat = db.get_chat(chat_id, include_agent_state=False, copy_messages=False)
+        if chat is None:
+            return False
+        cfg = chat.config if isinstance(chat.config, dict) else {}
+        existing = (
+            cfg.get("linked_prs") if isinstance(cfg.get("linked_prs"), list) else []
+        )
+        merged, changed = _merge_linked_prs(existing, opened_prs)
+        if changed:
+            db.merge_chat_config(chat_id, {"linked_prs": merged})
+        raw_parent = cfg.get("parent_chat_id")
+        if isinstance(raw_parent, str) and raw_parent:
+            parent_id = raw_parent
 
-    if bubble_to_parent:
-        parent_id = cfg.get("parent_chat_id")
-        if (
-            isinstance(parent_id, str)
-            and parent_id
-            and parent_id != chat_id
-            and parent_id != FOCAL_CHAT_ID
-        ):
-            if _record_prs_for_chat(parent_id, opened_prs, bubble_to_parent=False):
-                _emit_git_status_refresh(parent_id, force_refresh=True)
+    if (
+        bubble_to_parent
+        and parent_id
+        and parent_id != chat_id
+        and parent_id != FOCAL_CHAT_ID
+    ):
+        if _record_prs_for_chat(parent_id, opened_prs, bubble_to_parent=False):
+            _emit_git_status_refresh(parent_id, force_refresh=True)
 
     return changed
 
@@ -524,19 +547,20 @@ def _record_worktrees_for_chat(chat_id: str, worktree_paths: list[str]) -> bool:
         return False
 
     db = get_database()
-    chat = db.get_chat(chat_id, include_agent_state=False, copy_messages=False)
-    if chat is None:
-        return False
-    cfg = chat.config if isinstance(chat.config, dict) else {}
-    existing = (
-        cfg.get("linked_worktrees")
-        if isinstance(cfg.get("linked_worktrees"), list)
-        else []
-    )
-    merged, changed = _merge_linked_worktrees(existing, valid_paths)
-    if changed:
-        db.merge_chat_config(chat_id, {"linked_worktrees": merged})
-    return changed
+    with _config_write_lock:
+        chat = db.get_chat(chat_id, include_agent_state=False, copy_messages=False)
+        if chat is None:
+            return False
+        cfg = chat.config if isinstance(chat.config, dict) else {}
+        existing = (
+            cfg.get("linked_worktrees")
+            if isinstance(cfg.get("linked_worktrees"), list)
+            else []
+        )
+        merged, changed = _merge_linked_worktrees(existing, valid_paths)
+        if changed:
+            db.merge_chat_config(chat_id, {"linked_worktrees": merged})
+        return changed
 
 
 def observe_shell_pr_activity(

@@ -707,6 +707,7 @@ class ShellCommandBackend(Tool):
                     break
                 time.sleep(0.1)
 
+            raw_initial_output = "".join(output_parts)
             get_background_commands().register(
                 self.chat_id,
                 process_id,
@@ -715,8 +716,9 @@ class ShellCommandBackend(Tool):
                 manager=self.manager if mode == "sandbox" else None,
                 command=content,
                 cwd=str(working_dir) if working_dir is not None else None,
+                initial_output=raw_initial_output,
             )
-            output = "".join(output_parts).strip()
+            output = raw_initial_output.strip()
             message = (
                 (f"[cwd: {working_dir}]\n" if working_dir is not None else "")
                 + (output + "\n\n" if output else "")
