@@ -231,6 +231,13 @@ class InstalledAppSpec:
     bundle_id: str | None = None
 
 
+_DRIVER_PASSWORD_LABEL_RE = re.compile(
+    r"(?:\b(?:password|passcode|passphrase|pin|cvv|cvc|otp|2fa|totp|secret|api[_\s-]*key|private[_\s-]*key|seed\s*phrase)\b|"
+    r"密码|口令|验证码|安全码|私钥|助记词)",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class FocusedControlInfo:
     """OS-reported keyboard-focused accessibility control for targetless typing validation."""
@@ -2820,6 +2827,30 @@ class CuaDesktopDriver:
             raise RuntimeError(getattr(res, "text", "drag failed"))
         return f"ok: dragged ({fx},{fy}) -> ({tx},{ty})"
 
+    async def _validate_live_typing_focus(self) -> None:
+        """Verify the post-click focused destination is not a password field before clearing or typing."""
+        has_custom_inspector = (
+            type(self).inspect_focused_control
+            is not CuaDesktopDriver.inspect_focused_control
+        )
+        if not self._owns_driver and not has_custom_inspector:
+            return
+        focused_ctrl = await self.inspect_focused_control()
+        if focused_ctrl is None:
+            raise PermissionError(
+                "Refusing typing because the focused control cannot be verified."
+            )
+        f_role = str(getattr(focused_ctrl, "role", "") or "").lower()
+        f_label = str(getattr(focused_ctrl, "label", "") or "")
+        f_pw = bool(getattr(focused_ctrl, "is_password", False))
+        if (
+            f_pw
+            or "securetextfield" in f_role
+            or "password" in f_role
+            or bool(_DRIVER_PASSWORD_LABEL_RE.search(f_label))
+        ):
+            raise PermissionError("Refusing to act on a password or secret field.")
+
     async def type_text(
         self,
         text: str,
@@ -2838,6 +2869,8 @@ class CuaDesktopDriver:
             if not already_focused:
                 await self.click_element(element, count=1, button="left")
                 await asyncio.sleep(0.05)
+
+        await self._validate_live_typing_focus()
 
         should_clear = (element is not None) if clear_first is None else clear_first
         if should_clear:

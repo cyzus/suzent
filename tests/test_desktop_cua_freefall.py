@@ -731,6 +731,13 @@ async def test_batch_focus_reuse_and_cross_step_reobserve() -> None:
             events.append(f"press:{combo}")
             return f"ok: pressed {combo}"
 
+        async def inspect_focused_control(self, *, win=None):
+            from suzent.desktop.driver import FocusedControlInfo
+
+            return FocusedControlInfo(
+                role="textfield", label="页码输入框", is_password=False
+            )
+
     session = DesktopSession(
         "chat-batch",
         driver=BatchDriver(),
@@ -745,7 +752,8 @@ async def test_batch_focus_reuse_and_cross_step_reobserve() -> None:
     assert observe_calls == 2
     assert events == [
         "click:潜影科技.pdf",
-        "type:19:clear=True:reused=False",
+        "click:页码输入框",
+        "type:19:clear=True:reused=True",
         "press:enter",
     ]
 
@@ -1836,6 +1844,13 @@ async def test_shortcut_press_invalidates_observations_and_coord_type_extracts_t
         async def type_text(self, text: str, **_kw) -> str:
             clicked.append(f"typed:{text}")
             return f"ok: typed {text}"
+
+        async def inspect_focused_control(self, *, win=None):
+            from suzent.desktop.driver import FocusedControlInfo
+
+            return FocusedControlInfo(
+                role="textfield", label="Tab input", is_password=False
+            )
 
     sess = DesktopSession(
         "shortcut-invalidate-test",
@@ -4540,3 +4555,134 @@ async def test_platform_scoped_system_shortcuts_allow_macos_cmd_r_while_blocking
     linux_run = await sess.execute_lines(["press alt+f2"])
     assert linux_run.startswith("denied:")
     assert pressed == []
+
+
+@pytest.mark.asyncio
+async def test_targeted_and_vision_type_abort_before_clear_or_type_when_click_focuses_password() -> (
+    None
+):
+    from types import SimpleNamespace
+    from suzent.desktop.driver import FocusedControlInfo
+
+    raw_ops: list[str] = []
+    focus_box = {
+        "ctrl": FocusedControlInfo(role="button", label="Sign in", is_password=False)
+    }
+
+    class _RawCaptureDriver:
+        async def hotkey(self, _inp):
+            raw_ops.append("hotkey:select_all")
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def press_key(self, _inp):
+            raw_ops.append("press_key:backspace")
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def type_text(self, _inp):
+            raw_ops.append("type_text")
+            return SimpleNamespace(is_error=False, text="ok")
+
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    sign_in_el = TrackedElement(
+        num=1,
+        token="si-1",
+        pid=10,
+        window_id=66,
+        snapshot_id="s-t-pw",
+        role="button",
+        label="Sign in",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=True,
+        enabled=True,
+        phys_rect=(100.0, 100.0, 100.0, 34.0),
+        norm_center=(187, 195),
+    )
+
+    class _TargetedLoginDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawCaptureDriver())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            tbl = ElementTable(
+                "s-t-pw",
+                seq,
+                10,
+                66,
+                "portal.exe",
+                "Portal",
+                region,
+                {1: sign_in_el},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, 1e9)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            raw_ops.append(f"click:{el.label}")
+            # Clicking "Sign in" opens a dialog that autofocuses a password input!
+            focus_box["ctrl"] = FocusedControlInfo(
+                role="securetextfield", label="Account Password", is_password=True
+            )
+            return f"ok: clicked {el.label}"
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            raw_ops.append(f"click_pt:{px},{py}")
+            focus_box["ctrl"] = FocusedControlInfo(
+                role="securetextfield", label="Account Password", is_password=True
+            )
+            return f"ok: clicked ({px},{py})"
+
+        async def inspect_focused_control(self, *, win=None):
+            return focus_box["ctrl"]
+
+    drv = _TargetedLoginDriver()
+
+    # 1. Direct `CuaDesktopDriver.type_text(text, element=sign_in_el)` must abort AFTER click
+    # and BEFORE select-all, Backspace, or text insertion!
+    with pytest.raises(PermissionError, match="password"):
+        await drv.type_text("hunter2", element=sign_in_el)
+    assert raw_ops == ["click:Sign in"]
+
+    # 2. `DesktopSession` targeted `type #1 "hunter2"` must deny without clearing or typing!
+    raw_ops.clear()
+    focus_box["ctrl"] = FocusedControlInfo(
+        role="button", label="Sign in", is_password=False
+    )
+
+    async def _vision_pt(_t: str, _f: DesktopFrame):
+        return (350, 260)
+
+    async def _no_decide(*_a, **_kw):
+        return None
+
+    sess = DesktopSession(
+        "targeted-type-pw-guard",
+        driver=drv,
+        resolver=DesktopResolver(decide_fn=_no_decide, vision_grounder=_vision_pt),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await sess.observe_for_planner()
+    res_el = await sess.execute_lines(
+        ['type #1 "hunter2"'], approved_by_tool_gate=True, observe_after=False
+    )
+    assert res_el.startswith("denied:")
+    assert raw_ops == ["click:Sign in"]
+
+    # 3. Vision-targeted `type @"custom canvas sign in" "hunter2"` also aborts before clear/type!
+    raw_ops.clear()
+    focus_box["ctrl"] = FocusedControlInfo(
+        role="button", label="Sign in", is_password=False
+    )
+    res_vis = await sess.execute_lines(
+        ['type @"custom canvas login trigger" "hunter2"'],
+        approved_by_tool_gate=True,
+        observe_after=False,
+    )
+    assert res_vis.startswith("denied:")
+    assert raw_ops == ["click_pt:350,260"]

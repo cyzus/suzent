@@ -2553,10 +2553,29 @@ class DesktopSession:
         if cmd.verb == "type":
             assert cmd.text is not None
             if resolved is not None and resolved.element is not None:
-                kw: dict[str, Any] = {"element": resolved.element}
-                if already_focused:
-                    kw["already_focused"] = True
-                return await self.driver.type_text(cmd.text, **kw)
+                if resolved.element.is_password:
+                    raise PermissionError(
+                        "Refusing to act on a password or secret field."
+                    )
+                if not already_focused:
+                    await self.driver.click_element(
+                        resolved.element, count=1, button="left"
+                    )
+                    await asyncio.sleep(0.05)
+                el_win = await self._resolve_active_scope_window(
+                    explicit_app, explicit_window_id
+                )
+                focus_deny, _ = await self._check_focused_typing_destination(el_win)
+                if focus_deny is not None:
+                    raise PermissionError(focus_deny.reason)
+                try:
+                    return await self.driver.type_text(
+                        cmd.text, element=resolved.element, already_focused=True
+                    )
+                except TypeError:
+                    return await self.driver.type_text(
+                        cmd.text, element=resolved.element
+                    )
             if resolved is not None:
                 if not already_focused:
                     type_wt = await _focus_scoped_or_element_window(None)
@@ -2567,6 +2586,12 @@ class DesktopSession:
                         resolved.phys_x, resolved.phys_y, **click_kw
                     )
                     await asyncio.sleep(0.05)
+                vis_win = await self._resolve_active_scope_window(
+                    explicit_app, explicit_window_id
+                )
+                focus_deny, _ = await self._check_focused_typing_destination(vis_win)
+                if focus_deny is not None:
+                    raise PermissionError(focus_deny.reason)
                 return await self.driver.type_text(cmd.text, clear_first=True)
             win = await self._resolve_active_scope_window(
                 explicit_app, explicit_window_id
