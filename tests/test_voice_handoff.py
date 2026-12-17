@@ -352,7 +352,10 @@ async def test_default_start_turn_preserves_chat_config_and_dispatches_acp(monke
     monkeypatch.setattr(
         database_mod,
         "get_database",
-        lambda: SimpleNamespace(get_chat=lambda _cid: fake_chat),
+        lambda: SimpleNamespace(
+            get_chat=lambda _cid: fake_chat,
+            get_chat_config=lambda _cid: fake_chat.config,
+        ),
     )
     monkeypatch.setattr(
         prompt_row,
