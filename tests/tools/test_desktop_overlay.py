@@ -574,3 +574,17 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
     )
     third_distinct = await sess.execute_lines(['type "third"'], observe_after=False)
     assert not third_distinct.startswith("stuck:")
+
+    # 8. Repeat guard is scoped per target app/window: 2 unchanged scrolls in CloudMusic do NOT block scrolling in Browser
+    await sess.execute_lines(["scroll down 3"], app="CloudMusic", observe_after=False)
+    await sess.capture_post_action_state(
+        settle_s=0.01, max_settle_s=0.02, poll_interval_s=0.01
+    )
+    await sess.execute_lines(["scroll down 3"], app="CloudMusic", observe_after=False)
+    await sess.capture_post_action_state(
+        settle_s=0.01, max_settle_s=0.02, poll_interval_s=0.01
+    )
+    other_app_scroll = await sess.execute_lines(
+        ["scroll down 3"], app="Browser", observe_after=False
+    )
+    assert not other_app_scroll.startswith("stuck:")

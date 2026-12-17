@@ -859,6 +859,33 @@ class DesktopSession:
     def _aborted_since(self, start_epoch: int) -> bool:
         return self._abort_epoch != start_epoch
 
+    async def _compute_repeat_scope_tag(
+        self, *, explicit_app: str | None, window_id: int | None
+    ) -> str:
+        if window_id is not None:
+            return f"wid:{window_id}"
+        if explicit_app:
+            if hasattr(self.driver, "find_window"):
+                try:
+                    win = await self.driver.find_window(
+                        explicit_app, include_minimized=True
+                    )
+                    if win is not None and win.window_id is not None:
+                        return f"wid:{win.window_id}"
+                except Exception:
+                    pass
+            return f"app:{explicit_app.strip().lower()}"
+        if self._active_window_id is not None:
+            return f"wid:{self._active_window_id}"
+        tbl = self.store.latest_table
+        if tbl is not None and tbl.window_id is not None:
+            return f"wid:{tbl.window_id}"
+        if self._active_app_hint:
+            return f"app:{self._active_app_hint.strip().lower()}"
+        if tbl is not None and tbl.app_name:
+            return f"app:{tbl.app_name.strip().lower()}"
+        return "scope:desktop"
+
     def denial_reason(
         self, *, action: str = "act", args: dict[str, Any] | None = None
     ) -> str | None:
@@ -1403,6 +1430,18 @@ class DesktopSession:
                 and len(frame.thumb_luma) == THUMB_WIDTH * THUMB_HEIGHT
             ):
                 self._last_settled_frame = frame
+            if table is not None and (
+                (
+                    self._active_window_id is not None
+                    and table.window_id != self._active_window_id
+                )
+                or (
+                    self._active_app_hint
+                    and (table.app_name or "").lower() != self._active_app_hint.lower()
+                )
+            ):
+                self._repeat_streak = 0
+                self._prev_no_change_batch_sig = None
             if table is not None and (explicit_app or window_id is not None):
                 self._active_app_hint = table.app_name or self._active_app_hint
                 self._active_window_id = table.window_id
@@ -2419,9 +2458,21 @@ class DesktopSession:
                     redact_command_for_log(c, force_redact_text=True)
                     for c in mutating_cmds
                 )
-                batch_sig = tuple(
-                    hashlib.sha256(repr(c).encode("utf-8", "replace")).hexdigest()[:16]
-                    for c in mutating_cmds
+                scope_tag = await self._compute_repeat_scope_tag(
+                    explicit_app=explicit_app, window_id=window_id
+                )
+                batch_sig = (
+                    (
+                        scope_tag,
+                        *(
+                            hashlib.sha256(
+                                repr(c).encode("utf-8", "replace")
+                            ).hexdigest()[:16]
+                            for c in mutating_cmds
+                        ),
+                    )
+                    if mutating_cmds
+                    else ()
                 )
                 if (
                     batch_sig
