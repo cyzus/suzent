@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.32.4] - 2026-12-17
 
 ### Release notes
+- Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
 - Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed.
 - On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
 - On Windows, the window buttons turn see-through while a dialog or the image viewer dims the page, and the image viewer keeps the picture below them.
