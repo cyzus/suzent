@@ -183,3 +183,42 @@ def test_supervised_restart_releases_the_lock_before_exiting(runtime_dir, monkey
     successor = _lock(runtime_dir)
     successor.acquire()
     successor.release()
+
+
+def test_refused_server_leaves_the_holders_log_alone(tmp_path):
+    data_dir = tmp_path / "data"
+    runtime_dir = data_dir / "runtime"
+    runtime_dir.mkdir(parents=True)
+    log_file = runtime_dir / "server.log"
+    log_file.write_text("holder's log\n", encoding="utf-8")
+    before = log_file.stat()
+    holder = DataDirLock(runtime_dir=runtime_dir, data_dir=data_dir)
+    holder.acquire()
+    env = {
+        **os.environ,
+        "SUZENT_DATA_DIR": str(data_dir),
+        "LOG_FILE": str(log_file),
+        "SUZENT_PORT": "0",
+        "SUZENT_RUN_MODE": "desktop-child",
+    }
+    try:
+        refused = subprocess.run(
+            [sys.executable, "-m", "suzent.server"],
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+        )
+    finally:
+        holder.release()
+
+    assert refused.returncode == data_dir_lock.DATA_DIR_IN_USE_EXIT_CODE
+    assert f"PID {os.getpid()}" in refused.stderr
+    assert log_file.read_text(encoding="utf-8") == "holder's log\n"
+    assert log_file.stat().st_mtime_ns == before.st_mtime_ns
+    assert sorted(path.name for path in runtime_dir.iterdir()) == [
+        data_dir_lock.LOCK_FILE_NAME,
+        "server.log",
+    ]
+    assert not (data_dir / "chats.db").exists()

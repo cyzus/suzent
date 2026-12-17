@@ -24,6 +24,18 @@ from contextlib import asynccontextmanager
 # executing, so a runner that leaves another `__main__` in place is not aliased.
 if __name__ == "__main__" and sys.modules[__name__].__dict__ is globals():
     sys.modules.setdefault("suzent.server", sys.modules[__name__])
+if __name__ == "__main__":
+    # Before the imports below and setup_logging: the log file sink and the
+    # startup work would otherwise write to, and rotate, the logs of the
+    # backend that already owns this data dir.
+    from suzent.core import data_dir_lock
+
+    try:
+        data_dir_lock.acquire_for_process()
+    except data_dir_lock.DataDirInUse as refusal:
+        sys.stderr.write(f"{refusal}\n")
+        sys.stderr.flush()
+        os._exit(data_dir_lock.DATA_DIR_IN_USE_EXIT_CODE)
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -2057,18 +2069,6 @@ if __name__ == "__main__":
     import datetime
 
     import uvicorn
-
-    from suzent.core import data_dir_lock
-
-    # Before anything writes to the data dir: a second backend on it shares
-    # chats.db, the logs and the run journals with the first one.
-    try:
-        data_dir_lock.acquire_for_process()
-    except data_dir_lock.DataDirInUse as refusal:
-        logger.critical(str(refusal))
-        logger.complete()
-        sys.stderr.flush()
-        os._exit(data_dir_lock.DATA_DIR_IN_USE_EXIT_CODE)
 
     # File logging in runtime dir (stdout must stay clean for Tauri port detection)
     try:
