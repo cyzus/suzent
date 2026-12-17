@@ -23,7 +23,10 @@ If the tool reports `cua-driver` is not installed, tell the user to install/enab
    - `desktop(action="act", app="网易云音乐", lines=['click #3', 'type "周杰伦"', 'press enter'])`
    - Or use semantic `@"target"` grounding (resolved automatically through **Tier 1 AX fuzzy/ordinal -> Tier 2 Choice model -> Tier 3 Vision grounder**):
      `desktop(action="act", lines=['open "网易云音乐"', 'wait 400', 'double @"La Mamá de la Mamá"'])`
-   - `act` automatically appends the updated `#N` element table (`observe_after=True`), so you do NOT need a separate `observe` call after acting.
+   - `act` automatically appends `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]` diagnostics plus the updated `#N` element table (`observe_after=True`), so you do NOT need a separate `observe` call after acting.
+3. **Verify & never stall half-done**:
+   - Never assume `"ok:"` alone means the user's goal succeeded. Check the updated `#N` controls (or call `desktop(action="check", app="...", question="Is track 02 currently playing?")` when visual pixel verification is needed).
+   - If `[NO_CHANGE: ...]` appears, try an alternative control or shortcut immediately; never repeat the exact same ineffective action 3 times (`stuck:`), and never stop without either finishing the task or reporting the specific blocker.
 
 ## Command line syntax (`lines`)
 

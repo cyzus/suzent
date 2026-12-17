@@ -61,7 +61,7 @@ export function buildOverlayHtml(): string {
     box-sizing: border-box;
     user-select: none;
     -webkit-user-select: none;
-    pointer-events: none !important;
+    pointer-events: none;
   }
 
   html, body {
@@ -256,13 +256,27 @@ export function buildOverlayHtml(): string {
     transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
     z-index: 30;
   }
+  #hud.left-docked {
+    flex-direction: row;
+  }
   #hud.visible {
     opacity: 1;
     transform: translate3d(0, 0, 0);
   }
-  #hud.visible.dodged {
+  #hud.visible.dodged #hud-card {
+    opacity: 0.20;
+  }
+  #hud.visible.target-dodged {
     opacity: 0.20;
     transform: translate3d(0, -8px, 0);
+  }
+
+  #voxel-column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
   }
 
   #voxel-wrap {
@@ -273,6 +287,62 @@ export function buildOverlayHtml(): string {
     display: flex;
     align-items: center;
     justify-content: center;
+    pointer-events: auto;
+    cursor: grab;
+  }
+  #voxel-wrap.dragging {
+    cursor: grabbing;
+  }
+
+  #hud-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 22px;
+    padding: 0 3px;
+    border-radius: 6px;
+    background: var(--sz-card-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--sz-rule);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    opacity: 0;
+    transform: translate3d(0, -3px, 0);
+    pointer-events: none;
+    transition: opacity 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #voxel-column.hovered #hud-controls,
+  #voxel-column:hover #hud-controls {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
+  }
+
+  .hud-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--sz-muted);
+    width: 22px;
+    height: 18px;
+    padding: 0;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: color 120ms ease, background 120ms ease, transform 80ms ease;
+  }
+  .hud-btn:hover {
+    color: var(--sz-text);
+    background: var(--sz-step-bg);
+  }
+  .hud-btn:active {
+    transform: scale(0.91);
+  }
+  .hud-btn.captions-muted {
+    opacity: 0.48;
   }
 
   #voxel-canvas {
@@ -305,6 +375,9 @@ export function buildOverlayHtml(): string {
   #hud-card.quiet-rest {
     opacity: 0;
     transform: translate3d(6px, 0, 0) scale(0.98);
+  }
+  #hud.left-docked #hud-card.quiet-rest {
+    transform: translate3d(-6px, 0, 0) scale(0.98);
   }
 
   #hud-tag-wrap {
@@ -449,12 +522,34 @@ export function buildOverlayHtml(): string {
     </div>
 
     <div id="hud">
-      <div id="voxel-wrap">
-        <canvas id="voxel-canvas"></canvas>
-        <svg id="voxel-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 2L20.5 7V17L12 22L3.5 17V7L12 2Z" />
-          <path d="M12 22V12M12 12L20.5 7M12 12L3.5 7" />
-        </svg>
+      <div id="voxel-column">
+        <div id="voxel-wrap" title="Drag to move · Double-click to reset corner">
+          <canvas id="voxel-canvas"></canvas>
+          <svg id="voxel-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 2L20.5 7V17L12 22L3.5 17V7L12 2Z" />
+            <path d="M12 22V12M12 12L20.5 7M12 12L3.5 7" />
+          </svg>
+        </div>
+        <div id="hud-controls">
+          <button id="btn-stop" class="hud-btn" type="button" title="Stop action (Ctrl+Shift+.)" aria-label="Stop action">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4">
+              <rect x="2.6" y="2.6" width="6.8" height="6.8" rx="1" />
+            </svg>
+          </button>
+          <button id="btn-captions" class="hud-btn" type="button" title="Toggle live captions" aria-label="Toggle live captions">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4">
+              <line x1="2" y1="3.6" x2="10" y2="3.6" />
+              <line x1="2" y1="6.4" x2="8.2" y2="6.4" />
+              <line x1="2" y1="9.1" x2="6.4" y2="9.1" />
+            </svg>
+          </button>
+          <button id="btn-close" class="hud-btn" type="button" title="Dismiss overlay" aria-label="Dismiss overlay">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4">
+              <line x1="3" y1="3" x2="9" y2="9" />
+              <line x1="9" y1="3" x2="3" y2="9" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div id="hud-card" class="quiet-rest">
         <div id="hud-tag-wrap">
@@ -506,6 +601,11 @@ export function buildOverlayHtml(): string {
   const dragOrigin = document.getElementById('drag-origin');
   const voxelCanvas = document.getElementById('voxel-canvas');
   const voxelFallback = document.getElementById('voxel-fallback');
+  const voxelColumn = document.getElementById('voxel-column');
+  const voxelWrap = document.getElementById('voxel-wrap');
+  const btnStop = document.getElementById('btn-stop');
+  const btnCaptions = document.getElementById('btn-captions');
+  const btnClose = document.getElementById('btn-close');
 
   const ACTION_SVGS = {
     click:
@@ -554,6 +654,9 @@ export function buildOverlayHtml(): string {
   let sessionPinned = false;
   let cursorDodged = false;
   let targetDodged = false;
+  let captionsMuted = false;
+  let isDraggingHud = false;
+  let customAnchor = null; // { rightRatio, bottomRatio } when user drags HUD
   let currentInset = { right: 20, bottom: 20 };
 
   // Synchronized Voxel Choreography State
@@ -584,13 +687,84 @@ export function buildOverlayHtml(): string {
   };
 
   function updateDodgeClass() {
-    if (cursorDodged || targetDodged) hudEl.classList.add('dodged');
+    if (cursorDodged && !isDraggingHud) hudEl.classList.add('dodged');
     else hudEl.classList.remove('dodged');
+    if (targetDodged && !isDraggingHud) hudEl.classList.add('target-dodged');
+    else hudEl.classList.remove('target-dodged');
+  }
+
+  function currentHudAnchorPx() {
+    const vw = Math.max(240, window.innerWidth || 1440);
+    const vh = Math.max(200, window.innerHeight || 900);
+    if (customAnchor) {
+      const rightPx = Math.min(vw - 96, Math.max(12, Math.round(customAnchor.rightRatio * vw)));
+      const bottomPx = Math.min(vh - 110, Math.max(12, Math.round(customAnchor.bottomRatio * vh)));
+      return { right: rightPx, bottom: bottomPx };
+    }
+    return {
+      right: Math.max(12, currentInset.right || 20),
+      bottom: Math.max(12, currentInset.bottom || 20),
+    };
+  }
+
+  function applyHudPosition() {
+    const vw = Math.max(240, window.innerWidth || 1440);
+    const anchor = currentHudAnchorPx();
+    const voxelCenterX = vw - anchor.right - 41;
+    const dockLeft = voxelCenterX < vw * 0.46;
+    hudEl.classList.toggle('left-docked', dockLeft);
+    if (dockLeft) {
+      const leftPx = Math.max(12, vw - anchor.right - 82);
+      hudEl.style.left = leftPx + 'px';
+      hudEl.style.right = 'auto';
+    } else {
+      hudEl.style.left = 'auto';
+      hudEl.style.right = anchor.right + 'px';
+    }
+    hudEl.style.bottom = anchor.bottom + 'px';
+  }
+
+  function plainRect(el) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+    const r = el.getBoundingClientRect();
+    if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+    return {
+      x: Math.round(r.left),
+      y: Math.round(r.top),
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+    };
+  }
+
+  function reportInteractiveRects() {
+    if (
+      !window.suzentOverlay ||
+      typeof window.suzentOverlay.reportInteractiveState !== 'function'
+    ) {
+      return;
+    }
+    if (!hudVisible) {
+      window.suzentOverlay.reportInteractiveState({
+        hitRect: null,
+        cardRect: null,
+        dragging: false,
+      });
+      return;
+    }
+    const hitRect = plainRect(voxelColumn);
+    const cardHidden = hudCard.classList.contains('quiet-rest');
+    const cardRect = cardHidden ? null : plainRect(hudCard);
+    window.suzentOverlay.reportInteractiveState({
+      hitRect,
+      cardRect,
+      dragging: isDraggingHud,
+    });
   }
 
   function updateTargetDir(tx, ty) {
-    const hudCx = window.innerWidth - (currentInset.right || 20) - 41;
-    const hudCy = window.innerHeight - (currentInset.bottom || 20) - 41;
+    const anchor = currentHudAnchorPx();
+    const hudCx = window.innerWidth - anchor.right - 41;
+    const hudCy = window.innerHeight - anchor.bottom - 52;
     const dx = tx - hudCx;
     const dy = ty - hudCy;
     const len = Math.max(1, Math.hypot(dx, dy));
@@ -599,9 +773,19 @@ export function buildOverlayHtml(): string {
   }
 
   function pointOverlapsHud(px, py) {
-    const rightEdge = window.innerWidth - Math.max(12, currentInset.right) + 12;
+    const hit = plainRect(hudEl);
+    if (hit) {
+      return (
+        px >= hit.x - 10 &&
+        px <= hit.x + hit.width + 10 &&
+        py >= hit.y - 10 &&
+        py <= hit.y + hit.height + 10
+      );
+    }
+    const anchor = currentHudAnchorPx();
+    const rightEdge = window.innerWidth - anchor.right + 12;
     const leftEdge = rightEdge - 384;
-    const bottomEdge = window.innerHeight - Math.max(12, currentInset.bottom) + 12;
+    const bottomEdge = window.innerHeight - anchor.bottom + 12;
     const topEdge = bottomEdge - 112;
     return px >= leftEdge && px <= rightEdge && py >= topEdge && py <= bottomEdge;
   }
@@ -637,6 +821,7 @@ export function buildOverlayHtml(): string {
         !animRaf
       ) {
         hudCard.classList.add('quiet-rest');
+        reportInteractiveRects();
       }
     }, QUIET_REST_MS);
   }
@@ -729,7 +914,9 @@ export function buildOverlayHtml(): string {
       hudSummary.classList.remove('visible', 'no-divider');
     }
 
-    if (
+    if (captionsMuted) {
+      hudCard.classList.add('quiet-rest');
+    } else if (
       wakeCard &&
       (hasTr ||
         hasSummary ||
@@ -739,6 +926,7 @@ export function buildOverlayHtml(): string {
     ) {
       hudCard.classList.remove('quiet-rest');
     }
+    reportInteractiveRects();
   }
 
   function updateDragLine(fromX, fromY, toX, toY) {
@@ -788,9 +976,11 @@ export function buildOverlayHtml(): string {
     idleTimer = setTimeout(() => {
       if (forSeq !== activeSeq) return;
       cursorDodged = false;
+      voxelColumn.classList.remove('hovered');
       clearTransientPointerVisuals();
-      hudEl.classList.remove('visible', 'dodged');
+      hudEl.classList.remove('visible', 'dodged', 'target-dodged');
       hudVisible = false;
+      reportInteractiveRects();
       notifyTimer = setTimeout(() => {
         if (
           forSeq === activeSeq &&
@@ -825,9 +1015,13 @@ export function buildOverlayHtml(): string {
     hudSummary.classList.remove('visible');
     hudWatchPill.classList.remove('visible');
     hudCard.classList.add('quiet-rest');
+    voxelColumn.classList.remove('hovered');
+    voxelWrap.classList.remove('dragging');
+    isDraggingHud = false;
     clearTransientPointerVisuals();
-    hudEl.classList.remove('visible', 'dodged');
+    hudEl.classList.remove('visible', 'dodged', 'target-dodged');
     hudVisible = false;
+    reportInteractiveRects();
   }
 
   function applyTargetBounds(bounds, badge, kind, isLocating) {
@@ -1610,19 +1804,155 @@ export function buildOverlayHtml(): string {
         right: Math.max(12, Number(inset.right) || 20),
         bottom: Math.max(12, Number(inset.bottom) || 20),
       };
-      hudEl.style.right = currentInset.right + 'px';
-      hudEl.style.bottom = currentInset.bottom + 'px';
     }
+    applyHudPosition();
     hudEl.classList.add('visible');
     hudVisible = true;
     startVoxelLoop();
+    reportInteractiveRects();
+    requestAnimationFrame(() => {
+      if (hudVisible) reportInteractiveRects();
+    });
   }
+
+  function applyLocalStopVisual() {
+    activeActionSeq += 1;
+    clearActionTimers();
+    clearTransientPointerVisuals();
+    choreo.keyThudAt = performance.now() / 1000;
+    choreo.working = false;
+    choreo.locatingActive = false;
+    hudIcon.innerHTML = ACTION_SVGS.status;
+    hudTag.textContent = 'STOPPED';
+    hudSummary.textContent = 'Interrupted by user';
+    syncCardVisibility(true);
+    if (sessionPinned) {
+      scheduleQuietCardRest();
+    } else {
+      schedulePostActionSettle(activeSeq, activeActionSeq);
+    }
+  }
+
+  // Interactive Drag-to-Reposition & Hover Micro-Controls on 3D Voxel Companion
+  (() => {
+    if (!voxelWrap || typeof voxelWrap.addEventListener !== 'function') return;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startRight = 20;
+    let startBottom = 20;
+    let pointerDown = false;
+
+    const onMove = (ev) => {
+      if (!pointerDown) return;
+      const dx = ev.clientX - dragStartX;
+      const dy = ev.clientY - dragStartY;
+      if (!isDraggingHud && Math.hypot(dx, dy) >= 4) {
+        isDraggingHud = true;
+        voxelWrap.classList.add('dragging');
+        updateDodgeClass();
+      }
+      if (!isDraggingHud) return;
+      const vw = Math.max(240, window.innerWidth || 1440);
+      const vh = Math.max(200, window.innerHeight || 900);
+      const nextRight = Math.min(vw - 96, Math.max(12, startRight - dx));
+      const nextBottom = Math.min(vh - 110, Math.max(12, startBottom - dy));
+      customAnchor = {
+        rightRatio: nextRight / vw,
+        bottomRatio: nextBottom / vh,
+      };
+      applyHudPosition();
+      reportInteractiveRects();
+    };
+
+    const onUp = () => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      if (isDraggingHud) {
+        isDraggingHud = false;
+        voxelWrap.classList.remove('dragging');
+        updateDodgeClass();
+        reportInteractiveRects();
+      }
+    };
+
+    voxelWrap.addEventListener('mousedown', (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      pointerDown = true;
+      dragStartX = ev.clientX;
+      dragStartY = ev.clientY;
+      const anchor = currentHudAnchorPx();
+      startRight = anchor.right;
+      startBottom = anchor.bottom;
+    });
+    voxelWrap.addEventListener('dblclick', (ev) => {
+      ev.preventDefault();
+      customAnchor = null;
+      applyHudPosition();
+      reportInteractiveRects();
+    });
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+      window.addEventListener('resize', () => {
+        if (hudVisible) {
+          applyHudPosition();
+          reportInteractiveRects();
+        }
+      });
+    }
+
+    if (btnStop && typeof btnStop.addEventListener === 'function') {
+      btnStop.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
+          window.suzentOverlay.sendControl('stop');
+        }
+        applyLocalStopVisual();
+      });
+    }
+    if (btnCaptions && typeof btnCaptions.addEventListener === 'function') {
+      btnCaptions.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        captionsMuted = !captionsMuted;
+        btnCaptions.classList.toggle('captions-muted', captionsMuted);
+        if (captionsMuted) {
+          hudCard.classList.add('quiet-rest');
+          reportInteractiveRects();
+        } else {
+          hudCard.classList.remove('quiet-rest');
+          syncCardVisibility(true);
+          if (sessionPinned) scheduleQuietCardRest();
+        }
+      });
+    }
+    if (btnClose && typeof btnClose.addEventListener === 'function') {
+      btnClose.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
+          window.suzentOverlay.sendControl('close');
+        }
+        hideAllImmediate();
+      });
+    }
+  })();
 
   function dispatchCommand(cmd) {
     if (!cmd || typeof cmd !== 'object') return;
     if (cmd.type === 'dodge') {
       cursorDodged = Boolean(cmd.active);
       updateDodgeClass();
+      return;
+    }
+    if (cmd.type === 'hover') {
+      voxelColumn.classList.toggle('hovered', Boolean(cmd.active));
+      return;
+    }
+    if (cmd.type === 'stopped') {
+      applyLocalStopVisual();
       return;
     }
     if (typeof cmd.seq === 'number') {

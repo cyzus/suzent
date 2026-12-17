@@ -1,10 +1,16 @@
 /**
  * Click-through, focusless transparent overlay window for native desktop CUA
- * visual feedback (simulated NeoBrutalist cursor, click ripple, target bounds
- * highlight, and compact bottom-right Action HUD).
+ * visual feedback, 3D voxel companion, and selective hit-tested micro-controls.
  */
 
-import { BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 'electron';
+import {
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  screen,
+  type Display,
+  type IpcMainEvent,
+} from 'electron';
 import path from 'node:path';
 
 import {
@@ -13,10 +19,18 @@ import {
   resolveOverlayCommand,
   shouldAcceptIdle,
   type DisplayMetrics,
+  type OverlayPoint,
   type OverlayRect,
   type ResolvedOverlayCommand,
 } from './desktopOverlayModel';
 import { OVERLAY_ORIGIN } from './desktopOverlayPage';
+
+export const OVERLAY_EMERGENCY_STOP_SHORTCUT = 'CommandOrControl+Shift+.';
+
+export interface DesktopOverlayOptions {
+  url?: string;
+  onControl?: (action: 'stop' | 'close') => void;
+}
 
 function toDisplayMetrics(display: Display): DisplayMetrics {
   return {
@@ -29,6 +43,39 @@ function toDisplayMetrics(display: Display): DisplayMetrics {
 
 function sameRect(a: OverlayRect | null, b: OverlayRect): boolean {
   return a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+function sanitizeClientRect(raw: unknown): OverlayRect | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const x = Number(r.x);
+  const y = Number(r.y);
+  const width = Number(r.width);
+  const height = Number(r.height);
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
+export function pointInExpandedRect(
+  pt: OverlayPoint,
+  rect: OverlayRect,
+  pad = 0
+): boolean {
+  return (
+    pt.x >= rect.x - pad &&
+    pt.x <= rect.x + rect.width + pad &&
+    pt.y >= rect.y - pad &&
+    pt.y <= rect.y + rect.height + pad
+  );
 }
 
 function applyClickThrough(window: BrowserWindow): void {
@@ -44,6 +91,8 @@ function applyClickThrough(window: BrowserWindow): void {
 }
 
 export class DesktopOverlay {
+  private readonly url: string;
+  private readonly onControl?: (action: 'stop' | 'close') => void;
   private window: BrowserWindow | null = null;
   private loaded = false;
   private destroyed = false;
@@ -56,6 +105,12 @@ export class DesktopOverlay {
   private sessionLeaseTimer: ReturnType<typeof setTimeout> | null = null;
   private dodgeTimer: ReturnType<typeof setInterval> | null = null;
   private cursorDodged = false;
+  private interactiveActive = false;
+  private rendererDragging = false;
+  private interactiveHitRect: OverlayRect | null = null;
+  private captionCardRect: OverlayRect | null = null;
+  private cuaInjectingUntil = 0;
+  private shortcutRegistered = false;
   private latestHudInset = { right: 20, bottom: 20 };
 
   private readonly onIdle = (event: IpcMainEvent, reportedSeq: unknown): void => {
@@ -66,8 +121,33 @@ export class DesktopOverlay {
     this.hideWindow();
   };
 
-  constructor(private readonly url = `${OVERLAY_ORIGIN}/index.html`) {
+  private readonly onControlIpc = (event: IpcMainEvent, rawAction: unknown): void => {
+    if (!this.window || this.window.isDestroyed()) return;
+    if (event.sender !== this.window.webContents) return;
+    if (rawAction !== 'stop' && rawAction !== 'close') return;
+    this.triggerControl(rawAction);
+  };
+
+  private readonly onInteractiveIpc = (event: IpcMainEvent, rawState: unknown): void => {
+    if (!this.window || this.window.isDestroyed()) return;
+    if (event.sender !== this.window.webContents) return;
+    if (!rawState || typeof rawState !== 'object') return;
+    const state = rawState as Record<string, unknown>;
+    this.interactiveHitRect = sanitizeClientRect(state.hitRect);
+    this.captionCardRect = sanitizeClientRect(state.cardRect);
+    this.rendererDragging = state.dragging === true;
+  };
+
+  constructor(options: DesktopOverlayOptions | string = {}) {
+    if (typeof options === 'string') {
+      this.url = options;
+    } else {
+      this.url = options.url ?? `${OVERLAY_ORIGIN}/index.html`;
+      this.onControl = options.onControl;
+    }
     ipcMain.on('suzent:overlay-idle', this.onIdle);
+    ipcMain.on('suzent:overlay-control', this.onControlIpc);
+    ipcMain.on('suzent:overlay-interactive', this.onInteractiveIpc);
   }
 
   /** Handles one raw overlay message from the backend bridge. Never throws. */
@@ -115,6 +195,7 @@ export class DesktopOverlay {
     this.clearSessionLease();
     this.clearFallbackTimer();
     this.stopDodgeMonitor();
+    this.unregisterEmergencyShortcut();
     if (!this.window || this.window.isDestroyed()) return;
     if (this.loaded) {
       this.window.webContents.send('suzent:overlay-command', { type: 'clear', seq });
@@ -131,14 +212,29 @@ export class DesktopOverlay {
     this.clearSessionLease();
     this.clearFallbackTimer();
     this.stopDodgeMonitor();
+    this.unregisterEmergencyShortcut();
     ipcMain.removeListener('suzent:overlay-idle', this.onIdle);
+    ipcMain.removeListener('suzent:overlay-control', this.onControlIpc);
+    ipcMain.removeListener('suzent:overlay-interactive', this.onInteractiveIpc);
     const win = this.window;
     this.window = null;
     this.loaded = false;
     this.currentBounds = null;
-    this.currentDisplayId = null;
     if (win && !win.isDestroyed()) {
       win.destroy();
+    }
+  }
+
+  private triggerControl(action: 'stop' | 'close'): void {
+    try {
+      this.onControl?.(action);
+    } catch {
+      // Never throw inside IPC or globalShortcut handlers.
+    }
+    if (action === 'close') {
+      this.reset();
+    } else if (this.loaded && this.window && !this.window.isDestroyed()) {
+      this.window.webContents.send('suzent:overlay-command', { type: 'stopped' });
     }
   }
 
@@ -155,6 +251,16 @@ export class DesktopOverlay {
       this.clearSessionLease();
     } else if (this.sessionPinned) {
       this.armSessionLease(45_000);
+    }
+
+    // Force click-through during physical CUA pointer injection so the agent
+    // can never click its own overlay Stop/Close micro-buttons.
+    if (command.kind !== 'status' && command.point !== undefined) {
+      this.cuaInjectingUntil = Date.now() + Math.max(0, command.durationMs ?? 380) + 260;
+      if (this.interactiveActive && this.window && !this.window.isDestroyed()) {
+        this.interactiveActive = false;
+        applyClickThrough(this.window);
+      }
     }
 
     this.currentDisplayId = command.displayId ?? null;
@@ -185,11 +291,14 @@ export class DesktopOverlay {
       this.pending.push(payload);
       return;
     }
-    applyClickThrough(win);
+    if (!this.interactiveActive) {
+      applyClickThrough(win);
+    }
     win.setAlwaysOnTop(true, 'screen-saver', 1);
     if (!win.isVisible()) {
       win.showInactive();
     }
+    this.registerEmergencyShortcut();
     this.startDodgeMonitor();
     win.webContents.send('suzent:overlay-command', payload);
   }
@@ -265,6 +374,7 @@ export class DesktopOverlay {
         if (!win.isVisible()) {
           win.showInactive();
         }
+        this.registerEmergencyShortcut();
         this.startDodgeMonitor();
         for (const item of queued) {
           win.webContents.send('suzent:overlay-command', item);
@@ -287,9 +397,19 @@ export class DesktopOverlay {
   private hideWindow(): void {
     this.clearFallbackTimer();
     this.stopDodgeMonitor();
+    this.unregisterEmergencyShortcut();
     this.currentDisplayId = null;
-    if (this.window && !this.window.isDestroyed() && this.window.isVisible()) {
-      this.window.hide();
+    this.interactiveHitRect = null;
+    this.captionCardRect = null;
+    this.rendererDragging = false;
+    if (this.window && !this.window.isDestroyed()) {
+      if (this.interactiveActive) {
+        this.interactiveActive = false;
+        applyClickThrough(this.window);
+      }
+      if (this.window.isVisible()) {
+        this.window.hide();
+      }
     }
   }
 
@@ -326,8 +446,41 @@ export class DesktopOverlay {
     }
   }
 
+  private registerEmergencyShortcut(): void {
+    if (this.shortcutRegistered || this.destroyed) return;
+    try {
+      const ok = globalShortcut.register(OVERLAY_EMERGENCY_STOP_SHORTCUT, () => {
+        this.triggerControl('stop');
+      });
+      this.shortcutRegistered = Boolean(ok);
+    } catch {
+      this.shortcutRegistered = false;
+    }
+  }
+
+  private unregisterEmergencyShortcut(): void {
+    if (!this.shortcutRegistered) return;
+    this.shortcutRegistered = false;
+    try {
+      globalShortcut.unregister(OVERLAY_EMERGENCY_STOP_SHORTCUT);
+    } catch {
+      // Ignore during shutdown.
+    }
+  }
+
+  private fallbackInteractiveRect(bounds: OverlayRect): OverlayRect {
+    const right = Math.max(12, this.latestHudInset.right);
+    const bottom = Math.max(12, this.latestHudInset.bottom);
+    return {
+      x: Math.max(0, bounds.width - right - 88),
+      y: Math.max(0, bounds.height - bottom - 112),
+      width: 92,
+      height: 116,
+    };
+  }
+
   private startDodgeMonitor(): void {
-    const syncCursorDodge = (forceSync = false): void => {
+    const syncPointer = (forceSync = false): void => {
       const win = this.window;
       if (!win || win.isDestroyed() || !win.isVisible() || !this.currentBounds) {
         this.stopDodgeMonitor();
@@ -339,26 +492,63 @@ export class DesktopOverlay {
           x: cursor.x - this.currentBounds.x,
           y: cursor.y - this.currentBounds.y,
         };
-        const inside = isPointInsideHudRegion(local, this.currentBounds, this.latestHudInset);
-        if (forceSync || inside !== this.cursorDodged) {
-          this.cursorDodged = inside;
+        const injecting = Date.now() < this.cuaInjectingUntil;
+        const hitBox = this.interactiveHitRect ?? this.fallbackInteractiveRect(this.currentBounds);
+        const overInteractive =
+          !injecting && (this.rendererDragging || pointInExpandedRect(local, hitBox, 6));
+
+        if (forceSync || overInteractive !== this.interactiveActive) {
+          this.interactiveActive = overInteractive;
+          if (overInteractive) {
+            win.setIgnoreMouseEvents(false);
+          } else {
+            applyClickThrough(win);
+          }
           if (this.loaded) {
-            win.webContents.send('suzent:overlay-command', { type: 'dodge', active: inside });
+            win.webContents.send('suzent:overlay-command', {
+              type: 'hover',
+              active: overInteractive,
+            });
+          }
+        }
+
+        // Caption card remains click-through and dodges to 20% opacity when hovered
+        // (unless the user is hovering/interacting with the 3D voxel companion itself).
+        const overCard =
+          !overInteractive &&
+          (this.captionCardRect !== null
+            ? pointInExpandedRect(local, this.captionCardRect, 8)
+            : isPointInsideHudRegion(local, this.currentBounds, this.latestHudInset));
+
+        if (forceSync || overCard !== this.cursorDodged) {
+          this.cursorDodged = overCard;
+          if (this.loaded) {
+            win.webContents.send('suzent:overlay-command', { type: 'dodge', active: overCard });
           }
         }
       } catch {
         // Ignore transient screen query errors during display reconfiguration.
       }
     };
-    syncCursorDodge(true);
+    syncPointer(true);
     if (this.dodgeTimer) return;
-    this.dodgeTimer = setInterval(() => syncCursorDodge(false), 120);
+    this.dodgeTimer = setInterval(() => syncPointer(false), 80);
   }
 
   private stopDodgeMonitor(): void {
     if (this.dodgeTimer) {
       clearInterval(this.dodgeTimer);
       this.dodgeTimer = null;
+    }
+    this.rendererDragging = false;
+    if (this.interactiveActive) {
+      this.interactiveActive = false;
+      if (this.window && !this.window.isDestroyed()) {
+        applyClickThrough(this.window);
+        if (this.loaded) {
+          this.window.webContents.send('suzent:overlay-command', { type: 'hover', active: false });
+        }
+      }
     }
     if (this.cursorDodged) {
       this.cursorDodged = false;

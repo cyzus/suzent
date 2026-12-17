@@ -58,7 +58,7 @@ async def voice_websocket_endpoint(websocket: WebSocket) -> None:
 
 async def discard_unused_voice_chat(bridge: VoiceBridge, chat_id: str) -> None:
     """After a call that created its chat, drop that chat if nothing reached Suzent."""
-    if not bridge.router.delegated:
+    if not bridge.router.delegated and not getattr(bridge, "desktop_acted", False):
         # Shield cleanup so a cancelled ASGI task (e.g. abrupt disconnect or
         # test client teardown) still removes the unused chat.
         with anyio.CancelScope(shield=True):
