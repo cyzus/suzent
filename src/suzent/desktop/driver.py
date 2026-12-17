@@ -977,17 +977,28 @@ class CuaDesktopDriver:
             return None
         return _match_windows(_norm_key(resolved.process_stem))
 
-    async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
-        """Restore if minimized and bring ``win`` to the foreground."""
-        if win.minimized:
-            await asyncio.to_thread(_restore_win32_hwnd_if_minimized, win.window_id)
-        await self._call_tool_json(
+    async def _focus_window_handle(
+        self, pid: int, window_id: int, *, restore: bool = False
+    ) -> None:
+        """Bring ``(pid, window_id)`` to the foreground, raising if native focus fails."""
+        if restore:
+            await asyncio.to_thread(_restore_win32_hwnd_if_minimized, window_id)
+        res = await self._call_tool_json(
             "bring_to_front",
             {
-                "pid": win.pid,
-                "window_id": win.window_id,
+                "pid": pid,
+                "window_id": window_id,
                 "session": self._session_name,
             },
+        )
+        if not res["ok"]:
+            detail = res["text"] or res["error_code"] or f"window_id={window_id}"
+            raise RuntimeError(f"Failed to bring target window to front: {detail}")
+
+    async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+        """Restore if minimized and bring ``win`` to the foreground."""
+        await self._focus_window_handle(
+            win.pid, win.window_id, restore=bool(win.minimized)
         )
         if win.minimized:
             await asyncio.sleep(0.18)
@@ -1787,14 +1798,7 @@ class CuaDesktopDriver:
         # bring to front if not already foreground (skipping redundant SetForegroundWindow
         # preserves focus inside iframes, PDF viewers, and open dropdowns).
         if not _is_win32_hwnd_foreground(el.window_id):
-            await self._call_tool_json(
-                "bring_to_front",
-                {
-                    "pid": el.pid,
-                    "window_id": el.window_id,
-                    "session": self._session_name,
-                },
-            )
+            await self._focus_window_handle(el.pid, el.window_id, restore=True)
         return await self.click_phys_point(
             px,
             py,
@@ -1922,15 +1926,7 @@ class CuaDesktopDriver:
     async def hover_element(self, el: TrackedElement) -> str:
         px, py = el.click_phys_point()
         if not _is_win32_hwnd_foreground(el.window_id):
-            await asyncio.to_thread(_restore_win32_hwnd_if_minimized, el.window_id)
-            await self._call_tool_json(
-                "bring_to_front",
-                {
-                    "pid": el.pid,
-                    "window_id": el.window_id,
-                    "session": self._session_name,
-                },
-            )
+            await self._focus_window_handle(el.pid, el.window_id, restore=True)
         return await self.hover_phys_point(
             px,
             py,
@@ -1981,14 +1977,8 @@ class CuaDesktopDriver:
         if window_target is not None and not _is_win32_hwnd_foreground(
             window_target[1]
         ):
-            await asyncio.to_thread(_restore_win32_hwnd_if_minimized, window_target[1])
-            await self._call_tool_json(
-                "bring_to_front",
-                {
-                    "pid": window_target[0],
-                    "window_id": window_target[1],
-                    "session": self._session_name,
-                },
+            await self._focus_window_handle(
+                window_target[0], window_target[1], restore=True
             )
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
@@ -2189,13 +2179,8 @@ class CuaDesktopDriver:
         elif window_target is not None and not _is_win32_hwnd_foreground(
             window_target[1]
         ):
-            await self._call_tool_json(
-                "bring_to_front",
-                {
-                    "pid": window_target[0],
-                    "window_id": window_target[1],
-                    "session": self._session_name,
-                },
+            await self._focus_window_handle(
+                window_target[0], window_target[1], restore=True
             )
 
         drv = await self.ensure_driver()

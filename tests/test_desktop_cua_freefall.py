@@ -2427,3 +2427,128 @@ async def test_coord_targets_enforce_password_block_and_synthetic_points_expire_
     assert stale_out.startswith("not_found:")
     assert "stale" in stale_out
     assert clicked_pts == []
+
+
+@pytest.mark.asyncio
+async def test_observed_shell_window_blocks_mutations_and_focus_failure_stops_physical_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+    import suzent.desktop.driver as drv_mod
+    import suzent.desktop.session as sess_mod
+    from suzent.desktop.driver import WindowSummary
+
+    monkeypatch.setattr(drv_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+    monkeypatch.setattr(sess_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+    monkeypatch.setattr(drv_mod, "_restore_win32_hwnd_if_minimized", lambda _wid: None)
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    sent_inputs: list[str] = []
+
+    ps_win = WindowSummary(
+        60, 606, "powershell.exe", "Windows PowerShell", 0, 0, 900, 600
+    )
+    safe_win = WindowSummary(70, 707, "notepad.exe", "Notepad", 0, 0, 900, 600)
+
+    class _FocusFailRawDriver:
+        async def call_tool(self, name: str, _payload: str):
+            if name == "bring_to_front":
+                return SimpleNamespace(
+                    is_error=True,
+                    text="access_denied: foreground lock active",
+                    structured_json="",
+                    error_code="access_denied",
+                )
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+        async def press_key(self, inp):
+            sent_inputs.append(f"key:{inp.key}")
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def type_text(self, inp):
+            sent_inputs.append(f"type:{inp.text}")
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def click(self, _inp):
+            sent_inputs.append("click")
+            return SimpleNamespace(is_error=False, text="ok")
+
+    class _ShellAndFocusFailDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_FocusFailRawDriver())
+            self._screen_size_cache = (1920.0, 1080.0, 1.0)
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            if window_id == 606:
+                return ps_win
+            if window_id == 707 or query in ("Notepad", "notepad.exe"):
+                return safe_win
+            return None
+
+        async def observe(self, store, *, window_id=None, **_kw):
+            seq = store.next_seq()
+            w = ps_win if window_id == 606 else safe_win
+            el = TrackedElement(
+                num=1,
+                token=f"t-{w.window_id}",
+                pid=w.pid,
+                window_id=w.window_id,
+                snapshot_id=f"s-{w.window_id}",
+                role="button",
+                label="Action",
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=False,
+                enabled=True,
+                phys_rect=(100.0, 100.0, 100.0, 36.0),
+                norm_center=(150, 148),
+            )
+            tbl = ElementTable(
+                f"s-{w.window_id}",
+                seq,
+                w.pid,
+                w.window_id,
+                w.app_name,
+                w.title,
+                region,
+                {1: el},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+    sess = DesktopSession(
+        "shell-active-and-focus-fail",
+        driver=_ShellAndFocusFailDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+
+    # 1. Observing a PowerShell window by `window_id=606` and then attempting mutations
+    # without an explicit `app` MUST be blocked by Tier 0 (`0:shell`)!
+    await sess.observe_for_planner(window_id=606)
+    bypass_res = await sess.execute_lines(['type "echo bypass"', "press enter"])
+    click_ps_res = await sess.execute_lines(["click #1"])
+    assert bypass_res.startswith("denied:")
+    assert click_ps_res.startswith("denied:")
+    assert sent_inputs == []
+
+    # 2. Observing safe Notepad (`window_id=707`), if `bring_to_front` fails, neither
+    # `click #1`, `type "hello"`, nor `press enter` may send physical input to the wrong window!
+    await sess.observe_for_planner(window_id=707)
+    fail_type = await sess.execute_lines(['type "hello"'])
+    fail_press = await sess.execute_lines(["press enter"])
+    fail_click = await sess.execute_lines(["click #1"])
+    assert (
+        fail_type.startswith("error:")
+        and "Failed to bring target window to front" in fail_type
+    )
+    assert (
+        fail_press.startswith("error:")
+        and "Failed to bring target window to front" in fail_press
+    )
+    assert (
+        fail_click.startswith("error:")
+        and "Failed to bring target window to front" in fail_click
+    )
+    assert sent_inputs == []

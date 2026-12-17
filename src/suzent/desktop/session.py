@@ -772,6 +772,10 @@ class DesktopSession:
         """Return the ``WindowSummary`` for ``explicit_app`` or the session's active observed window."""
         if explicit_app:
             return await self._require_explicit_app_window(explicit_app)
+        if self._active_app_hint and is_blocked_shell_identity(self._active_app_hint):
+            raise PermissionError(
+                f"Acting on terminal or command interpreter '{self._active_app_hint}' is blocked."
+            )
         if not hasattr(self.driver, "find_window"):
             return None
         if self._active_window_id is not None:
@@ -779,11 +783,21 @@ class DesktopSession:
                 None, window_id=self._active_window_id, include_minimized=True
             )
             if win is not None:
+                if is_blocked_shell_window(win):
+                    raise PermissionError(
+                        f"Acting on terminal or command interpreter '{win.app_name}' is blocked."
+                    )
                 return win
         if self._active_app_hint:
-            return await self.driver.find_window(
+            win = await self.driver.find_window(
                 self._active_app_hint, include_minimized=True
             )
+            if is_blocked_shell_window(win):
+                assert win is not None
+                raise PermissionError(
+                    f"Acting on terminal or command interpreter '{win.app_name}' is blocked."
+                )
+            return win
         return None
 
     async def observe_for_planner(
@@ -1230,6 +1244,38 @@ class DesktopSession:
                 "0:shell",
                 f"Launching or focusing terminal or command interpreter '{cmd.target}' is blocked.",
             )
+        if cmd.verb not in {"wait", "open", "focus"}:
+            if table is not None and is_blocked_shell_identity(table.app_name):
+                return GateVerdict(
+                    "deny",
+                    "0:shell",
+                    f"Acting on terminal or command interpreter '{table.app_name}' is blocked.",
+                )
+            for hit_el in hit_elements:
+                el_tbl = self.store.table_for_window(hit_el.pid, hit_el.window_id)
+                if el_tbl is not None and is_blocked_shell_identity(el_tbl.app_name):
+                    return GateVerdict(
+                        "deny",
+                        "0:shell",
+                        f"Acting on terminal or command interpreter '{el_tbl.app_name}' is blocked.",
+                    )
+            try:
+                active_win = await self._resolve_active_scope_window(None)
+            except PermissionError as exc:
+                return GateVerdict("deny", "0:shell", str(exc))
+            if (
+                active_win is None
+                and resolved is None
+                and hasattr(self.driver, "find_window")
+            ):
+                fg_win = await self.driver.find_window(None, include_minimized=False)
+                if is_blocked_shell_window(fg_win):
+                    assert fg_win is not None
+                    return GateVerdict(
+                        "deny",
+                        "0:shell",
+                        f"Acting on terminal or command interpreter '{fg_win.app_name}' is blocked.",
+                    )
         if cmd.verb == "press" and cmd.combo:
             mods, key = _parse_normalized_combo(cmd.combo)
             if (mods, key) in _TIER0_BLOCKED_COMBOS:
