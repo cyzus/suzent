@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Long chats no longer freeze the app at the end of a turn: opening a chat no longer holds up other chats' saves, and turn-end bookkeeping no longer runs on the server's main loop."
+}
