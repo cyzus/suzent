@@ -526,8 +526,13 @@ public func showAssemblyBadge(_ parts: [MessagePart], streaming: Bool) -> Bool {
 /// Accumulates wire events off the main actor; only display batches reach the UI.
 public actor LiveActivityAccumulator {
     private var buffer = LiveActivityBuffer()
+    /// Whether any frame of the stream, a snapshot's reset included, has arrived yet.
+    public private(set) var received = false
     public init() {}
-    public func consume(_ event: StreamEvent) { buffer.consume(event) }
+    public func consume(_ event: StreamEvent) {
+        buffer.consume(event)
+        received = true
+    }
     public func drain() -> [MessagePart]? { buffer.drain() }
 }
 

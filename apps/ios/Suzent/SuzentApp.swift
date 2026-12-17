@@ -1460,7 +1460,7 @@ struct ContentView: View {
                                 .environment(\.railScope, railScope(chatId: chat.id, messageKey: "m\(message.messageIndex)"))
                                 .id("m-\(message.messageIndex)")
                         }
-                        if hasLiveMessage {
+                        if hasLiveMessage && !(model.attaching && model.liveParts.isEmpty) {
                             VStack(alignment: .leading, spacing: 10) {
                                 // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
                                 if chat.isRegent {
