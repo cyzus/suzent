@@ -3248,12 +3248,22 @@ export const en = {
       restart: 'Continued after restart',
       other: 'Background event',
       repliesTo: 'Replying to {source}',
+      command: {
+        completed: 'Finished',
+        completedAfter: 'Finished in {elapsed}',
+        failed: 'Failed',
+        failedAfter: 'Failed after {elapsed}',
+        failedExit: 'Failed with exit code {code}',
+        failedExitAfter: 'Failed with exit code {code} after {elapsed}',
+        noOutput: '(no output)',
+      },
       count: '×{count}',
       kind: {
         agent: 'Message from another chat',
         scheduled: 'Scheduled task',
         goal: 'Goal mode continued the work',
         restart: 'Suzent restarted and picked this turn back up',
+        command: 'Background command',
         other: 'Background event',
       },
       state: {

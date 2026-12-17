@@ -657,7 +657,11 @@ const AGUIPartsContent: React.FC<{
           return (
             <React.Fragment key={ci}>
               {chunk.items.map((p, pi) => (
-                <IncomingMessage key={pi} text={p.text || ''} />
+                <IncomingMessage
+                  key={pi}
+                  text={p.text || ''}
+                  className={conversational ? undefined : ''}
+                />
               ))}
             </React.Fragment>
           );
@@ -1316,7 +1320,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
           {messageMenu}
           {triggers.map((part, index) => (
             <div key={`trigger-${index}`} className="mb-6">
-              <IncomingMessage text={part.text || ''} />
+              <IncomingMessage text={part.text || ''} className={conversational ? undefined : ''} />
             </div>
           ))}
           {replyContext}

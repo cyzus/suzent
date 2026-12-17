@@ -739,7 +739,8 @@ const MessageList: React.FC<{
         const group = groupRenders.get(idx);
         const repliedTrigger = triggerPlan.replies.get(idx);
         // Elsewhere the line goes inside the reply so it lines up with the badge
-        // under it; Regent replies have no leading badge to line up with.
+        // under it, and a trigger row without a reply sits on the same edge;
+        // Regent replies have no leading badge to line up with.
         const isFocal = chatId === FOCAL_CHAT_ID;
         const triggerReference = isFocal && repliedTrigger && (
           <TriggerReference entries={repliedTrigger} />
@@ -839,7 +840,7 @@ const MessageList: React.FC<{
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
-              <TriggerRow entries={triggerRun} />
+              <TriggerRow entries={triggerRun} className={isFocal ? undefined : ''} />
             </div>
           );
         }

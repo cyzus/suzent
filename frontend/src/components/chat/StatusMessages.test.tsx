@@ -186,3 +186,19 @@ describe('TriggerReference', () => {
     expect(html).not.toMatch(/Open this chat|打开这个对话/);
   });
 });
+
+describe('TriggerRow for a background command', () => {
+  it('shows the task and how it ended, on the edge the caller asks for', () => {
+    const trigger = parseTrigger(
+      'Background shell command 5c3f completed.\nTask: Run the tests\nExit code: 0\nElapsed: 1m 3s\n\nOutput (last 4000 characters):\n\x1b[32mok\x1b[39m\nUse check_command for the retained full output if needed.'
+    );
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <TriggerRow entries={[{ index: 0, trigger, state: 'pending' }]} className="" />
+      </I18nProvider>
+    );
+    expect(html).toContain('Run the tests');
+    expect(html).toMatch(/Finished in 1m 3s|已完成，用时 1m 3s/);
+    expect(html).toMatch(/^<div class="w-full max-w-3xl "/);
+  });
+});
