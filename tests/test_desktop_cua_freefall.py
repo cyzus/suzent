@@ -2081,7 +2081,7 @@ async def test_partial_batch_early_exit_invalidates_cache_and_drag_focuses_ownin
                 window_id=333,
                 snapshot_id=f"s-{tab_num}",
                 role="button",
-                label="Drop Zone",
+                label="Canvas Target",
                 value="",
                 actions=("click",),
                 is_password=False,
@@ -2295,3 +2295,135 @@ async def test_friendly_shell_names_and_resolved_specs_blocked_and_launch_timeou
     assert timeout_out.startswith("error:")
     assert "did not appear" in timeout_out
     assert sess._active_app_hint is None
+
+
+@pytest.mark.asyncio
+async def test_coord_targets_enforce_password_block_and_synthetic_points_expire_on_new_snapshot() -> (
+    None
+):
+    import time
+    from suzent.desktop.resolver import DesktopResolver
+
+    region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000)
+    snap_seq = 0
+    clicked_pts: list[tuple[int, int]] = []
+    typed_vals: list[str] = []
+
+    class _CoordSafetyDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            nonlocal snap_seq
+            snap_seq += 1
+            seq = store.next_seq()
+            els: dict[int, TrackedElement] = {}
+            if snap_seq == 1:
+                # Wide safe container [100..400, 50..150] + password input [420..580, 460..540]
+                els[1] = TrackedElement(
+                    num=1,
+                    token="e-safe",
+                    pid=10,
+                    window_id=88,
+                    snapshot_id="snap-1",
+                    role="group",
+                    label="Toolbar",
+                    value="",
+                    actions=("click",),
+                    is_password=False,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(100.0, 50.0, 300.0, 100.0),
+                    norm_center=(250, 100),
+                )
+                els[2] = TrackedElement(
+                    num=2,
+                    token="e-pwd",
+                    pid=10,
+                    window_id=88,
+                    snapshot_id="snap-1",
+                    role="textfield",
+                    label="Account Input",
+                    value="",
+                    actions=("click",),
+                    is_password=True,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(420.0, 460.0, 160.0, 80.0),
+                    norm_center=(500, 500),
+                )
+            tbl = ElementTable(
+                f"snap-{snap_seq}",
+                seq,
+                10,
+                88,
+                "app.exe",
+                f"View-{snap_seq}",
+                region,
+                els,
+            )
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            clicked_pts.append((px, py))
+            return f"ok: clicked ({px},{py})"
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked_pts.append(el.click_phys_point())
+            return f"ok: clicked #{el.num}"
+
+        async def type_text(self, text: str, **_kw) -> str:
+            typed_vals.append(text)
+            return f"ok: typed {text}"
+
+    async def _vision_grounder(
+        _target: str, _frame: DesktopFrame
+    ) -> tuple[int, int] | None:
+        return (720, 640)
+
+    async def _no_decide(*_a, **_kw):
+        return None
+
+    sess = DesktopSession(
+        "coord-pwd-and-synth-point",
+        driver=_CoordSafetyDriver(),
+        resolver=DesktopResolver(
+            decide_fn=_no_decide, vision_grounder=_vision_grounder
+        ),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    await sess.observe_for_planner()
+
+    # 1. `type 500 500 "hunter2"` and `click 500 500` land inside #2 (is_password=True) -> Tier 0 denied!
+    deny_type = await sess.execute_lines(
+        ['type 500 500 "hunter2"'], allow_raw_coords=True
+    )
+    deny_click = await sess.execute_lines(["click 500 500"], allow_raw_coords=True)
+    assert deny_type.startswith("denied:")
+    assert deny_click.startswith("denied:")
+    assert typed_vals == []
+    assert clicked_pts == []
+
+    # Safe coordinate click inside #1 (center 250,100) at (330, 120) must preserve exact (330, 120)!
+    ok_coord = await sess.execute_lines(["click 330 120"], allow_raw_coords=True)
+    assert "ok: clicked (330,120)" in ok_coord
+    assert clicked_pts == [(330, 120)]
+
+    # 2. `find_target` creates synthetic vision point `#3` bound to current snapshot;
+    # once a background screen-watch tick captures a newer snapshot, `#3` expires as stale!
+    found = await sess.find_target("Custom Canvas Icon")
+    assert found["found"] is True
+    synth_ref = found["ref"]
+
+    await sess.capture_watch_frame()
+    clicked_pts.clear()
+    stale_out = await sess.execute_lines([f"click {synth_ref}"])
+    assert stale_out.startswith("not_found:")
+    assert "stale" in stale_out
+    assert clicked_pts == []

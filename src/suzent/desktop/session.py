@@ -912,14 +912,15 @@ class DesktopSession:
         elif effective_app and live_table is not None:
             window_mismatch = True
 
-        # Synthetic vision-grounded point (#N registered by find_target): valid only while
-        # the target window has not switched and the frame has not been invalidated by UI mutations.
+        # Synthetic vision-grounded point (#N registered by find_target): bound strictly to its
+        # originating snapshot_id and freshness window so newer captures expire it.
         if orig_el.role == "point":
             if (
                 live_table is not None
+                and live_table.snapshot_id == orig_el.snapshot_id
                 and live_table.window_id == orig_el.window_id
                 and not window_mismatch
-                and live_table.captured_at > 0.0
+                and age <= 2.2
             ):
                 px, py = orig_el.click_phys_point()
                 return ResolvedTarget(
@@ -1160,13 +1161,13 @@ class DesktopSession:
         obs_wid = scoped_win.window_id if scoped_win is not None else None
         table = self.store.latest_table
         age = (time.monotonic() - table.captured_at) if table is not None else 999.0
-        if table is None or age > 4.0:
+        if table is None or age > 2.2:
             await self.driver.observe(
                 self.store,
                 app=None if obs_wid is not None else effective_app,
                 window_id=obs_wid,
                 full_desktop_frame=not bool(obs_wid is not None or effective_app),
-                include_screenshot=self.store.latest_frame is None or age > 4.0,
+                include_screenshot=self.store.latest_frame is None or age > 2.2,
             )
             return
         if scoped_win is not None and scoped_win.window_id != table.window_id:
@@ -1181,18 +1182,41 @@ class DesktopSession:
         self,
         cmd: DesktopCommand,
         resolved: ResolvedTarget | None,
+        resolved_to: ResolvedTarget | None = None,
         *,
         mode: PermissionMode,
         confirmed_by_user: bool,
         approved_by_tool_gate: bool = False,
     ) -> GateVerdict:
         # Tier 0: unconditional hard blocks (never bypassable, even with confirmed_by_user or tool gate).
-        el: TrackedElement | None = resolved.element if resolved else None
-        if el is not None and (el.is_password or _PASSWORD_LABEL_RE.search(el.label)):
+        # Include containing accessibility elements hit spatially by raw coordinates or vision points
+        # without altering `resolved` click coordinates.
+        table = self.store.latest_table
+        hit_elements: list[TrackedElement] = []
+        spatial_labels: list[str] = []
+        for ep in (resolved, resolved_to):
+            if ep is None:
+                continue
+            if ep.element is not None:
+                hit_elements.append(ep.element)
+            if table is not None:
+                smallest_hit = table.element_at_phys(ep.phys_x, ep.phys_y)
+                if smallest_hit is not None and smallest_hit.label:
+                    spatial_labels.append(smallest_hit.label)
+                for cand in table.elements.values():
+                    rx, ry, rw, rh = cand.phys_rect
+                    if rx <= ep.phys_x <= rx + rw and ry <= ep.phys_y <= ry + rh:
+                        hit_elements.append(cand)
+
+        if any(
+            e.is_password or _PASSWORD_LABEL_RE.search(e.label) for e in hit_elements
+        ):
             return GateVerdict(
                 "deny", "0:password", "Refusing to act on a password or secret field."
             )
-        if cmd.target and _PASSWORD_LABEL_RE.search(cmd.target):
+        if (cmd.target and _PASSWORD_LABEL_RE.search(cmd.target)) or (
+            cmd.to_target and _PASSWORD_LABEL_RE.search(cmd.to_target)
+        ):
             return GateVerdict(
                 "deny", "0:password", "Refusing to act on a password or secret field."
             )
@@ -1257,8 +1281,15 @@ class DesktopSession:
             )
 
         # AUTO / FULL_APPROVAL / FULL_ACCESS: check Tier 1 fast allow, else Tier 2 Decision model.
+        label_parts = [
+            cmd.target or "",
+            cmd.to_target or "",
+            resolved.label if resolved else "",
+            resolved_to.label if resolved_to else "",
+            *spatial_labels,
+        ]
         label_check = redact_sensitive_text(
-            f"{cmd.target or ''} {resolved.label if resolved else ''}".strip()
+            " ".join(p for p in label_parts if p).strip()
         )
         is_risky_label = bool(_RISKY_TARGET_RE.search(label_check))
 
@@ -1365,7 +1396,9 @@ class DesktopSession:
 
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
         async with self._lock, _GLOBAL_PHYSICAL_INPUT_LOCK:
-            batch_preview = " -> ".join(redact_command_for_log(c) for c in parsed[:2])
+            batch_preview = " -> ".join(
+                redact_command_for_log(c, force_redact_text=True) for c in parsed[:2]
+            )
             if len(parsed) > 2:
                 batch_preview += f" (+{len(parsed) - 2})"
             await emit_desktop_overlay(
@@ -1558,6 +1591,7 @@ class DesktopSession:
                     verdict = await self._evaluate_safety(
                         cmd,
                         resolved,
+                        resolved_to,
                         mode=mode,
                         confirmed_by_user=confirmed_by_user,
                         approved_by_tool_gate=approved_by_tool_gate,
