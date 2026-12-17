@@ -1,7 +1,6 @@
 import React from 'react';
 import { desktopWindow, isDesktop as isDesktopShell } from '../../lib/desktop';
 import { isImeComposing } from '../../lib/ime';
-import { useTitleBarShade } from '../../lib/titleBarShade';
 import { useI18n } from '../../i18n';
 import { detectDesktopPlatform } from '../../lib/titleBarPlatform';
 import { PanelResizeHandle } from '../PanelResizeHandle';
@@ -57,8 +56,6 @@ export function Sidebar({
   const isDocked = mode === 'docked';
   const isDrawer = mode === 'drawer';
   const isMobileHome = mode === 'mobile-home';
-
-  useTitleBarShade(isDrawer && isOpen && !topOffset, 0.25, 0.45);
 
   React.useEffect(() => {
     if (!isDrawer || !isOpen || !onClose) return;

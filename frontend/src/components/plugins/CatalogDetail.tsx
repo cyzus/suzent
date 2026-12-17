@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { ArrowTopRightOnSquareIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../lib/ime';
-import { useTitleBarShade } from '../../lib/titleBarShade';
 import { removeMcpServer, testMcpServer, type McpProbeResult } from '../../lib/api';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalDialog } from '../BrutalDialog';
@@ -246,7 +245,6 @@ export function CatalogDetail({
 }: CatalogDetailProps): React.ReactElement {
   const { t } = useI18n();
   const settingsCategory = settingsCategoryFor(item);
-  useTitleBarShade(true, 0.45);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {

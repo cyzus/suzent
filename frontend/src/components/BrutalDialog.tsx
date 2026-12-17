@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { isImeComposing } from '../lib/ime';
-import { useTitleBarShade } from '../lib/titleBarShade';
 
 export interface BrutalDialogAction {
   label: string;
@@ -66,8 +65,6 @@ export const BrutalDialog: React.FC<BrutalDialogProps> = ({
       clearTimeout(t);
     };
   }, [open, onClose]);
-
-  useTitleBarShade(open, 0.4);
 
   if (!open) return null;
 

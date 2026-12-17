@@ -14,7 +14,6 @@ import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import { getApiBase, shownComputer } from './api';
 import { isWeb } from './runtime';
-import { useTitleBarShade } from './titleBarShade';
 import { getInitialLocale, tForLocale } from '../i18n';
 
 interface HostEntry {
@@ -69,7 +68,6 @@ function HostDirectoryPicker(props: {
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [selected, setSelected] = React.useState<string[]>([]);
-  useTitleBarShade(true, 0.5);
 
   React.useEffect(() => {
     let cancelled = false;

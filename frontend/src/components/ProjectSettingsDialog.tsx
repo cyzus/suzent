@@ -12,7 +12,6 @@ import {
 import type { Project } from '../types/api';
 import { useI18n } from '../i18n';
 import { isImeComposing } from '../lib/ime';
-import { useTitleBarShade } from '../lib/titleBarShade';
 import { getApiBase } from '../lib/api';
 import { pickHostDirectory } from '../lib/hostPathPicker';
 import { readFolderHistory, rememberFolders } from '../lib/folderHistory';
@@ -71,7 +70,6 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [projectFolders, setProjectFolders] = useState<string[]>([]);
   const nameRef = useRef<HTMLInputElement | null>(null);
-  useTitleBarShade(true, 0.4);
 
   useEffect(() => {
     let cancelled = false;
