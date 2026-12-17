@@ -4399,3 +4399,95 @@ async def test_driver_type_text_aborts_before_typing_when_select_all_or_backspac
     with pytest.raises(RuntimeError, match="backspace failed"):
         await drv.type_text("replacement", clear_first=True)
     assert calls == ["hotkey", "press_key"]
+
+
+@pytest.mark.asyncio
+async def test_post_action_preview_does_not_rebind_omitted_references() -> None:
+    import time
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800, 1.0)
+    clicked: list[str] = []
+    phase = {"n": 1}
+
+    class _ManyControlsDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            els: dict[int, TrackedElement] = {}
+            for idx in range(1, 27):
+                lbl = f"Item {idx}"
+                if idx == 25:
+                    lbl = "Search" if phase["n"] == 1 else "Delete Account"
+                els[idx] = TrackedElement(
+                    num=idx,
+                    token=f"tok-{phase['n']}-{idx}",
+                    pid=10,
+                    window_id=99,
+                    snapshot_id=f"s-many-{phase['n']}",
+                    role="button",
+                    label=lbl,
+                    value="",
+                    actions=("click",),
+                    is_password=False,
+                    in_web_content=False,
+                    enabled=True,
+                    phys_rect=(40.0, float(idx * 25), 140.0, 22.0),
+                    norm_center=(110, min(999, idx * 30)),
+                )
+            tbl = ElementTable(
+                f"s-many-{phase['n']}",
+                seq,
+                10,
+                99,
+                "dashboard.exe",
+                "Dashboard",
+                region,
+                els,
+                captured_at=time.monotonic(),
+            )
+            frm = DesktopFrame(seq, b"jpg", region, tbl.captured_at)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            clicked.append(el.label)
+            return f"ok: clicked {el.label}"
+
+    sess = DesktopSession(
+        "post-action-preview-limit",
+        driver=_ManyControlsDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. Full planner observe exposes #1..#26 (including #25 "Search").
+    await sess.observe_for_planner()
+    assert sess.store.exposed_table is not None
+    assert sess.store.exposed_table.get(25) is not None
+
+    # 2. Voice post-action refresh returns only first 24 controls (`max_lines=24`),
+    # while live #25 changed to "Delete Account" (not shown in preview!).
+    phase["n"] = 2
+    _fr, _tb, preview_txt = await sess.capture_post_action_state(
+        settle_s=0.0, max_lines=24
+    )
+    assert "#24 " in preview_txt
+    assert "#25 " not in preview_txt
+
+    # 3. Unseen #25 MUST be invalidated rather than silently clicking "Delete Account"!
+    res_25 = await sess.execute_lines(
+        ["click #25"], approved_by_tool_gate=True, observe_after=False
+    )
+    assert res_25.startswith("not_found:")
+    assert clicked == []
+
+    # 4. Shown #24 remains valid and clickable.
+    res_24 = await sess.execute_lines(
+        ["click #24"], approved_by_tool_gate=True, observe_after=False
+    )
+    assert "ok: clicked Item 24" in res_24
+    assert clicked == ["Item 24"]

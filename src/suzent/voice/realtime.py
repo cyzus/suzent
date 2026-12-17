@@ -455,13 +455,13 @@ def build_front_desk_agent(
                 return f"denied: {denial}"
             try:
                 frame, _table, text = await desktop.observe_for_planner(
-                    app=app, include_screenshot=True
+                    app=app, include_screenshot=True, max_elements=50
                 )
                 if frame is not None and frame.jpeg and on_desktop_frame is not None:
                     cb = on_desktop_frame(frame)
                     if hasattr(cb, "__await__"):
                         await cb
-                return text[:3200]
+                return text
             except DesktopUnavailableError as exc:
                 return f"desktop_unavailable: {exc}"
             except Exception as exc:

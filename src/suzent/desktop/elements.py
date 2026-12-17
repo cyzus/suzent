@@ -376,10 +376,28 @@ class ElementStore:
                 oldest = next(iter(self._tables_by_window))
                 self._tables_by_window.pop(oldest, None)
 
-    def mark_exposed(self, table: ElementTable | None = None) -> None:
-        """Record ``table`` (or ``latest_table``) as the snapshot exposed to the caller."""
+    def mark_exposed(
+        self, table: ElementTable | None = None, *, limit: int | None = None
+    ) -> None:
+        """Record ``table`` (sliced to the ``limit`` entries actually shown) as exposed to the caller."""
         chosen = table if table is not None else self.latest_table
-        if chosen is not None:
+        if chosen is None:
+            return
+        if limit is not None and len(chosen.elements) > limit:
+            shown = list(chosen.elements.values())[: max(0, limit)]
+            self.exposed_table = ElementTable(
+                snapshot_id=chosen.snapshot_id,
+                frame_seq=chosen.frame_seq,
+                pid=chosen.pid,
+                window_id=chosen.window_id,
+                app_name=chosen.app_name,
+                window_title=chosen.window_title,
+                region=chosen.region,
+                elements={el.num: el for el in shown},
+                truncated=True,
+                captured_at=chosen.captured_at,
+            )
+        else:
             self.exposed_table = chosen
 
     def table_for_window(self, pid: int, window_id: int) -> ElementTable | None:

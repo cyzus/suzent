@@ -773,7 +773,7 @@ class DesktopSession:
                 return frame, None, ""
             self._active_window_id = table.window_id
             self._active_app_hint = table.app_name or self._active_app_hint
-            self.store.mark_exposed(table)
+            self.store.mark_exposed(table, limit=max_lines)
             head = (
                 f"[Updated window: {table.app_name} — {table.window_title} "
                 f"({len(table)} controls)]"
@@ -914,6 +914,7 @@ class DesktopSession:
         app: str | None = None,
         window_id: int | None = None,
         include_screenshot: bool = True,
+        max_elements: int = 120,
     ) -> tuple[DesktopFrame | None, ElementTable | None, str]:
         """Capture window/desktop screenshot + Freefall ``#N role "label" @cx,cy`` summary."""
         denial = self.denial_reason(
@@ -971,11 +972,19 @@ class DesktopSession:
             if table is not None and (explicit_app or window_id is not None):
                 self._active_app_hint = table.app_name or self._active_app_hint
                 self._active_window_id = table.window_id
-            self.store.mark_exposed(table)
-            return frame, table, self._format_observation_text(frame, table)
+            self.store.mark_exposed(table, limit=max_elements)
+            return (
+                frame,
+                table,
+                self._format_observation_text(frame, table, limit=max_elements),
+            )
 
     def _format_observation_text(
-        self, frame: DesktopFrame | None, table: ElementTable | None
+        self,
+        frame: DesktopFrame | None,
+        table: ElementTable | None,
+        *,
+        limit: int = 120,
     ) -> str:
         lines: list[str] = []
         if frame is not None:
@@ -991,8 +1000,8 @@ class DesktopSession:
                 f"(window_id={table.window_id}, elements={len(table)})"
             )
             lines.append('Elements (#N role "label" @x,y on 0-1000 grid):')
-            lines.extend(table.format_lines(limit=120))
-            if table.truncated:
+            lines.extend(table.format_lines(limit=limit))
+            if table.truncated or len(table) > limit:
                 lines.append("... (more elements truncated)")
         else:
             lines.append("No accessible window elements captured.")
@@ -2280,8 +2289,10 @@ class DesktopSession:
                         include_screenshot=False,
                     )
                     if table is not None:
-                        self.store.mark_exposed(table)
-                        tail = "\n" + self._format_observation_text(frame, table)
+                        self.store.mark_exposed(table, limit=120)
+                        tail = "\n" + self._format_observation_text(
+                            frame, table, limit=120
+                        )
 
                 total_ms = (time.perf_counter() - t_batch) * 1000.0
                 summary = "; ".join(done_steps) + f" ({total_ms:.0f}ms)" + tail
