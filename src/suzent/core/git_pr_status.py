@@ -525,10 +525,12 @@ def _enrich_rest_pr(
     repo: str,
     pr: dict[str, Any],
 ) -> dict[str, Any]:
-    """Best-effort REST enrichment for check runs and reviews when `gh` CLI is unavailable."""
+    """Best-effort REST enrichment for check runs, commit statuses, and reviews when `gh` CLI is unavailable."""
     enriched = dict(pr)
     head_sha = enriched.get("head_sha") or ""
     if head_sha:
+        combined_checks: list[dict[str, Any]] = []
+        has_checks_data = False
         try:
             checks_payload = _github_rest_get_json(
                 client,
@@ -538,20 +540,44 @@ def _enrich_rest_pr(
             if isinstance(checks_payload, dict) and isinstance(
                 checks_payload.get("check_runs"), list
             ):
-                enriched.update(_summarize_check_rollup(checks_payload["check_runs"]))
+                combined_checks.extend(checks_payload["check_runs"])
+                has_checks_data = True
         except Exception:
             pass
-    if enriched.get("state") == "OPEN":
         try:
-            reviews_payload = _github_rest_get_json(
+            status_payload = _github_rest_get_json(
                 client,
-                f"{github_api}/repos/{owner}/{repo}/pulls/{enriched['number']}/reviews?per_page=50",
+                f"{github_api}/repos/{owner}/{repo}/commits/{head_sha}/status?per_page=100",
                 token,
             )
-            if reviews_payload is not None:
-                enriched["review_status"] = _derive_review_status_from_rest(
-                    reviews_payload
+            if isinstance(status_payload, dict) and isinstance(
+                status_payload.get("statuses"), list
+            ):
+                combined_checks.extend(status_payload["statuses"])
+                has_checks_data = True
+        except Exception:
+            pass
+        if has_checks_data:
+            enriched.update(_summarize_check_rollup(combined_checks))
+    if enriched.get("state") == "OPEN":
+        try:
+            all_reviews: list[Any] = []
+            got_reviews = False
+            per_page = 100
+            for page in range(1, 11):
+                reviews_payload = _github_rest_get_json(
+                    client,
+                    f"{github_api}/repos/{owner}/{repo}/pulls/{enriched['number']}/reviews?per_page={per_page}&page={page}",
+                    token,
                 )
+                if not isinstance(reviews_payload, list):
+                    break
+                got_reviews = True
+                all_reviews.extend(reviews_payload)
+                if len(reviews_payload) < per_page:
+                    break
+            if got_reviews:
+                enriched["review_status"] = _derive_review_status_from_rest(all_reviews)
         except Exception:
             pass
     return enriched

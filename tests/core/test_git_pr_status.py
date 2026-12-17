@@ -235,3 +235,49 @@ def test_get_pr_by_number_nonblocking_caches_peeks_and_invalidates(monkeypatch) 
         time.sleep(0.02)
     assert prs.peek_pr_status_cache("cyzus", "suzent", 1100)["state"] == "MERGED"
     prs.clear_pr_status_cache()
+
+
+def test_enrich_rest_pr_combines_commit_statuses_and_paginates_reviews(
+    monkeypatch,
+) -> None:
+    page1_reviews = [{"user": {"login": "alice"}, "state": "APPROVED"}] + [
+        {"user": {"login": f"bot-{i}"}, "state": "COMMENTED"} for i in range(99)
+    ]
+    page2_reviews = [{"user": {"login": "alice"}, "state": "CHANGES_REQUESTED"}]
+
+    def fake_get_json(_client, url: str, _token: str):
+        if "/check-runs" in url:
+            return {"check_runs": [{"status": "completed", "conclusion": "success"}]}
+        if "/status?" in url:
+            return {"statuses": [{"context": "external/ci", "state": "failure"}]}
+        if "reviews?per_page=100&page=1" in url:
+            return page1_reviews
+        if "reviews?per_page=100&page=2" in url:
+            return page2_reviews
+        return None
+
+    monkeypatch.setattr(prs, "_github_rest_get_json", fake_get_json)
+
+    enriched = prs._enrich_rest_pr(
+        None,  # type: ignore[arg-type]
+        "https://api.github.com",
+        "token",
+        "cyzus",
+        "suzent",
+        {
+            "number": 1101,
+            "state": "OPEN",
+            "head_sha": "deadbeef",
+            "review_status": "NONE",
+            "ci_status": "NONE",
+            "ci_passed": 0,
+            "ci_failed": 0,
+            "ci_pending": 0,
+            "ci_total": 0,
+        },
+    )
+    assert enriched["ci_status"] == "FAILING"
+    assert enriched["ci_passed"] == 1
+    assert enriched["ci_failed"] == 1
+    assert enriched["ci_total"] == 2
+    assert enriched["review_status"] == "CHANGES_REQUESTED"
