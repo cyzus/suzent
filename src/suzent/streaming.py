@@ -43,7 +43,7 @@ from ag_ui.core import (
 )
 from ag_ui.encoder import EventEncoder
 
-from suzent.core.agent_serializer import serialize_state
+from suzent.core.agent_serializer import dump_state
 from suzent.core.agent_deps import AgentDeps
 from suzent.core.live_turn import LiveTurns, get_live_turns, message_content
 from suzent.core.citation_manager import CitationManager
@@ -278,6 +278,10 @@ _PREFILL_RATE_RECOVERY = 0.05
 _observed_prefill_k: Dict[str, float] = {}
 _DEFAULT_TOOL_STREAM_EVENT_TIMEOUT_SECONDS = 60.0
 _DRAFT_PERSIST_INTERVAL_SECONDS = 0.75
+# How long a finished tool batch waits for the next model request, which
+# brings pydantic-ai's own response and tool-result messages, before it is
+# checkpointed from the stream's reconstruction instead.
+_BATCH_CHECKPOINT_GRACE_SECONDS = 2.0
 
 
 # A model call that went quiet or lost its connection mid-stream. The provider
@@ -1675,6 +1679,57 @@ async def stream_agent_responses(
         checkpoint_tasks.add(task)
         task.add_done_callback(checkpoint_tasks.discard)
 
+    # A finished tool batch is not saved from the stream's reconstruction at
+    # once: its response and tool-result messages are stand-ins that differ
+    # from pydantic-ai's own (usage, model, timestamps, run ids), so the next
+    # save rewrote both, tool output included. The next model request starts
+    # within moments with the real ones in history, and is saved instead.
+    pending_batch: Optional[list] = None
+    pending_batch_timer: Optional[asyncio.TimerHandle] = None
+    latest_request_history: Optional[list] = None
+
+    def defer_batch_checkpoint(messages: list) -> None:
+        nonlocal pending_batch, pending_batch_timer
+        if pending_batch_timer is not None:
+            pending_batch_timer.cancel()
+            pending_batch_timer = None
+        # The run may already have started the next request before this
+        # consumer saw the batch's last result: its history then holds the
+        # very tool-result parts, and is the one to save.
+        returned = list(getattr(messages[-1], "parts", ()))
+        if latest_request_history is not None and returned:
+            seen = {
+                id(part)
+                for message in latest_request_history[-2:]
+                for part in getattr(message, "parts", ())
+            }
+            if all(id(part) in seen for part in returned):
+                pending_batch = None
+                schedule_checkpoint(list(latest_request_history))
+                return
+        pending_batch = messages
+        pending_batch_timer = asyncio.get_running_loop().call_later(
+            _BATCH_CHECKPOINT_GRACE_SECONDS, flush_batch_checkpoint
+        )
+
+    def on_request_history(messages: list) -> None:
+        nonlocal latest_request_history
+        latest_request_history = messages
+        flush_batch_checkpoint(messages)
+
+    def flush_batch_checkpoint(messages: Optional[list] = None) -> None:
+        """Save the pending batch, from *messages* when the real ones arrived."""
+        nonlocal pending_batch, pending_batch_timer
+        if pending_batch_timer is not None:
+            pending_batch_timer.cancel()
+            pending_batch_timer = None
+        if pending_batch is None:
+            return
+        fallback, pending_batch = pending_batch, None
+        schedule_checkpoint(list(messages) if messages is not None else fallback)
+
+    deps.on_request_history = on_request_history
+
     async def _save_mid_run_checkpoint(messages: list) -> None:
         """Persist a partial agent state snapshot after each completed tool batch.
 
@@ -1693,8 +1748,13 @@ async def stream_agent_responses(
             _tool_names = getattr(agent, "_tool_names", [])
 
             def _sync_save() -> None:
-                _st = serialize_state(
-                    messages, model_id=_model_id, tool_names=_tool_names
+                # Only messages not saved before are converted; the rest
+                # reuse their earlier dump and compare by identity.
+                _st = dump_state(
+                    messages,
+                    model_id=_model_id,
+                    tool_names=_tool_names,
+                    chat_id=chat_id,
                 )
                 get_database().update_chat(chat_id, agent_state=_st)
 
@@ -1970,7 +2030,7 @@ async def stream_agent_responses(
                                         _MResp(parts=_resp_parts),
                                         _MReq(parts=list(_chk_tool_returns)),
                                     ]
-                                    schedule_checkpoint(_checkpoint)
+                                    defer_batch_checkpoint(_checkpoint)
                                     _last_tool_checkpoint = _checkpoint
                                     # Also update partial_history so the finally
                                     # block has the latest state on crash/cancel.
@@ -2812,6 +2872,9 @@ async def stream_agent_responses(
                 except (asyncio.CancelledError, Exception):
                     pass
 
+        # A batch the run ended on never sees another model request.
+        flush_batch_checkpoint()
+        deps.on_request_history = None
         # Old background checkpoints must land before the caller commits its
         # final snapshot. Otherwise an older, larger context can undo compaction.
         if checkpoint_tasks:

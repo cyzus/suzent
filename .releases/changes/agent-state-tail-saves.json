@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Saving and restoring a long chat's agent state each turn is several times faster, and tool-batch checkpoints no longer rewrite their tool output on the next save."}
