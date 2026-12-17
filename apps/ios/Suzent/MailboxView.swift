@@ -61,6 +61,8 @@ struct MailboxView<TaskContent: View>: View {
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.mailboxUndo?.token)
+            .onAppear { model.mailboxVisible = true }
+            .onDisappear { model.mailboxVisible = false }
             .task { await model.refreshMailbox() }
     }
 
@@ -91,7 +93,7 @@ struct MailboxView<TaskContent: View>: View {
                                 }.pickerStyle(.inline).disabled(model.mailboxBusy)
                             }
                             Button { Task { await model.readMailbox() } } label: { Label("Mark all read", systemImage: "envelope.open") }
-                                .disabled(model.mailbox.unread == 0 || model.mailboxBusy)
+                                .disabled(model.mailboxUnreadCount == 0 || model.mailboxBusy)
                             Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                             Divider()
                         }

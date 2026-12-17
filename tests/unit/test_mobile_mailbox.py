@@ -165,6 +165,7 @@ def test_empty_grant_is_not_global_access(mailbox_client: MailboxClient) -> None
         "items": [],
         "unread": 0,
         "hasMore": False,
+        "chats": [],
     }
     assert (
         client.post(
@@ -331,3 +332,83 @@ def test_unread_restores_only_scoped_notifications(
     )
     session = client.get("/mobile/client/session", headers=auth).json()
     assert session["mailbox_unread"] == 1
+    assert session["mailbox_item"] == 1
+    assert session["artifact_thumbs"] == 1
+    assert session["mailbox_unread_count"] == 1
+
+
+def test_large_payload_is_truncated_in_list_and_loaded_on_demand_within_scope(
+    mailbox_client: MailboxClient,
+) -> None:
+    client, store, db = mailbox_client
+    big_body = '{"note":"' + ("x" * 2000) + '"}'
+    shared = db.create_mailbox_item(
+        signature="big",
+        summary="Big webhook",
+        payload=f"<webhook_payload>\nX-Secret: top-secret\n\n{big_body}\n</webhook_payload>",
+        target_chat_id="shared",
+        route_status="notified",
+        headers_json='{"secret":"host-only"}',
+    )
+    private = db.create_mailbox_item(
+        signature="priv",
+        summary="Private webhook",
+        payload='{"secret":"private"}',
+        target_chat_id="private",
+        route_status="notified",
+    )
+    auth = headers(store, chat_ids=["shared"])
+    page = client.post(
+        "/mobile/client/mailbox/page", headers=auth, json={"category": "all"}
+    ).json()
+    assert len(page["items"]) == 1
+    row = page["items"][0]
+    assert row["id"] == shared.id
+    assert row["hasPayload"] is True
+    assert row["payloadTruncated"] is True
+    assert len(row["payload"]) == 512
+
+    detail = client.get(f"/mobile/client/mailbox/{shared.id}", headers=auth)
+    assert detail.status_code == 200
+    assert detail.json() == {"id": shared.id, "payload": big_body}
+    assert "top-secret" not in detail.json()["payload"]
+
+    assert (
+        client.get(f"/mobile/client/mailbox/{private.id}", headers=auth).status_code
+        == 404
+    )
+    assert (
+        client.get("/mobile/client/mailbox/not-an-id", headers=auth).status_code == 400
+    )
+    assert client.get("/mobile/client/mailbox/0", headers=auth).status_code == 400
+
+
+def test_mailbox_page_inlines_referenced_chats_and_db_has_composite_indexes(
+    mailbox_client: MailboxClient,
+) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    client, store, db = mailbox_client
+    chat_id = db.create_chat("Deploy Alerts", {})
+    db.create_mailbox_item(
+        signature="deploy",
+        summary="Deploy succeeded",
+        payload="ok",
+        target_chat_id=chat_id,
+        route_status="routed",
+    )
+    auth = headers(store, all_chats=True)
+    page = client.post(
+        "/mobile/client/mailbox/page", headers=auth, json={"category": "all"}
+    ).json()
+    assert [c["id"] for c in page["chats"]] == [chat_id]
+    assert page["chats"][0]["title"] == "Deploy Alerts"
+
+    index_names = {
+        idx["name"] for idx in sa_inspect(db.engine).get_indexes("mailbox_items")
+    }
+    assert {
+        "ix_mailbox_items_route_status_id",
+        "ix_mailbox_items_route_status_read_at",
+        "ix_mailbox_items_source_kind_id",
+    }.issubset(index_names)

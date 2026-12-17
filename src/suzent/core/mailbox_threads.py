@@ -111,9 +111,14 @@ def _github(item: MailboxItemModel, body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def mailbox_presentation(item: MailboxItemModel) -> MailboxPresentation:
+def mailbox_presentation(
+    item: MailboxItemModel,
+    *,
+    parsed_body: dict[str, Any] | None = None,
+    parsed_headers: dict[str, Any] | None = None,
+) -> MailboxPresentation:
     """Resolve identity once on the server; clients only group by the returned key."""
-    body = _payload(item)
+    body = parsed_body if parsed_body is not None else _payload(item)
     source = item.source_name
     key = (
         _key(item.source_kind, source, "signature", item.signature)
@@ -122,7 +127,9 @@ def mailbox_presentation(item: MailboxItemModel) -> MailboxPresentation:
     )
     result = MailboxPresentation(threadKey=key, title=item.summary, source=source)
     if item.source_kind == "agent_inbox":
-        headers = _object(item.headers_json)
+        headers = (
+            parsed_headers if parsed_headers is not None else _object(item.headers_json)
+        )
         sender = _text(headers.get("from")) or source or "system"
         sender = "subagent" if sender.startswith("subagent-") else sender
         participants = sorted([sender, item.target_chat_id or "unknown"])

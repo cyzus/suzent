@@ -348,7 +348,7 @@ struct ContentView: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { mailboxPath = []; mailboxOpen = true } label: {
                                     Image(systemName: "tray").overlay(alignment: .topTrailing) {
-                                        if model.mailbox.unread > 0 { SuzentCountBadge(count: model.mailbox.unread).offset(x: 12, y: -8) }
+                                        if model.mailboxUnreadCount > 0 { SuzentCountBadge(count: model.mailboxUnreadCount).offset(x: 12, y: -8) }
                                     }
                                 }.accessibilityLabel("Inbox")
                             }
@@ -394,7 +394,7 @@ struct ContentView: View {
                             let order = HomeTab.allCases
                             tabForward = (order.firstIndex(of: next) ?? 0) >= (order.firstIndex(of: tab) ?? 0)
                             tab = next
-                        }), unread: model.mailbox.unread)
+                        }), unread: model.mailboxUnreadCount)
                     }.ignoresSafeArea(.keyboard, edges: .bottom)
                         .background(NavigationPopGuard())
                         .toolbar(.hidden, for: .navigationBar)

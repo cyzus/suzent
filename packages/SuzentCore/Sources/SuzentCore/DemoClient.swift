@@ -136,13 +136,24 @@ import Foundation
         }
     }
 
-    public func readMailbox(ids: [Int]?, all: Bool) async throws {
+    @discardableResult
+    public func readMailbox(ids: [Int]?, all: Bool) async throws -> Int? {
         let every = (strings["mailbox"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int }
         for id in all ? every : ids ?? [] { mailboxRead[id] = true }
+        return try await mailboxPage(category: "all", offset: 0).unread
     }
 
-    public func unreadMailbox(ids: [Int]) async throws {
+    @discardableResult
+    public func unreadMailbox(ids: [Int]) async throws -> Int? {
         for id in ids { mailboxRead[id] = false }
+        return try await mailboxPage(category: "all", offset: 0).unread
+    }
+
+    public func mailboxItemPayload(_ id: Int) async throws -> String {
+        guard let item = (strings["mailbox"] as? [[String: Any]] ?? []).first(where: { ($0["id"] as? Int) == id }) else {
+            throw ClientError.http(404)
+        }
+        return item["payload"] as? String ?? ""
     }
 
     public func chats() async throws -> [Chat] {
@@ -246,7 +257,7 @@ import Foundation
         }
     }
 
-    public func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    public func desktopFile(_ id: String, to destination: URL, maxWidth: Int? = nil, progress: @escaping @Sendable (Double) -> Void) async throws {
         guard let sample = Self.sampleFiles.first(where: { Self.sampleID($0.resource) == id }),
               let source = sampleURL(sample.resource) else { throw ClientError.http(404) }
         // A short, visible download, so the preview's progress can be seen offline.

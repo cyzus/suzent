@@ -149,3 +149,74 @@ def test_a_rewritten_file_gets_a_new_id(files: dict[str, Path]) -> None:
     )
     changed = entry.model_copy(update={"modified": 2.0})
     assert resources.artifact_id(entry) != resources.artifact_id(changed)
+
+
+def test_artifacts_list_supports_etag_and_304(app: Starlette) -> None:
+    headers = bearer(app, all_chats=True)
+    with TestClient(app, client=("192.0.2.1", 1234)) as client:
+        first = client.get("/api/v1/artifacts", headers=headers)
+        assert first.status_code == 200
+        etag = first.headers.get("etag")
+        assert etag
+        second = client.get(
+            "/api/v1/artifacts", headers={**headers, "If-None-Match": etag}
+        )
+        assert second.status_code == 304
+        assert second.content == b""
+        assert second.headers.get("etag") == etag
+
+
+def test_artifact_thumbnail_resizes_caches_and_validates_width(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import Image
+    from suzent.config import CONFIG
+
+    monkeypatch.setattr(CONFIG, "sandbox_data_path", str(tmp_path / "sandbox"))
+    img_path = tmp_path / "large.png"
+    Image.new("RGB", (1200, 800), color=(40, 120, 200)).save(img_path, format="PNG")
+    stat = img_path.stat()
+    entry = ArtifactEntry(
+        path=str(img_path),
+        name="large.png",
+        kind="image",
+        project_id="p1",
+        chat_id="shared",
+        chat_title="Gallery",
+        serve_chat_id="shared",
+        modified=stat.st_mtime,
+        size=stat.st_size,
+    )
+    index = ArtifactIndex(
+        projects=[ArtifactProject(id="p1", name="Research", count=1)], items=[entry]
+    )
+    monkeypatch.setattr(resources, "build_artifact_index", lambda: index)
+    app = Starlette(routes=resource_routes)
+    app.state.mobile_store = PairingStore(tmp_path / "devices.json")
+    app.add_middleware(AuthBoundaryMiddleware)
+    headers = bearer(app, all_chats=True)
+
+    with TestClient(app, client=("192.0.2.1", 1234)) as client:
+        aid = listing(client, headers)["items"][0]["id"]
+        thumb_resp = client.get(f"/api/v1/artifacts/{aid}?w=240", headers=headers)
+        assert thumb_resp.status_code == 200
+        assert thumb_resp.headers["content-type"] in ("image/webp", "image/jpeg")
+        assert "immutable" in thumb_resp.headers["cache-control"]
+        assert (
+            len(thumb_resp.content) < img_path.stat().st_size
+            or thumb_resp.content != img_path.read_bytes()
+        )
+
+        from io import BytesIO
+
+        with Image.open(BytesIO(thumb_resp.content)) as resized:
+            assert max(resized.size) == 240
+
+        bad_w = client.get(f"/api/v1/artifacts/{aid}?w=10", headers=headers)
+        assert bad_w.status_code == 400
+
+        # Graceful fallback when thumbnail generation is unavailable
+        monkeypatch.setattr(resources, "_ensure_artifact_thumbnail", lambda *_a: None)
+        fallback = client.get(f"/api/v1/artifacts/{aid}?w=240", headers=headers)
+        assert fallback.status_code == 200
+        assert fallback.content == img_path.read_bytes()

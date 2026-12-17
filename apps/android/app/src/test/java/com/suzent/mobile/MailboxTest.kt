@@ -93,4 +93,51 @@ class MailboxTest {
         assertNull(mailboxSnippet(inboxItem(3, summary = "Title 3")))
         assertEquals("Deploy ran", mailboxSnippet(inboxItem(4, summary = "Deploy ran")))
     }
+
+    @Test fun mergeMailboxPageAppendsUnseenItemsAndParsesPayloadFlagsAndInlineChats() {
+        val raw = JSONObject("""
+            {
+              "items": [
+                {
+                  "id": 10, "source": "github", "eventType": "push", "summary": "Big",
+                  "payload": "preview", "hasPayload": true, "payloadTruncated": true,
+                  "status": "notified", "chatId": "c1", "createdAt": "2026-12-11T09:00:00Z", "readAt": null
+                }
+              ],
+              "unread": 2,
+              "hasMore": true,
+              "chats": [{"id": "c1", "title": "Alerts", "isRunning": false, "messages": []}]
+            }
+        """.trimIndent())
+        val page1 = MailboxPage.parse(raw)
+        assertEquals(1, page1.items.size)
+        assertTrue(page1.items[0].hasRawPayload)
+        assertTrue(page1.items[0].needsPayloadFetch)
+        assertEquals(listOf("c1"), page1.chats?.map { it.id })
+
+        val overlap = page1.items[0]
+        val older = inboxItem(9, summary = "Older")
+        val page2 = MailboxPage(listOf(overlap, older), unread = 1, hasMore = false, chats = listOf(Chat("c2", "Two", false, emptyList())))
+        val merged = mergeMailboxPage(page1, page2)
+        assertEquals(listOf(10, 9), merged.items.map { it.id })
+        assertEquals(1, merged.unread)
+        assertFalse(merged.hasMore)
+        assertEquals(setOf("c1", "c2"), merged.chats?.map { it.id }?.toSet())
+    }
+
+    @Test fun mergeMailboxRefreshRetainsTailOnlyWhenOverlapping() {
+        val existing = MailboxPage(listOf(inboxItem(100), inboxItem(99), inboxItem(50), inboxItem(1)), unread = 0, hasMore = false)
+
+        val overlappingFresh = MailboxPage(listOf(inboxItem(105), inboxItem(100), inboxItem(99)), unread = 2, hasMore = true)
+        val kept = mergeMailboxRefresh(existing, overlappingFresh)
+        assertEquals(listOf(105, 100, 99, 50, 1), kept.items.map { it.id })
+        assertEquals(2, kept.unread)
+        assertFalse(kept.hasMore)
+
+        val gappedFresh = MailboxPage(listOf(inboxItem(160), inboxItem(111)), unread = 5, hasMore = true)
+        val reset = mergeMailboxRefresh(existing, gappedFresh)
+        assertEquals(listOf(160, 111), reset.items.map { it.id })
+        assertEquals(5, reset.unread)
+        assertTrue(reset.hasMore)
+    }
 }
