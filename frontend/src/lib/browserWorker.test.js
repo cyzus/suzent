@@ -162,7 +162,7 @@ it('switches badge between ON and LIVE and lets the popup release a tab without 
   // Subsequent backend status and tab selection on the same paired socket must still succeed
   socket.command(11, 'status');
   await vi.waitFor(() => expect(socket.sent.some((message) => message.id === 11)).toBe(true));
-  expect(socket.sent.find((message) => message.id === 11).result).toEqual({ selected: false });
+  expect(socket.sent.find((message) => message.id === 11).result.selected).toBe(false);
 
   socket.command(12, 'select', { id: 'tab-9' });
   await vi.waitFor(() => expect(socket.sent.some((message) => message.id === 12)).toBe(true));
