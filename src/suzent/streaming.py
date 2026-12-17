@@ -827,6 +827,11 @@ class _DraftDisplayAccumulator:
             tool["permissionResolution"] = dict(value)
             if value.get("toolName"):
                 tool["toolName"] = value["toolName"]
+            if tool.get("state") == "approval-requested" and not tool.get("output"):
+                tool["state"] = (
+                    "error" if value.get("behavior") == "deny" else "running"
+                )
+                tool["approvalId"] = None
             self.dirty = True
         elif name == "tool_approval_result" and isinstance(value, dict):
             tool_call_id = str(value.get("toolCallId") or "")

@@ -442,10 +442,20 @@ export function processEvent(
         const tcId = resolution.toolCallId;
         const existingIndex = findLastToolPartIndex(next, tcId);
         if (existingIndex >= 0) {
+          const existing = next[existingIndex];
+          // The decision is final here, while the call's own result can be a
+          // long command away: stop asking now rather than when it finishes.
+          const answered = existing.state === 'approval-requested' && !existing.output;
           next[existingIndex] = {
-            ...next[existingIndex],
-            toolName: resolution.toolName || next[existingIndex].toolName,
+            ...existing,
+            toolName: resolution.toolName || existing.toolName,
             permissionResolution: resolution,
+            ...(answered
+              ? {
+                  state: resolution.behavior === 'deny' ? ('error' as const) : ('running' as const),
+                  approvalId: undefined,
+                }
+              : {}),
           };
         } else {
           next.push({

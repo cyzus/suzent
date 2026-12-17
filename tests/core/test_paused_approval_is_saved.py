@@ -48,3 +48,54 @@ async def test_paused_turn_saves_the_call_as_approval_requested() -> None:
     assert tool["toolCallId"] == "call-merge"
     assert tool["state"] == "approval-requested"
     assert tool["approvalId"]
+
+
+def _asking_draft() -> "streaming._DraftDisplayAccumulator":
+    from ag_ui.core import CustomEvent
+
+    draft = streaming._DraftDisplayAccumulator("chat-1", "run-1")
+    draft.apply(
+        CustomEvent(
+            name="tool_approval_request",
+            value={
+                "toolCallId": "call-merge",
+                "toolName": "merge",
+                "approvalId": "call-merge",
+                "args": {"pr": 1},
+            },
+        )
+    )
+    return draft
+
+
+def _resolve(draft, behavior: str) -> dict:
+    from ag_ui.core import CustomEvent
+
+    draft.apply(
+        CustomEvent(
+            name="tool_permission_resolution",
+            value={
+                "toolCallId": "call-merge",
+                "toolName": "merge",
+                "behavior": behavior,
+                "source": "user",
+                "actionId": "allow_once",
+                "scope": "once",
+            },
+        )
+    )
+    [tool] = [part for part in draft.parts if part["type"] == "tool"]
+    return tool
+
+
+def test_an_allowed_call_stops_asking_before_it_has_run() -> None:
+    draft = _asking_draft()
+    tool = _resolve(draft, "allow")
+    assert tool["state"] == "running"
+    assert tool["approvalId"] is None
+
+
+def test_a_denied_call_stops_asking() -> None:
+    tool = _resolve(_asking_draft(), "deny")
+    assert tool["state"] == "error"
+    assert tool["approvalId"] is None
