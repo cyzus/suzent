@@ -34,6 +34,7 @@ from suzent.desktop.elements import (
     ElementStore,
     ElementTable,
     TrackedElement,
+    frame_has_visual_change,
 )
 from suzent.desktop.resolver import DecideFn, DesktopResolver, ResolvedTarget
 from suzent.logger import get_logger
@@ -621,6 +622,7 @@ class DesktopSession:
         self._lock = asyncio.Lock()
         self._utterance_seq: int = 0
         self._pending_confirmations: dict[str, int] = {}
+        self._vision_ref_issued_at: dict[tuple[str, int], float] = {}
         self._active_app_hint: str | None = None
         self._active_window_id: int | None = None
 
@@ -996,14 +998,22 @@ class DesktopSession:
             window_mismatch = True
 
         # Synthetic vision-grounded point (#N registered by find_target): bound strictly to its
-        # originating snapshot_id and freshness window so newer captures expire it.
+        # originating snapshot_id, non-invalidated state, and issuance freshness window so any
+        # newer capture or UI mutation expires it immediately while slow (>2.2s) vision finds
+        # remain consumable right after issuance.
         if orig_el.role == "point":
+            issued_at = self._vision_ref_issued_at.get(
+                (orig_el.snapshot_id, num),
+                live_table.captured_at if live_table is not None else 0.0,
+            )
+            ref_age = time.monotonic() - issued_at
             if (
                 live_table is not None
+                and live_table.captured_at > 0.0
                 and live_table.snapshot_id == orig_el.snapshot_id
                 and live_table.window_id == orig_el.window_id
                 and not window_mismatch
-                and age <= 2.2
+                and ref_age <= 2.2
             ):
                 px, py = orig_el.click_phys_point()
                 return ResolvedTarget(
@@ -1145,15 +1155,37 @@ class DesktopSession:
             max(exposed.elements.keys(), default=0) if exposed is not None else 0,
         )
         if exposed is not None and (table is None or exposed.window_id == el.window_id):
-            # Reuse an existing exposed #K if the exact same control identity was already exposed;
-            # otherwise allocate a fresh non-colliding #N so prior #1..#K keep their identities.
+            # Reuse an existing exposed #K ONLY when `prev_el` unambiguously revalidates to `el`
+            # (preserving distinct duplicate controls such as repeated "Delete" buttons).
+            el_cx, el_cy = _element_center(el)
+            same_key_in_exposed = [
+                (k, p)
+                for k, p in exposed.elements.items()
+                if p.role != "point"
+                and p.window_id == el.window_id
+                and p.role == el.role
+                and p.is_password == el.is_password
+                and p.label.strip().lower() == el.label.strip().lower()
+            ]
             for k, prev_el in list(exposed.elements.items()):
-                if (
-                    prev_el.window_id == el.window_id
+                if prev_el.role == "point" or prev_el.window_id != el.window_id:
+                    continue
+                if table is not None:
+                    verified = _revalidate_tracked_element(prev_el, table)
+                    if verified is not None and verified.num == el.num:
+                        updated = replace(el, num=k)
+                        exposed.elements[k] = updated
+                        return f"#{k}", list(updated.norm_center)
+                elif (
+                    len(same_key_in_exposed) == 1
                     and prev_el.role == el.role
                     and prev_el.is_password == el.is_password
                     and prev_el.label.strip().lower() == el.label.strip().lower()
-                    and bool(el.label.strip())
+                    and math.hypot(
+                        el_cx - _element_center(prev_el)[0],
+                        el_cy - _element_center(prev_el)[1],
+                    )
+                    <= 40.0
                 ):
                     updated = replace(el, num=k)
                     exposed.elements[k] = updated
@@ -1222,6 +1254,10 @@ class DesktopSession:
             norm_center=norm_pt,
         )
         table.elements[next_num] = synth
+        self._vision_ref_issued_at[(table.snapshot_id, next_num)] = time.monotonic()
+        if len(self._vision_ref_issued_at) > 64:
+            oldest_key = next(iter(self._vision_ref_issued_at))
+            self._vision_ref_issued_at.pop(oldest_key, None)
         if exposed is not None and exposed.window_id == table.window_id:
             exposed.elements[next_num] = synth
         else:
@@ -1303,6 +1339,44 @@ class DesktopSession:
                     "target": target,
                     "error": f"not_found: {exc}",
                 }
+            if resolved is not None and resolved.element is None:
+                # If Vision grounding took longer than 2.2s, re-capture and verify the screen did
+                # not change while the model was running (re-grounding once if it did change).
+                grounded_frame = self.store.latest_frame
+                grounded_table = self.store.latest_table
+                if (
+                    grounded_table is not None
+                    and (time.monotonic() - grounded_table.captured_at) > 2.2
+                    and hasattr(self.driver, "observe")
+                ):
+                    obs_wid = grounded_table.window_id or None
+                    chk_frame, chk_table = await self.driver.observe(
+                        self.store,
+                        app=None if obs_wid is not None else self._active_app_hint,
+                        window_id=obs_wid,
+                        full_desktop_frame=not bool(
+                            obs_wid is not None or self._active_app_hint
+                        ),
+                        include_screenshot=True,
+                    )
+                    screen_changed = (
+                        chk_table is None
+                        or chk_table.window_id != grounded_table.window_id
+                        or (
+                            grounded_frame is not None
+                            and chk_frame is not None
+                            and bool(grounded_frame.thumb_luma)
+                            and bool(chk_frame.thumb_luma)
+                            and frame_has_visual_change(grounded_frame, chk_frame)
+                        )
+                    )
+                    if screen_changed:
+                        resolved = await self.resolver.resolve(
+                            target,
+                            table=self.store.latest_table,
+                            frame=self.store.latest_frame,
+                        )
+
             # Restore prior exposed snapshot before selectively registering ONLY the returned ref.
             self.store.exposed_table = prev_exposed
             if resolved is None:

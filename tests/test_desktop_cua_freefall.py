@@ -4032,3 +4032,246 @@ async def test_non_windows_scoped_press_enter_inspects_focus_and_runs_decision(
     assert inspect_calls >= 1
     assert decide_targets == ["Search the web"]
     assert pressed == ["enter"]
+
+
+@pytest.mark.asyncio
+async def test_expose_found_duplicate_controls_preserves_distinct_refs() -> None:
+    import time
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800, 1.0)
+    clicked_centers: list[tuple[int, int]] = []
+    refresh_count = 0
+
+    class _DupControlsDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            nonlocal refresh_count
+            refresh_count += 1
+            seq = store.next_seq()
+            if refresh_count == 1:
+                els = {
+                    1: TrackedElement(
+                        num=1,
+                        token="d1",
+                        pid=10,
+                        window_id=95,
+                        snapshot_id="s-dup-1",
+                        role="button",
+                        label="Remove",
+                        value="",
+                        actions=("click",),
+                        is_password=False,
+                        in_web_content=False,
+                        enabled=True,
+                        phys_rect=(80.0, 80.0, 80.0, 32.0),
+                        norm_center=(120, 120),
+                    ),
+                    2: TrackedElement(
+                        num=2,
+                        token="d2",
+                        pid=10,
+                        window_id=95,
+                        snapshot_id="s-dup-1",
+                        role="button",
+                        label="Remove",
+                        value="",
+                        actions=("click",),
+                        is_password=False,
+                        in_web_content=False,
+                        enabled=True,
+                        phys_rect=(80.0, 340.0, 80.0, 32.0),
+                        norm_center=(120, 445),
+                    ),
+                }
+                snap = "s-dup-1"
+            else:
+                # Internal refresh shifted indices by +1 (a header control appeared at #1)
+                els = {
+                    1: TrackedElement(
+                        num=1,
+                        token="hdr",
+                        pid=10,
+                        window_id=95,
+                        snapshot_id=f"s-dup-{seq}",
+                        role="button",
+                        label="Filter",
+                        value="",
+                        actions=("click",),
+                        is_password=False,
+                        in_web_content=False,
+                        enabled=True,
+                        phys_rect=(80.0, 20.0, 80.0, 24.0),
+                        norm_center=(120, 40),
+                    ),
+                    2: TrackedElement(
+                        num=2,
+                        token="d1b",
+                        pid=10,
+                        window_id=95,
+                        snapshot_id=f"s-dup-{seq}",
+                        role="button",
+                        label="Remove",
+                        value="",
+                        actions=("click",),
+                        is_password=False,
+                        in_web_content=False,
+                        enabled=True,
+                        phys_rect=(80.0, 80.0, 80.0, 32.0),
+                        norm_center=(120, 120),
+                    ),
+                    3: TrackedElement(
+                        num=3,
+                        token="d2b",
+                        pid=10,
+                        window_id=95,
+                        snapshot_id=f"s-dup-{seq}",
+                        role="button",
+                        label="Remove",
+                        value="",
+                        actions=("click",),
+                        is_password=False,
+                        in_web_content=False,
+                        enabled=True,
+                        phys_rect=(80.0, 340.0, 80.0, 32.0),
+                        norm_center=(120, 445),
+                    ),
+                }
+                snap = f"s-dup-{seq}"
+            tbl = ElementTable(
+                snap,
+                seq,
+                10,
+                95,
+                "items.exe",
+                "Items",
+                region,
+                els,
+                captured_at=time.monotonic() - 5.0
+                if refresh_count == 1
+                else time.monotonic(),
+            )
+            frm = DesktopFrame(seq, b"jpg", region, tbl.captured_at)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            clicked_centers.append(el.click_phys_point())
+            return f"ok: clicked {el.num}"
+
+    sess = DesktopSession(
+        "dup-ref-preserve",
+        driver=_DupControlsDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await sess.observe_for_planner()
+    assert sess.store.exposed_table is not None
+    orig_first_pt = sess.store.exposed_table.elements[1].click_phys_point()
+
+    found_second = await sess.find_target("second Remove button")
+    assert found_second["found"] is True
+    assert found_second["ref"] == "#2"
+
+    # Exposed #1 MUST still point to the first Remove button (~y=96), NEVER the second (~y=356)!
+    assert sess.store.exposed_table.elements[1].click_phys_point() == orig_first_pt
+    await sess.execute_lines(
+        ["click #1"], approved_by_tool_gate=True, observe_after=False
+    )
+    assert clicked_centers == [orig_first_pt]
+
+
+@pytest.mark.asyncio
+async def test_slow_vision_grounding_returns_consumable_ref_and_expires_on_new_snapshot() -> (
+    None
+):
+    import time
+    from suzent.desktop.elements import THUMB_HEIGHT, THUMB_WIDTH
+    from suzent.desktop.resolver import ResolvedTarget
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800, 1.0)
+    clicked_pts: list[tuple[int, int]] = []
+    luma_steady = bytes([90] * (THUMB_WIDTH * THUMB_HEIGHT))
+
+    class _SlowVisionDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+            self.obs_seq = 0
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            self.obs_seq += 1
+            seq = store.next_seq()
+            # Simulate initial capture aging 3.0s while the Vision LLM runs on first observe
+            cap_ts = time.monotonic() - 3.0 if self.obs_seq == 1 else time.monotonic()
+            tbl = ElementTable(
+                f"s-vis-{self.obs_seq}",
+                seq,
+                10,
+                97,
+                "canvas.exe",
+                "Canvas",
+                region,
+                {},
+                captured_at=cap_ts,
+            )
+            frm = DesktopFrame(
+                seq, b"jpg", region, cap_ts, thumb_luma=luma_steady, window_id=97
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            clicked_pts.append(el.click_phys_point())
+            return "ok: clicked point"
+
+    async def _slow_vision(_target: str, _frame: DesktopFrame):
+        return (420, 310)
+
+    async def _no_decide(*_a, **_kw):
+        return None
+
+    sess = DesktopSession(
+        "slow-vision-ref",
+        driver=_SlowVisionDriver(),
+        resolver=DesktopResolver(decide_fn=_no_decide, vision_grounder=_slow_vision),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. Direct registration on a 3s-old snapshot yields an immediately resolvable #N ref
+    await sess.driver.observe(sess.store)
+    assert sess.store.latest_table is not None
+    assert (time.monotonic() - sess.store.latest_table.captured_at) >= 2.9
+    reg = sess._register_vision_point_ref(
+        ResolvedTarget(
+            phys_x=420, phys_y=310, label="waveform", via="vision", elapsed_ms=3000.0
+        ),
+        "waveform",
+    )
+    assert reg is not None
+    direct_ref = reg[0]
+    resolved_now = await sess._resolve_numbered_ref(
+        int(direct_ref.lstrip("#")), effective_app=None
+    )
+    assert resolved_now is not None
+    assert (resolved_now.phys_x, resolved_now.phys_y) == (420, 310)
+
+    # 2. Full `find_target` with >2.2s aged vision capture also returns a consumable #N ref
+    sess.driver.obs_seq = 0  # type: ignore[attr-defined]
+    sess.store.latest_table = None
+    sess.store.latest_frame = None
+    found = await sess.find_target("waveform peak")
+    assert found["found"] is True
+    vref = found["ref"]
+    act_ok = await sess.execute_lines([f"click {vref}"], observe_after=False)
+    assert "ok: clicked point" in act_ok
+    assert clicked_pts == [(420, 310)]
+
+    # 3. After a click/UI mutation or newer observe, the synthetic vision #N expires immediately!
+    act_expired = await sess.execute_lines([f"click {vref}"], observe_after=False)
+    assert act_expired.startswith("not_found:")
