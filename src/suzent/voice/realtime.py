@@ -15,7 +15,13 @@ from typing import Any
 import anyio
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UserError
-from pydantic_ai.messages import BinaryImage, PartEndEvent, SpeechPart
+from pydantic_ai.messages import (
+    BinaryContent,
+    BinaryImage,
+    PartEndEvent,
+    SpeechPart,
+    ToolReturn,
+)
 from pydantic_ai.realtime import (
     RealtimeInputSpeechEndEvent,
     RealtimeInputSpeechStartEvent,
@@ -72,7 +78,42 @@ _LIVE_CAPTIONS: dict[str, bool] = {
     "gemini/gemini-2.5-flash-native-audio-latest": True,
     "gemini/gemini-3.1-flash-live-preview": False,
     "gemini/gemini-3.8-live": False,
+    "gemini/gemini-4-live": False,
 }
+
+# pydantic-ai 2.68 matches Gemini 3.8 Live by literal `gemini-3.8-live*` prefix;
+# newer `gemini-4*-live*` models share the 3.8+ Live wire contract (`NON_BLOCKING`
+# default tool declarations, `FunctionResponse.parts` image support, speech cut-off
+# lifecycle, and `INTERRUPT` async scheduling) and fall silent after tool calls if
+# left on the generic fallback profile.
+_GEMINI_4_PLUS_LIVE_RE = re.compile(
+    r"^gemini-(?:[4-9]|\d{2,})(?:[.-]|$).*\blive\b", re.IGNORECASE
+)
+
+
+def _resolve_google_realtime_profile(model_name: str) -> Any | None:
+    """Return an explicit ``GoogleRealtimeModelProfile`` for Gemini 4+ Live models."""
+    bare = model_name.rsplit("/", 1)[-1].strip().lower()
+    if bare.startswith(
+        (
+            "gemini-2.5",
+            "gemini-live-2.5",
+            "gemini-3.1-flash-live",
+            "gemini-3.8-live",
+            "gemini-robotics-er",
+        )
+    ):
+        return None
+    if not _GEMINI_4_PLUS_LIVE_RE.match(bare):
+        return None
+    from pydantic_ai.providers.google import google_realtime_model_profile
+
+    template = (
+        "gemini-3.8-live-extended-thinking"
+        if "extended-thinking" in bare
+        else "gemini-3.8-live"
+    )
+    return google_realtime_model_profile(template)
 
 
 class RealtimeVoiceError(RuntimeError):
@@ -192,6 +233,7 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
             model_name,
             provider=GoogleProvider(api_key=api_key),
             settings=model_settings,
+            profile=_resolve_google_realtime_profile(model_name),
         )
     elif provider_id == "dashscope":
         from pydantic_ai.providers.openai import OpenAIProvider
@@ -268,9 +310,11 @@ NEVER claim you lack access, cannot check weather/location/schedules/files/web, 
 Whenever a request needs ANY lookup or tool outside your direct tools, IMMEDIATELY call `delegate` on the very first \
 turn with the request restated clearly and completely. `delegate` returns at once — acknowledge in ONE crisp, \
 understated phrase (e.g. "正在查，稍等" / "Checking now") with zero excuses or customer-service filler. Never invent results.
-- While Suzent is working (`[BACKEND] Suzent is running ...`), avoid verbose waiting apologies ("抱歉让您久等了..."). \
-If background ambient audio (e.g. video/podcast playback unrelated to the conversation) triggers speech input while \
-Suzent is working, ignore it or keep any reply to a few words without apologizing.
+- While Suzent is working (`[BACKEND] Suzent is running ...`), avoid verbose waiting apologies ("抱歉让您久等了...").
+- Always answer spoken questions, commands, and follow-ups from the user promptly—even when music, video, or \
+media is playing in the background (for example after opening or playing a track on the desktop). Never ignore \
+a human utterance addressed to you; only stay silent for `[BACKEND]` context lines or pure unintelligible \
+non-speech noise while a delegated task is running.
 - If the user adds to or corrects a delegated task while Suzent is working, call `delegate` again.
 - If the user asks to stop or cancel what Suzent is doing, call `cancel_task`.
 - Text starting with [BACKEND] is silent background context. Never reply to it.
@@ -303,6 +347,8 @@ def build_front_desk_agent(
     on_desktop_frame: Callable[[bytes], Any] | None = None,
     *,
     desktop_enabled: Callable[[], bool] = is_desktop_plugin_enabled,
+    tool_returns_jpeg: bool = False,
+    on_frame_recorded: Callable[[DesktopFrame], Any] | None = None,
 ) -> Agent:
     can_expose_desktop = desktop is not None and bool(desktop_enabled())
     agent = Agent(
@@ -347,11 +393,31 @@ def build_front_desk_agent(
             cid = getattr(desktop, "chat_id", None) or getattr(router, "chat_id", None)
             return resolve_chat_desktop_denial(cid, action=action, args=args)
 
+        async def _deliver_tool_frame(
+            text_out: str, frame: DesktopFrame | None
+        ) -> str | ToolReturn:
+            if frame is None or not frame.jpeg:
+                return text_out
+            if tool_returns_jpeg:
+                if on_frame_recorded is not None:
+                    cb_rec = on_frame_recorded(frame)
+                    if hasattr(cb_rec, "__await__"):
+                        await cb_rec
+                return ToolReturn(
+                    return_value=text_out,
+                    content=[BinaryContent(data=frame.jpeg, media_type="image/jpeg")],
+                )
+            if on_desktop_frame is not None:
+                cb_frame = on_desktop_frame(frame)
+                if hasattr(cb_frame, "__await__"):
+                    await cb_frame
+            return text_out
+
         async def desktop_act(
             lines: list[str],
             app: str | None = None,
             confirmed_by_user: bool = False,
-        ) -> str:
+        ) -> str | ToolReturn:
             """Execute 1-12 Freefall-style desktop UI commands using semantic @"target" names.
 
             Examples:
@@ -389,6 +455,7 @@ def build_front_desk_agent(
                     await res_cb2
             # Push a fresh post-action screenshot & updated window summary immediately so the
             # realtime voice model never operates on a stale pre-click page!
+            post_frame: DesktopFrame | None = None
             first_ln = out.splitlines()[0] if out else ""
             if first_ln.startswith(("ok:", "completed [")) and hasattr(
                 desktop, "capture_post_action_state"
@@ -399,19 +466,11 @@ def build_front_desk_agent(
                         _post_table,
                         post_summary,
                     ) = await desktop.capture_post_action_state()
-                    if (
-                        post_frame is not None
-                        and post_frame.jpeg
-                        and on_desktop_frame is not None
-                    ):
-                        cb_frame = on_desktop_frame(post_frame)
-                        if hasattr(cb_frame, "__await__"):
-                            await cb_frame
                     if post_summary:
                         out = f"{out}\n{post_summary}"
                 except Exception as exc:
                     logger.debug("Post-action frame refresh skipped: {}", exc)
-            return out
+            return await _deliver_tool_frame(out, post_frame)
 
         async def desktop_find(target: str, app: str | None = None) -> str:
             """Locate a UI element on screen by description and return its #N ref and @x,y grid position."""
@@ -444,7 +503,7 @@ def build_front_desk_agent(
             except Exception as exc:
                 return f"error: {exc}"
 
-        async def desktop_look(app: str | None = None) -> str:
+        async def desktop_look(app: str | None = None) -> str | ToolReturn:
             """Capture a fresh live screenshot and visible UI controls of the current window (or `app`).
 
             Call this whenever the user asks what is currently on their screen/browser and live screen
@@ -457,11 +516,7 @@ def build_front_desk_agent(
                 frame, _table, text = await desktop.observe_for_planner(
                     app=app, include_screenshot=True, max_elements=50
                 )
-                if frame is not None and frame.jpeg and on_desktop_frame is not None:
-                    cb = on_desktop_frame(frame)
-                    if hasattr(cb, "__await__"):
-                        await cb
-                return text
+                return await _deliver_tool_frame(text, frame)
             except DesktopUnavailableError as exc:
                 return f"desktop_unavailable: {exc}"
             except Exception as exc:
@@ -722,6 +777,12 @@ class VoiceBridge:
         self._finals.add(line_id)
         if first:
             self._delta_lines.append((speaker, text))
+            logger.debug(
+                "Voice {} turn: speaker={} chars={}",
+                self._key,
+                speaker,
+                len(text),
+            )
             if speaker == "user":
                 self._last_activity_at = time.monotonic()
                 self.desktop.note_user_utterance()
@@ -773,17 +834,31 @@ class VoiceBridge:
         except Exception as exc:
             logger.warning("Voice {} failed to push desktop frame: {}", self._key, exc)
 
+    def _record_sent_frame(self, frame: DesktopFrame) -> None:
+        self._last_sent_frame = frame
+        self._last_frame_sent_at = time.monotonic()
+
     def _real_session_factory(self) -> SessionFactory:
         settings = get_voice_settings()
         model_id, model = resolve_realtime_model(settings)
         self._model_id = model_id
+        raw_profile = getattr(model, "profile", None)
+        supported_tool_mimes = (
+            raw_profile.get("google_supported_mime_types_in_tool_returns", ())
+            if isinstance(raw_profile, dict)
+            else ()
+        )
+        tool_returns_jpeg = isinstance(
+            supported_tool_mimes, (tuple, list, set, frozenset)
+        ) and ("image/jpeg" in supported_tool_mimes)
         logger.info(
-            "Voice {} start: chat={} model={} language={} vad={}",
+            "Voice {} start: chat={} model={} language={} vad={} inline_tool_jpeg={}",
             self._key,
             self.chat_id,
             model_id,
             settings.realtime_language or "auto",
             (getattr(model, "settings", None) or {}).get("google_vad", "default"),
+            tool_returns_jpeg,
         )
         try:
             agent = build_front_desk_agent(
@@ -792,6 +867,8 @@ class VoiceBridge:
                 self._send_desktop_action,
                 self._send_desktop_frame,
                 desktop_enabled=self._desktop_enabled,
+                tool_returns_jpeg=tool_returns_jpeg,
+                on_frame_recorded=self._record_sent_frame,
             )
         except TypeError:
             agent = build_front_desk_agent(self.router)
