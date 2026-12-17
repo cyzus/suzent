@@ -31,6 +31,9 @@ class _FakeDB:
     def get_chat(self, chat_id):
         return self._chat
 
+    def get_chat_config(self, chat_id):
+        return self._chat.config
+
     def update_chat(self, chat_id, agent_state=None, messages=None):
         self.persisted["agent_state"] = agent_state
         self.persisted["messages"] = messages
