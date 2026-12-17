@@ -46,7 +46,11 @@ chat logs are reconciled, any journal left by a crash is folded into an
 assistant row: a run that never finished is marked `interrupted`, its running
 or pending tools become errors with `outcome: "interrupted"`, and its end time
 is the last journal line. Journals for chats that are gone, or whose run
-already has a finished row, are deleted.
+already has a finished row, are deleted. `turn.started` records the writing
+process's pid, and a journal whose process is still running is left alone:
+every process that opens the database runs this recovery (a test run or CLI
+command against the same data folder too), and recovering a turn the app was
+still streaming wrote it as interrupted and then saved it a second time.
 
 Before this, the draft was rewritten into the SQLite row every 0.75s. Rows with
 `_streaming_draft` written by older versions are still read as before.
