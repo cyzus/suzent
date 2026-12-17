@@ -1,0 +1,3055 @@
+"""In-process CuaDriver runtime adapter, cross-platform app resolver, and same-origin capture."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import ctypes
+import importlib
+import io
+import json
+import os
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import weakref
+import webbrowser
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from suzent.desktop.elements import (
+    MAX_TABLE_ELEMENTS,
+    THUMB_HEIGHT,
+    THUMB_WIDTH,
+    CaptureRegion,
+    DesktopFrame,
+    ElementStore,
+    ElementTable,
+    TrackedElement,
+    clean_ui_text,
+    is_browser_app_name,
+    normalize_role,
+)
+from suzent.logger import get_logger
+from suzent.tools.desktop_overlay import emit_desktop_overlay
+
+logger = get_logger(__name__)
+
+_APP_CATALOG_TTL_SECONDS = 120.0
+_UNINSTALL_WORDS = ("uninstall", "uninst", "卸载", "移除")
+
+# Process-wide per-event-loop mutex serializing physical OS focus/mouse/keyboard
+# operations across sessions (including focus-changing observations of minimized windows).
+# Re-entrant within the same asyncio Task context via `_PHYSICAL_LOCK_HELD`.
+_PHYSICAL_INPUT_LOCKS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Lock
+] = weakref.WeakKeyDictionary()
+_FALLBACK_PHYSICAL_INPUT_LOCK = asyncio.Lock()
+_PHYSICAL_LOCK_HELD: ContextVar[bool] = ContextVar(
+    "_suzent_physical_input_lock_held", default=False
+)
+
+
+def get_physical_input_lock() -> asyncio.Lock:
+    """Return the shared lock guarding physical OS focus/mouse/keyboard operations on the running loop."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return _FALLBACK_PHYSICAL_INPUT_LOCK
+    lock = _PHYSICAL_INPUT_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _PHYSICAL_INPUT_LOCKS[loop] = lock
+    return lock
+
+
+@asynccontextmanager
+async def acquire_physical_input_lock() -> AsyncIterator[None]:
+    """Acquire the process-wide physical input lock (re-entrant within the current task)."""
+    if _PHYSICAL_LOCK_HELD.get():
+        yield
+        return
+    async with get_physical_input_lock():
+        tok = _PHYSICAL_LOCK_HELD.set(True)
+        try:
+            yield
+        finally:
+            _PHYSICAL_LOCK_HELD.reset(tok)
+
+
+_BLOCKED_SHELL_STEMS: frozenset[str] = frozenset(
+    {
+        "cmd",
+        "powershell",
+        "pwsh",
+        "powershell_ise",
+        "wt",
+        "windowsterminal",
+        "openconsole",
+        "conhost",
+        "wsl",
+        "wslhost",
+        "bash",
+        "sh",
+        "zsh",
+        "fish",
+        "ksh",
+        "csh",
+        "tcsh",
+        "dash",
+        "regedit",
+        "regedt32",
+        "mshta",
+        "wscript",
+        "cscript",
+        "rundll32",
+        "mmc",
+        "terminal",
+        "iterm",
+        "iterm2",
+        "alacritty",
+        "kitty",
+        "wezterm",
+        "wezterm-gui",
+        "hyper",
+        "warp",
+        "ghostty",
+        "rio",
+        "tabby",
+        "mintty",
+        "putty",
+        "konsole",
+        "gnome-terminal",
+        "gnome-terminal-server",
+        "xfce4-terminal",
+        "lxterminal",
+        "mate-terminal",
+        "tilix",
+        "terminator",
+        "xterm",
+        "urxvt",
+        "foot",
+    }
+)
+
+_BLOCKED_SHELL_DISPLAY_RE = re.compile(
+    r"(?:"
+    r"\b(?:"
+    r"command\s+prompt|windows\s+powershell|powershell(?:\s+\d[\w.-]*)?|pwsh|"
+    r"windows\s+terminal|git\s+bash|git\s+cmd|registry\s+editor|"
+    r"com\.apple\.terminal|com\.googlecode\.iterm2|microsoft\.windowsterminal|"
+    r"dev\.warp\.warp|org\.alacritty|net\.kovidgoyal\.kitty|"
+    r"com\.github\.wez\.wezterm|com\.mitchellh\.ghostty"
+    r")\b|"
+    r"^(?:命令提示符|终端|注册表编辑器)$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def is_blocked_shell_identity(*values: str | None) -> bool:
+    """Return True when any process/executable/display/AUMID/bundle string identifies a terminal or interpreter."""
+    for val in values:
+        if not val:
+            continue
+        raw = val.strip().strip('"').strip("'")
+        if not raw:
+            continue
+        low = raw.lower()
+        stem = Path(raw).stem.lower()
+        if stem.endswith(".exe"):
+            stem = stem[:-4]
+        if stem in _BLOCKED_SHELL_STEMS or low in _BLOCKED_SHELL_STEMS:
+            return True
+        if _BLOCKED_SHELL_DISPLAY_RE.search(raw):
+            return True
+    return False
+
+
+def is_blocked_shell_spec(spec: InstalledAppSpec | None) -> bool:
+    if spec is None:
+        return False
+    arg_tails = [a.rsplit(".", 1)[-1] for a in spec.args if "." in a]
+    return is_blocked_shell_identity(
+        spec.process_stem,
+        spec.path,
+        spec.display_name,
+        spec.aumid,
+        spec.bundle_id,
+        spec.desktop_id,
+        *spec.args,
+        *arg_tails,
+    )
+
+
+def is_blocked_shell_window(win: WindowSummary | None) -> bool:
+    if win is None:
+        return False
+    return is_blocked_shell_identity(win.app_name)
+
+
+# Background OS overlay/helper windows that cover the full screen with transparent
+# layers and must never be mistaken for the user's active application window.
+_IGNORED_OVERLAY_APPS: frozenset[str] = frozenset(
+    {
+        "nvidia overlay.exe",
+        "textinputhost.exe",
+        "asmonitorcontrol.exe",
+        "ashotplugctrl.exe",
+        "shellexperiencehost.exe",
+        "startmenuexperiencehost.exe",
+        "searchhost.exe",
+        "lockapp.exe",
+        "widgets.exe",
+        "gamebar.exe",
+        "gamebarftserver.exe",
+    }
+)
+
+
+class DesktopUnavailableError(RuntimeError):
+    """Raised when ``cua-driver`` is not installed or no GUI session is available."""
+
+
+@dataclass(frozen=True)
+class InstalledAppSpec:
+    """Resolved cross-platform launch specification for an installed desktop app."""
+
+    display_name: str
+    process_stem: str
+    path: str | None = None
+    args: tuple[str, ...] = ()
+    desktop_id: str | None = None
+    aumid: str | None = None
+    bundle_id: str | None = None
+
+
+_DRIVER_PASSWORD_LABEL_RE = re.compile(
+    r"(?:\b(?:password|passcode|passphrase|pin|cvv|cvc|otp|2fa|totp|secret|api[_\s-]*key|private[_\s-]*key|seed\s*phrase)\b|"
+    r"密码|口令|验证码|安全码|私钥|助记词)",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class FocusedControlInfo:
+    """OS-reported keyboard-focused accessibility control for targetless typing validation."""
+
+    role: str
+    label: str
+    is_password: bool = False
+
+
+def _inspect_win32_focused_control(
+    expected_window_id: int | None = None,
+) -> FocusedControlInfo | None:
+    """Query Win32 UI Automation ``GetFocusedElement`` + ``ES_PASSWORD`` style bit."""
+    if os.name != "nt":
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        fg_hwnd = int(user32.GetForegroundWindow() or 0)
+        if expected_window_id and fg_hwnd and fg_hwnd != int(expected_window_id):
+            return None
+
+        # Check Win32 GUIThreadInfo `hwndFocus` `ES_PASSWORD` (`0x0020`) bit as a baseline defense.
+        es_password = False
+        if fg_hwnd:
+
+            class _RECT(ctypes.Structure):
+                _fields_ = [
+                    ("left", ctypes.c_long),
+                    ("top", ctypes.c_long),
+                    ("right", ctypes.c_long),
+                    ("bottom", ctypes.c_long),
+                ]
+
+            class _GUITHREADINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", ctypes.c_uint32),
+                    ("flags", ctypes.c_uint32),
+                    ("hwndActive", ctypes.c_void_p),
+                    ("hwndFocus", ctypes.c_void_p),
+                    ("hwndCapture", ctypes.c_void_p),
+                    ("hwndMenuOwner", ctypes.c_void_p),
+                    ("hwndMoveSize", ctypes.c_void_p),
+                    ("hwndCaret", ctypes.c_void_p),
+                    ("rcCaret", _RECT),
+                ]
+
+            tid = int(user32.GetWindowThreadProcessId(ctypes.c_void_p(fg_hwnd), None))
+            gti = _GUITHREADINFO()
+            gti.cbSize = ctypes.sizeof(_GUITHREADINFO)
+            if (
+                tid
+                and user32.GetGUIThreadInfo(tid, ctypes.byref(gti))
+                and gti.hwndFocus
+            ):
+                cls_buf = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(ctypes.c_void_p(gti.hwndFocus), cls_buf, 64)
+                if "edit" in cls_buf.value.lower():
+                    style = int(
+                        user32.GetWindowLongW(ctypes.c_void_p(gti.hwndFocus), -16)
+                    )
+                    if style & 0x0020:
+                        es_password = True
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", ctypes.c_uint32),
+                ("Data2", ctypes.c_uint16),
+                ("Data3", ctypes.c_uint16),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        class _VARIANT(ctypes.Structure):
+            _fields_ = [
+                ("vt", ctypes.c_ushort),
+                ("r1", ctypes.c_ushort),
+                ("r2", ctypes.c_ushort),
+                ("r3", ctypes.c_ushort),
+                ("val", ctypes.c_longlong),
+                ("pad", ctypes.c_longlong),
+            ]
+
+        clsid_uia = _GUID(
+            0xFF48DBA4,
+            0x60EF,
+            0x4201,
+            (ctypes.c_ubyte * 8)(0xAA, 0x87, 0x54, 0x10, 0x3E, 0xEF, 0x59, 0x4E),
+        )
+        iid_uia = _GUID(
+            0x30CBE57D,
+            0xD9D0,
+            0x452A,
+            (ctypes.c_ubyte * 8)(0xAB, 0x13, 0x7A, 0xC5, 0xAC, 0x48, 0x25, 0xEE),
+        )
+        ole32 = ctypes.windll.ole32
+        oleaut32 = ctypes.windll.oleaut32
+        hr_init = int(ole32.CoInitializeEx(None, 2))
+        uia = ctypes.c_void_p()
+        try:
+            hr = int(
+                ole32.CoCreateInstance(
+                    ctypes.byref(clsid_uia),
+                    None,
+                    1,
+                    ctypes.byref(iid_uia),
+                    ctypes.byref(uia),
+                )
+            )
+            if hr != 0 or not uia.value:
+                return None
+            vt = ctypes.cast(
+                ctypes.cast(uia, ctypes.POINTER(ctypes.c_void_p))[0],
+                ctypes.POINTER(ctypes.c_void_p),
+            )
+            release_uia = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vt[2])
+            get_focused = ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)
+            )(vt[8])
+            focused = ctypes.c_void_p()
+            try:
+                if (
+                    int(get_focused(uia, ctypes.byref(focused))) != 0
+                    or not focused.value
+                ):
+                    return None
+                ev = ctypes.cast(
+                    ctypes.cast(focused, ctypes.POINTER(ctypes.c_void_p))[0],
+                    ctypes.POINTER(ctypes.c_void_p),
+                )
+                release_el = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(ev[2])
+                get_prop = ctypes.WINFUNCTYPE(
+                    ctypes.c_long,
+                    ctypes.c_void_p,
+                    ctypes.c_int,
+                    ctypes.POINTER(_VARIANT),
+                )(ev[10])
+                try:
+
+                    def _read_bstr(prop_id: int) -> str:
+                        v = _VARIANT()
+                        try:
+                            if (
+                                int(get_prop(focused, prop_id, ctypes.byref(v))) == 0
+                                and v.vt == 8
+                                and v.val
+                            ):
+                                return ctypes.wstring_at(v.val).strip()
+                            return ""
+                        finally:
+                            oleaut32.VariantClear(ctypes.byref(v))
+
+                    v_pw = _VARIANT()
+                    uia_pw = False
+                    try:
+                        if (
+                            int(get_prop(focused, 30019, ctypes.byref(v_pw))) == 0
+                            and v_pw.vt == 11
+                        ):
+                            uia_pw = bool(v_pw.val & 0xFFFF)
+                    finally:
+                        oleaut32.VariantClear(ctypes.byref(v_pw))
+
+                    v_ct = _VARIANT()
+                    ctrl_type = 0
+                    try:
+                        if int(get_prop(focused, 30003, ctypes.byref(v_ct))) == 0:
+                            ctrl_type = int(v_ct.val & 0xFFFFFFFF)
+                    finally:
+                        oleaut32.VariantClear(ctypes.byref(v_ct))
+
+                    name = _read_bstr(30005)
+                    auto_id = _read_bstr(30011)
+                    help_txt = _read_bstr(30013)
+                    loc_type = _read_bstr(30004)
+                    label = " ".join(p for p in (name, auto_id, help_txt) if p).strip()
+                    is_pw = es_password or uia_pw
+                    role = (
+                        "securetextfield"
+                        if is_pw
+                        else (
+                            "textfield"
+                            if ctrl_type == 50004
+                            else (loc_type or "control")
+                        )
+                    )
+                    return FocusedControlInfo(
+                        role=normalize_role(role),
+                        label=label,
+                        is_password=is_pw,
+                    )
+                finally:
+                    release_el(focused)
+            finally:
+                release_uia(uia)
+        finally:
+            if hr_init in (0, 1):
+                ole32.CoUninitialize()
+    except Exception:
+        return None
+
+
+def _inspect_macos_focused_control() -> FocusedControlInfo | None:
+    if sys.platform != "darwin":
+        return None
+    script = (
+        'tell application "System Events"\n'
+        "  set fp to first application process whose frontmost is true\n"
+        '  set fe to value of attribute "AXFocusedUIElement" of fp\n'
+        '  set r to ""\n'
+        '  set sr to ""\n'
+        '  set t to ""\n'
+        '  set d to ""\n'
+        '  try\n    set r to value of attribute "AXRole" of fe\n  end try\n'
+        '  try\n    set sr to value of attribute "AXSubrole" of fe\n  end try\n'
+        '  try\n    set t to value of attribute "AXTitle" of fe\n  end try\n'
+        '  try\n    set d to value of attribute "AXDescription" of fe\n  end try\n'
+        '  return r & "\\t" & sr & "\\t" & t & "\\t" & d\n'
+        "end tell"
+    )
+    try:
+        proc = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return None
+        parts = proc.stdout.rstrip("\r\n").split("\t")
+        role_raw = parts[0] if len(parts) > 0 else ""
+        subrole_raw = parts[1] if len(parts) > 1 else ""
+        title_raw = parts[2] if len(parts) > 2 else ""
+        desc_raw = parts[3] if len(parts) > 3 else ""
+        is_pw = "securetextfield" in f"{role_raw} {subrole_raw}".lower()
+        label = " ".join(p.strip() for p in (title_raw, desc_raw) if p.strip())
+        return FocusedControlInfo(
+            role="securetextfield" if is_pw else normalize_role(role_raw),
+            label=label,
+            is_password=is_pw,
+        )
+    except Exception:
+        return None
+
+
+def _inspect_linux_focused_control_ctypes() -> FocusedControlInfo | None:
+    """Inspect Linux AT-SPI2 focus directly via ``libatspi.so.0`` C ABI without PyGObject."""
+    from collections import deque
+
+    try:
+        atspi = ctypes.CDLL("libatspi.so.0")
+        gobject = ctypes.CDLL("libgobject-2.0.so.0")
+        glib = ctypes.CDLL("libglib-2.0.so.0")
+    except OSError:
+        return None
+
+    class _GEnumValue(ctypes.Structure):
+        _fields_ = [
+            ("value", ctypes.c_int),
+            ("value_name", ctypes.c_char_p),
+            ("value_nick", ctypes.c_char_p),
+        ]
+
+    gobject.g_type_class_ref.argtypes = [ctypes.c_size_t]
+    gobject.g_type_class_ref.restype = ctypes.c_void_p
+    gobject.g_type_class_unref.argtypes = [ctypes.c_void_p]
+    gobject.g_type_class_unref.restype = None
+    gobject.g_enum_get_value_by_nick.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    gobject.g_enum_get_value_by_nick.restype = ctypes.POINTER(_GEnumValue)
+    gobject.g_object_unref.argtypes = [ctypes.c_void_p]
+    gobject.g_object_unref.restype = None
+    glib.g_free.argtypes = [ctypes.c_void_p]
+    glib.g_free.restype = None
+    glib.g_error_free.argtypes = [ctypes.c_void_p]
+    glib.g_error_free.restype = None
+
+    atspi.atspi_init.argtypes = []
+    atspi.atspi_init.restype = ctypes.c_int
+    atspi.atspi_state_type_get_type.argtypes = []
+    atspi.atspi_state_type_get_type.restype = ctypes.c_size_t
+    atspi.atspi_get_desktop.argtypes = [ctypes.c_int]
+    atspi.atspi_get_desktop.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_child_count.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_child_count.restype = ctypes.c_int
+    atspi.atspi_accessible_get_child_at_index.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_child_at_index.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_state_set.argtypes = [ctypes.c_void_p]
+    atspi.atspi_accessible_get_state_set.restype = ctypes.c_void_p
+    atspi.atspi_state_set_contains.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    atspi.atspi_state_set_contains.restype = ctypes.c_int
+    atspi.atspi_accessible_get_role_name.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_role_name.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_name.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_name.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_description.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_description.restype = ctypes.c_void_p
+
+    if int(atspi.atspi_init()) > 1:
+        return None
+
+    enum_cls = gobject.g_type_class_ref(atspi.atspi_state_type_get_type())
+    if not enum_cls:
+        return None
+    try:
+        ev_active = gobject.g_enum_get_value_by_nick(enum_cls, b"active")
+        ev_focused = gobject.g_enum_get_value_by_nick(enum_cls, b"focused")
+        if not ev_active or not ev_focused:
+            return None
+        st_active = int(ev_active.contents.value)
+        st_focused = int(ev_focused.contents.value)
+    finally:
+        gobject.g_type_class_unref(enum_cls)
+
+    owned_gobjects: list[int] = []
+
+    def _clear_err(err: ctypes.c_void_p) -> None:
+        if err.value:
+            glib.g_error_free(err)
+
+    def _child_count(node_ptr: int) -> int:
+        err = ctypes.c_void_p()
+        cnt = int(atspi.atspi_accessible_get_child_count(node_ptr, ctypes.byref(err)))
+        _clear_err(err)
+        return max(0, cnt)
+
+    def _child_at(node_ptr: int, idx: int) -> int:
+        err = ctypes.c_void_p()
+        ch = atspi.atspi_accessible_get_child_at_index(node_ptr, idx, ctypes.byref(err))
+        _clear_err(err)
+        if ch:
+            owned_gobjects.append(int(ch))
+            return int(ch)
+        return 0
+
+    def _has_state(node_ptr: int, state_val: int) -> bool:
+        ss = atspi.atspi_accessible_get_state_set(node_ptr)
+        if not ss:
+            return False
+        try:
+            return bool(atspi.atspi_state_set_contains(ss, state_val))
+        finally:
+            gobject.g_object_unref(ss)
+
+    def _read_gstr(fn: Any, node_ptr: int) -> str:
+        err = ctypes.c_void_p()
+        s_ptr = fn(node_ptr, ctypes.byref(err))
+        _clear_err(err)
+        if not s_ptr:
+            return ""
+        try:
+            return ctypes.string_at(s_ptr).decode("utf-8", errors="ignore").strip()
+        finally:
+            glib.g_free(s_ptr)
+
+    try:
+        desktop = atspi.atspi_get_desktop(0)
+        if not desktop:
+            return None
+        owned_gobjects.append(int(desktop))
+        active_windows: list[int] = []
+        for i in range(_child_count(int(desktop))):
+            app = _child_at(int(desktop), i)
+            if not app:
+                continue
+            for wi in range(_child_count(app)):
+                win_node = _child_at(app, wi)
+                if win_node and (
+                    _has_state(win_node, st_active) or _has_state(win_node, st_focused)
+                ):
+                    active_windows.append(win_node)
+
+        for root in active_windows:
+            queue: deque[int] = deque([root])
+            visited = 0
+            while queue and visited < 2000:
+                node = queue.popleft()
+                visited += 1
+                if _has_state(node, st_focused):
+                    role_name = _read_gstr(
+                        atspi.atspi_accessible_get_role_name, node
+                    ).lower()
+                    name = _read_gstr(atspi.atspi_accessible_get_name, node)
+                    desc = _read_gstr(atspi.atspi_accessible_get_description, node)
+                    is_pw = "password" in role_name
+                    return FocusedControlInfo(
+                        role="securetextfield" if is_pw else normalize_role(role_name),
+                        label=" ".join(p for p in (name, desc) if p),
+                        is_password=is_pw,
+                    )
+                for ci in range(_child_count(node)):
+                    ch = _child_at(node, ci)
+                    if ch:
+                        queue.append(ch)
+        return None
+    finally:
+        for ptr in reversed(owned_gobjects):
+            gobject.g_object_unref(ptr)
+
+
+_LINUX_SYS_PYTHON_ATSPI_PROBE = (
+    "import json\n"
+    "from collections import deque\n"
+    "import gi\n"
+    "gi.require_version('Atspi', '2.0')\n"
+    "from gi.repository import Atspi\n"
+    "d = Atspi.get_desktop(0)\n"
+    "roots = []\n"
+    "for i in range(d.get_child_count()):\n"
+    "    a = d.get_child_at_index(i)\n"
+    "    if not a:\n"
+    "        continue\n"
+    "    for wi in range(a.get_child_count()):\n"
+    "        w = a.get_child_at_index(wi)\n"
+    "        st = w.get_state_set() if w else None\n"
+    "        if st and (st.contains(Atspi.StateType.ACTIVE) or st.contains(Atspi.StateType.FOCUSED)):\n"
+    "            roots.append(w)\n"
+    "for r in roots:\n"
+    "    q = deque([r])\n"
+    "    v = 0\n"
+    "    while q and v < 2000:\n"
+    "        n = q.popleft()\n"
+    "        v += 1\n"
+    "        st = n.get_state_set()\n"
+    "        if st and st.contains(Atspi.StateType.FOCUSED):\n"
+    "            rn = (n.get_role_name() or '').lower()\n"
+    "            nm = (n.get_name() or '').strip()\n"
+    "            ds = (n.get_description() or '').strip()\n"
+    "            print(json.dumps({'role': rn, 'label': ' '.join(p for p in (nm, ds) if p)}))\n"
+    "            raise SystemExit(0)\n"
+    "        for ci in range(n.get_child_count()):\n"
+    "            ch = n.get_child_at_index(ci)\n"
+    "            if ch:\n"
+    "                q.append(ch)\n"
+)
+
+
+def _inspect_linux_focused_control_sys_python() -> FocusedControlInfo | None:
+    """Fallback probe via system ``/usr/bin/python3`` ``python3-gi`` outside an isolated uv venv."""
+    cur_exe = Path(sys.executable).resolve() if sys.executable else None
+    for cand in ("/usr/bin/python3", "/bin/python3"):
+        p = Path(cand)
+        if not p.is_file():
+            continue
+        try:
+            if cur_exe is not None and p.resolve() == cur_exe:
+                continue
+            proc = subprocess.run(
+                [str(p), "-c", _LINUX_SYS_PYTHON_ATSPI_PROBE],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                obj = json.loads(proc.stdout.strip().splitlines()[-1])
+                role_name = str(obj.get("role") or "").lower()
+                label = str(obj.get("label") or "").strip()
+                is_pw = "password" in role_name
+                return FocusedControlInfo(
+                    role="securetextfield" if is_pw else normalize_role(role_name),
+                    label=label,
+                    is_password=is_pw,
+                )
+        except Exception:
+            continue
+    return None
+
+
+def _inspect_linux_focused_control() -> FocusedControlInfo | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        from collections import deque
+
+        gi = importlib.import_module("gi")
+        gi.require_version("Atspi", "2.0")
+        gi_repo = importlib.import_module("gi.repository")
+        Atspi = gi_repo.Atspi
+
+        desktop = Atspi.get_desktop(0)
+        active_windows: list[Any] = []
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app is None:
+                continue
+            for wi in range(app.get_child_count()):
+                win_node = app.get_child_at_index(wi)
+                if win_node is None:
+                    continue
+                w_state = win_node.get_state_set()
+                if w_state and (
+                    w_state.contains(Atspi.StateType.ACTIVE)
+                    or w_state.contains(Atspi.StateType.FOCUSED)
+                ):
+                    active_windows.append(win_node)
+
+        for root in active_windows:
+            queue: deque[Any] = deque([root])
+            visited = 0
+            while queue and visited < 2000:
+                node = queue.popleft()
+                visited += 1
+                state = node.get_state_set()
+                if state and state.contains(Atspi.StateType.FOCUSED):
+                    role_name = (node.get_role_name() or "").lower()
+                    name = (node.get_name() or "").strip()
+                    desc = (node.get_description() or "").strip()
+                    is_pw = "password" in role_name
+                    return FocusedControlInfo(
+                        role="securetextfield" if is_pw else normalize_role(role_name),
+                        label=" ".join(p for p in (name, desc) if p),
+                        is_password=is_pw,
+                    )
+                for ci in range(node.get_child_count()):
+                    ch = node.get_child_at_index(ci)
+                    if ch is not None:
+                        queue.append(ch)
+        return None
+    except ImportError:
+        pass
+    except Exception:
+        return None
+
+    res = _inspect_linux_focused_control_ctypes()
+    if res is not None:
+        return res
+    return _inspect_linux_focused_control_sys_python()
+
+
+@dataclass(frozen=True)
+class WindowSummary:
+    """Normalized live window entry from ``cua_driver.list_windows``."""
+
+    pid: int
+    window_id: int
+    app_name: str
+    title: str
+    x: float
+    y: float
+    width: float
+    height: float
+    minimized: bool = False
+
+    @property
+    def is_visible_geometry(self) -> bool:
+        return not self.minimized and self.width > 40.0 and self.height > 40.0
+
+
+def _strip_app_ext(text: str) -> str:
+    s = (text or "").strip()
+    low = s.lower()
+    for ext in (".exe", ".app", ".lnk"):
+        if low.endswith(ext) and len(s) > len(ext):
+            return s[: -len(ext)]
+    return s
+
+
+def _norm_key(text: str) -> str:
+    return re.sub(r"[\s\-_.()（）【】\[\]]+", "", (text or "").strip().lower())
+
+
+_WEB_SHORTCUT_URLS: dict[str, str] = {
+    "googledocs": "https://docs.google.com",
+    "googledoc": "https://docs.google.com",
+    "谷歌文档": "https://docs.google.com",
+    "googlesheets": "https://sheets.google.com",
+    "googleslides": "https://slides.google.com",
+    "google": "https://www.google.com",
+    "gmail": "https://mail.google.com",
+    "github": "https://github.com",
+    "youtube": "https://www.youtube.com",
+    "bilibili": "https://www.bilibili.com",
+    "b站": "https://www.bilibili.com",
+    "overleaf": "https://www.overleaf.com",
+    "arxiv": "https://arxiv.org",
+}
+_BARE_DOMAIN_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z]{2,16})+(?:[/?#].*)?$",
+    re.IGNORECASE,
+)
+_LOCAL_EXEC_SUFFIXES = (".exe", ".lnk", ".app", ".bat", ".cmd", ".msi", ".py", ".ps1")
+
+
+def _resolve_web_url(query: str) -> str | None:
+    q = (query or "").strip()
+    if not q:
+        return None
+    low = q.lower()
+    if low.startswith(("https://", "http://")):
+        return q
+    key = _norm_key(q)
+    if key in _WEB_SHORTCUT_URLS:
+        return _WEB_SHORTCUT_URLS[key]
+    if (
+        not low.endswith(_LOCAL_EXEC_SUFFIXES)
+        and " " not in q
+        and "\\" not in q
+        and not os.path.exists(q)
+        and _BARE_DOMAIN_RE.match(q)
+    ):
+        return f"https://{q}"
+    return None
+
+
+def _is_suzent_webui_window_title(title: str) -> bool:
+    t = (title or "").strip()
+    return (
+        t == "Suzent"
+        or t.startswith("Suzent -")
+        or t.startswith("Suzent 和另外")
+        or t.startswith("Suzent and ")
+    )
+
+
+def _window_hosts_suzent_active_tab(raw_elements: Any) -> bool:
+    """Detect when a browser window's active web Document IS Suzent's own WebUI.
+
+    When true, ``in_web_content=True`` nodes belong to Suzent's own chat/VoiceBar DOM
+    (which echoes the user's voice command and must NEVER be clicked by CUA), whereas
+    ``in_web_content != True`` nodes are the browser's native tabs, address bar, and
+    toolbar controls — which remain 100% accessible so CUA can switch tabs or navigate.
+    """
+    has_suzent_doc = False
+    suzent_markers = 0
+    for e in raw_elements or ():
+        role = normalize_role(getattr(e, "role", None))
+        lbl = (getattr(e, "label", None) or "").strip()
+        if role == "document" and lbl == "Suzent":
+            has_suzent_doc = True
+        elif getattr(e, "in_web_content", None) is True and lbl in {
+            "Open Regent",
+            "Close Sidebar",
+            "Toggle right sidebar",
+            "Start voice mode",
+            "Stop voice mode",
+            "Stop voice session",
+            "SERVICE ONLINE",
+            "SUZENT",
+        }:
+            suzent_markers += 1
+        if has_suzent_doc and suzent_markers >= 2:
+            return True
+    return False
+
+
+def _is_uninstaller(display: str, target: str) -> bool:
+    combined = f"{display} {target}".lower()
+    return any(word in combined for word in _UNINSTALL_WORDS)
+
+
+def _parse_windows_lnk_target(lnk_path: Path) -> str | None:
+    """Extract local ``.exe`` target path from a Windows Shell Link (.lnk) binary."""
+    try:
+        raw = lnk_path.read_bytes()
+    except OSError:
+        return None
+    if len(raw) < 78 or raw[:4] != b"\x4c\x00\x00\x00":
+        return None
+    flags = struct.unpack_from("<I", raw, 20)[0]
+    pos = 76
+    if flags & 0x01:  # HasLinkTargetIDList
+        if pos + 2 > len(raw):
+            return None
+        id_list_size = struct.unpack_from("<H", raw, pos)[0]
+        pos += 2 + id_list_size
+    if flags & 0x02 and pos + 28 <= len(raw):  # HasLinkInfo
+        info_size, header_size, info_flags = struct.unpack_from("<III", raw, pos)
+        if info_flags & 0x01:  # VolumeIDAndLocalBasePath
+            base_off = struct.unpack_from("<I", raw, pos + 16)[0]
+            unicode_base_off = (
+                struct.unpack_from("<I", raw, pos + 28)[0]
+                if header_size >= 36 and pos + 32 <= len(raw)
+                else 0
+            )
+            if unicode_base_off and pos + unicode_base_off < len(raw):
+                end = pos + min(info_size, len(raw) - pos)
+                chunk = raw[pos + unicode_base_off : end]
+                u16 = chunk.decode("utf-16-le", errors="ignore").split("\x00", 1)[0]
+                if u16.lower().endswith(".exe") and os.path.exists(u16):
+                    return u16
+            if base_off and pos + base_off < len(raw):
+                end = raw.find(b"\x00", pos + base_off)
+                if end > pos + base_off:
+                    mbcs = raw[pos + base_off : end].decode("mbcs", errors="ignore")
+                    if mbcs.lower().endswith(".exe") and os.path.exists(mbcs):
+                        return mbcs
+
+    u16_matches = re.findall(
+        r"[A-Za-z]:\\[^\x00-\x1f\"*?<>|]{2,220}\.exe",
+        raw.decode("utf-16-le", errors="ignore"),
+        flags=re.IGNORECASE,
+    )
+    for candidate in u16_matches:
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def _scan_windows_apps() -> list[InstalledAppSpec]:
+    items: list[InstalledAppSpec] = []
+    seen: set[tuple[str, str]] = set()
+
+    # 1. Start Menu .lnk shortcuts (user + common)
+    roots = [
+        os.environ.get("APPDATA", "") + r"\Microsoft\Windows\Start Menu\Programs",
+        os.environ.get("PROGRAMDATA", "") + r"\Microsoft\Windows\Start Menu\Programs",
+    ]
+    for root_str in roots:
+        root = Path(root_str)
+        if not root.is_dir():
+            continue
+        try:
+            lnks = list(root.rglob("*.lnk"))
+        except OSError:
+            continue
+        for lnk in lnks[:400]:
+            disp = lnk.stem.strip()
+            target = _parse_windows_lnk_target(lnk)
+            if not disp or not target or _is_uninstaller(disp, target):
+                continue
+            stem = Path(target).stem
+            key = (_norm_key(disp), target.lower())
+            if key not in seen:
+                seen.add(key)
+                items.append(InstalledAppSpec(disp, stem, path=target))
+
+    # 2. Registry Uninstall entries (DisplayName + DisplayIcon .exe)
+    try:
+        import winreg
+
+        reg_locations = [
+            (
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            ),
+            (
+                winreg.HKEY_LOCAL_MACHINE,
+                r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            ),
+            (
+                winreg.HKEY_LOCAL_MACHINE,
+                r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            ),
+        ]
+        for hive, subkey in reg_locations:
+            try:
+                with winreg.OpenKey(hive, subkey) as parent:
+                    count = winreg.QueryInfoKey(parent)[0]
+                    for idx in range(min(count, 500)):
+                        try:
+                            child_name = winreg.EnumKey(parent, idx)
+                            with winreg.OpenKey(parent, child_name) as child:
+                                disp, _ = winreg.QueryValueEx(child, "DisplayName")
+                                icon, _ = winreg.QueryValueEx(child, "DisplayIcon")
+                        except OSError:
+                            continue
+                        disp_s = str(disp or "").strip()
+                        icon_s = str(icon or "").strip().strip('"')
+                        exe_path = icon_s.split(",", 1)[0].strip().strip('"')
+                        if (
+                            not disp_s
+                            or not exe_path.lower().endswith(".exe")
+                            or _is_uninstaller(disp_s, exe_path)
+                            or not os.path.exists(exe_path)
+                        ):
+                            continue
+                        stem = Path(exe_path).stem
+                        key = (_norm_key(disp_s), exe_path.lower())
+                        if key not in seen:
+                            seen.add(key)
+                            items.append(InstalledAppSpec(disp_s, stem, path=exe_path))
+            except OSError:
+                continue
+    except ImportError:
+        pass
+
+    # 3. Get-StartApps (MSIX / Store packaged apps such as NetEase Cloud Music AUMID)
+    try:
+        proc = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=4.0,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            parsed = json.loads(proc.stdout)
+            entries = parsed if isinstance(parsed, list) else [parsed]
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                disp_s = str(entry.get("Name") or "").strip()
+                app_id = str(entry.get("AppID") or "").strip()
+                if not disp_s or not app_id or _is_uninstaller(disp_s, app_id):
+                    continue
+                if "!" in app_id:
+                    stem = app_id.rsplit("!", 1)[-1].lower()
+                    key = (_norm_key(disp_s), app_id.lower())
+                    if key not in seen:
+                        seen.add(key)
+                        items.append(InstalledAppSpec(disp_s, stem, aumid=app_id))
+                elif app_id.lower().endswith(".exe") and os.path.exists(app_id):
+                    stem = Path(app_id).stem
+                    key = (_norm_key(disp_s), app_id.lower())
+                    if key not in seen:
+                        seen.add(key)
+                        items.append(InstalledAppSpec(disp_s, stem, path=app_id))
+    except Exception:
+        pass
+
+    return items
+
+
+def _scan_macos_apps() -> list[InstalledAppSpec]:
+    items: list[InstalledAppSpec] = []
+    for folder in (
+        Path("/Applications"),
+        Path("/System/Applications"),
+        Path.home() / "Applications",
+    ):
+        if not folder.is_dir():
+            continue
+        try:
+            bundles = list(folder.glob("*.app"))
+        except OSError:
+            continue
+        for app_dir in bundles:
+            stem = app_dir.stem
+            items.append(InstalledAppSpec(stem, stem, path=str(app_dir)))
+    return items
+
+
+_DESKTOP_EXEC_FIELD_CODES: frozenset[str] = frozenset(
+    {
+        "%f",
+        "%F",
+        "%u",
+        "%U",
+        "%d",
+        "%D",
+        "%n",
+        "%N",
+        "%i",
+        "%c",
+        "%k",
+        "%v",
+        "%m",
+        "@@",
+        "@@u",
+    }
+)
+
+
+def _parse_linux_desktop_exec_argv(
+    exec_line: str,
+) -> tuple[str, tuple[str, ...]] | None:
+    """Extract ``(executable, required_args)`` from a freedesktop ``Exec=`` value."""
+    raw = exec_line.strip()
+    if not raw:
+        return None
+    try:
+        tokens = shlex.split(raw, posix=True)
+    except ValueError:
+        if raw.startswith('"') and '"' in raw[1:]:
+            q_end = raw.index('"', 1)
+            tokens = [raw[1:q_end], *raw[q_end + 1 :].split()]
+        elif raw.startswith("'") and "'" in raw[1:]:
+            q_end = raw.index("'", 1)
+            tokens = [raw[1:q_end], *raw[q_end + 1 :].split()]
+        else:
+            tokens = raw.split()
+    idx = 0
+    if idx < len(tokens) and PurePosixPath(tokens[idx]).name == "env":
+        idx += 1
+        while idx < len(tokens) and (
+            tokens[idx].startswith("-")
+            or ("=" in tokens[idx] and not tokens[idx].startswith("/"))
+        ):
+            idx += 1
+    cleaned: list[str] = []
+    had_forwarding_marker = False
+    for tok in tokens[idx:]:
+        if tok in _DESKTOP_EXEC_FIELD_CODES or (
+            tok.startswith("%") and len(tok) == 2 and tok != "%%"
+        ):
+            if tok in {"@@", "@@u"}:
+                had_forwarding_marker = True
+            continue
+        cleaned.append(tok.replace("%%", "%"))
+    if had_forwarding_marker:
+        cleaned = [t for t in cleaned if t != "--file-forwarding"]
+    if not cleaned or not cleaned[0]:
+        return None
+    return cleaned[0], tuple(cleaned[1:])
+
+
+def _infer_linux_process_stem(
+    cmd_bin: str,
+    cmd_args: tuple[str, ...],
+    wm_class: str | None = None,
+) -> str:
+    """Derive the target application's process stem, unwrapping ``flatpak`` / ``snap`` launchers."""
+    bin_stem = PurePosixPath(cmd_bin).stem
+    low_stem = bin_stem.lower()
+    if low_stem == "flatpak" and cmd_args:
+        # e.g. `flatpak run [--branch=...] [--command=signal-desktop] org.signal.Signal`
+        pos_after_run: list[str] = []
+        seen_run = False
+        cmd_override: str | None = None
+        skip_next = False
+        for a in cmd_args:
+            if skip_next:
+                skip_next = False
+                continue
+            if not seen_run:
+                if a == "run":
+                    seen_run = True
+                continue
+            if a.startswith("--command="):
+                cmd_override = PurePosixPath(a.split("=", 1)[1]).stem
+            elif a in {"--branch", "--arch", "--command", "-p"}:
+                skip_next = True
+            elif not a.startswith("-"):
+                pos_after_run.append(a)
+        if pos_after_run:
+            app_id = pos_after_run[0]
+            tail = app_id.rsplit(".", 1)[-1] if "." in app_id else app_id
+            if tail:
+                return tail
+        if cmd_override:
+            return cmd_override
+    elif low_stem == "snap" and cmd_args:
+        # e.g. `snap run [--flags] spotify`
+        seen_run = False
+        for a in cmd_args:
+            if not seen_run:
+                if a == "run":
+                    seen_run = True
+                continue
+            if not a.startswith("-"):
+                return a.split(":", 1)[0]
+    if wm_class and low_stem in {"flatpak", "snap", "env", "sh", "bash"}:
+        return wm_class
+    return bin_stem
+
+
+def _scan_linux_apps(folders: list[Path] | None = None) -> list[InstalledAppSpec]:
+    items: list[InstalledAppSpec] = []
+    search_folders = (
+        folders
+        if folders is not None
+        else [
+            Path("/usr/share/applications"),
+            Path("/usr/local/share/applications"),
+            Path.home() / ".local/share/applications",
+        ]
+    )
+    for folder in search_folders:
+        if not folder.is_dir():
+            continue
+        for desktop_file in folder.glob("*.desktop"):
+            try:
+                content = desktop_file.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            entry_block = content.split("\n[Desktop Action", 1)[0]
+            name_m = re.search(r"^Name=(.+)$", entry_block, flags=re.MULTILINE)
+            exec_m = re.search(r"^Exec=(.+)$", entry_block, flags=re.MULTILINE)
+            if not name_m or not exec_m:
+                continue
+            disp = name_m.group(1).strip()
+            parsed_exec = _parse_linux_desktop_exec_argv(exec_m.group(1))
+            if parsed_exec is None:
+                continue
+            cmd_bin, cmd_args = parsed_exec
+            wmc_m = re.search(r"^StartupWMClass=(.+)$", entry_block, flags=re.MULTILINE)
+            wm_class = wmc_m.group(1).strip() if wmc_m else None
+            stem = _infer_linux_process_stem(cmd_bin, cmd_args, wm_class)
+            items.append(
+                InstalledAppSpec(
+                    disp,
+                    stem,
+                    path=cmd_bin,
+                    args=cmd_args,
+                    desktop_id=desktop_file.stem,
+                )
+            )
+    return items
+
+
+_app_catalog_cache: tuple[float, list[InstalledAppSpec]] | None = None
+
+
+def _get_app_catalog() -> list[InstalledAppSpec]:
+    global _app_catalog_cache
+    now = time.monotonic()
+    if (
+        _app_catalog_cache is None
+        or (now - _app_catalog_cache[0]) > _APP_CATALOG_TTL_SECONDS
+    ):
+        if os.name == "nt":
+            catalog = _scan_windows_apps()
+        elif sys.platform == "darwin":
+            catalog = _scan_macos_apps()
+        else:
+            catalog = _scan_linux_apps()
+        _app_catalog_cache = (now, catalog)
+    return _app_catalog_cache[1]
+
+
+def reset_app_catalog_cache() -> None:
+    global _app_catalog_cache
+    _app_catalog_cache = None
+
+
+def resolve_installed_app(query: str) -> InstalledAppSpec | None:
+    """Resolve an app display name (e.g. '网易云音乐', 'VS Code', 'Safari') to launch spec."""
+    raw = (query or "").strip()
+    if not raw:
+        return None
+    if os.path.exists(raw):
+        p = Path(raw)
+        return InstalledAppSpec(p.stem, p.stem, path=str(p))
+
+    q_key = _norm_key(_strip_app_ext(raw))
+    if not q_key:
+        return None
+
+    best: tuple[int, InstalledAppSpec] | None = None
+    for spec in _get_app_catalog():
+        d_key = _norm_key(spec.display_name)
+        s_key = _norm_key(spec.process_stem)
+        initials = "".join(
+            w[0].lower() for w in re.findall(r"[A-Za-z0-9]+", spec.display_name)
+        )
+        if q_key in {d_key, s_key} or (len(q_key) >= 3 and q_key == initials):
+            # Prefer concrete .exe / .app paths slightly when tie-breaking equal length
+            rank = len(d_key) * 2 + (0 if spec.path else 1)
+        elif len(q_key) >= 2 and (
+            q_key in d_key or (len(d_key) >= 3 and d_key in q_key)
+        ):
+            rank = 10_000 + len(d_key) * 2 + (0 if spec.path else 1)
+        else:
+            continue
+        if best is None or rank < best[0]:
+            best = (rank, spec)
+
+    if best is not None:
+        return best[1]
+
+    which_path = shutil.which(raw)
+    if which_path:
+        p = Path(which_path)
+        return InstalledAppSpec(p.stem, p.stem, path=which_path)
+    return None
+
+
+def encode_screenshot_jpeg_and_thumb(
+    raw_image_bytes: bytes, *, quality: int = 70, max_dim: int = 1280
+) -> tuple[bytes, int, int, bytes]:
+    """Decode PNG/JPEG screenshot bytes into downscaled JPEG + 96x60 luma thumbnail.
+
+    Downscaling is performed here in Python rather than passing ``max_image_dimension``
+    to ``cua_driver``, so ``cua_driver`` never alters its internal coordinate scale
+    away from 1:1 physical screen pixels.
+    """
+    from PIL import Image
+
+    with Image.open(io.BytesIO(raw_image_bytes)) as im:
+        rgb = im.convert("RGB")
+        if max_dim > 0 and max(rgb.size) > max_dim:
+            rgb.thumbnail((max_dim, max_dim), Image.Resampling.BILINEAR)
+        width, height = rgb.size
+        thumb = rgb.convert("L").resize((THUMB_WIDTH, THUMB_HEIGHT)).tobytes()
+        out = io.BytesIO()
+        rgb.save(out, format="JPEG", quality=quality, optimize=True)
+        return out.getvalue(), width, height, thumb
+
+
+def _restore_win32_hwnd_if_minimized(window_id: int) -> None:
+    """Restore a minimized Win32 HWND so Windows UIA wakes its subtree."""
+    if os.name != "nt" or window_id <= 0:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        if user32.IsIconic(window_id):
+            user32.ShowWindow(window_id, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(window_id)
+    except Exception:
+        pass
+
+
+def _is_win32_hwnd_foreground(window_id: int) -> bool:
+    """Return True when ``window_id`` already owns Win32 foreground focus."""
+    if os.name != "nt" or window_id <= 0:
+        return False
+    try:
+        return int(ctypes.windll.user32.GetForegroundWindow()) == int(window_id)
+    except Exception:
+        return False
+
+
+def normalize_key_combo(combo: str) -> list[str]:
+    """Normalize a key combo into the exact canonical key tokens delivered to ``cua_driver``.
+
+    Shared by both ``DesktopSession`` safety gating and ``CuaDesktopDriver.press_combo`` so
+    modifier aliases (e.g. ``cmd+r`` -> ``win+r`` on Windows) cannot bypass Tier 0 blocks.
+    """
+    parts = [p.strip().lower() for p in (combo or "").split("+") if p.strip()]
+    if not parts:
+        return []
+    os_super = "meta" if sys.platform == "darwin" else "win"
+    key_aliases = {
+        "return": "enter",
+        "esc": "escape",
+        "del": "delete",
+        "pgdn": "pagedown",
+        "pgup": "pageup",
+        "cmd": os_super,
+        "command": os_super,
+        "windows": os_super,
+        "win": os_super,
+        "super": os_super,
+        "meta": os_super,
+        "control": "ctrl",
+        "ctl": "ctrl",
+        "option": "alt",
+        "opt": "alt",
+    }
+    return [key_aliases.get(p, p) for p in parts]
+
+
+def _detect_default_browser_hint() -> str | None:
+    """Best-effort detection of the OS default HTTPS browser stem (e.g. 'chrome', 'msedge', 'firefox')."""
+    token_map = (
+        ("chrome", "chrome"),
+        ("msedge", "msedge"),
+        ("edge", "msedge"),
+        ("firefox", "firefox"),
+        ("safari", "safari"),
+        ("brave", "brave"),
+        ("vivaldi", "vivaldi"),
+        ("opera", "opera"),
+        ("thebrowser", "arc"),
+        ("arc", "arc"),
+        ("chromium", "chromium"),
+    )
+
+    if os.name == "nt":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+            ) as key:
+                prog_id, _ = winreg.QueryValueEx(key, "ProgId")
+                low = str(prog_id or "").lower()
+                for needle, stem in token_map:
+                    if needle in low:
+                        return stem
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            import plistlib
+
+            ls_plist = (
+                Path.home()
+                / "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist"
+            )
+            if ls_plist.is_file():
+                data = plistlib.loads(ls_plist.read_bytes())
+                for entry in data.get("LSHandlers") or []:
+                    if (
+                        isinstance(entry, dict)
+                        and str(entry.get("LSHandlerURLScheme") or "").lower()
+                        == "https"
+                    ):
+                        role_all = str(entry.get("LSHandlerRoleAll") or "").lower()
+                        for needle, stem in token_map:
+                            if needle in role_all:
+                                return stem
+        except Exception:
+            pass
+    else:
+        raw_env = (os.environ.get("BROWSER") or "").lower()
+        for needle, stem in token_map:
+            if needle in raw_env:
+                return stem
+        try:
+            mimeapps = Path.home() / ".config/mimeapps.list"
+            if mimeapps.is_file():
+                for ln in mimeapps.read_text(
+                    encoding="utf-8", errors="ignore"
+                ).splitlines():
+                    if "x-scheme-handler/https" in ln.lower():
+                        low = ln.lower()
+                        for needle, stem in token_map:
+                            if needle in low:
+                                return stem
+        except Exception:
+            pass
+    return None
+
+
+def _os_virtual_screen_rect(
+    primary_w: float, primary_h: float, scale: float
+) -> tuple[float, float, float, float]:
+    """Return ``(min_x, min_y, max_x, max_y)`` covering the multi-monitor virtual desktop."""
+    min_x, min_y, max_x, max_y = 0.0, 0.0, float(primary_w), float(primary_h)
+    if os.name == "nt":
+        try:
+            u32 = ctypes.windll.user32
+            vx = float(u32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
+            vy = float(u32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
+            vw = float(u32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+            vh = float(u32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+            if vw > 0 and vh > 0:
+                # If the process has not yet been switched to Per-Monitor DPI awareness,
+                # GetSystemMetrics reports logical pixels smaller than physical primary_w.
+                mult = float(scale) if (scale > 1.01 and vw < primary_w * 0.9) else 1.0
+                min_x = min(min_x, vx * mult)
+                min_y = min(min_y, vy * mult)
+                max_x = max(max_x, (vx + vw) * mult)
+                max_y = max(max_y, (vy + vh) * mult)
+        except Exception:
+            pass
+    return (min_x, min_y, max_x, max_y)
+
+
+class CuaDesktopDriver:
+    """High-level async desktop driver backed by in-process ``cua_driver.CuaDriver``."""
+
+    def __init__(
+        self, *, raw_driver: Any = None, session_name: str | None = None
+    ) -> None:
+        self._driver = raw_driver
+        self._owns_driver = raw_driver is None
+        self._session_name = session_name
+        self._screen_size_cache: tuple[float, float, float] | None = None
+        # Maps (pid, window_id) -> (phys_x, phys_y, phys_w, phys_h, cua_shot_w, cua_shot_h)
+        # so multi-monitor windows outside primary [0..sw, 0..sh] preserve physical coordinates
+        # and can dispatch window-scoped ActionTarget.WINDOW clicks/drags accurately.
+        self._cua_window_spaces: dict[
+            tuple[int, int], tuple[float, float, float, float, int, int]
+        ] = {}
+        self._cursor_initialized = False
+        self._launch_window_timeout_s = 8.0
+
+    def _load_cua_module(self) -> Any:
+        try:
+            import cua_driver as cd
+
+            return cd
+        except ImportError as exc:
+            raise DesktopUnavailableError(
+                "Desktop driver (cua-driver) is not installed. "
+                "Install it via Settings -> Plugins -> Desktop or `pip install cua-driver`."
+            ) from exc
+
+    async def ensure_driver(self) -> Any:
+        if self._driver is None:
+            cd = self._load_cua_module()
+            self._driver = await asyncio.to_thread(cd.CuaDriver.create)
+        if not self._cursor_initialized:
+            self._cursor_initialized = True
+            try:
+                await self._call_tool_json(
+                    "set_agent_cursor_enabled",
+                    {"enabled": True, "session": self._session_name},
+                )
+            except Exception:
+                pass
+        return self._driver
+
+    async def close(self) -> None:
+        drv = self._driver
+        self._driver = None
+        if drv is not None and self._owns_driver and hasattr(drv, "shutdown"):
+            try:
+                await drv.shutdown()
+            except Exception:
+                pass
+
+    async def _call_tool_json(
+        self, tool_name: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        clean_payload = {k: v for k, v in payload.items() if v is not None}
+        drv = await self.ensure_driver()
+        res = await drv.call_tool(
+            tool_name, json.dumps(clean_payload, ensure_ascii=False)
+        )
+        is_err = bool(getattr(res, "is_error", False))
+        raw_text = (
+            getattr(res, "structured_json", None) or getattr(res, "text", "") or ""
+        )
+        parsed: dict[str, Any] = {}
+        if isinstance(raw_text, str) and raw_text.strip().startswith("{"):
+            try:
+                obj = json.loads(raw_text)
+                if isinstance(obj, dict):
+                    parsed = obj
+            except ValueError:
+                pass
+        return {
+            "ok": not is_err,
+            "text": str(getattr(res, "text", "") or ""),
+            "error_code": getattr(res, "error_code", None),
+            "data": parsed,
+        }
+
+    async def screen_geometry(self) -> tuple[float, float, float]:
+        """Return ``(physical_width, physical_height, scale_factor)`` of primary screen."""
+        if self._screen_size_cache is not None:
+            return self._screen_size_cache
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        res = await drv.get_screen_size(cd.GetScreenSizeInput(session=None))
+        raw = getattr(res, "structured_json", None) or ""
+        if raw:
+            try:
+                info = json.loads(raw)
+                w = float(info["width"])
+                h = float(info["height"])
+                scale = float(info.get("scale_factor") or 1.0)
+                if w > 0 and h > 0:
+                    self._screen_size_cache = (w, h, scale)
+                    return self._screen_size_cache
+            except (KeyError, TypeError, ValueError):
+                pass
+        self._screen_size_cache = (1920.0, 1080.0, 1.0)
+        return self._screen_size_cache
+
+    async def list_windows(
+        self, *, include_minimized: bool = False, exclude_suzent: bool = False
+    ) -> list[WindowSummary]:
+        """List live user windows in Z-order (topmost first), filtering OS overlay ghosts."""
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        out = await drv.list_windows(
+            cd.ListWindowsInput(pid=None, on_screen_only=not include_minimized)
+        )
+        own_pid = os.getpid()
+        summaries: list[WindowSummary] = []
+        for w in getattr(out, "windows", None) or ():
+            app_name = str(getattr(w, "app_name", "") or "").strip()
+            title = clean_ui_text(
+                getattr(w, "title", None) or getattr(w, "window_title", None) or "",
+                max_chars=180,
+            )
+            app_low = app_name.lower()
+            if app_low in _IGNORED_OVERLAY_APPS:
+                continue
+            if app_low == "explorer.exe" and title in {"Program Manager", ""}:
+                continue
+            if exclude_suzent and (
+                getattr(w, "pid", 0) == own_pid
+                or (app_low == "electron.exe" and title.lower().startswith("suzent"))
+            ):
+                continue
+            b = getattr(w, "bounds", None)
+            bx = float(getattr(b, "x", 0.0) or 0.0) if b is not None else 0.0
+            by = float(getattr(b, "y", 0.0) or 0.0) if b is not None else 0.0
+            bw = float(getattr(b, "width", 0.0) or 0.0) if b is not None else 0.0
+            bh = float(getattr(b, "height", 0.0) or 0.0) if b is not None else 0.0
+            minimized = bool(
+                getattr(w, "minimized", False)
+                or bw <= 1.0
+                or bh <= 1.0
+                or bx <= -25000.0
+            )
+            if minimized and not include_minimized:
+                continue
+            if not app_name and not title:
+                continue
+            summaries.append(
+                WindowSummary(
+                    pid=int(w.pid),
+                    window_id=int(w.window_id),
+                    app_name=app_name,
+                    title=title,
+                    x=bx,
+                    y=by,
+                    width=bw,
+                    height=bh,
+                    minimized=minimized,
+                )
+            )
+        return summaries
+
+    async def find_window(
+        self,
+        query: str | None = None,
+        *,
+        window_id: int | None = None,
+        include_minimized: bool = True,
+        exclude_suzent: bool = False,
+    ) -> WindowSummary | None:
+        windows = await self.list_windows(
+            include_minimized=include_minimized, exclude_suzent=exclude_suzent
+        )
+        if window_id is not None:
+            for w in windows:
+                if w.window_id == window_id:
+                    return w
+            return None
+        if not query or not query.strip():
+            for w in windows:
+                if w.is_visible_geometry:
+                    return w
+            return windows[0] if windows else None
+
+        q_raw = query.strip()
+        q_key = _norm_key(_strip_app_ext(q_raw))
+
+        def _match_windows(stem_key: str) -> WindowSummary | None:
+            best_hit: tuple[int, WindowSummary] | None = None
+            for idx, w in enumerate(windows):
+                app_stem = _norm_key(_strip_app_ext(w.app_name))
+                title_key = _norm_key(w.title)
+                if q_key and (q_key == app_stem or (stem_key and stem_key == app_stem)):
+                    # When multiple windows of the same browser exist, prefer a non-Suzent window
+                    # over Suzent's own WebUI window (+40 penalty, still beaten if it's the only one).
+                    suzent_pen = 40 if _is_suzent_webui_window_title(w.title) else 0
+                    rank = 0 + (100 if w.minimized else 0) + suzent_pen + idx
+                elif q_key and q_key == title_key:
+                    rank = 200 + idx
+                elif (
+                    q_key
+                    and len(q_key) >= 2
+                    and (q_key in app_stem or q_key in title_key)
+                ) or (stem_key and len(stem_key) >= 3 and stem_key in app_stem):
+                    rank = 500 + (100 if w.minimized else 0) + idx
+                else:
+                    continue
+                if best_hit is None or rank < best_hit[0]:
+                    best_hit = (rank, w)
+            return best_hit[1] if best_hit else None
+
+        direct = _match_windows("")
+        if direct is not None:
+            return direct
+
+        resolved = await asyncio.to_thread(resolve_installed_app, q_raw)
+        if resolved is None:
+            return None
+        return _match_windows(_norm_key(resolved.process_stem))
+
+    async def _focus_window_handle(
+        self, pid: int, window_id: int, *, restore: bool = False
+    ) -> None:
+        """Bring ``(pid, window_id)`` to the foreground, raising if native focus fails."""
+        async with acquire_physical_input_lock():
+            if restore:
+                await asyncio.to_thread(_restore_win32_hwnd_if_minimized, window_id)
+            res = await self._call_tool_json(
+                "bring_to_front",
+                {
+                    "pid": pid,
+                    "window_id": window_id,
+                    "session": self._session_name,
+                },
+            )
+            if not res["ok"]:
+                detail = res["text"] or res["error_code"] or f"window_id={window_id}"
+                raise RuntimeError(f"Failed to bring target window to front: {detail}")
+
+    async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+        """Restore if minimized and bring ``win`` to the foreground."""
+        async with acquire_physical_input_lock():
+            await self._focus_window_handle(
+                win.pid, win.window_id, restore=bool(win.minimized)
+            )
+            if win.minimized:
+                await asyncio.sleep(0.18)
+                refreshed = await self.find_window(
+                    window_id=win.window_id, include_minimized=True
+                )
+                if refreshed is not None:
+                    return refreshed
+            return win
+
+    async def launch_or_focus(self, app_query: str) -> WindowSummary:
+        """Focus an already-running app window, open a web URL/service, or launch an installed app."""
+        web_url = _resolve_web_url(app_query)
+        if web_url is not None:
+            from urllib.parse import urlparse
+
+            await emit_desktop_overlay(
+                "key",
+                combo="OPEN",
+                label=web_url,
+                duration_ms=1600,
+                space="physical",
+            )
+            before_wins = await self.list_windows(
+                include_minimized=True, exclude_suzent=True
+            )
+            before_browsers = {
+                w.window_id: w for w in before_wins if is_browser_app_name(w.app_name)
+            }
+            before_top_id = before_wins[0].window_id if before_wins else None
+            default_browser = await asyncio.to_thread(_detect_default_browser_hint)
+            host = (urlparse(web_url).hostname or "").lower()
+            host_tokens = [
+                tok
+                for tok in host.replace("www.", "").split(".")
+                if len(tok) >= 3
+                and tok not in {"com", "org", "net", "edu", "gov", "io"}
+            ]
+
+            await asyncio.to_thread(webbrowser.open, web_url, 2)
+
+            target_bwin: WindowSummary | None = None
+            for attempt in range(8):
+                await asyncio.sleep(0.22 if attempt > 0 else 0.30)
+                after_wins = await self.list_windows(
+                    include_minimized=False, exclude_suzent=True
+                )
+                after_browsers = [
+                    w for w in after_wins if is_browser_app_name(w.app_name)
+                ]
+                if not after_browsers:
+                    continue
+
+                # 1. Newly spawned browser window not present before webbrowser.open.
+                spawned = next(
+                    (w for w in after_browsers if w.window_id not in before_browsers),
+                    None,
+                )
+                if spawned is not None:
+                    target_bwin = spawned
+                    break
+
+                # 2. Existing browser window whose title updated (new tab switched in).
+                retitled = next(
+                    (
+                        w
+                        for w in after_browsers
+                        if before_browsers[w.window_id].title != w.title
+                    ),
+                    None,
+                )
+                if retitled is not None:
+                    target_bwin = retitled
+                    break
+
+                # 3. Browser window promoted into OS foreground / top of Z-order by webbrowser.open.
+                fg_browser = next(
+                    (
+                        w
+                        for w in after_browsers
+                        if _is_win32_hwnd_foreground(w.window_id)
+                    ),
+                    None,
+                )
+                if fg_browser is not None and (
+                    fg_browser.window_id != before_top_id
+                    or (
+                        default_browser is not None
+                        and default_browser in fg_browser.app_name.lower()
+                    )
+                ):
+                    target_bwin = fg_browser
+                    break
+                if (
+                    after_wins
+                    and is_browser_app_name(after_wins[0].app_name)
+                    and after_wins[0].window_id != before_top_id
+                ):
+                    target_bwin = after_wins[0]
+                    break
+
+                # 4. Browser window already showing a title matching the requested host.
+                if host_tokens:
+                    host_hit = next(
+                        (
+                            w
+                            for w in after_browsers
+                            if any(tok in w.title.lower() for tok in host_tokens)
+                            and (
+                                default_browser is None
+                                or default_browser in w.app_name.lower()
+                            )
+                        ),
+                        None,
+                    )
+                    if host_hit is not None and attempt >= 1:
+                        target_bwin = host_hit
+                        break
+
+                # 5. After giving the OS ~0.75s to focus/retitle, prefer the OS default browser.
+                if default_browser is not None and attempt >= 2:
+                    def_hit = next(
+                        (
+                            w
+                            for w in after_browsers
+                            if default_browser in w.app_name.lower()
+                        ),
+                        None,
+                    )
+                    if def_hit is not None:
+                        target_bwin = def_hit
+                        break
+
+            if target_bwin is None:
+                fallback_wins = await self.list_windows(
+                    include_minimized=False, exclude_suzent=True
+                )
+                if default_browser is not None:
+                    target_bwin = next(
+                        (
+                            w
+                            for w in fallback_wins
+                            if is_browser_app_name(w.app_name)
+                            and default_browser in w.app_name.lower()
+                        ),
+                        None,
+                    )
+                if target_bwin is None:
+                    target_bwin = next(
+                        (w for w in fallback_wins if is_browser_app_name(w.app_name)),
+                        None,
+                    )
+
+            if target_bwin is not None:
+                target_bwin = await self.bring_to_front(target_bwin)
+                await self._wait_for_browser_web_dom(target_bwin, max_wait_s=2.2)
+                refreshed = await self.find_window(
+                    None, window_id=target_bwin.window_id, include_minimized=False
+                )
+                return refreshed if refreshed is not None else target_bwin
+            raise RuntimeError(
+                f"Opened '{web_url}', but no browser window became visible."
+            )
+
+        if is_blocked_shell_identity(app_query):
+            raise PermissionError(
+                f"Launching or focusing terminal or command interpreter '{app_query}' is blocked."
+            )
+
+        existing = await self.find_window(app_query, include_minimized=True)
+        if existing is not None:
+            if is_blocked_shell_window(existing):
+                raise PermissionError(
+                    f"Focusing terminal or command interpreter '{existing.app_name}' is blocked."
+                )
+            await emit_desktop_overlay(
+                "key",
+                combo="FOCUS",
+                label=existing.title or existing.app_name,
+                duration_ms=1200,
+                space="physical",
+            )
+            return await self.bring_to_front(existing)
+
+        spec = await asyncio.to_thread(resolve_installed_app, app_query)
+        if is_blocked_shell_spec(spec):
+            raise PermissionError(
+                f"Launching terminal or command interpreter '{app_query}' is blocked."
+            )
+        await emit_desktop_overlay(
+            "key",
+            combo="OPEN",
+            label=app_query.strip(),
+            duration_ms=1600,
+            space="physical",
+        )
+        payload: dict[str, Any] = {"session": self._session_name}
+        if spec is not None:
+            if spec.aumid:
+                payload["aumid"] = spec.aumid
+            elif spec.path:
+                payload["path"] = spec.path
+            elif spec.bundle_id:
+                payload["bundle_id"] = spec.bundle_id
+            else:
+                payload["name"] = spec.display_name
+            if spec.args:
+                payload["additional_arguments"] = list(spec.args)
+        else:
+            payload["name"] = app_query.strip()
+
+        launch_res = await self._call_tool_json("launch_app", payload)
+        if not launch_res["ok"] and os.name == "nt" and spec and spec.aumid:
+            # Fallback via Windows shell AppsFolder activation for Store/MSIX packages
+            await asyncio.to_thread(
+                subprocess.run,
+                ["explorer.exe", f"shell:AppsFolder\\{spec.aumid}"],
+                capture_output=True,
+                timeout=5.0,
+            )
+        elif (
+            not launch_res["ok"]
+            and sys.platform.startswith("linux")
+            and spec is not None
+            and (spec.desktop_id or spec.path)
+        ):
+            gtk_launch = shutil.which("gtk-launch") if spec.desktop_id else None
+            if gtk_launch and spec.desktop_id:
+                await asyncio.to_thread(
+                    subprocess.Popen,
+                    [gtk_launch, spec.desktop_id],
+                    start_new_session=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            elif spec.path:
+                await asyncio.to_thread(
+                    subprocess.Popen,
+                    [spec.path, *spec.args],
+                    start_new_session=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        elif not launch_res["ok"]:
+            raise RuntimeError(
+                f"Failed to launch '{app_query}': {launch_res['text'] or launch_res['error_code']}"
+            )
+
+        deadline = time.monotonic() + self._launch_window_timeout_s
+        while time.monotonic() < deadline:
+            win = await self.find_window(app_query, include_minimized=True)
+            if win is not None and is_blocked_shell_window(win):
+                raise PermissionError(
+                    f"Focusing terminal or command interpreter '{win.app_name}' is blocked."
+                )
+            if win is not None and win.is_visible_geometry:
+                return await self.bring_to_front(win)
+            if win is not None:
+                win = await self.bring_to_front(win)
+                if win.is_visible_geometry:
+                    return win
+            await asyncio.sleep(0.25)
+
+        raise RuntimeError(
+            f"Launched '{app_query}', but its window did not appear within 8s."
+        )
+
+    async def _wait_for_browser_web_dom(
+        self, win: WindowSummary, *, max_wait_s: float = 2.2
+    ) -> None:
+        """Poll briefly after opening a URL so the new tab's web accessibility subtree wakes up."""
+        if not win.is_visible_geometry:
+            return
+        try:
+            drv = await self.ensure_driver()
+            cd = self._load_cua_module()
+        except Exception:
+            return
+        deadline = time.monotonic() + max_wait_s
+        while time.monotonic() < deadline:
+            try:
+                ws = await drv.get_window_state(
+                    cd.GetWindowStateInput(
+                        pid=win.pid,
+                        window_id=win.window_id,
+                        session=self._session_name,
+                        query=None,
+                        include_accessibility_tree=True,
+                        include_screenshot=False,
+                        screenshot_out_file=None,
+                        max_elements=180,
+                        max_depth=24,
+                        max_dimension=None,
+                        max_image_dimension=None,
+                    )
+                )
+                els = getattr(ws, "elements", None) or []
+                web_cnt = sum(
+                    1 for e in els if getattr(e, "in_web_content", None) is True
+                )
+                if web_cnt >= 3 and not _window_hosts_suzent_active_tab(els):
+                    return
+            except Exception:
+                return
+            await asyncio.sleep(0.38)
+
+    async def _fetch_window_state_with_electron_wakeup(
+        self,
+        win: WindowSummary,
+        *,
+        include_screenshot: bool,
+        max_elements: int = 800,
+        max_depth: int = 32,
+    ) -> Any:
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        ws = await drv.get_window_state(
+            cd.GetWindowStateInput(
+                pid=win.pid,
+                window_id=win.window_id,
+                session=self._session_name,
+                query=None,
+                include_accessibility_tree=True,
+                include_screenshot=include_screenshot,
+                screenshot_out_file=None,
+                max_elements=max_elements,
+                max_depth=max_depth,
+                max_dimension=None,
+                max_image_dimension=None,
+            )
+        )
+        els = getattr(ws, "elements", None) or []
+        is_browser = is_browser_app_name(win.app_name)
+        has_web_dom = any(getattr(e, "in_web_content", None) is True for e in els)
+        needs_wakeup = len(els) <= 5 or (
+            is_browser and not has_web_dom and not _window_hosts_suzent_active_tab(els)
+        )
+        if needs_wakeup and win.is_visible_geometry:
+            # First UIA query wakes Chromium/Electron renderer accessibility asynchronously.
+            # Desktop browsers have 20-40 native tab/toolbar controls even before the active
+            # tab's web DOM tree populates, so check in_web_content rather than len(els)<=5 alone.
+            for delay in (0.18, 0.30) if is_browser else (0.15,):
+                await asyncio.sleep(delay)
+                ws2 = await drv.get_window_state(
+                    cd.GetWindowStateInput(
+                        pid=win.pid,
+                        window_id=win.window_id,
+                        session=self._session_name,
+                        query=None,
+                        include_accessibility_tree=True,
+                        include_screenshot=False,
+                        screenshot_out_file=None,
+                        max_elements=max_elements,
+                        max_depth=max_depth,
+                        max_dimension=None,
+                        max_image_dimension=None,
+                    )
+                )
+                els2 = getattr(ws2, "elements", None) or []
+                has_web2 = any(getattr(e, "in_web_content", None) is True for e in els2)
+                if len(els2) > len(els) or (has_web2 and not has_web_dom):
+                    if include_screenshot and getattr(ws, "images", None):
+                        ws2_images = getattr(ws, "images", [])
+                        ws = _MergedWindowState(ws2, ws, ws2_images)
+                    else:
+                        ws = ws2
+                    els = els2
+                    has_web_dom = has_web2
+                    if not is_browser or has_web_dom:
+                        break
+        return ws
+
+    def _build_element_table(
+        self,
+        ws: Any,
+        win: WindowSummary,
+        region: CaptureRegion,
+        *,
+        frame_seq: int,
+    ) -> ElementTable:
+        raw_elements = getattr(ws, "elements", None) or []
+        elements: dict[int, TrackedElement] = {}
+        num = 0
+        win_clip_region = CaptureRegion(
+            x=win.x,
+            y=win.y,
+            width=win.width if win.width > 0 else region.width,
+            height=win.height if win.height > 0 else region.height,
+            image_width=region.image_width,
+            image_height=region.image_height,
+            scale_factor=region.scale_factor,
+        )
+        snap_id = str(getattr(ws, "snapshot_id", None) or f"snap-{frame_seq}")
+        skip_suzent_web_dom = _window_hosts_suzent_active_tab(raw_elements)
+
+        for e in raw_elements:
+            if skip_suzent_web_dom and getattr(e, "in_web_content", None) is True:
+                continue
+            ef = getattr(e, "frame", None)
+            if ef is None:
+                continue
+            rx = float(getattr(ef, "x", 0.0) or 0.0)
+            ry = float(getattr(ef, "y", 0.0) or 0.0)
+            rw = float(getattr(ef, "w", 0.0) or 0.0)
+            rh = float(getattr(ef, "h", 0.0) or 0.0)
+
+            # First clamp overflowing CSS boxes to their owning window, then to the captured frame.
+            clamped_win = win_clip_region.clamp_phys_rect(rx, ry, rw, rh, inset=2.0)
+            if clamped_win is None:
+                continue
+            clamped = region.clamp_phys_rect(*clamped_win, inset=0.0)
+            if clamped is None:
+                continue
+
+            cx = clamped[0] + clamped[2] / 2.0
+            cy = clamped[1] + clamped[3] / 2.0
+            norm_pt = region.phys_to_norm1000(cx, cy)
+            if norm_pt is None:
+                continue
+
+            role = normalize_role(getattr(e, "role", None))
+            # Skip root full-window wrappers (e.g. Chromium <Document> covering the whole app)
+            # so they never take #1 or swallow spatial hit-tests.
+            if (
+                role
+                in {
+                    "document",
+                    "webarea",
+                    "rootwebarea",
+                    "window",
+                    "application",
+                    "pane",
+                }
+                and win.width > 0
+                and win.height > 0
+                and clamped[2] >= win.width * 0.75
+                and clamped[3] >= win.height * 0.75
+            ):
+                continue
+
+            label = clean_ui_text(getattr(e, "label", None))
+            is_pwd = bool(getattr(e, "is_password", False))
+            value = "" if is_pwd else clean_ui_text(getattr(e, "value", None))
+            actions = tuple(str(a) for a in (getattr(e, "actions", None) or ()))
+            if not label and not value and role in {"group", "element", "window"}:
+                continue
+
+            num += 1
+            elements[num] = TrackedElement(
+                num=num,
+                token=getattr(e, "element_token", None),
+                pid=win.pid,
+                window_id=win.window_id,
+                snapshot_id=snap_id,
+                role=role,
+                label=label,
+                value=value,
+                actions=actions,
+                is_password=is_pwd,
+                in_web_content=bool(getattr(e, "in_web_content", False)),
+                enabled=getattr(e, "enabled", True) is not False,
+                phys_rect=clamped,
+                norm_center=norm_pt,
+                depth=int(getattr(e, "depth", 0) or 0),
+            )
+            if num >= MAX_TABLE_ELEMENTS:
+                break
+
+        truncated = bool(getattr(ws, "truncated", False)) or (
+            len(raw_elements) > len(elements) and num >= MAX_TABLE_ELEMENTS
+        )
+        return ElementTable(
+            snapshot_id=snap_id,
+            frame_seq=frame_seq,
+            pid=win.pid,
+            window_id=win.window_id,
+            app_name=str(getattr(ws, "app_name", None) or win.app_name),
+            window_title=clean_ui_text(
+                getattr(ws, "window_title", None) or win.title, max_chars=180
+            ),
+            region=region,
+            elements=elements,
+            truncated=truncated,
+        )
+
+    async def observe(
+        self,
+        store: ElementStore,
+        *,
+        app: str | None = None,
+        window_id: int | None = None,
+        full_desktop_frame: bool = False,
+        include_screenshot: bool = True,
+        exclude_suzent_when_unscoped: bool = True,
+    ) -> tuple[DesktopFrame | None, ElementTable | None]:
+        """Co-capture a same-origin frame and projected ``ElementTable`` into ``store``."""
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        screen_w, screen_h, scale = await self.screen_geometry()
+
+        target_win = await self.find_window(
+            app,
+            window_id=window_id,
+            include_minimized=bool(app or window_id is not None),
+            exclude_suzent=exclude_suzent_when_unscoped
+            and not app
+            and window_id is None,
+        )
+        if (
+            target_win is not None
+            and target_win.minimized
+            and (app or window_id is not None)
+        ):
+            async with acquire_physical_input_lock():
+                target_win = await self.bring_to_front(target_win)
+
+        seq = store.next_seq()
+        frame: DesktopFrame | None = None
+        region: CaptureRegion
+
+        if full_desktop_frame or target_win is None:
+            region = CaptureRegion(
+                x=0.0,
+                y=0.0,
+                width=screen_w,
+                height=screen_h,
+                image_width=1280,
+                image_height=max(1, round(1280 * screen_h / max(1.0, screen_w))),
+                scale_factor=scale,
+            )
+            if include_screenshot:
+                ds = await drv.get_desktop_state(
+                    cd.GetDesktopStateInput(
+                        session=self._session_name,
+                        screenshot_out_file=None,
+                        max_image_dimension=None,
+                    )
+                )
+                imgs = getattr(ds, "images", None) or []
+                if imgs:
+                    raw_bytes = base64.b64decode(imgs[0].data_base64)
+                    jpeg, iw, ih, thumb = await asyncio.to_thread(
+                        encode_screenshot_jpeg_and_thumb, raw_bytes
+                    )
+                    region = CaptureRegion(
+                        x=0.0,
+                        y=0.0,
+                        width=screen_w,
+                        height=screen_h,
+                        image_width=iw,
+                        image_height=ih,
+                        scale_factor=scale,
+                    )
+                    frame = DesktopFrame(
+                        seq=seq,
+                        jpeg=jpeg,
+                        region=region,
+                        captured_at=time.monotonic(),
+                        thumb_luma=thumb,
+                        window_pid=target_win.pid if target_win else None,
+                        window_id=target_win.window_id if target_win else None,
+                        app_name=target_win.app_name if target_win else "desktop",
+                        window_title=target_win.title if target_win else "",
+                    )
+            if frame is not None or target_win is None or not include_screenshot:
+                table: ElementTable | None = None
+                if target_win is not None and target_win.is_visible_geometry:
+                    ws = await self._fetch_window_state_with_electron_wakeup(
+                        target_win, include_screenshot=False
+                    )
+                    table = self._build_element_table(
+                        ws, target_win, region, frame_seq=seq
+                    )
+                store.update(frame=frame, table=table)
+                return frame, table
+            # Desktop BitBlt unavailable (e.g. display power-save / DWM HDC); fall through
+            # to per-window PrintWindow co-capture on target_win so frame + table still work!
+
+        # Window-scoped co-capture: window screenshot + window accessibility tree in one coordinate frame.
+        ws = await self._fetch_window_state_with_electron_wakeup(
+            target_win, include_screenshot=include_screenshot
+        )
+        wb = getattr(ws, "window_bounds", None)
+        wx = float(getattr(wb, "x", target_win.x) if wb is not None else target_win.x)
+        wy = float(getattr(wb, "y", target_win.y) if wb is not None else target_win.y)
+        ww = float(
+            getattr(wb, "width", target_win.width)
+            if wb is not None
+            else target_win.width
+        )
+        wh = float(
+            getattr(wb, "height", target_win.height)
+            if wb is not None
+            else target_win.height
+        )
+        iw = int(getattr(ws, "screenshot_width", None) or max(1, round(ww)))
+        ih = int(getattr(ws, "screenshot_height", None) or max(1, round(wh)))
+        self._cua_window_spaces[(target_win.pid, target_win.window_id)] = (
+            wx,
+            wy,
+            max(1.0, ww),
+            max(1.0, wh),
+            max(1, iw),
+            max(1, ih),
+        )
+        if len(self._cua_window_spaces) > 24:
+            self._cua_window_spaces.pop(next(iter(self._cua_window_spaces)), None)
+        region = CaptureRegion(
+            x=wx,
+            y=wy,
+            width=max(1.0, ww),
+            height=max(1.0, wh),
+            image_width=iw,
+            image_height=ih,
+            scale_factor=float(getattr(ws, "screenshot_scale", None) or scale),
+        )
+        imgs = getattr(ws, "images", None) or []
+        if include_screenshot and imgs:
+            raw_bytes = base64.b64decode(imgs[0].data_base64)
+            jpeg, iw2, ih2, thumb = await asyncio.to_thread(
+                encode_screenshot_jpeg_and_thumb, raw_bytes
+            )
+            region = CaptureRegion(
+                x=wx,
+                y=wy,
+                width=max(1.0, ww),
+                height=max(1.0, wh),
+                image_width=iw2,
+                image_height=ih2,
+                scale_factor=region.scale_factor,
+            )
+            frame = DesktopFrame(
+                seq=seq,
+                jpeg=jpeg,
+                region=region,
+                captured_at=time.monotonic(),
+                thumb_luma=thumb,
+                window_pid=target_win.pid,
+                window_id=target_win.window_id,
+                app_name=target_win.app_name,
+                window_title=target_win.title,
+                capture_id=getattr(ws, "snapshot_id", None),
+            )
+        table = self._build_element_table(ws, target_win, region, frame_seq=seq)
+        store.update(frame=frame, table=table)
+        return frame, table
+
+    async def inspect_focused_control(
+        self, *, win: WindowSummary | None = None
+    ) -> FocusedControlInfo | None:
+        """Inspect the OS keyboard-focused accessibility element (returns None if unverifiable)."""
+        if not self._owns_driver:
+            return None
+        expected_wid = win.window_id if win is not None else None
+        if os.name == "nt":
+            return await asyncio.to_thread(_inspect_win32_focused_control, expected_wid)
+        if sys.platform == "darwin":
+            return await asyncio.to_thread(_inspect_macos_focused_control)
+        return await asyncio.to_thread(_inspect_linux_focused_control)
+
+    async def _current_cursor_phys(self) -> tuple[float, float] | None:
+        try:
+            drv = await self.ensure_driver()
+            cd = self._load_cua_module()
+            if not hasattr(drv, "get_cursor_position"):
+                return None
+            res = await drv.get_cursor_position(
+                cd.GetCursorPositionInput(session=self._session_name)
+            )
+            raw = getattr(res, "structured_json", None) or ""
+            if raw:
+                obj = json.loads(raw)
+                return (float(obj["x"]), float(obj["y"]))
+        except Exception:
+            pass
+        return None
+
+    async def _clamp_virtual_point(
+        self,
+        px: int,
+        py: int,
+        *,
+        bounds: dict[str, float] | None = None,
+        window_target: tuple[int, int] | None = None,
+    ) -> tuple[int, int, bool]:
+        """Clamp ``(px, py)`` to the full multi-monitor virtual desktop (never forcing secondary monitors onto primary).
+
+        Returns ``(clamped_x, clamped_y, is_on_primary_display)``.
+        """
+        sw, sh, scale = await self.screen_geometry()
+        min_x, min_y, max_x, max_y = _os_virtual_screen_rect(sw, sh, scale)
+        for wx, wy, ww, wh, _iw, _ih in self._cua_window_spaces.values():
+            min_x = min(min_x, wx)
+            min_y = min(min_y, wy)
+            max_x = max(max_x, wx + ww)
+            max_y = max(max_y, wy + wh)
+        if bounds is not None:
+            bx = float(bounds.get("x", px))
+            by = float(bounds.get("y", py))
+            bw = max(0.0, float(bounds.get("width", 0.0)))
+            bh = max(0.0, float(bounds.get("height", 0.0)))
+            min_x = min(min_x, bx)
+            min_y = min(min_y, by)
+            max_x = max(max_x, bx + bw)
+            max_y = max(max_y, by + bh)
+        if window_target is not None and window_target not in self._cua_window_spaces:
+            # Lazily inspect live windows if an uncached secondary-monitor window was targeted
+            try:
+                for w in await self.list_windows(include_minimized=False):
+                    min_x = min(min_x, w.x)
+                    min_y = min(min_y, w.y)
+                    max_x = max(max_x, w.x + w.width)
+                    max_y = max(max_y, w.y + w.height)
+                    if (
+                        (w.pid, w.window_id) == window_target
+                        and w.width > 0
+                        and w.height > 0
+                    ):
+                        self._cua_window_spaces[window_target] = (
+                            w.x,
+                            w.y,
+                            w.width,
+                            w.height,
+                            max(1, round(w.width)),
+                            max(1, round(w.height)),
+                        )
+            except Exception:
+                pass
+        elif not (min_x <= px <= max_x and min_y <= py <= max_y):
+            # Target point may lie on a secondary monitor whose windows haven't been queried yet
+            try:
+                for w in await self.list_windows(include_minimized=False):
+                    min_x = min(min_x, w.x)
+                    min_y = min(min_y, w.y)
+                    max_x = max(max_x, w.x + w.width)
+                    max_y = max(max_y, w.y + w.height)
+            except Exception:
+                pass
+
+        lo_x = round(min_x) + 2
+        hi_x = max(lo_x, round(max_x) - 2)
+        lo_y = round(min_y) + 2
+        hi_y = max(lo_y, round(max_y) - 2)
+        cx = max(lo_x, min(hi_x, int(px)))
+        cy = max(lo_y, min(hi_y, int(py)))
+        on_primary = 0 <= cx < int(sw) and 0 <= cy < int(sh)
+        return cx, cy, on_primary
+
+    def _resolve_window_local_point(
+        self,
+        px: int,
+        py: int,
+        *,
+        window_target: tuple[int, int] | None = None,
+    ) -> tuple[int, int, float, float] | None:
+        """Map physical ``(px, py)`` to ``(pid, window_id, win_local_x, win_local_y)`` if inside a known window."""
+        candidates: list[
+            tuple[tuple[int, int], tuple[float, float, float, float, int, int]]
+        ] = []
+        if window_target is not None and window_target in self._cua_window_spaces:
+            candidates.append((window_target, self._cua_window_spaces[window_target]))
+        for key, space in reversed(list(self._cua_window_spaces.items())):
+            if key != window_target:
+                candidates.append((key, space))
+        for (pid, wid), (wx, wy, ww, wh, iw, ih) in candidates:
+            if wx <= px <= wx + ww and wy <= py <= wy + wh and ww > 0 and wh > 0:
+                lx = (float(px) - wx) * (float(iw) / ww)
+                ly = (float(py) - wy) * (float(ih) / wh)
+                return (
+                    pid,
+                    wid,
+                    max(1.0, min(float(iw) - 1.0, lx)),
+                    max(1.0, min(float(ih) - 1.0, ly)),
+                )
+        return None
+
+    async def _glide_pointer_to(
+        self, px: int, py: int, *, on_primary: bool = True
+    ) -> tuple[float | None, float | None]:
+        """Smoothly glide the OS pointer to physical ``(px, py)`` in ~90 ms for visible feedback."""
+        start = await self._current_cursor_phys()
+        fx = start[0] if start else None
+        fy = start[1] if start else None
+        try:
+            drv = await self.ensure_driver()
+            cd = self._load_cua_module()
+            if not hasattr(drv, "move_cursor"):
+                return fx, fy
+            move_target = cd.ActionTarget.DESKTOP("primary") if on_primary else None
+            move_scope = None if on_primary else cd.DesktopScope.DESKTOP
+            if start is not None:
+                dx = px - start[0]
+                dy = py - start[1]
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist > 24.0:
+                    for frac in (0.35, 0.72, 1.0):
+                        # Smooth cubic ease-out
+                        ease = 1.0 - (1.0 - frac) ** 3
+                        mx = start[0] + dx * ease
+                        my = start[1] + dy * ease
+                        await drv.move_cursor(
+                            cd.MoveCursorInput(
+                                x=float(mx),
+                                y=float(my),
+                                target=move_target,
+                                scope=move_scope,
+                                session=self._session_name,
+                            )
+                        )
+                        if frac < 1.0:
+                            await asyncio.sleep(0.028)
+                    return fx, fy
+            await drv.move_cursor(
+                cd.MoveCursorInput(
+                    x=float(px),
+                    y=float(py),
+                    target=move_target,
+                    scope=move_scope,
+                    session=self._session_name,
+                )
+            )
+        except Exception:
+            pass
+        return fx, fy
+
+    async def click_element(
+        self,
+        el: TrackedElement,
+        *,
+        count: int = 1,
+        button: str = "left",
+    ) -> str:
+        """Click/double-click/right-click ``el`` with visible cursor + NeoBrutalist overlay."""
+        px, py = el.click_phys_point()
+        # Chromium/Electron & text/row surfaces silently ignore background UIA InvokePattern;
+        # bring to front if not already foreground (skipping redundant SetForegroundWindow
+        # preserves focus inside iframes, PDF viewers, and open dropdowns).
+        if not _is_win32_hwnd_foreground(el.window_id):
+            await self._focus_window_handle(el.pid, el.window_id, restore=True)
+        return await self.click_phys_point(
+            px,
+            py,
+            count=count,
+            button=button,
+            label=f"#{el.num} ({el.describe()})",
+            bounds=el.bounds_dict(),
+            window_target=(el.pid, el.window_id),
+        )
+
+    async def click_phys_point(
+        self,
+        px: int,
+        py: int,
+        *,
+        count: int = 1,
+        button: str = "left",
+        label: str | None = None,
+        bounds: dict[str, float] | None = None,
+        window_target: tuple[int, int] | None = None,
+    ) -> str:
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        clamped_x, clamped_y, on_primary = await self._clamp_virtual_point(
+            px, py, bounds=bounds, window_target=window_target
+        )
+
+        fx, fy = await self._glide_pointer_to(
+            clamped_x, clamped_y, on_primary=on_primary
+        )
+        await emit_desktop_overlay(
+            "click",
+            x=float(clamped_x),
+            y=float(clamped_y),
+            from_x=fx,
+            from_y=fy,
+            bounds=bounds,
+            label=label,
+            button=button,
+            count=count,
+            duration_ms=260,
+            space="physical",
+        )
+
+        btn_enum = {
+            "left": cd.ClickButton.LEFT,
+            "right": cd.ClickButton.RIGHT,
+            "middle": cd.ClickButton.MIDDLE,
+        }.get(button, cd.ClickButton.LEFT)
+
+        # Secondary-monitor coordinates lie outside ActionTarget.DESKTOP("primary"):
+        # prefer window-scoped ActionTarget.WINDOW(pid, window_id) when the target window
+        # is known, falling back to unscoped virtual-desktop coordinates ("scope": "desktop").
+        win_local = (
+            None
+            if on_primary
+            else self._resolve_window_local_point(
+                clamped_x, clamped_y, window_target=window_target
+            )
+        )
+        if win_local is not None:
+            w_pid, w_id, lx, ly = win_local
+            res = await drv.click(
+                cd.ClickInput(
+                    target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
+                    position=cd.ClickPosition.COORDINATES(lx, ly),
+                    delivery_mode=cd.InputDeliveryMode.FOREGROUND,
+                    session=self._session_name,
+                    button=btn_enum,
+                    count=count,
+                )
+            )
+        elif on_primary:
+            res = await drv.click(
+                cd.ClickInput(
+                    target=cd.ActionTarget.DESKTOP("primary"),
+                    position=cd.ClickPosition.COORDINATES(
+                        float(clamped_x), float(clamped_y)
+                    ),
+                    delivery_mode=cd.InputDeliveryMode.FOREGROUND,
+                    session=self._session_name,
+                    button=btn_enum,
+                    count=count,
+                )
+            )
+        else:
+            tool_out = await self._call_tool_json(
+                "click",
+                {
+                    "scope": "desktop",
+                    "x": float(clamped_x),
+                    "y": float(clamped_y),
+                    "button": button,
+                    "count": count,
+                    "session": self._session_name,
+                },
+            )
+            if not tool_out["ok"]:
+                err_txt = tool_out["text"] or "click failed"
+                if (
+                    "foreground_unavailable" not in err_txt
+                    or "after the click" not in err_txt
+                ):
+                    raise RuntimeError(err_txt)
+            res = None
+
+        if res is not None and getattr(res, "is_error", False):
+            err_txt = str(getattr(res, "text", "click failed") or "click failed")
+            # Clicking a taskbar button (explorer.exe Shell_TrayWnd) transfers focus to the
+            # launched/switched app window *after* the click; cua-driver's post-click HWND
+            # assertion reports foreground_unavailable even though the click succeeded.
+            if (
+                "foreground_unavailable" not in err_txt
+                or "after the click" not in err_txt
+            ):
+                raise RuntimeError(err_txt)
+        verb = (
+            "double-clicked"
+            if count == 2
+            else ("right-clicked" if button == "right" else "clicked")
+        )
+        shown = label or f"({clamped_x},{clamped_y})"
+        return f"ok: {verb} {shown}"
+
+    async def hover_element(self, el: TrackedElement) -> str:
+        px, py = el.click_phys_point()
+        if not _is_win32_hwnd_foreground(el.window_id):
+            await self._focus_window_handle(el.pid, el.window_id, restore=True)
+        return await self.hover_phys_point(
+            px,
+            py,
+            label=f"#{el.num} ({el.describe()})",
+            bounds=el.bounds_dict(),
+            window_target=(el.pid, el.window_id),
+        )
+
+    async def hover_phys_point(
+        self,
+        px: int,
+        py: int,
+        *,
+        label: str | None = None,
+        bounds: dict[str, float] | None = None,
+        window_target: tuple[int, int] | None = None,
+    ) -> str:
+        clamped_x, clamped_y, on_primary = await self._clamp_virtual_point(
+            px, py, bounds=bounds, window_target=window_target
+        )
+        fx, fy = await self._glide_pointer_to(
+            clamped_x, clamped_y, on_primary=on_primary
+        )
+        await emit_desktop_overlay(
+            "move",
+            x=float(clamped_x),
+            y=float(clamped_y),
+            from_x=fx,
+            from_y=fy,
+            bounds=bounds,
+            label=label,
+            duration_ms=260,
+            space="physical",
+        )
+        shown = label or f"({clamped_x},{clamped_y})"
+        return f"ok: hovered {shown}"
+
+    async def drag_phys_points(
+        self,
+        from_x: int,
+        from_y: int,
+        to_x: int,
+        to_y: int,
+        *,
+        label: str | None = None,
+        window_target: tuple[int, int] | None = None,
+    ) -> str:
+        if window_target is not None and not _is_win32_hwnd_foreground(
+            window_target[1]
+        ):
+            await self._focus_window_handle(
+                window_target[0], window_target[1], restore=True
+            )
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        fx, fy, from_primary = await self._clamp_virtual_point(
+            from_x, from_y, window_target=window_target
+        )
+        tx, ty, to_primary = await self._clamp_virtual_point(
+            to_x, to_y, window_target=window_target
+        )
+        both_primary = from_primary and to_primary
+
+        await self._glide_pointer_to(fx, fy, on_primary=from_primary)
+        await emit_desktop_overlay(
+            "drag",
+            x=float(tx),
+            y=float(ty),
+            from_x=float(fx),
+            from_y=float(fy),
+            label=label,
+            duration_ms=360,
+            space="physical",
+        )
+
+        win_from = (
+            None
+            if both_primary
+            else self._resolve_window_local_point(fx, fy, window_target=window_target)
+        )
+        win_to = (
+            None
+            if both_primary
+            else self._resolve_window_local_point(tx, ty, window_target=window_target)
+        )
+        if (
+            win_from is not None
+            and win_to is not None
+            and (win_from[0], win_from[1]) == (win_to[0], win_to[1])
+        ):
+            res = await drv.drag(
+                cd.DragInput(
+                    from_x=win_from[2],
+                    from_y=win_from[3],
+                    to_x=win_to[2],
+                    to_y=win_to[3],
+                    target=cd.ActionTarget.WINDOW(
+                        pid=win_from[0], window_id=win_from[1]
+                    ),
+                    scope=None,
+                    session=self._session_name,
+                    duration_ms=260,
+                    steps=12,
+                    button=cd.ClickButton.LEFT,
+                    modifier=None,
+                )
+            )
+        else:
+            res = await drv.drag(
+                cd.DragInput(
+                    from_x=float(fx),
+                    from_y=float(fy),
+                    to_x=float(tx),
+                    to_y=float(ty),
+                    target=cd.ActionTarget.DESKTOP("primary") if both_primary else None,
+                    scope=None if both_primary else cd.DesktopScope.DESKTOP,
+                    session=self._session_name,
+                    duration_ms=260,
+                    steps=12,
+                    button=cd.ClickButton.LEFT,
+                    modifier=None,
+                )
+            )
+        if getattr(res, "is_error", False):
+            raise RuntimeError(getattr(res, "text", "drag failed"))
+        return f"ok: dragged ({fx},{fy}) -> ({tx},{ty})"
+
+    async def _validate_live_typing_focus(self) -> None:
+        """Verify the post-click focused destination is not a password field before clearing or typing."""
+        has_custom_inspector = (
+            type(self).inspect_focused_control
+            is not CuaDesktopDriver.inspect_focused_control
+        )
+        if not self._owns_driver and not has_custom_inspector:
+            return
+        focused_ctrl = await self.inspect_focused_control()
+        if focused_ctrl is None:
+            raise PermissionError(
+                "Refusing typing because the focused control cannot be verified."
+            )
+        f_role = str(getattr(focused_ctrl, "role", "") or "").lower()
+        f_label = str(getattr(focused_ctrl, "label", "") or "")
+        f_pw = bool(getattr(focused_ctrl, "is_password", False))
+        if (
+            f_pw
+            or "securetextfield" in f_role
+            or "password" in f_role
+            or bool(_DRIVER_PASSWORD_LABEL_RE.search(f_label))
+        ):
+            raise PermissionError("Refusing to act on a password or secret field.")
+
+    async def type_text(
+        self,
+        text: str,
+        *,
+        element: TrackedElement | None = None,
+        clear_first: bool | None = None,
+        already_focused: bool = False,
+    ) -> str:
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        target_desktop = cd.ActionTarget.DESKTOP("primary")
+
+        if element is not None:
+            if element.is_password:
+                return "denied: Refusing to type into a password field."
+            if not already_focused:
+                await self.click_element(element, count=1, button="left")
+                await asyncio.sleep(0.05)
+
+        await self._validate_live_typing_focus()
+
+        should_clear = (element is not None) if clear_first is None else clear_first
+        if should_clear:
+            select_all_mod = "meta" if sys.platform == "darwin" else "ctrl"
+            sel_res = await drv.hotkey(
+                cd.HotkeyInput(
+                    keys=[select_all_mod, "a"],
+                    target=target_desktop,
+                    scope=None,
+                    session=self._session_name,
+                )
+            )
+            if getattr(sel_res, "is_error", False):
+                raise RuntimeError(
+                    getattr(sel_res, "text", None) or "select-all hotkey failed"
+                )
+            await asyncio.sleep(0.025)
+            bs_res = await drv.press_key(
+                cd.PressKeyInput(
+                    key="backspace",
+                    target=target_desktop,
+                    scope=None,
+                    session=self._session_name,
+                    modifiers=None,
+                )
+            )
+            if getattr(bs_res, "is_error", False):
+                raise RuntimeError(
+                    getattr(bs_res, "text", None) or "clear backspace failed"
+                )
+            await asyncio.sleep(0.025)
+
+        px, py = element.click_phys_point() if element is not None else (None, None)
+        await emit_desktop_overlay(
+            "type",
+            x=float(px) if px is not None else None,
+            y=float(py) if py is not None else None,
+            bounds=element.bounds_dict() if element is not None else None,
+            label=element.describe() if element is not None else None,
+            text=text,
+            secure=bool(element.is_password) if element is not None else False,
+            space="physical",
+        )
+
+        res = await drv.type_text(
+            cd.TypeTextInput(
+                text=text,
+                target=target_desktop,
+                scope=None,
+                session=self._session_name,
+            )
+        )
+        if getattr(res, "is_error", False):
+            raise RuntimeError(getattr(res, "text", "type_text failed"))
+        if element is not None:
+            return f"ok: typed into #{element.num} ({element.describe()})"
+        return "ok: typed text"
+
+    async def press_combo(self, combo: str, *, win: WindowSummary | None = None) -> str:
+        # Only call bring_to_front when the target window does NOT already own foreground focus!
+        # Calling SetForegroundWindow on an already-focused browser resets focus out of iframes
+        # (such as PDF viewer inputs) and closes active dropdowns/popups.
+        if win is not None and not _is_win32_hwnd_foreground(win.window_id):
+            await self.bring_to_front(win)
+        await emit_desktop_overlay(
+            "key",
+            combo=combo,
+            label=win.title or win.app_name if win is not None else None,
+            space="physical",
+        )
+        mapped = normalize_key_combo(combo)
+        if not mapped:
+            raise ValueError("Empty key combo")
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        target_desktop = cd.ActionTarget.DESKTOP("primary")
+        if len(mapped) == 1:
+            res = await drv.press_key(
+                cd.PressKeyInput(
+                    key=mapped[0],
+                    target=target_desktop,
+                    scope=None,
+                    session=self._session_name,
+                    modifiers=None,
+                )
+            )
+        else:
+            res = await drv.hotkey(
+                cd.HotkeyInput(
+                    keys=mapped,
+                    target=target_desktop,
+                    scope=None,
+                    session=self._session_name,
+                )
+            )
+        if getattr(res, "is_error", False):
+            raise RuntimeError(getattr(res, "text", f"press {combo} failed"))
+        return f"ok: pressed {combo}"
+
+    async def scroll(
+        self,
+        direction: str = "down",
+        amount: int = 3,
+        *,
+        point: tuple[int, int] | None = None,
+        win: WindowSummary | None = None,
+        window_target: tuple[int, int] | None = None,
+    ) -> str:
+        if win is not None and (
+            win.minimized or not _is_win32_hwnd_foreground(win.window_id)
+        ):
+            win = await self.bring_to_front(win)
+        elif window_target is not None and not _is_win32_hwnd_foreground(
+            window_target[1]
+        ):
+            await self._focus_window_handle(
+                window_target[0], window_target[1], restore=True
+            )
+
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        dir_map = {
+            "up": cd.ScrollDirection.UP,
+            "down": cd.ScrollDirection.DOWN,
+            "left": cd.ScrollDirection.LEFT,
+            "right": cd.ScrollDirection.RIGHT,
+        }
+        d_enum = dir_map.get(direction.lower(), cd.ScrollDirection.DOWN)
+        if point is not None:
+            sx, sy = float(point[0]), float(point[1])
+        elif win is not None and win.is_visible_geometry:
+            sx = win.x + win.width / 2.0
+            sy = win.y + win.height / 2.0
+        else:
+            sw, sh, _ = await self.screen_geometry()
+            sx, sy = sw / 2.0, sh / 2.0
+
+        await emit_desktop_overlay(
+            "scroll",
+            x=sx,
+            y=sy,
+            direction=direction.lower(),
+            count=max(1, min(40, amount)),
+            label=win.title or win.app_name if win is not None else None,
+            space="physical",
+        )
+
+        res = await drv.scroll(
+            cd.ScrollInput(
+                x=sx,
+                y=sy,
+                direction=d_enum,
+                target=None,
+                scope=cd.DesktopScope.DESKTOP,
+                session=self._session_name,
+                by=cd.ScrollBy.LINE,
+                amount=max(1, min(40, amount)),
+            )
+        )
+        if getattr(res, "is_error", False):
+            raise RuntimeError(getattr(res, "text", "scroll failed"))
+        return f"ok: scrolled {direction} ({amount})"
+
+
+class _MergedWindowState:
+    """Combines awakened Chromium tree metadata with the initial screenshot."""
+
+    def __init__(self, tree_ws: Any, shot_ws: Any, images: Any) -> None:
+        self._tree_ws = tree_ws
+        self._shot_ws = shot_ws
+        self.images = images
+        self.screenshot_width = getattr(shot_ws, "screenshot_width", None)
+        self.screenshot_height = getattr(shot_ws, "screenshot_height", None)
+        self.screenshot_scale = getattr(shot_ws, "screenshot_scale", None)
+        self.window_bounds = getattr(tree_ws, "window_bounds", None) or getattr(
+            shot_ws, "window_bounds", None
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._tree_ws, name)

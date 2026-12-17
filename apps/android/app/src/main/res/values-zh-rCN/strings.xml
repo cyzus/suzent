@@ -167,6 +167,7 @@
     <string name="camera_permission_attach">请在设置中允许使用相机，才能拍照和录像。</string>
     <string name="subagent">子智能体</string>
     <string name="subagent_of">来自：%1$s</string>
+    <string name="branched_from">分支自「%1$s」</string>
     <string name="scheduled_tasks">定时任务</string>
     <string name="scheduled_task">定时任务</string>
     <string name="task_running">运行中</string>
@@ -182,6 +183,9 @@
     <string name="expand_subagents">展开 %1$d 个子智能体</string>
     <string name="collapse_subagents">折叠 %1$d 个子智能体</string>
     <string name="subagent_count">%1$d 个子智能体</string>
+    <string name="expand_nested">展开 %1$d 个子项</string>
+    <string name="collapse_nested">折叠 %1$d 个子项</string>
+    <string name="nested_count">%1$d 个子项</string>
     <string name="connecting_suzent">正在连接 Suzent</string>
     <string name="connection_help">连接帮助</string>
     <string name="connection_help_detail">请确认桌面端 Suzent 正在运行，并检查两端的网络连接。</string>

@@ -748,6 +748,18 @@ wheels = [
 ]
 
 [[package]]
+name = "cua-driver"
+version = "0.73.7"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/50/43/86255b11a129fb8c401645d2772066cca18b9451d763109a8f21f0383c44/cua_driver-0.73.7-py3-none-macosx_13_0_universal2.whl", hash = "sha256:3b3cc02c2dff3198d7aa54d34f4d9c8228e1aee978a686d9c8bb4e1d751fad1a", size = 42838461, upload-time = "2026-12-14T15:11:52.99Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/b3/156792077a378f5cd4292f026ffb60f58c3333c36888aedcf7ff5cdac309/cua_driver-0.73.7-py3-none-manylinux_2_31_aarch64.whl", hash = "sha256:0065428555a55fe28e03319adeb385c873908a9e606ec6eb74db455839885a15", size = 27638173, upload-time = "2026-12-14T15:12:01.235Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/c5/5279b2b1438ad26bf6505b2d36d81fb39afcab0732c8f441ffc3f94f6678/cua_driver-0.73.7-py3-none-manylinux_2_31_x86_64.whl", hash = "sha256:a76f21267072f2d67aef1431c6b39e6bb3460f67175887ad5e948b749d4c68e9", size = 29637761, upload-time = "2026-12-14T15:11:57.606Z" },
+    { url = "https://files.pythonhosted.org/packages/83/12/0f00fdd5c060241224336af8ef4f3903c3fe1a5f4c8964ed8864eaa6d376/cua_driver-0.73.7-py3-none-win_amd64.whl", hash = "sha256:7b988ced39e488ff86b677b7cca123249a380db5dd438925f4565dad686ed574", size = 30931877, upload-time = "2026-12-14T15:12:04.844Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/28/27a3e718bbebf392058ceb49ea31fe8a021ce57ffd9db5477a22a344da0b/cua_driver-0.73.7-py3-none-win_arm64.whl", hash = "sha256:87189ca7074e423c77381d9c16cc85febda9b90bb39ea91b81e9574aa2e77606", size = 28600024, upload-time = "2026-12-14T15:12:08.422Z" },
+]
+
+[[package]]
 name = "culsans"
 version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4046,7 +4058,7 @@ wheels = [
 
 [[package]]
 name = "suzent"
-version = "0.32.2"
+version = "0.32.3"
 source = { editable = "." }
 dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },
@@ -4065,6 +4077,7 @@ dependencies = [
     { name = "olefile" },
     { name = "openpyxl" },
     { name = "pdfminer-six" },
+    { name = "pillow" },
     { name = "playwright" },
     { name = "prompt-toolkit" },
     { name = "psutil" },
@@ -4109,6 +4122,10 @@ all = [
 ]
 camera = [
     { name = "opencv-python-headless" },
+]
+desktop = [
+    { name = "cua-driver" },
+    { name = "pillow" },
 ]
 dev = [
     { name = "a2a-sdk" },
@@ -4156,6 +4173,7 @@ requires-dist = [
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0.0" },
     { name = "croniter", specifier = ">=2.0.0" },
     { name = "cryptography", specifier = ">=42.0.0" },
+    { name = "cua-driver", marker = "extra == 'desktop'", specifier = "==0.73.7" },
     { name = "ddgs", specifier = ">=9.10.0" },
     { name = "discord-py", marker = "extra == 'discord'", specifier = ">=2.0.0" },
     { name = "docker", specifier = ">=7.0" },
@@ -4173,6 +4191,8 @@ requires-dist = [
     { name = "opencv-python-headless", marker = "extra == 'camera'", specifier = ">=4.8.0" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pdfminer-six", specifier = ">=20251107" },
+    { name = "pillow", specifier = ">=10.0.0" },
+    { name = "pillow", marker = "extra == 'desktop'", specifier = ">=10.0.0" },
     { name = "playwright", specifier = ">=1.41.0" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.0.0" },
     { name = "prompt-toolkit", specifier = ">=3.0.0" },
@@ -4211,7 +4231,7 @@ requires-dist = [
     { name = "zstandard", marker = "extra == 'dev'" },
     { name = "zstandard", marker = "extra == 'social'", specifier = ">=0.23.0" },
 ]
-provides-extras = ["telegram", "slack", "discord", "feishu", "camera", "wake", "security-key", "social", "dev", "all"]
+provides-extras = ["telegram", "slack", "discord", "feishu", "camera", "desktop", "wake", "security-key", "social", "dev", "all"]
 
 [[package]]
 name = "suzent-identity"

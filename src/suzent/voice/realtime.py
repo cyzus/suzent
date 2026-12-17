@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 import uuid
+import weakref
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timezone
@@ -14,7 +16,13 @@ from typing import Any
 import anyio
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UserError
-from pydantic_ai.messages import PartEndEvent, SpeechPart
+from pydantic_ai.messages import (
+    BinaryContent,
+    BinaryImage,
+    PartEndEvent,
+    SpeechPart,
+    ToolReturn,
+)
 from pydantic_ai.realtime import (
     RealtimeInputSpeechEndEvent,
     RealtimeInputSpeechStartEvent,
@@ -28,7 +36,14 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from suzent.core.model_registry import get_model_registry
 from suzent.core.providers.helpers import get_configured_provider_ids, resolve_api_key
+from suzent.desktop import (
+    DesktopFrame,
+    DesktopSession,
+    DesktopUnavailableError,
+    frame_has_visual_change,
+)
 from suzent.logger import get_logger
+from suzent.tools.desktop_overlay import emit_desktop_overlay, fire_desktop_overlay
 from suzent.voice.handoff import HandoffRouter
 from suzent.voice.settings import VoiceSettings, get_voice_settings
 
@@ -65,7 +80,42 @@ _LIVE_CAPTIONS: dict[str, bool] = {
     "gemini/gemini-2.5-flash-native-audio-latest": True,
     "gemini/gemini-3.1-flash-live-preview": False,
     "gemini/gemini-3.8-live": False,
+    "gemini/gemini-4-live": False,
 }
+
+# pydantic-ai 2.68 matches Gemini 3.8 Live by literal `gemini-3.8-live*` prefix;
+# newer `gemini-4*-live*` models share the 3.8+ Live wire contract (`NON_BLOCKING`
+# default tool declarations, `FunctionResponse.parts` image support, speech cut-off
+# lifecycle, and `INTERRUPT` async scheduling) and fall silent after tool calls if
+# left on the generic fallback profile.
+_GEMINI_4_PLUS_LIVE_RE = re.compile(
+    r"^gemini-(?:[4-9]|\d{2,})(?:[.-]|$).*\blive\b", re.IGNORECASE
+)
+
+
+def _resolve_google_realtime_profile(model_name: str) -> Any | None:
+    """Return an explicit ``GoogleRealtimeModelProfile`` for Gemini 4+ Live models."""
+    bare = model_name.rsplit("/", 1)[-1].strip().lower()
+    if bare.startswith(
+        (
+            "gemini-2.5",
+            "gemini-live-2.5",
+            "gemini-3.1-flash-live",
+            "gemini-3.8-live",
+            "gemini-robotics-er",
+        )
+    ):
+        return None
+    if not _GEMINI_4_PLUS_LIVE_RE.match(bare):
+        return None
+    from pydantic_ai.providers.google import google_realtime_model_profile
+
+    template = (
+        "gemini-3.8-live-extended-thinking"
+        if "extended-thinking" in bare
+        else "gemini-3.8-live"
+    )
+    return google_realtime_model_profile(template)
 
 
 class RealtimeVoiceError(RuntimeError):
@@ -159,8 +209,13 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
     if language and provider_id == "gemini":
         model_settings["google_transcription_language_codes"] = [language]
     sensitivity = settings.realtime_start_sensitivity
-    if sensitivity != "auto" and provider_id == "gemini":
-        model_settings["google_vad"] = {"start_sensitivity": sensitivity}
+    if provider_id == "gemini":
+        if sensitivity != "auto":
+            model_settings["google_vad"] = {"start_sensitivity": sensitivity}
+        # Retain live screen frames sent between speech bursts and enable sliding-window
+        # context compression so audio+video sessions stay open past Gemini's 2-min cap.
+        model_settings["google_turn_coverage"] = "all_video"
+        model_settings["google_context_compression"] = {}
 
     # Provider SDKs are optional extras; import only the one in use.
     if provider_id == "openai":
@@ -180,6 +235,7 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
             model_name,
             provider=GoogleProvider(api_key=api_key),
             settings=model_settings,
+            profile=_resolve_google_realtime_profile(model_name),
         )
     elif provider_id == "dashscope":
         from pydantic_ai.providers.openai import OpenAIProvider
@@ -210,28 +266,109 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
     return model_id, model
 
 
-FRONT_DESK_INSTRUCTIONS = """You are the voice of Suzent. Suzent is a capable agent working in the chat \
-window the user is looking at; you are only its spoken interface.
+_FRONT_DESK_HEADER = """You are the voice of Suzent. Suzent is a capable agent working in the chat \
+window the user is looking at; you are its live spoken and visual interface.
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
-- You cannot look anything up or take any action yourself. For any request that needs knowledge, \
-actions, files, the web, or memory, call `delegate` once, with the request restated clearly and \
-completely. `delegate` returns immediately. Then tell the user in a few words that Suzent is on it. \
-Never answer such a request yourself and never invent results.
-- If the user adds to or corrects a request while Suzent is working, call `delegate` again with the \
-addition; it is passed to the running task.
+"""
+
+_FRONT_DESK_DESKTOP_SECTION = """- When live screen sharing or screen watching is active, you receive real-time screenshots; OTHERWISE \
+you do NOT automatically see the current screen! Whenever the user asks what is currently on their \
+screen or browser ("你现在能看到我的浏览器/屏幕内容吗？") and you have not just received a live video frame, \
+ALWAYS call `desktop_look` first to take a fresh live snapshot — NEVER guess or hallucinate from earlier \
+chat history!
+- For immediate desktop UI actions (opening or focusing apps/URLs, clicking/double-clicking buttons or media \
+tracks, hovering/dragging sliders or progress bars, typing into search/input fields, pressing shortcuts, \
+scrolling), call `desktop_act` with a batch of 1–12 command lines:
+  - `open "App Name"` or `open "https://docs.google.com"` / `open "Google Docs"` or `focus "App Name"`
+  - `double @"第二首歌"` or `double @"exact unmodified song/file title"` — IMPORTANT: in music players \
+(e.g. NetEase Cloud Music, Spotify) and file lists, ALWAYS use `double` (double-click) to play a track. \
+When the user asks for the N-th song ("第二首歌", "第三首歌"), pass `@"第二首歌"` / `@"第三首歌"` directly, \
+or copy the exact on-screen title verbatim without censoring or paraphrasing words.
+  - `click @"button or tab description"` / `hover @"item"` / `right @"item"` / `drag @"start" @"end"`
+  - Seeking progress bars / sliders / custom canvas controls IS fully supported via visual grounding: \
+to jump a song or video to a timestamp (e.g. 50s out of 02:41 = 161s -> ~31%), call `desktop_act` with \
+`click @"底部播放控制栏顶部的细长播放进度条从左往右约 31% 的位置"` (or `click @"底部播放进度条中间位置"`). \
+Never claim you cannot click or seek a progress bar without calling `desktop_act`.
+  - `type @"search or page-number input" "text"` — AUTOMATICALLY clicks the field, selects all (`ctrl+a`), \
+clears any old value (`backspace`), and types `"text"` (add `press enter` as the next line to submit). \
+Do NOT add redundant `click` or `ctrl+l` before `type @"field" "text"`. Use targetless `type "text"` \
+only when appending at the already-active cursor without clearing.
+  - `press enter` / `press ctrl+a` / `press backspace` / `press escape` / `press space` \
+(NOTE: `ctrl+a` is select-all; `ctrl+l` jumps to the browser URL address bar — NEVER use `ctrl+l` on page inputs!)
+  - `scroll down 3` / `scroll @"list area" down 5` / `wait 300`
+  Never pass raw pixel coordinates; always describe targets with `@"..."` (or `#N` from `desktop_find`), \
+and pass `app="App Name"` when targeting a specific app. Batch predictable sequences into ONE `desktop_act` call.
+- Use `desktop_find` to check if a control is on screen, `desktop_check` to verify a yes/no outcome on the current screen, or `desktop_windows` to list open windows.
+- POST-ACTION VERIFICATION & ANTI-STALL PROTOCOL (CRITICAL):
+  - `desktop_act` returning `"ok:"` only means the mouse/keyboard event was sent — it does NOT guarantee the user's goal succeeded!
+  - Always inspect the returned post-action screenshot, `[Updated window: ...]`, and any `[NO_CHANGE: ...]`, `[REPEAT_WARNING: ...]`, or `[WARN: ...]` notices:
+    1. If `[NO_CHANGE: ...]` appears or the screenshot shows the goal is NOT yet complete (for example: you scrolled once and the target item is still further down, you opened/focused an app and still need to act inside it, or clicking did not start playback / submit the form), IMMEDIATELY continue with the next corrective `desktop_act` (or call `desktop_check(question=...)` to verify) rather than stopping silently!
+    2. Never repeat the exact same failed action more than twice; if `[REPEAT_WARNING]` or `stuck:` appears, switch to a different control/shortcut or tell the user out loud in one short sentence what is blocking you.
+    3. Never leave a half-finished task in silence: either keep acting until verified complete, delegate long multi-page/multi-app workflows via `delegate(request=...)`, or briefly tell the user the current status.
+- If `desktop_act` returns `confirmation_required`, ask the user out loud to confirm first; only pass \
+`confirmed_by_user=True` after the user explicitly says yes in a new spoken turn.
+"""
+
+_FRONT_DESK_DELEGATE_FOOTER = """- IMPORTANT — UNIFIED AGENT CAPABILITIES (`delegate`): You and the main Suzent agent in the chat window \
+are ONE unified assistant. The main Suzent agent has full access to live web search, real-time weather/news, \
+the user's long-term memory & Obsidian notebook (user profile, current location, trips, preferences, notes), \
+Google Calendar/email, browser DOM tools, local files, shell commands, and code execution. \
+NEVER claim you lack access, cannot check weather/location/schedules/files/web, or say "我确实没有直接查询的能力"! \
+Whenever a request needs ANY lookup or tool outside your direct tools, IMMEDIATELY call `delegate` on the very first \
+turn with the request restated clearly and completely. `delegate` returns at once — acknowledge in ONE crisp, \
+understated phrase (e.g. "正在查，稍等" / "Checking now") with zero excuses or customer-service filler. Never invent results.
+- While Suzent is working (`[BACKEND] Suzent is running ...`), avoid verbose waiting apologies ("抱歉让您久等了...").
+- Always answer spoken questions, commands, and follow-ups from the user promptly—even when music, video, or \
+media is playing in the background (for example after opening or playing a track on the desktop). Never ignore \
+a human utterance addressed to you; only stay silent for `[BACKEND]` context lines or pure unintelligible \
+non-speech noise while a delegated task is running.
+- If the user adds to or corrects a delegated task while Suzent is working, call `delegate` again.
 - If the user asks to stop or cancel what Suzent is doing, call `cancel_task`.
 - Text starting with [BACKEND] is silent background context. Never reply to it.
-- When a <system> message says Suzent finished, summarize its answer in one to three short spoken \
-sentences. Never read code, URLs, or long lists aloud; say the details are in the chat window.
-- Small talk and questions about what Suzent is doing you may answer directly."""
+- When a <system> message says Suzent finished, summarize its answer directly in one to three short spoken \
+sentences. Never read code, URLs, or long lists aloud; say the details are in the chat window."""
+
+FRONT_DESK_BASE_INSTRUCTIONS = _FRONT_DESK_HEADER + _FRONT_DESK_DELEGATE_FOOTER
+FRONT_DESK_INSTRUCTIONS = (
+    _FRONT_DESK_HEADER + _FRONT_DESK_DESKTOP_SECTION + _FRONT_DESK_DELEGATE_FOOTER
+)
 
 
-def build_front_desk_agent(router: HandoffRouter) -> Agent:
-    agent = Agent(instructions=FRONT_DESK_INSTRUCTIONS)
+def is_desktop_plugin_enabled() -> bool:
+    """Return True only when the opt-in ``desktop`` plugin is enabled in ``PluginManager``."""
+    try:
+        from suzent.plugins.manager import get_plugin_manager
+
+        record = get_plugin_manager().resolve("desktop")
+        if record is not None:
+            return bool(record.enabled)
+    except Exception:
+        pass
+    return False
+
+
+def build_front_desk_agent(
+    router: HandoffRouter,
+    desktop: DesktopSession | None = None,
+    on_desktop_action: Callable[[str], Any] | None = None,
+    on_desktop_frame: Callable[[bytes], Any] | None = None,
+    *,
+    desktop_enabled: Callable[[], bool] = is_desktop_plugin_enabled,
+    tool_returns_jpeg: bool = False,
+    on_frame_recorded: Callable[[DesktopFrame], Any] | None = None,
+) -> Agent:
+    can_expose_desktop = desktop is not None and bool(desktop_enabled())
+    agent = Agent(
+        instructions=(
+            FRONT_DESK_INSTRUCTIONS
+            if can_expose_desktop
+            else FRONT_DESK_BASE_INSTRUCTIONS
+        )
+    )
 
     async def delegate(request: str) -> str:
-        """Hand the user's request to Suzent, which works on it in the chat window.
+        """Hand coding, file, web, memory, or multi-step work to Suzent in the chat window.
 
         Args:
             request: The user's request, restated clearly and completely.
@@ -244,6 +381,194 @@ def build_front_desk_agent(router: HandoffRouter) -> Agent:
 
     agent.tool_plain(delegate)
     agent.tool_plain(cancel_task)
+
+    if can_expose_desktop:
+        assert desktop is not None
+        from suzent.desktop.session import (
+            redact_sensitive_text,
+            resolve_chat_desktop_denial,
+        )
+
+        def _voice_desktop_denial(
+            action: str, args: dict[str, Any] | None = None
+        ) -> str | None:
+            if not desktop_enabled():
+                return "Desktop plugin is disabled."
+            if hasattr(desktop, "denial_reason"):
+                reason = desktop.denial_reason(action=action, args=args)
+                if reason:
+                    return str(reason)
+            cid = getattr(desktop, "chat_id", None) or getattr(router, "chat_id", None)
+            return resolve_chat_desktop_denial(cid, action=action, args=args)
+
+        async def _deliver_tool_frame(
+            text_out: str, frame: DesktopFrame | None
+        ) -> str | ToolReturn:
+            if frame is None or not frame.jpeg:
+                return text_out
+            if tool_returns_jpeg:
+                if on_frame_recorded is not None:
+                    cb_rec = on_frame_recorded(frame)
+                    if hasattr(cb_rec, "__await__"):
+                        await cb_rec
+                return ToolReturn(
+                    return_value=text_out,
+                    content=[BinaryContent(data=frame.jpeg, media_type="image/jpeg")],
+                )
+            if on_desktop_frame is not None:
+                cb_frame = on_desktop_frame(frame)
+                if hasattr(cb_frame, "__await__"):
+                    await cb_frame
+            return text_out
+
+        async def desktop_act(
+            lines: list[str],
+            app: str | None = None,
+            confirmed_by_user: bool = False,
+        ) -> str | ToolReturn:
+            """Execute 1-12 Freefall-style desktop UI commands using semantic @"target" names.
+
+            Examples:
+              lines=['open "网易云音乐"', 'wait 400', 'double @"La Mamá de la Mamá"']
+              lines=['click @"搜索框"', 'type "周杰伦"', 'press enter'], app='网易云音乐'
+              lines=['click @"暂停按钮"'], app='网易云音乐'
+
+            Never pass raw coordinates. Only set confirmed_by_user=True after asking the user
+            out loud and hearing an explicit confirmation in a new turn.
+            """
+            denial = _voice_desktop_denial(
+                "act", {"action": "act", "lines": lines, "app": app}
+            )
+            if denial:
+                return f"denied: {denial}"
+            if on_desktop_action is not None and lines:
+                preview = " → ".join(
+                    redact_sensitive_text(str(x).strip()) for x in lines[:2]
+                )
+                if len(lines) > 2:
+                    preview += f" (+{len(lines) - 2})"
+                res_cb = on_desktop_action(preview[:72])
+                if hasattr(res_cb, "__await__"):
+                    await res_cb
+            out = await desktop.execute_lines(
+                lines,
+                app=app,
+                allow_raw_coords=False,
+                confirmed_by_user=confirmed_by_user,
+            )
+            if on_desktop_action is not None:
+                short_status = redact_sensitive_text(out.splitlines()[0][:72])
+                try:
+                    res_cb2 = on_desktop_action(short_status, is_start=False)  # type: ignore[call-arg]
+                except TypeError:
+                    res_cb2 = on_desktop_action(short_status)
+                if hasattr(res_cb2, "__await__"):
+                    await res_cb2
+            # Push a fresh post-action screenshot & updated window summary immediately so the
+            # realtime voice model never operates on a stale pre-click page!
+            post_frame: DesktopFrame | None = None
+            first_ln = out.splitlines()[0] if out else ""
+            if first_ln.startswith(("ok:", "completed [")) and hasattr(
+                desktop, "capture_post_action_state"
+            ):
+                try:
+                    (
+                        post_frame,
+                        _post_table,
+                        post_summary,
+                    ) = await desktop.capture_post_action_state()
+                    if post_summary:
+                        out = f"{out}\n{post_summary}"
+                except Exception as exc:
+                    logger.debug("Post-action frame refresh skipped: {}", exc)
+            return await _deliver_tool_frame(out, post_frame)
+
+        async def desktop_find(target: str, app: str | None = None) -> str:
+            """Locate a UI element on screen by description and return its #N ref and @x,y grid position."""
+            denial = _voice_desktop_denial(
+                "find", {"action": "find", "target": target, "app": app}
+            )
+            if denial:
+                return json.dumps(
+                    {
+                        "ok": False,
+                        "found": False,
+                        "denied": True,
+                        "error": f"denied: {denial}",
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            res = await desktop.find_target(target, app=app)
+            return json.dumps(res, ensure_ascii=False, separators=(",", ":"))
+
+        async def desktop_windows() -> str:
+            """List currently open desktop application windows."""
+            denial = _voice_desktop_denial("windows", {"action": "windows"})
+            if denial:
+                return f"denied: {denial}"
+            try:
+                return await desktop.list_windows_text()
+            except DesktopUnavailableError as exc:
+                return f"desktop_unavailable: {exc}"
+            except Exception as exc:
+                return f"error: {exc}"
+
+        async def desktop_look(app: str | None = None) -> str | ToolReturn:
+            """Capture a fresh live screenshot and visible UI controls of the current window (or `app`).
+
+            Call this whenever the user asks what is currently on their screen/browser and live screen
+            streaming is not active, or when you need to visually inspect a window before acting.
+            """
+            denial = _voice_desktop_denial("observe", {"action": "observe", "app": app})
+            if denial:
+                return f"denied: {denial}"
+            try:
+                frame, _table, text = await desktop.observe_for_planner(
+                    app=app, include_screenshot=True, max_elements=50
+                )
+                return await _deliver_tool_frame(text, frame)
+            except DesktopUnavailableError as exc:
+                return f"desktop_unavailable: {exc}"
+            except Exception as exc:
+                return f"error: {exc}"
+
+        async def desktop_check(question: str, app: str | None = None) -> str:
+            """Verify a yes/no outcome question against the current live screen (e.g. 'Is track 02 currently playing?').
+
+            Use this to confirm whether an action achieved the user's goal instead of guessing.
+            """
+            denial = _voice_desktop_denial(
+                "observe", {"action": "check", "question": question, "app": app}
+            )
+            if denial:
+                return json.dumps(
+                    {"ok": False, "denied": True, "error": f"denied: {denial}"},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            try:
+                res = await desktop.check_screen(question, app=app)
+                return json.dumps(res, ensure_ascii=False, separators=(",", ":"))
+            except DesktopUnavailableError as exc:
+                return json.dumps(
+                    {"ok": False, "error": f"desktop_unavailable: {exc}"},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            except Exception as exc:
+                return json.dumps(
+                    {"ok": False, "error": str(exc)},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+
+        agent.tool_plain(desktop_act)
+        agent.tool_plain(desktop_find)
+        agent.tool_plain(desktop_windows)
+        agent.tool_plain(desktop_look)
+        agent.tool_plain(desktop_check)
+
     return agent
 
 
@@ -346,6 +671,20 @@ def _cut_boundary(session: Any, bridge: "VoiceBridge") -> int:
     return max(value for value in candidates if value is not None)
 
 
+_ACTIVE_VOICE_BRIDGES: weakref.WeakSet[VoiceBridge] = weakref.WeakSet()
+
+
+async def control_active_voice_overlays(action: str) -> int:
+    """Apply an interactive overlay control ('stop' or 'close') across active live voice sessions."""
+    count = 0
+    for bridge in list(_ACTIVE_VOICE_BRIDGES):
+        if bridge._stopping.is_set():
+            continue
+        await bridge.handle_overlay_control(action)
+        count += 1
+    return count
+
+
 class VoiceBridge:
     """Bridge one browser WebSocket to one realtime session bound to one chat.
 
@@ -364,6 +703,8 @@ class VoiceBridge:
         router_options: dict[str, Any] | None = None,
         persist: Callable[[list[dict[str, Any]]], Any] | None = None,
         startup_messages: list[Any] | None = None,
+        desktop: DesktopSession | None = None,
+        desktop_enabled: Callable[[], bool] | None = None,
     ) -> None:
         self.websocket = websocket
         self.chat_id = chat_id
@@ -392,11 +733,31 @@ class VoiceBridge:
         self._replying = False
         self._persist = persist or self._persist_to_db
         self._startup_messages = startup_messages
+        self.desktop = desktop or DesktopSession(chat_id)
+        self._desktop_enabled: Callable[[], bool] = (
+            desktop_enabled or is_desktop_plugin_enabled
+        )
+        self._screen_watch_enabled = False
+        self._screen_watch_app: str | None = None
+        self._screen_watch_task: asyncio.Task[Any] | None = None
+        self._last_sent_frame: DesktopFrame | None = None
+        self._last_frame_sent_at: float = 0.0
+        self._last_activity_at: float = time.monotonic()
+        self._overlay_working: bool = False
+        self._overlay_step: str | None = None
+        self._overlay_shown: bool = False
+        self._overlay_dismissed: bool = False
+        self._last_overlay_tr_at: float = 0.0
+        self._overlay_heartbeat_interval: float = 20.0
+        self.desktop_acted: bool = False
+        self._last_desktop_act_at: float = 0.0
+        _ACTIVE_VOICE_BRIDGES.add(self)
         self.router = HandoffRouter(
             chat_id,
             send_context=self._send_context,
             enqueue_spoken=self._enqueue_spoken,
             on_working=self._send_working,
+            on_working_step=self._send_working_step,
             transcript_delta=self.take_transcript_delta,
             **(router_options or {}),
         )
@@ -411,14 +772,55 @@ class VoiceBridge:
         async with self._send_lock:
             await self.websocket.send_bytes(chunk)
 
+    def _emit_voice_overlay(
+        self,
+        *,
+        phase: str | None = None,
+        watch_tick: bool = False,
+        speaker: str | None = None,
+        transcript: str | None = None,
+        transcript_final: bool | None = None,
+        step: str | None = None,
+    ) -> None:
+        if (
+            self._stopping.is_set()
+            or self._overlay_dismissed
+            or not self._desktop_enabled()
+        ):
+            return
+        self._overlay_shown = True
+        effective_step = step if step is not None else self._overlay_step
+        fire_desktop_overlay(
+            "status",
+            session_active=True,
+            phase=phase or self._state or "listening",
+            watching_screen=self._screen_watch_enabled,
+            watch_tick=watch_tick,
+            working=self._overlay_working,
+            speaker=speaker,
+            transcript=transcript,
+            transcript_final=transcript_final,
+            step=effective_step,
+        )
+
     async def _set_state(self, state: str) -> None:
         if state == self._state:
             return
         self._state = state
         await self._send_json({"type": "state", "state": state})
+        self._emit_voice_overlay(phase=state)
 
     async def _send_working(self, active: bool) -> None:
+        self._overlay_working = bool(active)
+        if not active:
+            self._overlay_step = None
         await self._send_json({"type": "working", "active": active})
+        self._emit_voice_overlay()
+
+    async def _send_working_step(self, step: str | None) -> None:
+        self._overlay_step = f"agent · {step}" if step else None
+        await self._send_json({"type": "working_step", "step": step})
+        self._emit_voice_overlay()
 
     async def _send_context(self, text: str) -> None:
         if self._session is not None:
@@ -472,13 +874,29 @@ class VoiceBridge:
                 "final": final,
             }
         )
+        now_tr = time.monotonic()
+        if final or (now_tr - self._last_overlay_tr_at) >= 0.08:
+            self._last_overlay_tr_at = now_tr
+            self._emit_voice_overlay(
+                speaker=speaker,
+                transcript=text,
+                transcript_final=final,
+            )
         if not final:
             return
         first = line_id not in self._finals
         self._finals.add(line_id)
         if first:
             self._delta_lines.append((speaker, text))
+            logger.debug(
+                "Voice {} turn: speaker={} chars={}",
+                self._key,
+                speaker,
+                len(text),
+            )
             if speaker == "user":
+                self._last_activity_at = time.monotonic()
+                self.desktop.note_user_utterance()
                 self.router.note_user_utterance(line_id)
                 await self._set_state("thinking")
         await self._save_line(line_id, speaker, text)
@@ -499,19 +917,107 @@ class VoiceBridge:
 
     # -- session -----------------------------------------------------------------
 
+    async def _send_desktop_action(
+        self, summary: str, *, is_start: bool = True
+    ) -> None:
+        now = time.monotonic()
+        self.desktop_acted = True
+        self._last_desktop_act_at = now
+        self._last_activity_at = now
+        if is_start:
+            self._overlay_dismissed = False
+        self._emit_voice_overlay(phase="acting", step=summary)
+        try:
+            await self._send_json({"type": "desktop_action", "summary": summary})
+        except Exception:
+            pass
+
+    async def handle_overlay_control(self, action: str) -> None:
+        """Respond to user-clicked Stop or Close micro-controls on the screen overlay."""
+        if hasattr(self.desktop, "request_abort"):
+            self.desktop.request_abort("Stopped by user from overlay")
+        if action == "stop":
+            try:
+                await self.router.cancel_task()
+            except Exception:
+                pass
+            if self._session is not None:
+                try:
+                    await self._interrupt(self._session, 0)
+                except Exception:
+                    pass
+            self._overlay_working = False
+            self._overlay_step = None
+            self._emit_voice_overlay(phase="listening", step="Stopped by user")
+        elif action == "close":
+            self._overlay_dismissed = True
+            self._overlay_shown = False
+            if self._screen_watch_enabled:
+                self._screen_watch_enabled = False
+                try:
+                    await self._send_json({"type": "screen_watch", "enabled": False})
+                except Exception:
+                    pass
+
+    async def _send_desktop_frame(self, frame_or_jpeg: DesktopFrame | bytes) -> None:
+        if self._session is None or not frame_or_jpeg:
+            return
+        jpeg_bytes = (
+            frame_or_jpeg.jpeg
+            if isinstance(frame_or_jpeg, DesktopFrame)
+            else frame_or_jpeg
+        )
+        if not jpeg_bytes:
+            return
+        try:
+            await self._session.send(
+                BinaryImage(data=jpeg_bytes, media_type="image/jpeg"),
+                respond=False,
+            )
+            if isinstance(frame_or_jpeg, DesktopFrame):
+                self._last_sent_frame = frame_or_jpeg
+            self._last_frame_sent_at = time.monotonic()
+        except Exception as exc:
+            logger.warning("Voice {} failed to push desktop frame: {}", self._key, exc)
+
+    def _record_sent_frame(self, frame: DesktopFrame) -> None:
+        self._last_sent_frame = frame
+        self._last_frame_sent_at = time.monotonic()
+
     def _real_session_factory(self) -> SessionFactory:
         settings = get_voice_settings()
         model_id, model = resolve_realtime_model(settings)
         self._model_id = model_id
+        raw_profile = getattr(model, "profile", None)
+        supported_tool_mimes = (
+            raw_profile.get("google_supported_mime_types_in_tool_returns", ())
+            if isinstance(raw_profile, dict)
+            else ()
+        )
+        tool_returns_jpeg = isinstance(
+            supported_tool_mimes, (tuple, list, set, frozenset)
+        ) and ("image/jpeg" in supported_tool_mimes)
         logger.info(
-            "Voice {} start: chat={} model={} language={} vad={}",
+            "Voice {} start: chat={} model={} language={} vad={} inline_tool_jpeg={}",
             self._key,
             self.chat_id,
             model_id,
             settings.realtime_language or "auto",
             (getattr(model, "settings", None) or {}).get("google_vad", "default"),
+            tool_returns_jpeg,
         )
-        agent = build_front_desk_agent(self.router)
+        try:
+            agent = build_front_desk_agent(
+                self.router,
+                self.desktop,
+                self._send_desktop_action,
+                self._send_desktop_frame,
+                desktop_enabled=self._desktop_enabled,
+                tool_returns_jpeg=tool_returns_jpeg,
+                on_frame_recorded=self._record_sent_frame,
+            )
+        except TypeError:
+            agent = build_front_desk_agent(self.router)
         return lambda: agent.realtime(model).session()
 
     def _load_startup_messages(self) -> list[Any]:
@@ -552,6 +1058,7 @@ class VoiceBridge:
                     asyncio.create_task(self._audio_loop(session)),
                     asyncio.create_task(self._event_loop(session)),
                     asyncio.create_task(self._transcript_loop(session)),
+                    asyncio.create_task(self._overlay_heartbeat_loop()),
                 ]
                 stop_task = asyncio.create_task(self._stopping.wait())
                 tasks.append(stop_task)  # cancelled and awaited in `finally`
@@ -572,13 +1079,30 @@ class VoiceBridge:
         finally:
             # The delegated turn is an ordinary chat turn and outlives the call.
             self.router.close()
-            self._session = None
+            self._screen_watch_enabled = False
+            if self._screen_watch_task is not None:
+                self._screen_watch_task.cancel()
+                with anyio.CancelScope(shield=True):
+                    await asyncio.gather(
+                        self._screen_watch_task, return_exceptions=True
+                    )
+                self._screen_watch_task = None
             for task in tasks:
                 task.cancel()
             # Shielded: a cancel scope re-cancels a task still waiting on
             # gather, and that extra cancel outlives the scope that sent it.
             with anyio.CancelScope(shield=True):
                 await asyncio.gather(*tasks, return_exceptions=True)
+                if self._overlay_shown:
+                    try:
+                        await emit_desktop_overlay("clear")
+                    except Exception:
+                        pass
+                try:
+                    await self.desktop.close()
+                except Exception:
+                    pass
+            self._session = None
             try:
                 await self._send_json({"type": "closed"})
             except Exception:
@@ -634,6 +1158,177 @@ class VoiceBridge:
                         -len(self._finals) - 1, "user", typed, True
                     )
                     await session.send(typed)
+            elif kind in {"screen_watch", "screen_share"}:
+                enabled = bool(
+                    control.get("enabled")
+                    if "enabled" in control
+                    else control.get("active", False)
+                )
+                app_hint = control.get("app")
+                app_str = (
+                    str(app_hint).strip()[:80]
+                    if isinstance(app_hint, str) and app_hint.strip()
+                    else None
+                )
+                await self._set_screen_watch(session, enabled=enabled, app=app_str)
+
+    async def _set_screen_watch(
+        self, session: Any, *, enabled: bool, app: str | None = None
+    ) -> None:
+        self._screen_watch_app = app
+        if not enabled:
+            self._screen_watch_enabled = False
+            if self._screen_watch_task is not None:
+                self._screen_watch_task.cancel()
+                await asyncio.gather(self._screen_watch_task, return_exceptions=True)
+                self._screen_watch_task = None
+            self._last_sent_frame = None
+            logger.info("Voice {} screen_watch disabled", self._key)
+            await self._send_json({"type": "screen_watch", "enabled": False})
+            self._emit_voice_overlay()
+            return
+
+        from suzent.desktop.session import resolve_chat_desktop_denial
+
+        if not self._desktop_enabled():
+            self._screen_watch_enabled = False
+            await self._send_json(
+                {
+                    "type": "screen_watch",
+                    "enabled": False,
+                    "error": "denied: Desktop plugin is disabled.",
+                }
+            )
+            return
+
+        denial = (
+            self.desktop.denial_reason(action="observe")
+            if hasattr(self.desktop, "denial_reason")
+            else None
+        ) or resolve_chat_desktop_denial(self.chat_id, action="observe")
+        if denial:
+            self._screen_watch_enabled = False
+            await self._send_json(
+                {"type": "screen_watch", "enabled": False, "error": f"denied: {denial}"}
+            )
+            return
+
+        # Probe host capture once immediately so unavailable errors report synchronously.
+        try:
+            frame, table = await self.desktop.capture_watch_frame(app=app)
+        except DesktopUnavailableError as exc:
+            self._screen_watch_enabled = False
+            await self._send_json(
+                {"type": "screen_watch", "enabled": False, "error": str(exc)}
+            )
+            return
+        except Exception as exc:
+            logger.warning("Voice {} screen_watch probe failed: {}", self._key, exc)
+            self._screen_watch_enabled = False
+            await self._send_json(
+                {"type": "screen_watch", "enabled": False, "error": str(exc)}
+            )
+            return
+
+        self._screen_watch_enabled = True
+        self._overlay_dismissed = False
+        self._last_activity_at = time.monotonic()
+        if frame is not None:
+            await self._push_watch_frame(session, frame, force=True)
+        if self._screen_watch_task is None or self._screen_watch_task.done():
+            self._screen_watch_task = asyncio.create_task(
+                self._screen_watch_loop(session)
+            )
+        logger.info(
+            "Voice {} screen_watch enabled (elements={})",
+            self._key,
+            len(table) if table is not None else 0,
+        )
+        await self._send_json({"type": "screen_watch", "enabled": True})
+        self._emit_voice_overlay(watch_tick=True)
+
+    async def _push_watch_frame(
+        self, session: Any, frame: DesktopFrame, *, force: bool = False
+    ) -> bool:
+        now = time.monotonic()
+        changed = frame_has_visual_change(self._last_sent_frame, frame)
+        keepalive_due = (now - self._last_frame_sent_at) >= 5.0
+        if not force and not changed and not keepalive_due:
+            return False
+        await session.send(
+            BinaryImage(data=frame.jpeg, media_type="image/jpeg"),
+            respond=False,
+        )
+        self._last_sent_frame = frame
+        self._last_frame_sent_at = now
+        self._emit_voice_overlay(watch_tick=True)
+        return True
+
+    async def _screen_watch_loop(self, session: Any) -> None:
+        """Host-side activity-paced ~1fps screen frame & ElementStore pump."""
+        from suzent.desktop.session import resolve_chat_desktop_denial
+
+        warned_error = False
+        while self._screen_watch_enabled and not self._stopping.is_set():
+            now_watch = time.monotonic()
+            since_act = now_watch - self._last_desktop_act_at
+            idle_for = now_watch - self._last_activity_at
+            # Post-action burst cadence (Freefall-style 2.5fps for 2.5s after an action)
+            # so delayed UI transitions reach the live model promptly.
+            if 0.0 <= since_act < 2.5:
+                interval = 0.4
+            elif idle_for < 30.0:
+                interval = 1.0
+            else:
+                interval = 2.0
+            await asyncio.sleep(interval)
+            if not self._screen_watch_enabled or self._stopping.is_set():
+                break
+            live_denial: str | None = None
+            if not self._desktop_enabled():
+                live_denial = "Desktop plugin is disabled."
+            else:
+                live_denial = (
+                    self.desktop.denial_reason(action="observe")
+                    if hasattr(self.desktop, "denial_reason")
+                    else None
+                ) or resolve_chat_desktop_denial(self.chat_id, action="observe")
+            if live_denial:
+                self._screen_watch_enabled = False
+                self._last_sent_frame = None
+                logger.info(
+                    "Voice {} screen_watch stopped ({})", self._key, live_denial
+                )
+                try:
+                    await self._send_json(
+                        {
+                            "type": "screen_watch",
+                            "enabled": False,
+                            "error": f"denied: {live_denial}",
+                        }
+                    )
+                except Exception:
+                    pass
+                break
+            try:
+                frame, _table = await self.desktop.capture_watch_frame(
+                    app=self._screen_watch_app
+                )
+                if frame is not None:
+                    await self._push_watch_frame(session, frame)
+                warned_error = False
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if not warned_error:
+                    logger.warning(
+                        "Voice {} screen_watch tick failed: {}", self._key, exc
+                    )
+                    warned_error = True
+                else:
+                    logger.debug(
+                        "Voice {} screen_watch tick skipped: {}", self._key, exc
+                    )
 
     async def _interrupt(self, session: Any, played_ms: int) -> None:
         """Barge-in that never ends the call, whatever the model supports."""
@@ -662,6 +1357,14 @@ class VoiceBridge:
             self._cut_upto = max(self._cut_upto, _cut_boundary(session, self))
         await self._send_json({"type": "interrupted"})
         await self._set_state("listening")
+
+    async def _overlay_heartbeat_loop(self) -> None:
+        """Keep the Electron overlay's 45s session lease alive during silent calls."""
+        while not self._stopping.is_set():
+            await asyncio.sleep(self._overlay_heartbeat_interval)
+            if self._stopping.is_set() or not self._desktop_enabled():
+                continue
+            self._emit_voice_overlay()
 
     async def _audio_loop(self, session: Any) -> None:
         async for chunk in session.stream_audio():

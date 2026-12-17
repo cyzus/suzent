@@ -125,6 +125,7 @@ class HandoffRouter:
         send_context: Callable[[str], Awaitable[None]],
         enqueue_spoken: Callable[[str], None],
         on_working: Callable[[bool], Awaitable[None]] | None = None,
+        on_working_step: Callable[[str | None], Awaitable[None]] | None = None,
         transcript_delta: Callable[[], list[tuple[str, str]]] | None = None,
         start_turn: Callable[
             [str, list[str], Callable[[str], Awaitable[None]]], Awaitable[None]
@@ -142,6 +143,7 @@ class HandoffRouter:
         self._send_context = send_context
         self._enqueue_spoken = enqueue_spoken
         self._on_working = on_working
+        self._on_working_step = on_working_step
         self._transcript_delta = transcript_delta or (lambda: [])
         self._transcript_grace = transcript_grace
         # Set whenever a user utterance is finalized; a delegation that arrives
@@ -509,6 +511,7 @@ class HandoffRouter:
                 outcome.tools.append(name)
                 if not self._replaying_snapshot:
                     self._queue_progress(f"[BACKEND] Suzent is running {name}.")
+                    self._fire_working_step(name)
         elif kind == "RUN_ERROR":
             outcome.failure = str(event.get("message") or "the task failed")
         elif kind in ("CUSTOM", "CUSTOM_EVENT"):
@@ -521,6 +524,7 @@ class HandoffRouter:
                     self._queue_progress(
                         "[BACKEND] Suzent is waiting for the user's approval."
                     )
+                    self._fire_working_step("awaiting approval")
             elif name == "acp.permission_request":
                 if isinstance(value, dict) and value.get("resolved"):
                     if outcome.approval_pending or self._awaiting_approval:
@@ -611,7 +615,26 @@ class HandoffRouter:
         except Exception as exc:
             logger.debug("Voice progress context failed: {}", exc)
 
+    def _fire_working_step(self, step: str | None) -> None:
+        if self._on_working_step is None or self._closed:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(self._notify_working_step(step))
+        except RuntimeError:
+            pass
+
+    async def _notify_working_step(self, step: str | None) -> None:
+        if self._on_working_step is None or self._closed:
+            return
+        try:
+            await self._on_working_step(step)
+        except Exception as exc:
+            logger.debug("Voice working_step notification failed: {}", exc)
+
     async def _notify_working(self, active: bool) -> None:
+        if not active:
+            await self._notify_working_step(None)
         if self._on_working is None or self._closed:
             return
         try:

@@ -92,6 +92,11 @@ class BridgeSession:
         return script_result(result["result"].get("value"))
 
     async def on_event(self, method: str, params: dict[str, Any]) -> None:
+        if method == "overlay.control":
+            from suzent.tools.desktop_overlay import handle_overlay_control
+
+            await handle_overlay_control(params)
+            return
         if method == "Page.frameNavigated" and not params.get("frame", {}).get(
             "parentId"
         ):

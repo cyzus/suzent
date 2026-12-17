@@ -53,7 +53,7 @@ async def test_final_persistence_keeps_event_loop_responsive(
     loop_thread = threading.get_ident()
 
     class DB:
-        def get_chat(self, chat_id: str) -> SimpleNamespace:
+        def get_chat(self, chat_id: str, **_: object) -> SimpleNamespace:
             return SimpleNamespace(messages=[])
 
         def finalize_state_if_revision_matches(self, **kwargs) -> bool:
@@ -66,7 +66,7 @@ async def test_final_persistence_keeps_event_loop_responsive(
 
     monkeypatch.setattr("suzent.core.chat_processor.get_database", lambda: DB())
     monkeypatch.setattr(
-        "suzent.core.chat_processor.serialize_state", lambda *a, **kw: b"state"
+        "suzent.core.chat_processor.dump_state", lambda *a, **kw: b"state"
     )
     task = asyncio.create_task(
         ChatProcessor()._persist_state(

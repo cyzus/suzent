@@ -1,0 +1,450 @@
+{
+  "chats": [
+    {
+      "id": "fork-a",
+      "title": "Branch A",
+      "projectId": "p1",
+      "forkedFromChatId": "root",
+      "forkedFromChatTitle": "Root"
+    },
+    {
+      "id": "sub-l4",
+      "title": "Deep worker",
+      "platform": "subagent",
+      "parentChatId": "fork-a2",
+      "projectId": "p1"
+    },
+    {
+      "id": "fork-a2",
+      "title": "Branch A2",
+      "projectId": "p1",
+      "forkedFromChatId": "fork-a",
+      "forkedFromChatTitle": "Branch A"
+    },
+    {
+      "id": "sub-a",
+      "title": "Researcher",
+      "platform": "subagent",
+      "parentChatId": "fork-a",
+      "projectId": "p1",
+      "isRunning": true
+    },
+    {
+      "id": "sub-root",
+      "title": "Planner",
+      "platform": "subagent",
+      "parentChatId": "root",
+      "projectId": "p1"
+    },
+    {
+      "id": "moved-fork",
+      "title": "Moved branch",
+      "projectId": "p2",
+      "forkedFromChatId": "root",
+      "forkedFromChatTitle": "Root"
+    },
+    {
+      "id": "root",
+      "title": "Root",
+      "projectId": "p1"
+    },
+    {
+      "id": "solo-parent",
+      "title": "Solo parent",
+      "projectId": "p1"
+    },
+    {
+      "id": "solo-sub",
+      "title": "Solo worker",
+      "platform": "subagent",
+      "parentChatId": "solo-parent",
+      "projectId": "p1"
+    }
+  ],
+  "board": [
+    {
+      "chatId": "sub-l4",
+      "title": "Deep worker",
+      "projectId": "p1",
+      "projectName": "Alpha",
+      "state": "waiting",
+      "waitingKind": "approval",
+      "openTasks": 0,
+      "doneTasks": 0
+    },
+    {
+      "chatId": "solo-sub",
+      "title": "Solo worker",
+      "projectId": "p1",
+      "projectName": "Alpha",
+      "state": "waiting",
+      "waitingKind": "question",
+      "openTasks": 0,
+      "doneTasks": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "default expansion and status rollup",
+      "search": "",
+      "expanded": [],
+      "collapsed": [],
+      "rows": [
+        {
+          "id": "root",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": null,
+          "childCount": 5,
+          "hasForkDescendant": true,
+          "isExpanded": true,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "fork-a",
+          "depth": 1,
+          "visualDepth": 1,
+          "clamped": false,
+          "relation": "fork",
+          "parentId": "root",
+          "parentTitle": "Root",
+          "childCount": 3,
+          "hasForkDescendant": true,
+          "isExpanded": true,
+          "isLastSibling": false,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "fork-a2",
+          "depth": 2,
+          "visualDepth": 2,
+          "clamped": false,
+          "relation": "fork",
+          "parentId": "fork-a",
+          "parentTitle": "Branch A",
+          "childCount": 1,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": false,
+          "ancestorHasNext": [true],
+          "status": "approval"
+        },
+        {
+          "id": "sub-a",
+          "depth": 2,
+          "visualDepth": 2,
+          "clamped": false,
+          "relation": "subagent",
+          "parentId": "fork-a",
+          "parentTitle": "Branch A",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [true],
+          "status": "running"
+        },
+        {
+          "id": "sub-root",
+          "depth": 1,
+          "visualDepth": 1,
+          "clamped": false,
+          "relation": "subagent",
+          "parentId": "root",
+          "parentTitle": "Root",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "moved-fork",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": "Root",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "solo-parent",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": null,
+          "childCount": 1,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": "question"
+        }
+      ]
+    },
+    {
+      "name": "expanding depth-3 reveals clamped L4 node and clears parent rollup",
+      "search": "",
+      "expanded": ["fork-a2"],
+      "collapsed": [],
+      "rows": [
+        {
+          "id": "root",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": null,
+          "childCount": 5,
+          "hasForkDescendant": true,
+          "isExpanded": true,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "fork-a",
+          "depth": 1,
+          "visualDepth": 1,
+          "clamped": false,
+          "relation": "fork",
+          "parentId": "root",
+          "parentTitle": "Root",
+          "childCount": 3,
+          "hasForkDescendant": true,
+          "isExpanded": true,
+          "isLastSibling": false,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "fork-a2",
+          "depth": 2,
+          "visualDepth": 2,
+          "clamped": false,
+          "relation": "fork",
+          "parentId": "fork-a",
+          "parentTitle": "Branch A",
+          "childCount": 1,
+          "hasForkDescendant": false,
+          "isExpanded": true,
+          "isLastSibling": false,
+          "ancestorHasNext": [true],
+          "status": null
+        },
+        {
+          "id": "sub-l4",
+          "depth": 3,
+          "visualDepth": 2,
+          "clamped": true,
+          "relation": "subagent",
+          "parentId": "fork-a2",
+          "parentTitle": "Branch A2",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [true, true],
+          "status": "approval"
+        },
+        {
+          "id": "sub-a",
+          "depth": 2,
+          "visualDepth": 2,
+          "clamped": false,
+          "relation": "subagent",
+          "parentId": "fork-a",
+          "parentTitle": "Branch A",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [true],
+          "status": "running"
+        },
+        {
+          "id": "sub-root",
+          "depth": 1,
+          "visualDepth": 1,
+          "clamped": false,
+          "relation": "subagent",
+          "parentId": "root",
+          "parentTitle": "Root",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "moved-fork",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": "Root",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "solo-parent",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": null,
+          "childCount": 1,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": "question"
+        }
+      ]
+    },
+    {
+      "name": "collapsing root rolls up highest priority status across all depths",
+      "search": "",
+      "expanded": [],
+      "collapsed": ["root"],
+      "rows": [
+        {
+          "id": "root",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": null,
+          "childCount": 5,
+          "hasForkDescendant": true,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": "approval"
+        },
+        {
+          "id": "moved-fork",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": "Root",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "solo-parent",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": null,
+          "childCount": 1,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": "question"
+        }
+      ]
+    },
+    {
+      "name": "search auto-expands matching path with filtered sibling connectors",
+      "search": "deep",
+      "expanded": [],
+      "collapsed": [],
+      "rows": [
+        {
+          "id": "root",
+          "depth": 0,
+          "visualDepth": 0,
+          "clamped": false,
+          "relation": "root",
+          "parentId": null,
+          "parentTitle": null,
+          "childCount": 5,
+          "hasForkDescendant": true,
+          "isExpanded": true,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "fork-a",
+          "depth": 1,
+          "visualDepth": 1,
+          "clamped": false,
+          "relation": "fork",
+          "parentId": "root",
+          "parentTitle": "Root",
+          "childCount": 3,
+          "hasForkDescendant": true,
+          "isExpanded": true,
+          "isLastSibling": true,
+          "ancestorHasNext": [],
+          "status": null
+        },
+        {
+          "id": "fork-a2",
+          "depth": 2,
+          "visualDepth": 2,
+          "clamped": false,
+          "relation": "fork",
+          "parentId": "fork-a",
+          "parentTitle": "Branch A",
+          "childCount": 1,
+          "hasForkDescendant": false,
+          "isExpanded": true,
+          "isLastSibling": true,
+          "ancestorHasNext": [false],
+          "status": null
+        },
+        {
+          "id": "sub-l4",
+          "depth": 3,
+          "visualDepth": 2,
+          "clamped": true,
+          "relation": "subagent",
+          "parentId": "fork-a2",
+          "parentTitle": "Branch A2",
+          "childCount": 0,
+          "hasForkDescendant": false,
+          "isExpanded": false,
+          "isLastSibling": true,
+          "ancestorHasNext": [false, false],
+          "status": "approval"
+        }
+      ]
+    }
+  ]
+}

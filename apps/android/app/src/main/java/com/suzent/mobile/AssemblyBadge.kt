@@ -20,8 +20,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -40,6 +42,7 @@ import java.util.concurrent.Executors
 fun AssemblyBadge(thinking: Boolean, parts: List<MessagePart> = emptyList(), streaming: Boolean = false) {
     if (!thinking) { RobotBadge(parts, streaming); return }
     val reduced = !ValueAnimator.areAnimatorsEnabled()
+    val dark = isSystemInDarkTheme()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val seconds = remember { mutableDoubleStateOf(0.0) }
     LaunchedEffect(reduced, lifecycle) {
@@ -63,15 +66,22 @@ fun AssemblyBadge(thinking: Boolean, parts: List<MessagePart> = emptyList(), str
             .border(PresentationTokens.borderWidth.dp, outline).clipToBounds()
             .semantics { contentDescription = "Suzent" }) {
             Canvas(Modifier.fillMaxSize().padding(2.dp)) {
-                val marks = AssemblyScene.frame(seconds.doubleValue, reduced)
-                scale(size.width / 320f, size.height / 108f, pivot = Offset.Zero) {
+                val marks = AssemblyScene.frame(seconds.doubleValue, reduced, dark)
+                val uniformScale = min(size.width / 320f, size.height / 108f)
+                val dx = (size.width - 320f * uniformScale) / 2f
+                val dy = (size.height - 108f * uniformScale) / 2f
+                withTransform({
+                    translate(dx, dy)
+                    scale(uniformScale, uniformScale, Offset.Zero)
+                }) {
                     marks.forEach { mark ->
                         val path = Path().apply {
-                            mark.points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x.toFloat(),p.y.toFloat()) else lineTo(p.x.toFloat(),p.y.toFloat()) }
+                            mark.points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x.toFloat(), p.y.toFloat()) else lineTo(p.x.toFloat(), p.y.toFloat()) }
                             if (mark.points.size > 2) close()
                         }
                         val color = Color(mark.color).copy(alpha = mark.alpha.toFloat())
-                        if (mark.stroke) drawPath(path, color, style = Stroke(mark.width.toFloat())) else drawPath(path,color)
+                        if (mark.stroke) drawPath(path, color, style = Stroke(mark.width.toFloat(), cap = StrokeCap.Square, join = StrokeJoin.Miter))
+                        else drawPath(path, color)
                     }
                 }
             }

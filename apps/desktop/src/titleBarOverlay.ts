@@ -3,6 +3,7 @@ export const WINDOWS_TITLE_BAR_HEIGHT = 45;
 export const LIGHT_HEADER_COLOR = '#ffffff';
 export const DARK_HEADER_COLOR = '#27272a';
 const OPAQUE_HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+export const TRANSPARENT_OVERLAY_COLOR = '#00000000';
 
 export type NativeThemeSource = 'system' | 'light' | 'dark';
 
@@ -31,11 +32,14 @@ export function resolveNativeThemeSource(dark: boolean, mode?: unknown): NativeT
 }
 
 /**
- * Returns opaque Window Controls Overlay colors for Windows.
+ * Returns Window Controls Overlay colors for Windows.
  *
  * Keeping `color` opaque and matched to the header surface keeps the overlay
  * layer opaque (`theme_alpha > 0` so Chromium applies its 1.3x hover alpha
  * scale) without altering the header appearance or covering its bottom border.
+ * Fully transparent is accepted only while a page backdrop is open: no solid
+ * color can match a blurred backdrop, and losing hover tint there is the
+ * smaller cost.
  */
 export function windowsTitleBarOverlay(
   dark: boolean,
@@ -43,7 +47,10 @@ export function windowsTitleBarOverlay(
 ): WindowsTitleBarOverlayOptions {
   const fallbackColor = dark ? DARK_HEADER_COLOR : LIGHT_HEADER_COLOR;
   const resolvedColor =
-    typeof color === 'string' && OPAQUE_HEX_COLOR.test(color) ? color.toLowerCase() : fallbackColor;
+    typeof color === 'string' &&
+    (OPAQUE_HEX_COLOR.test(color) || color.toLowerCase() === TRANSPARENT_OVERLAY_COLOR)
+      ? color.toLowerCase()
+      : fallbackColor;
   return {
     height: WINDOWS_TITLE_BAR_HEIGHT,
     color: resolvedColor,

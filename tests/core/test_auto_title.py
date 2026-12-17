@@ -407,6 +407,9 @@ async def test_reply_stream_finishes_while_title_is_pending(monkeypatch) -> None
 
     db = SimpleNamespace(
         get_chat=lambda _chat_id: SimpleNamespace(title="New Chat", turn_count=0),
+        get_chat_row_metadata=lambda _chat_id: SimpleNamespace(
+            title="New Chat", turn_count=0
+        ),
         update_chat=lambda *_args, **_kwargs: True,
     )
     monkeypatch.setattr("suzent.database.get_database", lambda: db)

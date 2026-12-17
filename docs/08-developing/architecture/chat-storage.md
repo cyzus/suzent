@@ -46,7 +46,11 @@ chat logs are reconciled, any journal left by a crash is folded into an
 assistant row: a run that never finished is marked `interrupted`, its running
 or pending tools become errors with `outcome: "interrupted"`, and its end time
 is the last journal line. Journals for chats that are gone, or whose run
-already has a finished row, are deleted.
+already has a finished row, are deleted. `turn.started` records the writing
+process's pid, and a journal whose process is still running is left alone:
+every process that opens the database runs this recovery (a test run or CLI
+command against the same data folder too), and recovering a turn the app was
+still streaming wrote it as interrupted and then saved it a second time.
 
 Before this, the draft was rewritten into the SQLite row every 0.75s. Rows with
 `_streaming_draft` written by older versions are still read as before.
@@ -92,6 +96,7 @@ checkpoint, which has no row.
 | `checkpoint.set` | The retry checkpoint for the coming turn (see below). |
 | `checkpoint.update` | `{"id", "set"}`: fields of that checkpoint, ignored if a newer checkpoint replaced it. |
 | `chat.deleted` | Empty. The file then moves to `.trash/`. |
+| `base` | The whole projection at this point, so readers can start here (see [Base snapshots](#base-snapshots)): `{"meta", "run_ends", "messages", "checkpoint", "state"}`. Changes nothing. |
 
 Anywhere in `data`, a string of 64 KiB or more is written as
 `{"$media": "<sha256>"}` and read back from `.media/`.
@@ -163,6 +168,16 @@ directly (heartbeat config, the heartbeat route, the turn-end file snapshot).
 5. SQLite commits. If the commit fails, the log is truncated back to its old
    size; if the process dies first, the log is ahead of SQLite.
 
+Step 2 runs with SQLite's write lock held, and a reader opening a chat holds
+that chat's lock while it folds the log, which takes seconds for a log of tens
+of megabytes. So the write methods first call `_settle_chat_log`, before their
+first write statement: it waits for the chat's lock and, for a write that
+changes messages or state, folds the log into the cache. The locked section is
+then a cache hit, and one chat being opened no longer stalls the writes of
+every other chat. On a copy of a real 52 MB chat log, a write to an unrelated
+chat while that chat was being opened went from about 0.94s to under 1ms, and
+`append_display_rows` held the lock for 0.02s instead of 0.66s.
+
 Because the difference is taken against the row, a write that reached the row
 some other way is recorded by the next logged write to that chat.
 
@@ -187,6 +202,136 @@ finds the lines naming a meta event, only those are parsed, and the diff
 against the row appends `meta.set` and `config.merge`. A broken message event
 then goes unnoticed until the next fold. A `PUT /chats/{id}` that sets only
 `pinned` or `archived` answers with the flags instead of the whole chat.
+
+### Agent-state saves
+
+A turn saves its agent state several times: a checkpoint after each tool
+batch (`_save_mid_run_checkpoint` in `streaming.py`), the turn-end snapshot
+(`ChatProcessor._persist_agent_state_snapshot`) and the post-process finalize
+(`_persist_state`). The log only ever recorded the change, but every save used
+to encode the whole history to bytes (`serialize_state`), and the projection
+decoded it again to diff it. Restoring the next turn encoded the projection to
+bytes and decoded those. On a long chat that was 100–250 ms of CPU and GIL per
+save.
+
+Writers now pass a `DumpedState` (`chat_log.py`) instead of bytes: the meta and
+the history as JSON values, never encoded. `agent_serializer.dump_state`
+builds it and remembers, for the last few chats, the message objects each
+item came from. The next dump of the same chat reuses the item of every
+message object it has seen and converts only the new ones.
+`_project_in_session` points every item equal to the log's at the log's own
+item, so the cached projection and the next base share one copy, and the
+prefix diff is mostly identity checks. Bytes still work everywhere (imports,
+fork, sub-agents, `b""` to clear a stateless chat), and the events written are
+the same as before: appends at the tail, one splice for a compaction, a
+rollback or the run-id stamp on the last message.
+
+`get_chat(..., dumped_state=True)` returns the state as a `DumpedState`
+sharing the log's items, and `deserialize_state` validates a pickled copy of
+them, since pydantic shares nested values with its input. The restored
+messages become the chat's dump base, and the same value goes to the retry
+checkpoint, which compares it with the stored state without encoding it.
+
+Reusing a dump by object identity assumes a message is not changed in place
+once dumped, which history processors can do (the reminder sanitizer rewrites
+part content). Checkpoints and the turn-end snapshot reuse; the finalize dumps
+everything (`reuse=False`), so any such change is recorded by the end of the
+turn. A crash between a save's log append and its commit replays through
+`reconcile_chat_logs` like any other write.
+
+A tool batch's checkpoint used to be built from stream events: the batch's
+`ModelResponse` and tool-result `ModelRequest` were stand-ins without usage,
+model name, timestamps or run ids. The next save replaced both, tool output
+included, which is why nearly every history change in a long log was a splice
+deleting the last two items. The parts themselves are the run's own objects,
+and pydantic-ai has its own response and request in history by the time it
+asks the model again. The compaction history processor now calls
+`deps.on_request_history` with that history before compacting it, and a
+finished batch is checkpointed from it. If no model request follows within
+`_BATCH_CHECKPOINT_GRACE_SECONDS` (a run that ends on a deferred approval), or
+the run ends first, the stand-ins are saved as before.
+
+`scripts/benchmark_agent_state.py` times one turn (restore, one checkpoint,
+snapshot, finalize) in a temporary database:
+
+| History | Before | After |
+|---|---|---|
+| Synthetic, 2,400 messages, 13.5 MB | 789 ms | 119 ms |
+| Copy of a real log, 257 messages, 8.0 MB | 480 ms | 75 ms |
+
+## Base snapshots
+
+A log records every rewrite of the agent history, so a long chat's log ends up
+many times larger than the conversation in it. One real chat was 263 MB after
+181 turns, 191 MB of it `history.splice` events, while its projection was
+13 MB. Every cold read (opening the chat after a restart, the first save after
+one) folded all of it. The log stays append-only, as Codex CLI and Claude Code
+keep their session JSONL: nothing is rewritten or compacted. Instead a `base`
+event is appended from time to time, holding the whole projection, and readers
+start from the latest one.
+
+**Writing.** After `commit_chat_changes` releases its locks, it asks
+`ChatEventLog.base_due`, which only compares sizes: a base is due once the
+bytes written since the last base reach `BASE_GROWTH_FACTOR` (4) times that
+base's size, and at least `BASE_MIN_BYTES` (4 MiB). A due base is written on a
+single background worker (`_write_chat_base`), under the chat's log lock alone,
+never SQLite's write lock, so it adds nothing to the turn-end path. The worker
+then moves `chat_log_positions` past the base only if the entry still
+describes the log as the base found it; a write that committed in between
+keeps its own entry, and a crash before the update makes the next start replay
+the log once, which changes nothing. A base that would be larger than a
+quarter of what it saves is not written, and its size is remembered as the
+estimate for the next check. So bases add about a quarter to a log's growth,
+and a cold read folds at most four projections' worth of events after one.
+
+The base's data keys are written in a fixed order, small ones first. `meta`
+holds the row fields and `config`; `run_ends` holds the legacy run-end
+timestamps the transcript reader recovers from append times (only for replies
+without run timings, since only the events before the base know them).
+`$media` externalization applies as usual.
+
+**Reading.** A base line starts `{"v": 1, "seq": N, "ts": "...", "type":
+"base", `, and the type comes before `data`, so no message text can look like
+one. `_base_starts` reads the file backwards in 4 MiB blocks looking for that
+prefix after a newline, which costs about the bytes written after the latest
+base, the same bytes the fold reads next. No side index is kept.
+
+- `fold` parses the latest base and folds the lines after it. Folding from the
+  first line skips base lines without parsing them. `fold(until_seq=n)` starts
+  from the latest base at or before `n`.
+- `logged_messages` (transcript reads) decodes only `run_ends` and `messages`
+  from the base with `JSONDecoder.raw_decode`, never the agent history after
+  them, then continues as before. An incremental read that crosses a new base
+  skips it, since it already has what the base holds.
+- `logged_meta` decodes only `meta`, then scans the lines after the base.
+- `events()` skips bases unless `include_bases=True`, so the memory extraction
+  queue and other event readers see the same events as before.
+
+A base that is torn, cut short, or fails to parse is skipped with a warning
+and the reader falls back to the base before it, or to the first line. A
+crash in the middle of writing one leaves a torn final line, which readers
+ignore and the next append truncates.
+
+**Retry checkpoints.** A checkpoint saved at the start of a turn points before
+any base written at that turn's end, so its restore folds from an earlier base.
+That costs a little more than a cold read, and only when a retry happens.
+
+Measured on copies of two real logs (`SUZENT_DATA_DIR` in a temp folder, a
+fresh `ChatDatabase`, the chat's cache dropped before each cold step):
+
+| | 263 MB log, 13 MB projection: before | after | 213 MB log, 27 MB projection: before | after |
+|---|---|---|---|---|
+| Open with agent state, cold | 3.39 s | 0.37 s | 3.06 s | 0.67 s |
+| Open transcript only, cold (no `.cache/`) | 0.99 s | 0.24 s | 0.75 s | 0.39 s |
+| Pin or rename, cold (`logged_meta`) | 0.60 s | 0.05 s | 0.31 s | 0.07 s |
+| Turn-end save, cold cache | 3.16 s | 0.30 s | 3.18 s | 0.33 s |
+| Turn-end save, warm cache | 40 ms | 30 ms | 29 ms | 29 ms |
+| File size after the first base | 263.3 MB | 275.3 MB | 212.7 MB | 228.6 MB |
+
+The first base costs the projection's size once (about 0.3 s on the
+background worker); later ones about a quarter of the log's growth. A log
+without a base still folds in full on its first cold read (about 3 s here,
+unchanged), and gets a base on its next write.
 
 ## Starting up
 
@@ -219,8 +364,9 @@ written before the import reaches it gets its `chat.imported` from that write.
 is the chat as stored, which is the normal case, the checkpoint's `before` is
 `{"seq": n}`: the position of the event just before it. Only a checkpoint that
 differs from the stored chat carries a copy of the messages and state. A retry
-folds the log up to `n` to get the state it restores, then writes that state as
-an ordinary rewrite, so the log keeps every turn that was retried away.
+folds the log up to `n` to get the state it restores, starting from the latest
+base at or before `n`, then writes that state as an ordinary rewrite, so the
+log keeps every turn that was retried away.
 
 ## Commands
 

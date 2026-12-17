@@ -241,19 +241,35 @@ public struct WireApiChatStates: Codable, Sendable {
     }
 }
 
+public struct WireApiMailboxItem: Codable, Sendable {
+    public var id: Int
+    public var payload: String
+    public init(id: Int, payload: String) {
+        self.id = id
+        self.payload = payload
+    }
+    enum CodingKeys: String, CodingKey {
+        case id = "id"
+        case payload = "payload"
+    }
+}
+
 public struct WireApiMailboxPage: Codable, Sendable {
     public var items: [[String: JSONValue]]
     public var unread: Int
     public var hasMore: Bool
-    public init(items: [[String: JSONValue]], unread: Int, hasMore: Bool) {
+    public var chats: [WireApiChat]?
+    public init(items: [[String: JSONValue]], unread: Int, hasMore: Bool, chats: [WireApiChat]? = nil) {
         self.items = items
         self.unread = unread
         self.hasMore = hasMore
+        self.chats = chats
     }
     enum CodingKeys: String, CodingKey {
         case items = "items"
         case unread = "unread"
         case hasMore = "hasMore"
+        case chats = "chats"
     }
 }
 
@@ -522,6 +538,16 @@ public struct WireApprovalChoice: Codable, Sendable {
     }
 }
 
+public struct WireArtifactFileQuery: Codable, Sendable {
+    public var w: Int?
+    public init(w: Int? = nil) {
+        self.w = w
+    }
+    enum CodingKeys: String, CodingKey {
+        case w = "w"
+    }
+}
+
 public struct WireChatDetailQuery: Codable, Sendable {
     public var includeModels: Bool?
     public var limit: Int?
@@ -770,6 +796,16 @@ public struct WireSurfaceAnswerRequest: Codable, Sendable {
     }
 }
 
+public struct WireToolDetailQuery: Codable, Sendable {
+    public var full: Bool?
+    public init(full: Bool? = false) {
+        self.full = full
+    }
+    enum CodingKeys: String, CodingKey {
+        case full = "full"
+    }
+}
+
 
 public struct ResourceRequest: Sendable {
     public let path: String
@@ -859,8 +895,10 @@ public enum ResourceRequests {
     public static func upload() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/upload", [:]), legacyPath: try path("mobile/client/upload", [:]), method: "POST", body: nil, readOnly: false)
     }
-    public static func toolDetail(chatId: String, toolCallId: String) throws -> ResourceRequest {
-        ResourceRequest(path: try path("api/v1/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), legacyPath: try path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), method: "GET", body: nil, readOnly: true)
+    public static func toolDetail(chatId: String, toolCallId: String, query: WireToolDetailQuery = .init()) throws -> ResourceRequest {
+        var call = ResourceRequest(path: try path("api/v1/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), legacyPath: try path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), method: "GET", body: nil, readOnly: true)
+        call.query = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(query)).mapValues(\.text)
+        return call
     }
     public static func media(chatId: String, mediaId: String) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/media/{media_id}", ["chat_id": chatId, "media_id": mediaId]), legacyPath: try path("mobile/client/chats/{chat_id}/media/{media_id}", ["chat_id": chatId, "media_id": mediaId]), method: "GET", body: nil, readOnly: true)
@@ -871,8 +909,10 @@ public enum ResourceRequests {
     public static func artifacts() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/artifacts", [:]), legacyPath: try path("mobile/client/artifacts", [:]), method: "GET", body: nil, readOnly: true)
     }
-    public static func artifactFile(artifactId: String) throws -> ResourceRequest {
-        ResourceRequest(path: try path("api/v1/artifacts/{artifact_id}", ["artifact_id": artifactId]), legacyPath: try path("mobile/client/artifacts/{artifact_id}", ["artifact_id": artifactId]), method: "GET", body: nil, readOnly: true)
+    public static func artifactFile(artifactId: String, query: WireArtifactFileQuery = .init()) throws -> ResourceRequest {
+        var call = ResourceRequest(path: try path("api/v1/artifacts/{artifact_id}", ["artifact_id": artifactId]), legacyPath: try path("mobile/client/artifacts/{artifact_id}", ["artifact_id": artifactId]), method: "GET", body: nil, readOnly: true)
+        call.query = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(query)).mapValues(\.text)
+        return call
     }
     public static func createProject(body: WireHostFieldsRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/projects", [:]), legacyPath: nil, method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
@@ -897,6 +937,9 @@ public enum ResourceRequests {
     }
     public static func mailboxPage(body: WireMailboxPageRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/mailbox/page", [:]), legacyPath: try path("mobile/client/mailbox/page", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: true)
+    }
+    public static func mailboxItem(itemId: String) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/mailbox/{item_id}", ["item_id": itemId]), legacyPath: try path("mobile/client/mailbox/{item_id}", ["item_id": itemId]), method: "GET", body: nil, readOnly: true)
     }
     public static func readMailbox(body: WireMailboxReadRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/mailbox/read", [:]), legacyPath: try path("mobile/client/mailbox/read", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
@@ -1006,8 +1049,8 @@ public struct ResourceClient: Sendable {
     public func steer(body: WireSteerRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.steer(body: body)))
     }
-    public func toolDetail(chatId: String, toolCallId: String) async throws -> WireApiToolDetail {
-        try JSONDecoder().decode(WireApiToolDetail.self, from: await transport(ResourceRequests.toolDetail(chatId: chatId, toolCallId: toolCallId)))
+    public func toolDetail(chatId: String, toolCallId: String, query: WireToolDetailQuery = .init()) async throws -> WireApiToolDetail {
+        try JSONDecoder().decode(WireApiToolDetail.self, from: await transport(ResourceRequests.toolDetail(chatId: chatId, toolCallId: toolCallId, query: query)))
     }
     public func projects() async throws -> WireApiProjects {
         try JSONDecoder().decode(WireApiProjects.self, from: await transport(ResourceRequests.projects()))
@@ -1038,6 +1081,9 @@ public struct ResourceClient: Sendable {
     }
     public func mailboxPage(body: WireMailboxPageRequest) async throws -> WireApiMailboxPage {
         try JSONDecoder().decode(WireApiMailboxPage.self, from: await transport(ResourceRequests.mailboxPage(body: body)))
+    }
+    public func mailboxItem(itemId: String) async throws -> WireApiMailboxItem {
+        try JSONDecoder().decode(WireApiMailboxItem.self, from: await transport(ResourceRequests.mailboxItem(itemId: itemId)))
     }
     public func readMailbox(body: WireMailboxReadRequest) async throws -> WireApiMailboxRead {
         try JSONDecoder().decode(WireApiMailboxRead.self, from: await transport(ResourceRequests.readMailbox(body: body)))

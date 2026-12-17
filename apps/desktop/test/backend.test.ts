@@ -5,7 +5,13 @@ import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { test } from 'node:test';
 
-import { Backend, backendCommand, killTree, StartupFailure } from '../src/backend';
+import {
+  Backend,
+  backendCommand,
+  dataDirInUseMessage,
+  killTree,
+  StartupFailure,
+} from '../src/backend';
 import type { Layout } from '../src/layout';
 
 const fixture = path.resolve(__dirname, '..', '..', 'test', 'fixtures', 'fake_backend.py');
@@ -174,4 +180,29 @@ test('killTree falls back to killing the child itself', () => {
   // On Windows taskkill finds no such process, so the plain kill still runs.
   killTree(child, process.platform === 'win32' ? 'win32' : 'darwin');
   assert.equal(killed, 2);
+});
+
+test('dataDirInUseMessage names the backend that holds the data dir', () => {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'suzent-runtime-'));
+  fs.writeFileSync(
+    path.join(runtimeDir, 'backend.owner.json'),
+    JSON.stringify({
+      pid: 4242,
+      version: '0.30.0',
+      run_mode: 'standalone',
+      source_root: 'C:\\src\\suzent',
+      executable: 'C:\\src\\suzent\\.venv\\Scripts\\python.exe',
+    })
+  );
+
+  const message = dataDirInUseMessage(runtimeDir, 'C:\\Users\\me\\.suzent');
+
+  assert.match(message, /PID 4242, version 0\.30\.0, standalone, from C:\\src\\suzent/);
+  assert.match(message, /already using C:\\Users\\me\\\.suzent/);
+});
+
+test('dataDirInUseMessage still explains a refusal without holder details', () => {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'suzent-runtime-'));
+
+  assert.match(dataDirInUseMessage(runtimeDir, '/home/me/.suzent'), /left no details/);
 });

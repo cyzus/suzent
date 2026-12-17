@@ -22,8 +22,9 @@ class VoiceSettings(BaseModel):
     # BCP-47 code (e.g. "zh-CN") pinning speech recognition; empty = automatic.
     realtime_language: str = Field(default="", max_length=40)
     # How readily the provider's VAD hears the start of speech (Gemini only).
-    # "low" keeps Suzent's own voice leaking into the mic from cutting it off.
-    realtime_start_sensitivity: Literal["auto", "low", "high"] = "low"
+    # Client-side EchoGate already suppresses speaker echo during playback, so
+    # "auto" keeps normal speech responsive when Suzent is listening.
+    realtime_start_sensitivity: Literal["auto", "low", "high"] = "auto"
     # Listen for a wake phrase on this machine and start a call on hearing it.
     wake_word: bool = False
     wake_phrases: list[Annotated[str, Field(max_length=40)]] = Field(

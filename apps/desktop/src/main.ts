@@ -29,6 +29,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AgentBrowser } from './agentBrowser';
 import { AgentBrowserLink } from './agentBrowserLink';
 import { Backend, StartupFailure, type StartupError } from './backend';
+import { DesktopOverlay } from './desktopOverlay';
+import { buildOverlayHtml, OVERLAY_CSP } from './desktopOverlayPage';
 import {
   decideClose,
   loadCloseAction,
@@ -43,6 +45,7 @@ import { installShim } from './cliShim';
 import { resolveLayout, type Layout } from './layout';
 import { dismissMigrationNotice, readMigrationNotice } from './migrationNotice';
 import { extractJsonPayload, runServiceCli } from './service';
+import { decideSecondInstance } from './secondInstance';
 import { keepShellLog } from './shellLog';
 import {
   runStartupTask,
@@ -94,11 +97,14 @@ let mainWindow: BrowserWindow | null = null;
 let embedded: EmbeddedPages | null = null;
 let agentBrowser: AgentBrowser | null = null;
 let agentLink: AgentBrowserLink | null = null;
+let desktopOverlay: DesktopOverlay | null = null;
 let tray: SuzentTray | null = null;
 let backend: Backend | null = null;
 let startup: Promise<void> | null = null;
 let startupError: StartupError | null = null;
 let exiting = false;
+/** A restart or update will open the app again once it has quit. */
+let relaunching = false;
 let backendStopped = false;
 let promptSeq = 0;
 let promptAcked = 0;
@@ -155,6 +161,8 @@ function quit(): void {
 
 /** Takes the window and tray away at once, so a quit waiting on the backend looks finished. */
 function disappear(): void {
+  desktopOverlay?.destroy();
+  desktopOverlay = null;
   tray?.destroy();
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.hide();
@@ -167,7 +175,7 @@ async function publishPort(port: number): Promise<void> {
   await window.webContents.executeJavaScript(
     `window.__SUZENT_BACKEND_PORT__ = ${port};
 try { sessionStorage.setItem('SUZENT_PORT', '${port}'); } catch (e) {}
-try { localStorage.setItem('SUZENT_PORT', '${port}'); } catch (e) {}`
+try { localStorage.removeItem('SUZENT_PORT'); } catch (e) {}`
   );
   emit('backend-ready', port);
   agentLink?.reconnect();
@@ -332,6 +340,9 @@ function createUpdater(): DesktopUpdater | null {
     env: process.env,
     beforeInstall: async () => {
       exiting = true;
+      // Before the first await: a launch while the backend stops must not
+      // schedule a relaunch of the executable the installer is replacing.
+      relaunching = true;
       // The service runs from this install's runtime, which the installer
       // replaces: stop it now and start it again from the new version.
       if (backend && !backend.owned) {
@@ -433,6 +444,7 @@ const commands: Record<string, Handler> = {
   }),
   restart_app: async () => {
     exiting = true;
+    relaunching = true;
     await stopBackend();
     backendStopped = true;
     app.relaunch();
@@ -587,6 +599,15 @@ function serveFrontend(): void {
   const root = frontendDir();
   protocol.handle(SCHEME, async (request) => {
     const url = new URL(request.url);
+    if (url.host === 'overlay') {
+      return new Response(buildOverlayHtml(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': OVERLAY_CSP,
+        },
+      });
+    }
     if (url.host !== 'app') return new Response('Not found', { status: 404 });
     const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     let file = path.resolve(root, relative || 'index.html');
@@ -681,6 +702,8 @@ function createWindow(): BrowserWindow {
     agentLink?.stop();
     agentLink = null;
     agentBrowser = null;
+    desktopOverlay?.destroy();
+    desktopOverlay = null;
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (safeExternal(url)) void shell.openExternal(url);
@@ -710,8 +733,18 @@ if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
   app.on('second-instance', () => {
-    reveal();
-    void startBackend();
+    switch (decideSecondInstance(exiting, relaunching)) {
+      case 'reveal':
+        reveal();
+        void startBackend();
+        return;
+      case 'relaunch-after-quit':
+        relaunching = true;
+        app.relaunch();
+        return;
+      case 'ignore':
+        return;
+    }
   });
 
   app.setAppUserModelId(APP_ID);
@@ -722,10 +755,14 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = createWindow();
     embedded = new EmbeddedPages(mainWindow);
     agentBrowser = new AgentBrowser(mainWindow, reveal);
+    desktopOverlay = new DesktopOverlay({
+      onControl: (action) => agentLink?.emit('overlay.control', { action }),
+    });
     agentLink = new AgentBrowserLink({
       dataDir: layout.dataDir,
       port: () => backend?.port ?? null,
       host: agentBrowser,
+      onOverlay: (event) => desktopOverlay?.handle(event),
       log: (message) => console.log(message),
     });
     const link = agentLink;
@@ -776,6 +813,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
+    desktopOverlay?.destroy();
+    desktopOverlay = null;
     tray?.destroy();
   });
 

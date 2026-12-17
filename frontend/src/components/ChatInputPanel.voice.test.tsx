@@ -38,6 +38,8 @@ const makeVoice = (
   active: status !== 'idle' && status !== 'error',
   transcripts: [],
   working: false,
+  watchingScreen: false,
+  desktopAction: null,
   liveCaptions: null,
   errorKey: null,
   playing: false,
@@ -47,6 +49,7 @@ const makeVoice = (
   start: () => {},
   stop: () => {},
   interrupt: () => {},
+  toggleScreenWatch: () => {},
   ...extra,
 });
 
@@ -139,9 +142,21 @@ describe('composer with voice mode', () => {
   });
 
   it('shows when Suzent is working and offers stop-speaking only while speaking', () => {
-    expect(render(makeVoice('listening', { working: true }))).toContain('voice.working');
+    const workingHtml = render(
+      makeVoice('listening', { working: true, workingStep: 'memory_search' })
+    );
+    expect(workingHtml).toContain('voice.working');
+    expect(workingHtml).toContain('memory_search');
+    expect(workingHtml).toContain('data-testid="voice-activity-strip"');
     expect(render(makeVoice('listening'))).not.toContain('voice.stopSpeaking');
     expect(render(makeVoice('speaking'))).toContain('voice.stopSpeaking');
+  });
+
+  it('merges screen-watch state into the toggle button without duplicate header bricks', () => {
+    const watchingHtml = render(makeVoice('speaking', { working: true, watchingScreen: true }));
+    expect(watchingHtml).toContain('voice.screenBadge');
+    expect(watchingHtml).not.toContain('voice.watchingScreen');
+    expect(button(watchingHtml, 'voice.stopWatchingScreen')).toContain('aria-pressed="true"');
   });
 
   it('offers exactly one way to end a live call: the bar, not the mic button', () => {

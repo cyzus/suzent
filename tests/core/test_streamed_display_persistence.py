@@ -465,3 +465,95 @@ def test_tool_only_resume_preserves_both_run_durations() -> None:
     assert [run["run_id"] for run in saved[0]["run_timings"]] == ["first", "second"]
     assert merge_streamed_message(saved, resumed) == saved
     assert "run_timings" not in previous
+
+
+async def test_a_tool_batch_is_checkpointed_from_the_runs_own_messages(
+    database, monkeypatch
+):
+    """The next save keeps the batch's messages instead of rewriting them."""
+    import asyncio
+
+    from pydantic_ai import Agent, RunContext
+    from pydantic_ai.capabilities import ProcessHistory
+    from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+    from suzent import streaming
+    from suzent.core import agent_serializer
+    from suzent.core.agent_deps import AgentDeps
+    from suzent.core.agent_serializer import dump_state, serialize_state
+    from suzent.streaming import stream_agent_responses
+
+    monkeypatch.setattr(streaming, "get_database", lambda: database)
+    # The fallback must not be what saves the batch here.
+    monkeypatch.setattr(streaming, "_BATCH_CHECKPOINT_GRACE_SECONDS", 30.0)
+    agent_serializer._dumps.clear()
+    old = [
+        ModelRequest(parts=[UserPromptPart(content="old")]),
+        ModelResponse(parts=[TextPart(content="Old answer")]),
+    ]
+    chat_id = database.create_chat(
+        title="Batch", config={}, agent_state=serialize_state(old)
+    )
+    requests = 0
+    saved_at_second_request: list[list] = []
+
+    async def capture(ctx: RunContext[AgentDeps], messages: list) -> list:
+        nonlocal requests
+        requests += 1
+        if ctx.deps.on_request_history is not None:
+            ctx.deps.on_request_history(messages)
+        if requests == 2:
+            # Let the checkpoint the batch scheduled land before answering.
+            await asyncio.sleep(0.2)
+            saved_at_second_request.append(
+                [event["type"] for event in database.chat_log.events(chat_id)]
+            )
+        ctx.deps.model_request_history = list(messages)
+        return messages
+
+    async def respond(messages, info):
+        if requests == 1:
+            yield {0: DeltaToolCall(name="lookup", json_args="{}", tool_call_id="l1")}
+        else:
+            yield "Completed"
+
+    agent = Agent(
+        FunctionModel(stream_function=respond),
+        deps_type=AgentDeps,
+        capabilities=[ProcessHistory(capture)],
+    )
+
+    @agent.tool_plain
+    def lookup() -> str:
+        return "tool output " * 2000
+
+    deps = AgentDeps()
+    async for _ in stream_agent_responses(
+        agent,
+        "go",
+        deps,
+        message_history=list(old),
+        chat_id=chat_id,
+        run_id="run-1",
+    ):
+        pass
+
+    assert requests == 2
+    # The batch was saved while the second request was being prepared.
+    assert saved_at_second_request and "history.append" in saved_at_second_request[0]
+    stored = agent_serializer.deserialize_state(database.get_chat(chat_id).agent_state)
+    response = stored["message_history"][3]
+    assert isinstance(response, ModelResponse)
+    assert response.model_name  # the run's own response, not a stand-in
+
+    seq = database.chat_log.logged(chat_id)[1]
+    database.update_chat(
+        chat_id, agent_state=dump_state(deps.last_messages, chat_id=chat_id)
+    )
+    rewrites = [
+        event["data"]
+        for event in database.chat_log.events(chat_id)
+        if event["seq"] > seq and event["type"] == "history.splice"
+    ]
+    # Only the final answer: its run id stamp is the fork boundary.
+    assert all(splice["delete"] <= 1 for splice in rewrites)
+    assert all(splice["start"] >= len(deps.last_messages) - 1 for splice in rewrites)

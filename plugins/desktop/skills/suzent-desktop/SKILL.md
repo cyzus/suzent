@@ -1,43 +1,48 @@
 ---
 name: suzent-desktop
-description: Drive native desktop apps with Suzent's desktop plugin and the agent-desktop CLI. Use when asked to open, inspect, or operate a desktop application on this computer.
+description: Drive native desktop applications with Suzent's in-process CUA driver, projected #N element tables, and 3-tier UI grounding. Use when asked to open, inspect, or operate any desktop app on this computer.
 ---
 
-# Desktop apps
+# Desktop computer use
 
-Use the `desktop` tool. Do not shell out to `agent-desktop`, and do not expect it to run inside the chat sandbox. The sandbox has no display. Every call runs on the host computer and can see and change the real desktop. There is no isolation.
+Use the `desktop` tool. Every call runs directly on the host desktop via in-process native bindings (`cua-driver`) — never shell out and never run GUI automation inside the Docker sandbox.
 
-Do not download or install agent-desktop yourself from a tool call. If it is missing, stop and tell the user to confirm the install in **Settings → Plugins** (Install agent-desktop on the Desktop plugin) or to run `suzent plugin install desktop`. That downloads the pinned 1.x release only after they agree. On macOS they also need Accessibility permission; the installer opens `agent-desktop permissions --guide`.
+If the tool reports `cua-driver` is not installed, tell the user to install/enable the **Desktop** plugin in **Settings → Plugins** (or `suzent plugin install desktop`).
 
-## Before the first action
+## Core workflow (1-2 turns, not 6+)
 
-Read the guide that matches the installed binary. Call `desktop` with command `skills`:
+1. **Observe once** (or open + act directly when you already know the visible label):
+   - `desktop(action="observe", app="网易云音乐")` returns the active window's numbered element table projected onto a `0..1000` coordinate grid:
+     ```
+     #3 textfield "搜索音乐、视频、歌词" @285,52
+     #14 button "播放全部" @180,240
+     #22 statictext "La Mamá de la Mamá" @240,365
+     ```
+   - `desktop(action="windows")` lists all open windows (`window_id`, `pid`, `app`, `title`, `minimized`).
+2. **Batch predictable steps into ONE `act` call**:
+   - `desktop(action="act", app="网易云音乐", lines=['click #3', 'type "周杰伦"', 'press enter'])`
+   - Or use semantic `@"target"` grounding (resolved automatically through **Tier 1 AX fuzzy/ordinal -> Tier 2 Choice model -> Tier 3 Vision grounder**):
+     `desktop(action="act", lines=['open "网易云音乐"', 'wait 400', 'double @"La Mamá de la Mamá"'])`
+   - `act` automatically appends `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]` diagnostics plus the updated `#N` element table (`observe_after=True`), so you do NOT need a separate `observe` call after acting.
+3. **Verify & never stall half-done**:
+   - Never assume `"ok:"` alone means the user's goal succeeded. Check the updated `#N` controls (or call `desktop(action="check", app="...", question="Is track 02 currently playing?")` when visual pixel verification is needed).
+   - If `[NO_CHANGE: ...]` appears, try an alternative control or shortcut immediately; never repeat the exact same ineffective action 3 times (`stuck:`), and never stop without either finishing the task or reporting the specific blocker.
 
-1. `subcommand` `get`, `skill` `desktop`
-2. `subcommand` `get`, `skill` `platform`
+## Command line syntax (`lines`)
 
-Follow those instructions. They describe refs, verification, and what this operating system can and cannot do. Prefer them over memory if they disagree with this skill.
+Each entry in `lines` (up to 12 per call) is one concise command:
 
-## Loop
+- `open "App Name"` — focus running app (restoring from minimized/tray) or launch installed app
+- `focus "App Name"` — bring an existing window to the foreground
+- `click #14` | `click @"搜索框"` | `click 285 52` (0..1000 grid)
+- `double #22` | `double @"La Mamá de la Mamá"`
+- `right #22` | `right @"文件名"`
+- `type #3 "search text"` | `type @"搜索框" "search text"` | `type "text"` (single line; follow with `press enter` to submit)
+- `press enter` | `press space` | `press ctrl+l` | `press alt+left`
+- `scroll down 4` | `scroll up 3` | `scroll @"歌单列表" down 6`
+- `wait 300` (milliseconds, 0..5000)
 
-1. `list-apps` or `list-windows` when the target is not already known.
-2. `snapshot` the app. Start with `interactive_only` and `compact`. For a dense window, `skeleton` first, then `snapshot` again with `root` set to one ref.
-3. Act on a qualified ref from that snapshot, such as `@s8f3k2p9:e8`. A bare `@e8` is invalid.
-4. Snapshot again, or `get` / `is`, to check the result.
+## Safety & guardrails
 
-`find` is the right call when the role or name is already known.
-
-## Approval and input
-
-Reading (`snapshot`, `find`, `get`, `is`, list commands, `status`, `version`, `skills`, `wait`, clipboard get) does not ask. Anything that changes the desktop asks, and follows the chat's permission mode.
-
-Leave `headed` false. That path uses the accessibility API and does not move the pointer or take focus. Set `headed` true only after a result says physical input is required (`POLICY_DENIED`). On Linux, pointer actions and window moves often need an X11 session; Wayland refuses them.
-
-`ok: true` means the command returned, not that the app saved the change. Read `disposition`. Repeat an action only when `retry` is `safe`. `STALE_REF` and `AMBIGUOUS_TARGET` mean: snapshot again and use the new refs.
-
-## Do not
-
-- Do not guess pixels. Refs come from the latest snapshot.
-- Do not use `key-down`, `key-up`, `mouse-down`, or `mouse-up`. Use `press`, `mouse-click`, or `drag`.
-- Do not treat a partial snapshot (`complete` is false) as proof an element is missing.
-- Do not put screenshots, clipboard text, or window contents into a place other people can read. Pass `path` when a screenshot should be saved, and remember that writing a path asks for approval.
+- Password fields, terminal/shell launches (`cmd`, `powershell`, `bash`, `Terminal`), and system run shortcuts (`Win+R`, `Alt+F2`) are unconditionally blocked.
+- Stop and ask the user before clicking buttons that send messages, delete files, make purchases, or alter system/account security.
