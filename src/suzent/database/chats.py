@@ -77,6 +77,8 @@ CHAT_SCOPED_CONFIG_KEYS = frozenset(
         "worktree_base_commit",
         "worktree_created_at",
         "worktree_cleaned_at",
+        "linked_prs",
+        "linked_worktrees",
         "auto_title",
         "title_source",
     }

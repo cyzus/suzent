@@ -41,6 +41,52 @@ class BackgroundCommand(BaseModel):
     offset: int = Field(default=0, exclude=True)
     consumed: bool = Field(default=False, exclude=True)
     notified: bool = Field(default=False, exclude=True)
+    command: str = Field(default="", exclude=True)
+    cwd: str | None = Field(default=None, exclude=True)
+    pr_capture_urls: list[str] = Field(default_factory=list, exclude=True)
+    pr_line_carry: str = Field(default="", exclude=True)
+
+
+_MAX_CAPTURED_PR_URLS = 16
+_MAX_PR_LINE_CARRY = 256
+
+
+def _record_pr_urls_from_chunk(
+    task: BackgroundCommand,
+    chunk: str,
+    *,
+    flush: bool = False,
+) -> None:
+    """Incrementally preserve standalone PR URL lines before output tail truncation."""
+    if not task.command or "gh" not in task.command.lower():
+        return
+    if len(task.pr_capture_urls) >= _MAX_CAPTURED_PR_URLS:
+        return
+    combined = task.pr_line_carry + chunk
+    if not combined:
+        return
+    if flush:
+        scan_text = combined
+        task.pr_line_carry = ""
+    else:
+        last_nl = combined.rfind("\n")
+        if last_nl < 0:
+            task.pr_line_carry = combined[-_MAX_PR_LINE_CARRY:]
+            return
+        scan_text = combined[: last_nl + 1]
+        task.pr_line_carry = combined[last_nl + 1 :][-_MAX_PR_LINE_CARRY:]
+
+    if "/pull/" not in scan_text:
+        return
+    from suzent.core.git_pr_capture import extract_standalone_pr_url_lines
+
+    existing_lower = {u.lower() for u in task.pr_capture_urls}
+    for url in extract_standalone_pr_url_lines(scan_text):
+        if url.lower() not in existing_lower:
+            existing_lower.add(url.lower())
+            task.pr_capture_urls.append(url)
+            if len(task.pr_capture_urls) >= _MAX_CAPTURED_PR_URLS:
+                break
 
 
 def _elapsed(task: BackgroundCommand) -> str:
@@ -68,6 +114,10 @@ class BackgroundCommands:
         description: str,
         mode: Literal["host", "sandbox"],
         manager: SandboxManager | None = None,
+        *,
+        command: str = "",
+        cwd: str | None = None,
+        initial_output: str = "",
     ) -> None:
         task = BackgroundCommand(
             task_id=f"shell_{command_id}",
@@ -75,7 +125,11 @@ class BackgroundCommands:
             parent_chat_id=chat_id,
             description=description,
             mode=mode,
+            command=command,
+            cwd=cwd,
         )
+        if initial_output:
+            _record_pr_urls_from_chunk(task, initial_output)
         with self._lock:
             self._commands[task.task_id] = task
             if manager is not None:
@@ -110,6 +164,7 @@ class BackgroundCommands:
         *,
         consumed: bool = False,
     ) -> None:
+        finished_snapshot: tuple[str, str, int | None, str | None] | None = None
         with self._lock:
             task = self._commands.get(f"shell_{command_id}")
             if task is None or task.parent_chat_id != chat_id:
@@ -120,11 +175,17 @@ class BackgroundCommands:
                     # A tool read may overlap the monitor; do not append its
                     # independently-offset output to the monitor buffer.
                     if result.get("output"):
-                        task.result_summary = str(result["output"])[-_OUTPUT_LIMIT:]
+                        consumed_output = str(result["output"])
+                        _record_pr_urls_from_chunk(task, consumed_output, flush=True)
+                        task.result_summary = consumed_output[-_OUTPUT_LIMIT:]
                     result = {**result, "output": ""}
             if task.status != "running":
                 return
             output = str(result.get("output") or "")
+            if output:
+                _record_pr_urls_from_chunk(task, output, flush=bool(result.get("done")))
+            elif result.get("done"):
+                _record_pr_urls_from_chunk(task, "", flush=True)
             task.result_summary = (task.result_summary + output)[-_OUTPUT_LIMIT:]
             task.offset = result.get("offset", task.offset)
             if result.get("done"):
@@ -136,6 +197,26 @@ class BackgroundCommands:
                     else None
                 )
                 task.finished_at = datetime.now(UTC).isoformat()
+                if task.command:
+                    capture_output = (
+                        "\n".join(task.pr_capture_urls) + "\n" + task.result_summary
+                        if task.pr_capture_urls
+                        else task.result_summary
+                    )
+                    finished_snapshot = (
+                        task.command,
+                        capture_output,
+                        task.exit_code,
+                        task.cwd,
+                    )
+
+        if finished_snapshot is not None:
+            from suzent.core.git_pr_capture import observe_shell_pr_activity
+
+            cmd_text, out_text, exit_code, cwd = finished_snapshot
+            observe_shell_pr_activity(
+                chat_id, cmd_text, out_text, exit_code=exit_code, cwd=cwd
+            )
 
     def suppress_wakeup(self, task_id: str) -> bool:
         with self._lock:
