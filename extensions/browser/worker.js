@@ -311,7 +311,6 @@ async function adopt({ ws, messages }, revision) {
     previous.close();
   }
   clearInterval(heartbeat);
-  const epoch = generation;
   socket = ws;
   syncBadge();
   heartbeat = setInterval(() => {
@@ -322,6 +321,7 @@ async function adopt({ ws, messages }, revision) {
     if (socket !== ws) return;
     const message = JSON.parse(data);
     if (!Number.isInteger(message.id)) return;
+    const epoch = generation;
     queue = queue
       .catch(() => {})
       .then(async () => {

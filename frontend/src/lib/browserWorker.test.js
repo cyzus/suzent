@@ -158,5 +158,16 @@ it('switches badge between ON and LIVE and lets the popup release a tab without 
   expect(socket.sent).toContainEqual({ type: 'event', method: 'detached', params: {} });
   expect(api.action.setBadgeText).toHaveBeenCalledWith({ tabId: 7, text: '' });
   expect(api.action.setBadgeText).toHaveBeenLastCalledWith({ text: 'ON' });
+
+  // Subsequent backend status and tab selection on the same paired socket must still succeed
+  socket.command(11, 'status');
+  await vi.waitFor(() => expect(socket.sent.some((message) => message.id === 11)).toBe(true));
+  expect(socket.sent.find((message) => message.id === 11).result).toEqual({ selected: false });
+
+  socket.command(12, 'select', { id: 'tab-9' });
+  await vi.waitFor(() => expect(socket.sent.some((message) => message.id === 12)).toBe(true));
+  expect(socket.sent.find((message) => message.id === 12).error).toBeUndefined();
+  expect(api.debugger.attach).toHaveBeenCalledWith({ tabId: 9 }, '1.3');
+  expect(api.action.setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: 'LIVE' });
   socket.close();
 });
