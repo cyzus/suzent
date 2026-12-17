@@ -154,6 +154,24 @@ function findLastToolPartIndex(parts: AGUIPart[], toolCallId: string): number {
  * call's args and permission decision, the steps before it -- are passed as
  * *baseParts* and kept under the replay instead of being wiped by it.
  */
+/**
+ * What to show the moment a probe attaches to a run, before its snapshot lands.
+ *
+ * A long run's snapshot can take seconds to serialize, send and replay. Until
+ * it does, an empty buffer reads as "nothing streamed yet" and the reply slot
+ * plays the opening assembly-line animation again -- on every switch back to a
+ * running chat. The parts this client was already showing for that run are
+ * the better placeholder; the snapshot's reset replaces them.
+ */
+export function partsOnAttach(
+  isProbe: boolean,
+  current: AGUIPart[],
+  seedParts: AGUIPart[] | undefined
+): AGUIPart[] | null {
+  if (!isProbe || current.length > 0 || !seedParts?.length) return null;
+  return seedParts.map((part) => ({ ...part }));
+}
+
 export function partsForBatch(
   reset: boolean,
   current: AGUIPart[],
@@ -1018,6 +1036,8 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
             settleStartRegistration();
             setError(undefined);
             resetApprovalTracking();
+            const seeded = partsOnAttach(isProbe, partsRef.current, opts?.seedParts);
+            if (seeded) publishParts(seeded, true);
             opts?.onStreamStart?.();
             setStatus('streaming');
           },
