@@ -182,6 +182,13 @@ class DesktopTool(Tool):
         try:
             if action == "windows":
                 text = await session.list_windows_text()
+                if text.startswith("denied:"):
+                    Tool.audit_operation(
+                        "desktop", "windows", ToolErrorCode.PERMISSION_DENIED.value
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.PERMISSION_DENIED, text
+                    )
                 Tool.audit_operation("desktop", "windows", "ok")
                 return ToolResult.success_result(text)
 
@@ -192,6 +199,18 @@ class DesktopTool(Tool):
                     window_id=window_id,
                     include_screenshot=need_shot,
                 )
+                if summary.startswith("denied:"):
+                    Tool.audit_operation(
+                        "desktop", "observe", ToolErrorCode.PERMISSION_DENIED.value
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.PERMISSION_DENIED, summary
+                    )
+                if summary.startswith("not_found:"):
+                    Tool.audit_operation(
+                        "desktop", "observe", ToolErrorCode.NOT_FOUND.value
+                    )
+                    return ToolResult.error_result(ToolErrorCode.NOT_FOUND, summary)
                 saved_to: str | None = None
                 if screenshot_path and frame is not None:
                     out_path = Path(screenshot_path)
@@ -219,10 +238,22 @@ class DesktopTool(Tool):
                 Tool.audit_operation(
                     "desktop", "find", "ok" if found.get("found") else "not_found"
                 )
+                if found.get("denied"):
+                    Tool.audit_operation(
+                        "desktop", "find", ToolErrorCode.PERMISSION_DENIED.value
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.PERMISSION_DENIED,
+                        str(found.get("error") or "denied"),
+                        metadata=found,
+                    )
                 if not found.get("found"):
                     return ToolResult.error_result(
                         ToolErrorCode.NOT_FOUND,
-                        f"Could not locate '{target}' on screen.",
+                        str(
+                            found.get("error")
+                            or f"Could not locate '{target}' on screen."
+                        ),
                         metadata=found,
                     )
                 ref_part = f" {found['ref']}" if "ref" in found else ""

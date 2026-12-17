@@ -673,6 +673,7 @@ class DesktopSession:
         if self.denial_reason(action="observe", args={"action": "observe", "app": app}):
             return None, None
         async with self._lock:
+            prev_exposed = self.store.exposed_table
             frame, table = await self.driver.observe(
                 self.store,
                 app=app,
@@ -680,7 +681,9 @@ class DesktopSession:
                 include_screenshot=True,
                 exclude_suzent_when_unscoped=True,
             )
-            self.store.mark_exposed(table)
+            # Background screen-watch streams only the JPEG frame and discards `table`;
+            # never overwrite `exposed_table` with #N numbering the model has not seen.
+            self.store.exposed_table = prev_exposed
             return frame, table
 
     async def capture_post_action_state(
@@ -717,6 +720,18 @@ class DesktopSession:
             preview = table.format_lines(limit=max_lines)
             return frame, table, "\n".join([head, *preview])
 
+    async def _require_explicit_app_window(self, explicit_app: str | None) -> Any:
+        """Resolve an explicitly requested ``app`` window or raise ``_TargetWindowNotFoundError``."""
+        if not explicit_app:
+            return None
+        win = await self.driver.find_window(explicit_app, include_minimized=True)
+        if win is None:
+            raise _TargetWindowNotFoundError(
+                f"Could not locate application window '{explicit_app}'."
+            )
+        self._active_app_hint = win.app_name or explicit_app
+        return win
+
     async def observe_for_planner(
         self,
         *,
@@ -731,14 +746,24 @@ class DesktopSession:
         )
         if denial:
             return None, None, f"denied: {denial}"
+        explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
         async with self._lock:
-            if app:
-                self._active_app_hint = app
+            if explicit_app and window_id is None:
+                win = await self.driver.find_window(
+                    explicit_app, include_minimized=True
+                )
+                if win is None:
+                    return (
+                        None,
+                        None,
+                        f"not_found: Could not locate application window '{explicit_app}'.",
+                    )
+                self._active_app_hint = win.app_name or explicit_app
             frame, table = await self.driver.observe(
                 self.store,
-                app=app,
+                app=explicit_app,
                 window_id=window_id,
-                full_desktop_frame=not (app or window_id is not None),
+                full_desktop_frame=not (explicit_app or window_id is not None),
                 include_screenshot=include_screenshot,
                 exclude_suzent_when_unscoped=True,
             )
@@ -774,14 +799,19 @@ class DesktopSession:
         num: int,
         *,
         effective_app: str | None,
+        explicit_app: str | None = None,
     ) -> ResolvedTarget | None:
         """Resolve ``#N`` against the snapshot exposed to the caller, revalidating identity if stale."""
         t0 = time.perf_counter()
+        explicit_win = await self._require_explicit_app_window(explicit_app)
         ref_table = self.store.exposed_table or self.store.latest_table
         if ref_table is None:
             return None
         orig_el = ref_table.get(num)
         if orig_el is None:
+            return None
+        if explicit_win is not None and orig_el.window_id != explicit_win.window_id:
+            # #N belonged to a different application's window than the requested `app` scope.
             return None
 
         live_table = self.store.latest_table
@@ -791,9 +821,15 @@ class DesktopSession:
             else 999.0
         )
         window_mismatch = False
-        if effective_app and live_table is not None:
+        if explicit_win is not None:
+            if (
+                live_table is not None
+                and explicit_win.window_id != live_table.window_id
+            ):
+                window_mismatch = True
+        elif effective_app and live_table is not None:
             win = await self.driver.find_window(effective_app, include_minimized=True)
-            if win is not None and win.window_id != live_table.window_id:
+            if win is None or win.window_id != live_table.window_id:
                 window_mismatch = True
 
         # Synthetic vision-grounded point (#N registered by find_target): valid only while
@@ -864,19 +900,28 @@ class DesktopSession:
         self, target: str, *, app: str | None = None
     ) -> ResolvedTarget | None:
         """Fast L0/L1 check on fresh cache; refreshes observation BEFORE running L2/L3."""
-        effective_app = app or self._active_app_hint
+        explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
+        effective_app = explicit_app or self._active_app_hint
         m_num = _NUMBERED_REF_RE.fullmatch((target or "").strip())
         if m_num is not None:
             return await self._resolve_numbered_ref(
                 int(m_num.group(1)),
                 effective_app=effective_app,
+                explicit_app=explicit_app,
             )
+
+        explicit_win = await self._require_explicit_app_window(explicit_app)
+        if explicit_win is not None:
+            effective_app = explicit_win.app_name or explicit_app
 
         table = self.store.latest_table
         age = (time.monotonic() - table.captured_at) if table is not None else 999.0
 
         window_mismatch = False
-        if effective_app and table is not None:
+        if explicit_win is not None:
+            if table is not None and explicit_win.window_id != table.window_id:
+                window_mismatch = True
+        elif effective_app and table is not None:
             win = await self.driver.find_window(effective_app, include_minimized=True)
             if win is not None and win.window_id != table.window_id:
                 window_mismatch = True
@@ -969,8 +1014,6 @@ class DesktopSession:
                 "target": target,
             }
         async with self._lock:
-            if app:
-                self._active_app_hint = app
             await emit_desktop_overlay(
                 "key",
                 combo="FIND",
@@ -978,7 +1021,22 @@ class DesktopSession:
                 duration_ms=2600,
                 space="physical",
             )
-            resolved = await self._resolve_target_smart(target, app=app)
+            try:
+                resolved = await self._resolve_target_smart(target, app=app)
+            except _TargetWindowNotFoundError as exc:
+                await emit_desktop_overlay(
+                    "key",
+                    combo="MISS",
+                    label=f"Not found: {(app or target)[:60]}",
+                    duration_ms=1800,
+                    space="physical",
+                )
+                return {
+                    "ok": True,
+                    "found": False,
+                    "target": target,
+                    "error": f"not_found: {exc}",
+                }
             if resolved is None:
                 await emit_desktop_overlay(
                     "key",
@@ -1007,26 +1065,34 @@ class DesktopSession:
             return out
 
     async def _ensure_table_for_app(self, app: str | None) -> None:
-        effective_app = app or self._active_app_hint
+        explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
+        explicit_win = await self._require_explicit_app_window(explicit_app)
+        effective_app = (
+            (explicit_win.app_name or explicit_app)
+            if explicit_win is not None
+            else self._active_app_hint
+        )
         table = self.store.latest_table
         age = (time.monotonic() - table.captured_at) if table is not None else 999.0
         if table is None or age > 4.0:
             await self.driver.observe(
                 self.store,
                 app=effective_app,
+                window_id=explicit_win.window_id if explicit_win is not None else None,
                 full_desktop_frame=not bool(effective_app),
                 include_screenshot=self.store.latest_frame is None or age > 4.0,
             )
             return
-        if effective_app:
+        win = explicit_win
+        if win is None and effective_app:
             win = await self.driver.find_window(effective_app, include_minimized=True)
-            if win is not None and win.window_id != table.window_id:
-                await self.driver.observe(
-                    self.store,
-                    window_id=win.window_id,
-                    full_desktop_frame=False,
-                    include_screenshot=True,
-                )
+        if win is not None and win.window_id != table.window_id:
+            await self.driver.observe(
+                self.store,
+                window_id=win.window_id,
+                full_desktop_frame=False,
+                include_screenshot=True,
+            )
 
     async def _evaluate_safety(
         self,
@@ -1206,10 +1272,8 @@ class DesktopSession:
         )
         done_steps: list[str] = []
 
+        explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
         async with self._lock, _GLOBAL_PHYSICAL_INPUT_LOCK:
-            if app:
-                self._active_app_hint = app
-
             batch_preview = " -> ".join(redact_command_for_log(c) for c in parsed[:2])
             if len(parsed) > 2:
                 batch_preview += f" (+{len(parsed) - 2})"
@@ -1323,7 +1387,7 @@ class DesktopSession:
                                 self.store.latest_frame = None
                                 ui_mutated_since_observe = False
                             resolved = await self._resolve_cmd_endpoint(
-                                cmd.target, cmd.coords, app=app
+                                cmd.target, cmd.coords, app=explicit_app
                             )
                         if resolved is None:
                             is_stale_num = bool(
@@ -1365,7 +1429,7 @@ class DesktopSession:
 
                     if cmd.verb == "drag":
                         resolved_to = await self._resolve_cmd_endpoint(
-                            cmd.to_target, cmd.to_coords, app=app
+                            cmd.to_target, cmd.to_coords, app=explicit_app
                         )
                         if resolved_to is None:
                             safe_dest = redact_sensitive_text(
@@ -1432,7 +1496,7 @@ class DesktopSession:
                         resolved,
                         resolved_to,
                         already_focused=step_already_focused,
-                        explicit_app=app,
+                        explicit_app=explicit_app,
                     )
                     done_steps.append(step_out)
 
@@ -1701,11 +1765,14 @@ class DesktopSession:
 
         if cmd.verb == "scroll":
             pt = (resolved.phys_x, resolved.phys_y) if resolved is not None else None
-            win = (
-                await self.driver.find_window(self._active_app_hint)
-                if (pt is None and self._active_app_hint)
-                else None
-            )
+            scope_app = explicit_app or self._active_app_hint
+            win = None
+            if pt is None and scope_app and hasattr(self.driver, "find_window"):
+                win = await self.driver.find_window(scope_app, include_minimized=True)
+                if win is None and explicit_app:
+                    raise _TargetWindowNotFoundError(
+                        f"Could not locate application window '{explicit_app}'."
+                    )
             return await self.driver.scroll(
                 cmd.direction, cmd.amount, point=pt, win=win
             )

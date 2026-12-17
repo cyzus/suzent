@@ -1609,3 +1609,127 @@ async def test_observe_after_invalidates_stale_frame_and_targetless_type_focuses
     out_missing = await sess.execute_lines(['type "should not type"'], app="MissingApp")
     assert out_missing.startswith("not_found:")
     assert typed_texts == ["hello world"]
+
+
+@pytest.mark.asyncio
+async def test_unresolved_app_scope_rejected_and_watch_preserves_exposed_refs() -> None:
+    import time
+    from suzent.desktop.driver import WindowSummary
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    clicked_labels: list[str] = []
+    watch_mode = False
+
+    class _ScopedWatchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            if query in (None, "Chrome", "chrome.exe"):
+                return WindowSummary(10, 700, "chrome.exe", "Chrome", 0, 0, 1000, 800)
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            if not watch_mode:
+                el = TrackedElement(
+                    num=1,
+                    token="e1",
+                    pid=100,
+                    window_id=700,
+                    snapshot_id="s-look",
+                    role="button",
+                    label="Search",
+                    value="",
+                    actions=("click",),
+                    is_password=False,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(120.0, 80.0, 100.0, 32.0),
+                    norm_center=(170, 120),
+                )
+            else:
+                # Background watch sees a popup inserted at #1 ("Dangerous Action"), shifting "Search" to #2
+                el = TrackedElement(
+                    num=1,
+                    token="e1-watch",
+                    pid=100,
+                    window_id=700,
+                    snapshot_id="s-watch",
+                    role="button",
+                    label="Dangerous Action",
+                    value="",
+                    actions=("click",),
+                    is_password=False,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(120.0, 40.0, 140.0, 32.0),
+                    norm_center=(190, 70),
+                )
+            els = {1: el}
+            if watch_mode:
+                els[2] = TrackedElement(
+                    num=2,
+                    token="e2-watch",
+                    pid=100,
+                    window_id=700,
+                    snapshot_id="s-watch",
+                    role="button",
+                    label="Search",
+                    value="",
+                    actions=("click",),
+                    is_password=False,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(120.0, 110.0, 100.0, 32.0),
+                    norm_center=(170, 158),
+                )
+            tbl = ElementTable(
+                "s-watch" if watch_mode else "s-look",
+                seq,
+                100,
+                700,
+                "chrome.exe",
+                "Chrome",
+                region,
+                els,
+            )
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked_labels.append(el.label)
+            return f"ok: clicked #{el.num} ({el.describe()})"
+
+    sess = DesktopSession(
+        "app-scope-and-watch-test",
+        driver=_ScopedWatchDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # Expose Chrome's #1 = "Search"
+    await sess.observe_for_planner(app="Chrome")
+    assert sess.store.exposed_table is not None
+    assert sess.store.exposed_table.snapshot_id == "s-look"
+
+    # 1. Unresolved explicit `app="NotRunningApp"` must return `not_found:` for BOTH semantic
+    # and numbered targets without clicking Chrome's cached #1="Search"!
+    miss_sem = await sess.execute_lines(['click @"Search"'], app="NotRunningApp")
+    miss_num = await sess.execute_lines(["click #1"], app="NotRunningApp")
+    miss_find = await sess.find_target("Search", app="NotRunningApp")
+    assert miss_sem.startswith("not_found:")
+    assert miss_num.startswith("not_found:")
+    assert miss_find["found"] is False
+    assert clicked_labels == []
+
+    # 2. Background screen_watch tick captures s-watch (where #1 is "Dangerous Action" and #2 is "Search")
+    # without exposing s-watch's #N table to the model. Clicking #1 must still refer to s-look's #1 ("Search")!
+    watch_mode = True
+    await sess.capture_watch_frame()
+    assert sess.store.exposed_table is not None
+    assert sess.store.exposed_table.snapshot_id == "s-look"
+
+    ok_click = await sess.execute_lines(["click #1"], app="Chrome")
+    assert "ok: clicked #2" in ok_click
+    assert clicked_labels == ["Search"]
