@@ -385,6 +385,6 @@ class DesktopTool(Tool):
             Tool.audit_operation("desktop", action, "unavailable")
             return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, str(exc))
         except Exception as exc:
-            logger.warning("DesktopTool {} failed: {}", action, exc)
+            logger.warning("DesktopTool {} failed ({})", action, type(exc).__name__)
             Tool.audit_operation("desktop", action, "error")
             return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, str(exc))

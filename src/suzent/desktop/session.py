@@ -140,10 +140,6 @@ _TIER1_SAFE_COMBOS: frozenset[str] = frozenset(
         "tab",
         "shift+tab",
         "escape",
-        "space",
-        "enter",
-        "backspace",
-        "delete",
         "ctrl+a",
         "meta+a",
         "ctrl+tab",
@@ -1500,8 +1496,14 @@ class DesktopSession:
                         "0:shell",
                         f"Acting on terminal or command interpreter '{fg_win.app_name}' is blocked.",
                     )
+            is_non_nav_press = (
+                cmd.verb == "press"
+                and bool(cmd.combo)
+                and _canonical_combo_str(cmd.combo or "") not in _TIER1_SAFE_COMBOS
+            )
+            press_focus_verified = focused_endpoint is not None
             if (
-                cmd.verb == "type"
+                (cmd.verb == "type" or is_non_nav_press)
                 and resolved is None
                 and focused_endpoint is None
                 and (
@@ -1515,10 +1517,21 @@ class DesktopSession:
                 focus_deny, focused_lbl = await self._check_focused_typing_destination(
                     active_win if active_win is not None else fg_win
                 )
-                if focus_deny is not None:
-                    return focus_deny
-                if focused_lbl:
-                    spatial_labels.append(focused_lbl)
+                if cmd.verb == "type":
+                    if focus_deny is not None:
+                        return focus_deny
+                    if focused_lbl:
+                        spatial_labels.append(focused_lbl)
+                else:
+                    if (
+                        focus_deny is not None
+                        and "password or secret field" in focus_deny.reason
+                    ):
+                        return focus_deny
+                    if focus_deny is None:
+                        press_focus_verified = True
+                        if focused_lbl:
+                            spatial_labels.append(focused_lbl)
         if cmd.verb == "press" and cmd.combo:
             mods, key = _parse_normalized_combo(cmd.combo)
             if (mods, key) in _TIER0_BLOCKED_COMBOS:
@@ -1637,6 +1650,7 @@ class DesktopSession:
             cmd.verb == "press"
             and cmd.combo
             and _canonical_combo_str(cmd.combo) in _TIER1_SAFE_COMBOS
+            and not is_risky_label
         ):
             return GateVerdict("allow", "1:key")
         if (
@@ -1650,6 +1664,19 @@ class DesktopSession:
 
         if mode == PermissionMode.FULL_ACCESS and not is_risky_label:
             return GateVerdict("allow", "1:full_access")
+
+        if (
+            cmd.verb == "press"
+            and cmd.combo
+            and _canonical_combo_str(cmd.combo) not in _TIER1_SAFE_COMBOS
+            and not press_focus_verified
+        ):
+            self._pending_confirmations[fingerprint] = self._utterance_seq
+            return GateVerdict(
+                "confirm",
+                "2:unverified_key_target",
+                f"Focused target could not be verified before '{safe_raw}'",
+            )
 
         # Tier 2: fast Decision-model risk evaluation (~250 ms)
         state_payload = json.dumps(
@@ -1957,7 +1984,7 @@ class DesktopSession:
                     prior_click_focus = (
                         focused_target[1]
                         if (
-                            cmd.verb == "type"
+                            cmd.verb in {"type", "press"}
                             and resolved is None
                             and focused_target is not None
                         )
@@ -2056,6 +2083,14 @@ class DesktopSession:
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()
                     elif cmd.verb == "type":
+                        if resolved is not None:
+                            type_key = cmd.target or (
+                                f"{cmd.coords[0]},{cmd.coords[1]}"
+                                if cmd.coords is not None
+                                else ""
+                            )
+                            if type_key:
+                                focused_target = (type_key, resolved)
                         window_focused_in_batch = True
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()

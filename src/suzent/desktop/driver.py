@@ -475,6 +475,245 @@ def _inspect_macos_focused_control() -> FocusedControlInfo | None:
         return None
 
 
+def _inspect_linux_focused_control_ctypes() -> FocusedControlInfo | None:
+    """Inspect Linux AT-SPI2 focus directly via ``libatspi.so.0`` C ABI without PyGObject."""
+    from collections import deque
+
+    try:
+        atspi = ctypes.CDLL("libatspi.so.0")
+        gobject = ctypes.CDLL("libgobject-2.0.so.0")
+        glib = ctypes.CDLL("libglib-2.0.so.0")
+    except OSError:
+        return None
+
+    class _GEnumValue(ctypes.Structure):
+        _fields_ = [
+            ("value", ctypes.c_int),
+            ("value_name", ctypes.c_char_p),
+            ("value_nick", ctypes.c_char_p),
+        ]
+
+    gobject.g_type_class_ref.argtypes = [ctypes.c_size_t]
+    gobject.g_type_class_ref.restype = ctypes.c_void_p
+    gobject.g_type_class_unref.argtypes = [ctypes.c_void_p]
+    gobject.g_type_class_unref.restype = None
+    gobject.g_enum_get_value_by_nick.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    gobject.g_enum_get_value_by_nick.restype = ctypes.POINTER(_GEnumValue)
+    gobject.g_object_unref.argtypes = [ctypes.c_void_p]
+    gobject.g_object_unref.restype = None
+    glib.g_free.argtypes = [ctypes.c_void_p]
+    glib.g_free.restype = None
+    glib.g_error_free.argtypes = [ctypes.c_void_p]
+    glib.g_error_free.restype = None
+
+    atspi.atspi_init.argtypes = []
+    atspi.atspi_init.restype = ctypes.c_int
+    atspi.atspi_state_type_get_type.argtypes = []
+    atspi.atspi_state_type_get_type.restype = ctypes.c_size_t
+    atspi.atspi_get_desktop.argtypes = [ctypes.c_int]
+    atspi.atspi_get_desktop.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_child_count.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_child_count.restype = ctypes.c_int
+    atspi.atspi_accessible_get_child_at_index.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_child_at_index.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_state_set.argtypes = [ctypes.c_void_p]
+    atspi.atspi_accessible_get_state_set.restype = ctypes.c_void_p
+    atspi.atspi_state_set_contains.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    atspi.atspi_state_set_contains.restype = ctypes.c_int
+    atspi.atspi_accessible_get_role_name.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_role_name.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_name.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_name.restype = ctypes.c_void_p
+    atspi.atspi_accessible_get_description.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    atspi.atspi_accessible_get_description.restype = ctypes.c_void_p
+
+    if int(atspi.atspi_init()) > 1:
+        return None
+
+    enum_cls = gobject.g_type_class_ref(atspi.atspi_state_type_get_type())
+    if not enum_cls:
+        return None
+    try:
+        ev_active = gobject.g_enum_get_value_by_nick(enum_cls, b"active")
+        ev_focused = gobject.g_enum_get_value_by_nick(enum_cls, b"focused")
+        if not ev_active or not ev_focused:
+            return None
+        st_active = int(ev_active.contents.value)
+        st_focused = int(ev_focused.contents.value)
+    finally:
+        gobject.g_type_class_unref(enum_cls)
+
+    owned_gobjects: list[int] = []
+
+    def _clear_err(err: ctypes.c_void_p) -> None:
+        if err.value:
+            glib.g_error_free(err)
+
+    def _child_count(node_ptr: int) -> int:
+        err = ctypes.c_void_p()
+        cnt = int(atspi.atspi_accessible_get_child_count(node_ptr, ctypes.byref(err)))
+        _clear_err(err)
+        return max(0, cnt)
+
+    def _child_at(node_ptr: int, idx: int) -> int:
+        err = ctypes.c_void_p()
+        ch = atspi.atspi_accessible_get_child_at_index(node_ptr, idx, ctypes.byref(err))
+        _clear_err(err)
+        if ch:
+            owned_gobjects.append(int(ch))
+            return int(ch)
+        return 0
+
+    def _has_state(node_ptr: int, state_val: int) -> bool:
+        ss = atspi.atspi_accessible_get_state_set(node_ptr)
+        if not ss:
+            return False
+        try:
+            return bool(atspi.atspi_state_set_contains(ss, state_val))
+        finally:
+            gobject.g_object_unref(ss)
+
+    def _read_gstr(fn: Any, node_ptr: int) -> str:
+        err = ctypes.c_void_p()
+        s_ptr = fn(node_ptr, ctypes.byref(err))
+        _clear_err(err)
+        if not s_ptr:
+            return ""
+        try:
+            return ctypes.string_at(s_ptr).decode("utf-8", errors="ignore").strip()
+        finally:
+            glib.g_free(s_ptr)
+
+    try:
+        desktop = atspi.atspi_get_desktop(0)
+        if not desktop:
+            return None
+        owned_gobjects.append(int(desktop))
+        active_windows: list[int] = []
+        for i in range(_child_count(int(desktop))):
+            app = _child_at(int(desktop), i)
+            if not app:
+                continue
+            for wi in range(_child_count(app)):
+                win_node = _child_at(app, wi)
+                if win_node and (
+                    _has_state(win_node, st_active) or _has_state(win_node, st_focused)
+                ):
+                    active_windows.append(win_node)
+
+        for root in active_windows:
+            queue: deque[int] = deque([root])
+            visited = 0
+            while queue and visited < 2000:
+                node = queue.popleft()
+                visited += 1
+                if _has_state(node, st_focused):
+                    role_name = _read_gstr(
+                        atspi.atspi_accessible_get_role_name, node
+                    ).lower()
+                    name = _read_gstr(atspi.atspi_accessible_get_name, node)
+                    desc = _read_gstr(atspi.atspi_accessible_get_description, node)
+                    is_pw = "password" in role_name
+                    return FocusedControlInfo(
+                        role="securetextfield" if is_pw else normalize_role(role_name),
+                        label=" ".join(p for p in (name, desc) if p),
+                        is_password=is_pw,
+                    )
+                for ci in range(_child_count(node)):
+                    ch = _child_at(node, ci)
+                    if ch:
+                        queue.append(ch)
+        return None
+    finally:
+        for ptr in reversed(owned_gobjects):
+            gobject.g_object_unref(ptr)
+
+
+_LINUX_SYS_PYTHON_ATSPI_PROBE = (
+    "import json\n"
+    "from collections import deque\n"
+    "import gi\n"
+    "gi.require_version('Atspi', '2.0')\n"
+    "from gi.repository import Atspi\n"
+    "d = Atspi.get_desktop(0)\n"
+    "roots = []\n"
+    "for i in range(d.get_child_count()):\n"
+    "    a = d.get_child_at_index(i)\n"
+    "    if not a:\n"
+    "        continue\n"
+    "    for wi in range(a.get_child_count()):\n"
+    "        w = a.get_child_at_index(wi)\n"
+    "        st = w.get_state_set() if w else None\n"
+    "        if st and (st.contains(Atspi.StateType.ACTIVE) or st.contains(Atspi.StateType.FOCUSED)):\n"
+    "            roots.append(w)\n"
+    "for r in roots:\n"
+    "    q = deque([r])\n"
+    "    v = 0\n"
+    "    while q and v < 2000:\n"
+    "        n = q.popleft()\n"
+    "        v += 1\n"
+    "        st = n.get_state_set()\n"
+    "        if st and st.contains(Atspi.StateType.FOCUSED):\n"
+    "            rn = (n.get_role_name() or '').lower()\n"
+    "            nm = (n.get_name() or '').strip()\n"
+    "            ds = (n.get_description() or '').strip()\n"
+    "            print(json.dumps({'role': rn, 'label': ' '.join(p for p in (nm, ds) if p)}))\n"
+    "            raise SystemExit(0)\n"
+    "        for ci in range(n.get_child_count()):\n"
+    "            ch = n.get_child_at_index(ci)\n"
+    "            if ch:\n"
+    "                q.append(ch)\n"
+)
+
+
+def _inspect_linux_focused_control_sys_python() -> FocusedControlInfo | None:
+    """Fallback probe via system ``/usr/bin/python3`` ``python3-gi`` outside an isolated uv venv."""
+    cur_exe = Path(sys.executable).resolve() if sys.executable else None
+    for cand in ("/usr/bin/python3", "/bin/python3"):
+        p = Path(cand)
+        if not p.is_file():
+            continue
+        try:
+            if cur_exe is not None and p.resolve() == cur_exe:
+                continue
+            proc = subprocess.run(
+                [str(p), "-c", _LINUX_SYS_PYTHON_ATSPI_PROBE],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                obj = json.loads(proc.stdout.strip().splitlines()[-1])
+                role_name = str(obj.get("role") or "").lower()
+                label = str(obj.get("label") or "").strip()
+                is_pw = "password" in role_name
+                return FocusedControlInfo(
+                    role="securetextfield" if is_pw else normalize_role(role_name),
+                    label=label,
+                    is_password=is_pw,
+                )
+        except Exception:
+            continue
+    return None
+
+
 def _inspect_linux_focused_control() -> FocusedControlInfo | None:
     if not sys.platform.startswith("linux"):
         return None
@@ -523,9 +762,16 @@ def _inspect_linux_focused_control() -> FocusedControlInfo | None:
                     ch = node.get_child_at_index(ci)
                     if ch is not None:
                         queue.append(ch)
+        return None
+    except ImportError:
+        pass
     except Exception:
         return None
-    return None
+
+    res = _inspect_linux_focused_control_ctypes()
+    if res is not None:
+        return res
+    return _inspect_linux_focused_control_sys_python()
 
 
 @dataclass(frozen=True)

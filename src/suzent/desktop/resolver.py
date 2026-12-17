@@ -639,7 +639,7 @@ async def default_vision_grounder(
                 raise
             res = await asyncio.wait_for(agent.run(payload), timeout=12.0)
     except Exception as exc:
-        logger.warning("Vision grounding call failed for '{}': {!r}", target, exc)
+        logger.warning("Vision grounding call failed ({})", type(exc).__name__)
         return None
 
     out = res.output
@@ -941,8 +941,7 @@ class DesktopResolver:
         chosen = table.get(int(choice_str))
         if chosen is not None and _is_active_browser_tab_hijack(target, chosen, table):
             logger.debug(
-                "Rejected active browser tab hijack: target={!r} -> #{} (role={})",
-                target,
+                "Rejected active browser tab hijack -> #{} (role={})",
                 chosen.num,
                 chosen.role,
             )

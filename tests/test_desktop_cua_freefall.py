@@ -2547,10 +2547,10 @@ async def test_observed_shell_window_blocks_mutations_and_focus_failure_stops_ph
     assert sent_inputs == []
 
     # 2. Observing safe Notepad (`window_id=707`), if `bring_to_front` fails, neither
-    # `click #1`, `type "hello"`, nor `press enter` may send physical input to the wrong window!
+    # `click #1`, `type "hello"`, nor `press tab` may send physical input to the wrong window!
     await sess.observe_for_planner(window_id=707)
     fail_type = await sess.execute_lines(['type "hello"'])
-    fail_press = await sess.execute_lines(["press enter"])
+    fail_press = await sess.execute_lines(["press tab"])
     fail_click = await sess.execute_lines(["click #1"])
     assert (
         fail_type.startswith("error:")
@@ -3721,3 +3721,156 @@ async def test_linux_desktop_entries_preserve_flatpak_and_snap_arguments_on_laun
         "--branch=stable",
         "org.signal.Signal",
     ]
+
+
+@pytest.mark.asyncio
+async def test_auto_mode_evaluates_focused_context_before_press_enter_or_delete() -> (
+    None
+):
+    import json
+    from types import SimpleNamespace
+    from suzent.desktop.driver import FocusedControlInfo
+
+    pressed: list[str] = []
+    decide_payloads: list[dict[str, object]] = []
+    focus_box: dict[str, FocusedControlInfo | None] = {
+        "ctrl": FocusedControlInfo(
+            role="listitem", label="quarterly-budget.xlsx", is_password=False
+        )
+    }
+
+    async def _mock_decide(_schema, state_str: str, **_kw):
+        obj = json.loads(state_str)
+        decide_payloads.append(obj)
+        tgt = str(obj.get("target") or "").lower()
+        allow = "search" in tgt and obj.get("combo") == "enter"
+        return SimpleNamespace(
+            output=SimpleNamespace(allow=allow),
+            confidence=None,
+        )
+
+    class _KeyCtxDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            pressed.append(combo)
+            return f"ok: pressed {combo}"
+
+        async def inspect_focused_control(self, *, win=None):
+            return focus_box["ctrl"]
+
+    sess = DesktopSession(
+        "press-ctx-gate",
+        driver=_KeyCtxDriver(),
+        decide_fn=_mock_decide,
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+
+    # 1. Pure navigation keys (`tab`, `down`) remain fast Tier-1 allows without invoking decide_fn.
+    nav_out = await sess.execute_lines(["press down"])
+    assert "ok: pressed down" in nav_out
+    assert decide_payloads == []
+
+    # 2. `press delete` in a file manager invokes decide_fn with focused item context and asks confirmation!
+    del_out = await sess.execute_lines(["press delete"])
+    assert del_out.startswith("confirmation_required:")
+    assert decide_payloads and "quarterly-budget.xlsx" in str(
+        decide_payloads[-1].get("target")
+    )
+    assert "delete" not in pressed
+
+    # 3. `press enter` in a message composer invokes decide_fn and asks confirmation!
+    focus_box["ctrl"] = FocusedControlInfo(
+        role="textfield", label="Message composer", is_password=False
+    )
+    send_out = await sess.execute_lines(["press enter"])
+    assert send_out.startswith("confirmation_required:")
+    assert "Message composer" in str(decide_payloads[-1].get("target"))
+    assert "enter" not in pressed
+
+    # 4. `press enter` in a verified benign search input passes context to decide_fn and executes!
+    focus_box["ctrl"] = FocusedControlInfo(
+        role="searchfield", label="Search music", is_password=False
+    )
+    search_out = await sess.execute_lines(["press enter"])
+    assert "ok: pressed enter" in search_out
+    assert "enter" in pressed
+
+    # 5. Unverifiable focus destination for `press delete` requires confirmation without running!
+    pressed.clear()
+    focus_box["ctrl"] = None
+    unverified_out = await sess.execute_lines(["press delete"])
+    assert unverified_out.startswith("confirmation_required:")
+    assert pressed == []
+
+
+def test_linux_focus_inspection_falls_back_to_ctypes_without_pygobject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import FocusedControlInfo
+
+    monkeypatch.setattr(drv_mod.sys, "platform", "linux")
+    # Simulate isolated uv venv where `import gi` raises ModuleNotFoundError
+    monkeypatch.setitem(sys.modules, "gi", None)
+    monkeypatch.setattr(
+        drv_mod,
+        "_inspect_linux_focused_control_ctypes",
+        lambda: FocusedControlInfo(
+            role="textfield", label="AT-SPI ctypes entry", is_password=False
+        ),
+    )
+
+    ctrl = drv_mod._inspect_linux_focused_control()
+    assert ctrl is not None
+    assert ctrl.label == "AT-SPI ctypes entry"
+    assert ctrl.is_password is False
+
+
+@pytest.mark.asyncio
+async def test_vision_grounding_failure_logs_never_record_raw_target_pii(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.core.role_router as rr_mod
+    import suzent.desktop.resolver as res_mod
+    from suzent.desktop.resolver import default_vision_grounder
+
+    warnings_logged: list[str] = []
+
+    def _capture_warn(fmt: str, *args: object) -> None:
+        warnings_logged.append(fmt.format(*args) if args else fmt)
+
+    monkeypatch.setattr(res_mod.logger, "warning", _capture_warn)
+
+    pii_target = "alice@example.com"
+
+    class _FakeRouter:
+        def resolve(self, _role):
+            return "fake-model"
+
+        def get_model_id(self, _role):
+            return "openai:gpt-4o-mini"
+
+    class _FailingAgent:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def run(self, *_a, **_kw):
+            raise RuntimeError(f"upstream failed while locating {pii_target}")
+
+    import pydantic_ai
+
+    monkeypatch.setattr(rr_mod, "get_role_router", lambda: _FakeRouter())
+    monkeypatch.setattr(pydantic_ai, "Agent", _FailingAgent)
+
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    frame = DesktopFrame(1, b"jpg", region, 1.0)
+    out = await default_vision_grounder(pii_target, frame)
+    assert out is None
+    assert warnings_logged
+    assert all(pii_target not in w for w in warnings_logged)
