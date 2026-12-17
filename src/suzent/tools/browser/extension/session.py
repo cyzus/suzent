@@ -539,6 +539,7 @@ class BridgeSession:
                 }
             elif command == "click_coords":
                 cx, cy = int(args[0]), int(args[1])
+                generation = self.generation
                 event = build_action_event(
                     "click_coords",
                     x=cx,
@@ -549,6 +550,8 @@ class BridgeSession:
                 self.actions.emit(event)
                 await self._show_overlay(event)
                 await asyncio.sleep(CURSOR_GLIDE_DELAY)
+                if generation != self.generation or not self.selected:
+                    raise ValueError("Page changed. Take a fresh snapshot.")
                 await self.mouse("mouseMoved", x=cx, y=cy)
                 await self.mouse(
                     "mousePressed",
