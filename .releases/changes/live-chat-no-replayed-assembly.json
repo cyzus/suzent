@@ -1,1 +1,1 @@
-{"products": {"desktop": "patch"}, "summary": "Switching back to a chat that is still running shows its progress right away instead of replaying the opening animation."}
+{"products": {"desktop": "patch", "mobile": "patch"}, "summary": "Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation."}
