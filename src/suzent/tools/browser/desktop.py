@@ -10,6 +10,7 @@ import asyncio
 import os
 import secrets
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -63,6 +64,25 @@ class DesktopBridge(BrowserBridge):
 
     def authenticate(self, token: str) -> bool:
         return secrets.compare_digest(token, self._token)
+
+    async def notify_overlay(
+        self, event: dict[str, Any], *, timeout: float = 0.15
+    ) -> bool:
+        """Push a fire-and-forget desktop CUA overlay event to the Electron shell.
+
+        Never awaits an ack and never tears down the browser bridge on failure.
+        """
+        socket = self.socket
+        if socket is None:
+            return False
+        try:
+            await asyncio.wait_for(
+                socket.send_json({"type": "overlay", "event": event}),
+                timeout=timeout,
+            )
+            return True
+        except Exception:
+            return False
 
 
 desktop_bridge = DesktopBridge()
