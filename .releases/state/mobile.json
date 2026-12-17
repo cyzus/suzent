@@ -180,6 +180,7 @@
     ".releases/changes/subdued-markdown-colors.json",
     ".releases/changes/tailwind-4.json",
     ".releases/changes/ui-shadow-calm-pass.json",
+    ".releases/changes/unified-count-badges.json",
     ".releases/changes/windows-utf8-file-reads.json",
     ".releases/changes/withdraw-third-party-phone-alerts.json"
   ],
