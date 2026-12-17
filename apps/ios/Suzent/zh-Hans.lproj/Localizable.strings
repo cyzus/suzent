@@ -602,6 +602,7 @@
 "Check recent updates and notifications" = "检查最近的更新与通知";
 "All" = "全部";
 "Heartbeat & wake-ups" = "心跳与定时唤醒";
+"Wake-ups" = "定时唤醒";
 "Heartbeat" = "心跳检查";
 "On" = "已开启";
 "On · %lldm" = "已开启 · 每 %lld 分钟";

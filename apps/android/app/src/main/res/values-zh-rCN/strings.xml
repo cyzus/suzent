@@ -568,6 +568,8 @@
     <string name="regent_heartbeat_off">已关闭</string>
     <string name="regent_heartbeat_on_interval">已开启 · 每 %1$d 分钟</string>
     <string name="regent_wakeups_empty">暂无定时唤醒。</string>
+    <string name="regent_wakeups_title">定时唤醒</string>
+    <string name="regent_cancel">取消</string>
     <string name="regent_cancel_wakeup">取消唤醒</string>
     <string name="regent_unread_inbox">未读收件箱</string>
     <string name="regent_unread_inbox_empty">暂无未读通知。</string>

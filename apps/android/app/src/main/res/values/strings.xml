@@ -571,6 +571,8 @@
     <string name="regent_heartbeat_off">Off</string>
     <string name="regent_heartbeat_on_interval">On · %1$dm</string>
     <string name="regent_wakeups_empty">No scheduled wake-ups.</string>
+    <string name="regent_wakeups_title">Wake-ups</string>
+    <string name="regent_cancel">Cancel</string>
     <string name="regent_cancel_wakeup">Cancel wake-up</string>
     <string name="regent_unread_inbox">Unread inbox</string>
     <string name="regent_unread_inbox_empty">No unread notifications.</string>

@@ -629,12 +629,6 @@ struct ContentView: View {
                     openChat: { queued, title in
                         showInfo = false
                         openFromRegent(chatID: queued, title: title)
-                    },
-                    openInbox: {
-                        showInfo = false
-                        returnToRegent = false
-                        if wide { mailboxOpen = true; sidebarVisibility = .all }
-                        else { path = []; tab = .inbox }
                     }
                 )
                     .presentationDetents([.medium, .large])

@@ -7,8 +7,6 @@ struct ChatInfoPanel: View {
     let chatID: String
     /// Opens a chat from Regent's work queue in place of Regent's.
     var openChat: (String, String) -> Void = { _, _ in }
-    /// Jumps to the Inbox tab from Regent's unread mailbox preview.
-    var openInbox: (() -> Void)? = nil
     @State private var overview: ChatOverview?
     @State private var loaded = false
     @State private var refreshNonce = 0
@@ -42,22 +40,12 @@ struct ChatInfoPanel: View {
                                     if await model.resolveQueuedChat(targetID) { await reloadNow() }
                                 }
                             )
-                            if let panel = overview.regentPanel {
-                                RegentAutomationSection(
-                                    panel: panel,
+                            if let wakeups = overview.regentPanel?.wakeups, !wakeups.isEmpty {
+                                RegentWakeupsSection(
+                                    wakeups: wakeups,
                                     canManage: canManage,
-                                    onToggleHeartbeat: { enabled in
-                                        if await model.setRegentHeartbeat(enabled) { await reloadNow() }
-                                    },
                                     onCancelWakeup: { jobID in
                                         if await model.cancelRegentWakeup(jobID) { await reloadNow() }
-                                    }
-                                )
-                                RegentMailboxSection(
-                                    panel: panel,
-                                    openInbox: openInbox,
-                                    onMarkRead: { itemID in
-                                        if await model.markMailboxItemRead(itemID) { await reloadNow() }
                                     }
                                 )
                             }
@@ -89,8 +77,8 @@ struct ChatInfoPanel: View {
     }
 }
 
-/// Desktop's RegentQueue: project filter, waiting chats (blocking first), expandable running chats,
-/// task progress, relative timestamps, and inline Resolve action.
+/// Mobile-first Regent work queue: project filter, waiting chats (blocking first), expandable running chats,
+/// task progress, relative timestamps, and swipe-to-resolve matching the home board.
 private struct RegentWorkQueue: View {
     let rows: [ChatOverview.WorkChat]?
     let canManage: Bool
@@ -132,7 +120,15 @@ private struct RegentWorkQueue: View {
                 let running = filtered.filter { $0.state == "running" }
                 if !waiting.isEmpty {
                     Text("Needs your attention · \(waiting.count)").font(.subheadline.weight(.semibold))
-                    ForEach(showAllWaiting || activeProject != nil ? waiting : Array(waiting.prefix(Self.waitingPreview))) { row($0) }
+                    ForEach(showAllWaiting || activeProject != nil ? waiting : Array(waiting.prefix(Self.waitingPreview))) { chat in
+                        RegentQueueRow(chat: chat, canManage: canManage, busy: resolvingID == chat.chatId, openChat: openChat) {
+                            resolvingID = chat.chatId
+                            Task {
+                                await onResolve(chat.chatId)
+                                resolvingID = nil
+                            }
+                        }
+                    }
                     if activeProject == nil && waiting.count > Self.waitingPreview {
                         Button(showAllWaiting ? String(localized: "Show less") : String(localized: "Show \(waiting.count - Self.waitingPreview) more")) {
                             showAllWaiting.toggle()
@@ -143,7 +139,15 @@ private struct RegentWorkQueue: View {
                 }
                 if !running.isEmpty {
                     Text("Running · \(running.count)").font(.subheadline.weight(.semibold)).padding(.top, 4)
-                    ForEach(showAllRunning || activeProject != nil ? running : Array(running.prefix(Self.runningPreview))) { row($0) }
+                    ForEach(showAllRunning || activeProject != nil ? running : Array(running.prefix(Self.runningPreview))) { chat in
+                        RegentQueueRow(chat: chat, canManage: canManage, busy: resolvingID == chat.chatId, openChat: openChat) {
+                            resolvingID = chat.chatId
+                            Task {
+                                await onResolve(chat.chatId)
+                                resolvingID = nil
+                            }
+                        }
+                    }
                     if activeProject == nil && running.count > Self.runningPreview {
                         Button(showAllRunning ? String(localized: "Show less") : String(localized: "Show \(running.count - Self.runningPreview) more")) {
                             showAllRunning.toggle()
@@ -175,6 +179,18 @@ private struct RegentWorkQueue: View {
     private func blocking(_ chat: ChatOverview.WorkChat) -> Int {
         chat.blocksChat ? 0 : 1
     }
+}
+
+/// One Regent queue row with trailing swipe-to-resolve and context-menu fallback.
+private struct RegentQueueRow: View {
+    let chat: ChatOverview.WorkChat
+    let canManage: Bool
+    let busy: Bool
+    let openChat: (String, String) -> Void
+    let onResolve: () -> Void
+    @State private var swiped = 0
+
+    private var resolvable: Bool { canManage && !chat.blocksChat && !busy }
 
     private func kindReason(_ kind: String?) -> String? {
         switch kind {
@@ -185,7 +201,7 @@ private struct RegentWorkQueue: View {
         }
     }
 
-    private func row(_ chat: ChatOverview.WorkChat) -> some View {
+    var body: some View {
         func present(_ text: String?) -> String? { text.flatMap { $0.isEmpty ? nil : $0 } }
         let reason = chat.state == "waiting"
             ? present(chat.waitingReason) ?? kindReason(chat.waitingKind == "reply" ? nil : chat.waitingKind)
@@ -197,213 +213,146 @@ private struct RegentWorkQueue: View {
         if totalTasks > 0 { metaParts.append(String(localized: "\(chat.doneTasks ?? 0)/\(totalTasks) tasks")) }
         let meta = metaParts.joined(separator: " · ")
         let stamp = chat.lastActiveAt.flatMap(suzentParseDate).map(mailboxRelativeStamp)
-        let resolvable = canManage && !chat.blocksChat
-        return HStack(alignment: .top, spacing: 8) {
-            Button { openChat(chat.chatId, chat.title) } label: {
-                HStack(alignment: .top, spacing: 10) {
-                    ChatStatusMark(kind: chat.state == "running" ? "running" : chat.waitingKind ?? "reply").padding(.top, 5)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(chat.title).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(1)
-                            Spacer(minLength: 0)
-                            if let stamp {
-                                Text(stamp).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
-                                    .foregroundStyle(Color.suzentMuted).lineLimit(1)
-                            }
-                        }
-                        if let reason {
-                            Text(reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
-                        }
-                        if !meta.isEmpty {
-                            Text(meta).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+
+        Button { openChat(chat.chatId, chat.title) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                ChatStatusMark(kind: chat.state == "running" ? "running" : chat.waitingKind ?? "reply").padding(.top, 5)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(chat.title).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let stamp {
+                            Text(stamp).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
                                 .foregroundStyle(Color.suzentMuted).lineLimit(1)
                         }
                     }
-                }
-                .padding(.vertical, 6).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if resolvable {
-                Button {
-                    resolvingID = chat.chatId
-                    Task {
-                        await onResolve(chat.chatId)
-                        resolvingID = nil
+                    if let reason {
+                        Text(reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
                     }
-                } label: {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.suzentMuted)
-                        .frame(width: 30, height: 30)
-                        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                    if !meta.isEmpty {
+                        Text(meta).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                            .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    }
                 }
-                .buttonStyle(.plain)
-                .disabled(resolvingID == chat.chatId)
-                .opacity(resolvingID == chat.chatId ? PresentationTokens.disabledAlpha : 1)
-                .padding(.top, 2)
-                .accessibilityLabel("Mark resolved")
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.vertical, 6)
+            .background(Color.suzentBackground)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(busy ? PresentationTokens.disabledAlpha : 1)
+        .contentShape(.contextMenuPreview, Rectangle())
+        .contextMenu {
+            Button { openChat(chat.chatId, chat.title) } label: { Label("Open chat", systemImage: "bubble.left") }
+            if canManage {
+                Button(action: onResolve) { Label("Mark resolved", systemImage: "checkmark") }
+                    .disabled(!resolvable)
+            }
+        }
+        .directionalSwipe(
+            enabled: resolvable,
+            leading: nil,
+            trailing: resolvable ? SuzentSwipeAction(
+                title: "Resolve",
+                systemImage: "checkmark",
+                tint: Color(presentation: PresentationTokens.green),
+                ink: .black
+            ) {
+                swiped += 1
+                onResolve()
+            } : nil
+        )
+        .suzentFeedback(.success, trigger: swiped)
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if resolvable {
+                Button("Mark resolved", action: onResolve)
             }
         }
     }
 }
 
-/// Heartbeat toggle and scheduled wake-ups for Regent, mirroring desktop's RegentRightPanel.
-private struct RegentAutomationSection: View {
-    let panel: ChatOverview.RegentPanel
+/// Scheduled wake-ups shown only when pending, with trailing swipe-to-cancel.
+private struct RegentWakeupsSection: View {
+    let wakeups: [ChatOverview.RegentPanel.Wakeup]
     let canManage: Bool
-    let onToggleHeartbeat: (Bool) async -> Void
     let onCancelWakeup: (Int) async -> Void
-    @State private var heartbeatBusy = false
     @State private var cancellingID: Int? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
-            InfoSectionHeader(title: "Heartbeat & wake-ups")
-            if let hb = panel.heartbeat {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Heartbeat").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
-                        Text(heartbeatStatusText(hb)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                    }
-                    Spacer()
-                    if canManage {
-                        Button {
-                            guard !heartbeatBusy else { return }
-                            heartbeatBusy = true
-                            Task {
-                                await onToggleHeartbeat(!hb.enabled)
-                                heartbeatBusy = false
-                            }
-                        } label: {
-                            Text(hb.enabled ? String(localized: "On") : String(localized: "Off"))
-                                .suzentFont(PresentationTokens.typeMeta, weight: .bold)
-                                .foregroundStyle(hb.enabled ? Color.suzentTabBlockText : Color.suzentText)
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(hb.enabled ? Color.suzentTabBlock : Color.suzentSurface)
-                                .overlay(Rectangle().strokeBorder(hb.enabled ? Color.suzentTabBlock : Color.suzentOutline, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(heartbeatBusy)
-                        .opacity(heartbeatBusy ? PresentationTokens.disabledAlpha : 1)
-                    }
-                }
-            }
-            if panel.wakeups.isEmpty {
-                Text("No scheduled wake-ups.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(panel.wakeups) { wakeup in
-                        HStack(alignment: .top, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(wakeupTime(wakeup)).suzentFont(PresentationTokens.typeMeta, weight: .bold, design: .monospaced)
-                                Text(wakeup.name).suzentFont(PresentationTokens.typeLabel).lineLimit(2)
-                                if let err = wakeup.lastError, !err.isEmpty {
-                                    Text(err).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentDanger).lineLimit(2)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            if canManage {
-                                Button {
-                                    cancellingID = wakeup.id
-                                    Task {
-                                        await onCancelWakeup(wakeup.id)
-                                        cancellingID = nil
-                                    }
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(Color.suzentMuted)
-                                        .frame(width: 28, height: 28)
-                                        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(cancellingID == wakeup.id)
-                                .opacity(cancellingID == wakeup.id ? PresentationTokens.disabledAlpha : 1)
-                                .accessibilityLabel("Cancel wake-up")
-                            }
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+            InfoSectionHeader(title: "Wake-ups", trailing: "\(wakeups.count)")
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(wakeups) { wakeup in
+                    RegentWakeupRow(
+                        wakeup: wakeup,
+                        canManage: canManage,
+                        busy: cancellingID == wakeup.id
+                    ) {
+                        cancellingID = wakeup.id
+                        Task {
+                            await onCancelWakeup(wakeup.id)
+                            cancellingID = nil
                         }
                     }
                 }
             }
         }
-    }
-
-    private func heartbeatStatusText(_ hb: ChatOverview.RegentPanel.Heartbeat) -> String {
-        if !hb.enabled { return String(localized: "Off") }
-        if let mins = hb.intervalMinutes, mins > 0 {
-            return String(format: String(localized: "On · %lldm"), mins)
-        }
-        return String(localized: "On")
-    }
-
-    private func wakeupTime(_ wakeup: ChatOverview.RegentPanel.Wakeup) -> String {
-        if let raw = wakeup.nextRunAt, let date = suzentParseDate(raw) { return date.suzentStamp }
-        return wakeup.schedule
     }
 }
 
-/// Unread inbox preview inside Regent's console drawer, with inline mark-read and jump to Inbox.
-private struct RegentMailboxSection: View {
-    let panel: ChatOverview.RegentPanel
-    let openInbox: (() -> Void)?
-    let onMarkRead: (Int) async -> Void
-    @State private var readingID: Int? = nil
+private struct RegentWakeupRow: View {
+    let wakeup: ChatOverview.RegentPanel.Wakeup
+    let canManage: Bool
+    let busy: Bool
+    let onCancel: () -> Void
+    @State private var swiped = 0
+
+    private var cancellable: Bool { canManage && !busy }
+
+    private var stamp: String {
+        if let raw = wakeup.nextRunAt, let date = suzentParseDate(raw) { return date.suzentStamp }
+        return wakeup.schedule
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-            HStack(alignment: .center) {
-                InfoSectionHeader(title: "Unread inbox", trailing: panel.mailboxUnread > 0 ? "\(panel.mailboxUnread)" : nil)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(stamp).suzentFont(PresentationTokens.typeMeta, weight: .bold, design: .monospaced)
+            Text(wakeup.name).suzentFont(PresentationTokens.typeLabel).lineLimit(2)
+            if let err = wakeup.lastError, !err.isEmpty {
+                Text(err).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentDanger).lineLimit(2)
             }
-            if panel.mailboxPreview.isEmpty {
-                Text("No unread notifications.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(panel.mailboxPreview) { item in
-                        HStack(alignment: .top, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    Text(item.title).suzentFont(PresentationTokens.typeLabel, weight: .semibold).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                    if let raw = item.createdAt, let date = suzentParseDate(raw) {
-                                        Text(mailboxRelativeStamp(date)).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
-                                            .foregroundStyle(Color.suzentMuted)
-                                    }
-                                }
-                                if let summary = item.summary, !summary.isEmpty {
-                                    Text(summary).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
-                                }
-                            }
-                            Button {
-                                readingID = item.id
-                                Task {
-                                    await onMarkRead(item.id)
-                                    readingID = nil
-                                }
-                            } label: {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(Color.suzentMuted)
-                                    .frame(width: 28, height: 28)
-                                    .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(readingID == item.id)
-                            .opacity(readingID == item.id ? PresentationTokens.disabledAlpha : 1)
-                            .accessibilityLabel("Mark read")
-                        }
-                    }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.vertical, 6)
+        .background(Color.suzentBackground)
+        .opacity(busy ? PresentationTokens.disabledAlpha : 1)
+        .contextMenu {
+            if cancellable {
+                Button(role: .destructive, action: onCancel) {
+                    Label("Cancel wake-up", systemImage: "xmark")
                 }
             }
-            if let openInbox {
-                Button(action: openInbox) {
-                    HStack(spacing: 4) {
-                        Text("Open inbox").suzentFont(PresentationTokens.typeMeta, weight: .bold)
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
-                    }
-                    .foregroundStyle(Color.suzentMuted)
-                    .frame(minHeight: 28)
-                }
-                .buttonStyle(.plain)
+        }
+        .directionalSwipe(
+            enabled: cancellable,
+            leading: nil,
+            trailing: cancellable ? SuzentSwipeAction(
+                title: "Cancel",
+                systemImage: "xmark",
+                tint: Color.suzentDanger,
+                ink: .white
+            ) {
+                swiped += 1
+                onCancel()
+            } : nil
+        )
+        .suzentFeedback(.warning, trigger: swiped)
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if cancellable {
+                Button("Cancel wake-up", action: onCancel)
             }
         }
     }

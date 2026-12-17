@@ -1,8 +1,10 @@
 package com.suzent.mobile
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,9 +49,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,7 +78,6 @@ fun ChatInfoPanel(
     chatId: String,
     modifier: Modifier = Modifier,
     openChat: (String, String) -> Unit = { _, _ -> },
-    openInbox: (() -> Unit)? = null,
 ) {
     var overview by remember(chatId) { mutableStateOf<ChatOverview?>(null) }
     var loaded by remember(chatId) { mutableStateOf(false) }
@@ -113,22 +119,13 @@ fun ChatInfoPanel(
                                 }
                             },
                         )
-                        current.regentPanel?.let { panel ->
-                            RegentAutomationSection(
-                                panel = panel,
+                        val wakeups = current.regentPanel?.wakeups.orEmpty()
+                        if (wakeups.isNotEmpty()) {
+                            RegentWakeupsSection(
+                                wakeups = wakeups,
                                 canManage = canManage,
-                                onToggleHeartbeat = { enabled ->
-                                    if (model.setRegentHeartbeat(enabled)) reloadNow()
-                                },
                                 onCancelWakeup = { jobId ->
                                     if (model.cancelRegentWakeup(jobId)) reloadNow()
-                                },
-                            )
-                            RegentMailboxSection(
-                                panel = panel,
-                                openInbox = openInbox,
-                                onMarkRead = { itemId ->
-                                    if (model.markMailboxItemRead(itemId)) reloadNow()
                                 },
                             )
                         }
@@ -149,8 +146,8 @@ private const val WAITING_PREVIEW = 4
 private const val RUNNING_PREVIEW = 3
 
 /**
- * Desktop's RegentQueue: project filter, waiting chats (blocking first), expandable running chats,
- * task progress, relative timestamps, and inline Resolve action.
+ * Mobile-first Regent work queue: project filter, waiting chats (blocking first), expandable running chats,
+ * task progress, relative timestamps, and swipe-to-resolve matching the home board.
  */
 @Composable
 private fun RegentWorkQueue(
@@ -235,6 +232,7 @@ private fun RegentFilterChip(label: String, count: Int, active: Boolean, onClick
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RegentQueueRow(
     chat: ChatOverview.WorkChat,
@@ -242,6 +240,8 @@ private fun RegentQueueRow(
     openChat: (String, String) -> Unit,
     onResolve: (String) -> Unit,
 ) {
+    val view = LocalView.current
+    var menuOpen by remember { mutableStateOf(false) }
     val kindReason = @Composable { kind: String? -> when (kind) {
         "question" -> stringResource(R.string.regent_queue_question)
         "approval" -> stringResource(R.string.regent_queue_approval)
@@ -260,92 +260,123 @@ private fun RegentQueueRow(
         if (totalTasks > 0) stringResource(R.string.board_tasks_progress, chat.doneTasks, totalTasks) else null,
     ).joinToString(" · ")
     val resolvable = canManage && !chat.blocksChat
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-        Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = chat.title) { openChat(chat.chatId, chat.title) }
-            .padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.padding(top = 5.dp)) {
-                ChatStatusMark(if (chat.state == "running") "running" else chat.waitingKind ?: "reply")
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(chat.title, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    chat.lastActiveAt?.let {
-                        Text(relativeStamp(it), fontSize = PresentationTokens.typeMeta.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
+    val resolveLabel = stringResource(R.string.board_mark_resolved)
+    SuzentSwipeRow(
+        enableLeading = false,
+        enableTrailing = resolvable,
+        leadingColor = Color.Transparent,
+        trailingColor = Color(PresentationTokens.green),
+        onLeading = {},
+        onTrailing = {
+            view.suzentHaptic(SuzentHaptic.Confirm)
+            onResolve(chat.chatId)
+        },
+        leading = {},
+        trailing = {
+            Text(stringResource(R.string.board_resolve), color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        },
+    ) {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = chat.title,
+                    onClick = { openChat(chat.chatId, chat.title) },
+                    onLongClick = { view.suzentHaptic(SuzentHaptic.LongPress); menuOpen = true },
+                )
+                .semantics {
+                    if (resolvable) customActions = listOf(CustomAccessibilityAction(resolveLabel) { onResolve(chat.chatId); true })
                 }
-                if (reason != null) Text(reason, fontSize = PresentationTokens.typeMeta.sp, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (meta.isNotEmpty()) Text(meta, fontSize = PresentationTokens.typeMeta.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 5.dp)) {
+                    ChatStatusMark(if (chat.state == "running") "running" else chat.waitingKind ?: "reply")
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(chat.title, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        chat.lastActiveAt?.let {
+                            Text(relativeStamp(it), fontSize = PresentationTokens.typeMeta.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                    if (reason != null) Text(reason, fontSize = PresentationTokens.typeMeta.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (meta.isNotEmpty()) Text(meta, fontSize = PresentationTokens.typeMeta.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-        }
-        if (resolvable) {
-            val resolveLabel = stringResource(R.string.board_mark_resolved)
-            Box(Modifier.size(30.dp).border(1.dp, suzentLine)
-                .clickable(role = Role.Button, onClickLabel = resolveLabel) { onResolve(chat.chatId) },
-                contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_message_check), contentDescription = resolveLabel,
-                    modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.board_open_chat)) },
+                    onClick = { menuOpen = false; openChat(chat.chatId, chat.title) },
+                )
+                if (canManage) {
+                    DropdownMenuItem(
+                        text = { Text(resolveLabel) },
+                        enabled = resolvable,
+                        onClick = { menuOpen = false; onResolve(chat.chatId) },
+                    )
+                }
             }
         }
     }
 }
 
-/** Heartbeat toggle and scheduled wake-ups for Regent, mirroring desktop's RegentRightPanel. */
+/** Scheduled wake-ups shown only when pending, with trailing swipe-to-cancel. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RegentAutomationSection(
-    panel: ChatOverview.RegentPanel,
+private fun RegentWakeupsSection(
+    wakeups: List<ChatOverview.RegentPanel.Wakeup>,
     canManage: Boolean,
-    onToggleHeartbeat: suspend (Boolean) -> Unit,
     onCancelWakeup: suspend (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var heartbeatBusy by remember { mutableStateOf(false) }
+    val view = LocalView.current
     var cancellingId by remember { mutableStateOf<Int?>(null) }
-    val dark = isSystemInDarkTheme()
-    val blockBg = if (dark) suzentYellow() else Color(PresentationTokens.black)
-    val blockFg = if (dark) Color.Black else Color.White
-    Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
-        InfoSectionHeader(stringResource(R.string.regent_automation_title))
-        panel.heartbeat?.let { hb ->
-            val status = when {
-                !hb.enabled -> stringResource(R.string.regent_heartbeat_off)
-                hb.intervalMinutes != null && hb.intervalMinutes > 0 -> stringResource(R.string.regent_heartbeat_on_interval, hb.intervalMinutes)
-                else -> stringResource(R.string.regent_heartbeat_on)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(R.string.regent_heartbeat), fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold)
-                    Text(status, fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
+        InfoSectionHeader(stringResource(R.string.regent_wakeups_title), wakeups.size.toString())
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            wakeups.forEach { wakeup ->
+                val busy = cancellingId == wakeup.id
+                val cancellable = canManage && !busy
+                val cancelLabel = stringResource(R.string.regent_cancel_wakeup)
+                var menuOpen by remember { mutableStateOf(false) }
+                val triggerCancel = {
+                    cancellingId = wakeup.id
+                    scope.launch { try { onCancelWakeup(wakeup.id) } finally { cancellingId = null } }
                 }
-                if (canManage) {
-                    Box(Modifier
-                        .alpha(if (heartbeatBusy) PresentationTokens.disabledAlpha.toFloat() else 1f)
-                        .background(if (hb.enabled) blockBg else MaterialTheme.colorScheme.surface)
-                        .border(1.dp, if (hb.enabled) blockBg else MaterialTheme.colorScheme.outline)
-                        .clickable(enabled = !heartbeatBusy, role = Role.Button) {
-                            heartbeatBusy = true
-                            scope.launch { try { onToggleHeartbeat(!hb.enabled) } finally { heartbeatBusy = false } }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text(stringResource(if (hb.enabled) R.string.regent_heartbeat_on else R.string.regent_heartbeat_off),
-                            fontSize = PresentationTokens.typeMeta.sp, fontWeight = FontWeight.Bold,
-                            color = if (hb.enabled) blockFg else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-        }
-        if (panel.wakeups.isEmpty()) {
-            Text(stringResource(R.string.regent_wakeups_empty), fontSize = PresentationTokens.typeMeta.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                panel.wakeups.forEach { wakeup ->
-                    val cancelLabel = stringResource(R.string.regent_cancel_wakeup)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SuzentSwipeRow(
+                    enableLeading = false,
+                    enableTrailing = cancellable,
+                    leadingColor = Color.Transparent,
+                    trailingColor = MaterialTheme.colorScheme.error,
+                    onLeading = {},
+                    onTrailing = {
+                        view.suzentHaptic(SuzentHaptic.Reject)
+                        triggerCancel()
+                    },
+                    leading = {},
+                    trailing = {
+                        Text(stringResource(R.string.regent_cancel), color = MaterialTheme.colorScheme.onError,
+                            fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    },
+                ) {
+                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                        .alpha(if (busy) PresentationTokens.disabledAlpha.toFloat() else 1f)) {
+                        Column(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            .combinedClickable(
+                                enabled = cancellable,
+                                onClick = {},
+                                onLongClick = { view.suzentHaptic(SuzentHaptic.LongPress); menuOpen = true },
+                            )
+                            .semantics {
+                                if (cancellable) customActions = listOf(CustomAccessibilityAction(cancelLabel) { triggerCancel(); true })
+                            }
+                            .padding(vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(wakeup.nextRunAt?.let { relativeStamp(it) } ?: wakeup.schedule,
                                 fontSize = PresentationTokens.typeMeta.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                             Text(wakeup.name, fontSize = PresentationTokens.typeLabel.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -354,83 +385,14 @@ private fun RegentAutomationSection(
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        if (canManage) {
-                            val busy = cancellingId == wakeup.id
-                            Box(Modifier.size(28.dp)
-                                .alpha(if (busy) PresentationTokens.disabledAlpha.toFloat() else 1f)
-                                .border(1.dp, suzentLine)
-                                .clickable(enabled = !busy, role = Role.Button, onClickLabel = cancelLabel) {
-                                    cancellingId = wakeup.id
-                                    scope.launch { try { onCancelWakeup(wakeup.id) } finally { cancellingId = null } }
-                                },
-                                contentAlignment = Alignment.Center) {
-                                Icon(painterResource(R.drawable.ic_close), contentDescription = cancelLabel,
-                                    modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(cancelLabel) },
+                                onClick = { menuOpen = false; triggerCancel() },
+                            )
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/** Unread inbox preview inside Regent's console drawer, with inline mark-read and jump to Inbox. */
-@Composable
-private fun RegentMailboxSection(
-    panel: ChatOverview.RegentPanel,
-    openInbox: (() -> Unit)?,
-    onMarkRead: suspend (Int) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var readingId by remember { mutableStateOf<Int?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-        InfoSectionHeader(stringResource(R.string.regent_unread_inbox), if (panel.mailboxUnread > 0) panel.mailboxUnread.toString() else null)
-        if (panel.mailboxPreview.isEmpty()) {
-            Text(stringResource(R.string.regent_unread_inbox_empty), fontSize = PresentationTokens.typeMeta.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                panel.mailboxPreview.forEach { item ->
-                    val markLabel = stringResource(R.string.regent_mark_read)
-                    val busy = readingId == item.id
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(item.title, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                item.createdAt?.let {
-                                    Text(relativeStamp(it), fontSize = PresentationTokens.typeMeta.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                }
-                            }
-                            item.summary?.takeIf(String::isNotBlank)?.let { summary ->
-                                Text(summary, fontSize = PresentationTokens.typeMeta.sp, maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Box(Modifier.size(28.dp)
-                            .alpha(if (busy) PresentationTokens.disabledAlpha.toFloat() else 1f)
-                            .border(1.dp, suzentLine)
-                            .clickable(enabled = !busy, role = Role.Button, onClickLabel = markLabel) {
-                                readingId = item.id
-                                scope.launch { try { onMarkRead(item.id) } finally { readingId = null } }
-                            },
-                            contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.ic_message_check), contentDescription = markLabel,
-                                modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-        if (openInbox != null) {
-            Row(Modifier.clickable(role = Role.Button, onClick = openInbox).padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.regent_open_inbox), fontSize = PresentationTokens.typeMeta.sp,
-                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null,
-                    modifier = Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -619,10 +581,10 @@ private fun trimmed(value: Double): String = NumberFormat.getNumberInstance(Loca
 
 /** Tablets keep the panel beside the conversation, like the desktop's right sidebar. */
 @Composable
-fun ChatInfoColumn(model: MobileModel, chatId: String, openChat: (String, String) -> Unit, openInbox: (() -> Unit)? = null) {
+fun ChatInfoColumn(model: MobileModel, chatId: String, openChat: (String, String) -> Unit) {
     Row(Modifier.fillMaxHeight()) {
         androidx.compose.material3.VerticalDivider(thickness = PresentationTokens.borderWidthHeavy.dp, color = MaterialTheme.colorScheme.outline)
-        ChatInfoPanel(model, chatId, Modifier.width(PresentationTokens.sidebarWidth.dp).fillMaxSize(), openChat, openInbox)
+        ChatInfoPanel(model, chatId, Modifier.width(PresentationTokens.sidebarWidth.dp).fillMaxSize(), openChat)
     }
 }
 
