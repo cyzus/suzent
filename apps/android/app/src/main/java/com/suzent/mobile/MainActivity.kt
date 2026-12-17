@@ -1633,7 +1633,7 @@ private fun ColumnScope.Conversation(
         // so a closed composer is exactly one 44dp row and the send button sits centred on it.
         Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (!chat.isRegent && model.attachmentsSupported && model.device?.permissions?.send == true)
+        if (model.attachmentsSupported && model.device?.permissions?.send == true)
             SuzentIconButton(onClick = {
                 attachmentsExpanded = !attachmentsExpanded
                 if (attachmentsExpanded) { focus.clearFocus(); keyboard?.hide() }
@@ -1676,7 +1676,7 @@ private fun ColumnScope.Conversation(
     }
     }
     // A bottom sheet like the chat info: it covers the conversation instead of pushing it up.
-    if (!chat.isRegent) AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
+    AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
     }
     LaunchedEffect(modelsExpanded) {
         if (modelsExpanded) model.loadModelCatalog()

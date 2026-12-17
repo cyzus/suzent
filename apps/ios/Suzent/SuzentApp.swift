@@ -1556,7 +1556,7 @@ struct ContentView: View {
             composer(chat).readingWidth()
         }.frame(width: viewport.size.width, height: viewport.size.height)
         // A sheet like the chat info: it covers the conversation instead of pushing it up.
-        if !chat.isRegent { AttachmentPanel(model: model, expanded: $attachmentsExpanded) }
+        AttachmentPanel(model: model, expanded: $attachmentsExpanded)
         }.clipped()
         }.onChange(of: composing) { _, focused in if focused { attachmentsExpanded = false } }
             .onChange(of: chat.id) { _, _ in
@@ -1655,7 +1655,7 @@ struct ContentView: View {
             }
             PendingAttachmentStrip(model: model)
             HStack(alignment: .center) {
-                if !chat.isRegent && model.attachmentsSupported && model.device?.permissions.send == true {
+                if model.attachmentsSupported && model.device?.permissions.send == true {
                     Button {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                             attachmentsExpanded.toggle()

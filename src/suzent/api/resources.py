@@ -54,6 +54,7 @@ from suzent.core.focal_agent import (
     cancel_focal_wakeup,
     focal_status,
     focal_wakeups,
+    get_or_create_focal_chat,
 )
 from suzent.core.mailbox_payload import inspect_mailbox_payload
 from suzent.logger import get_logger
@@ -1249,8 +1250,6 @@ async def upload(request: Request) -> JSONResponse:
     if not chat_id or "/" in chat_id or len(chat_id) > 200:
         raise HTTPException(400, "Invalid mobile request")
     grant = authorize(request, chat_id, "send")
-    if chat_id == FOCAL_CHAT_ID:
-        raise HTTPException(400, "Regent does not accept attachments")
     try:
         declared = int(request.headers.get("content-length", ""))
     except ValueError:
@@ -1258,7 +1257,10 @@ async def upload(request: Request) -> JSONResponse:
     if declared > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Attachments are too large")
     if get_database().get_chat(chat_id) is None:
-        raise HTTPException(404, "Conversation unavailable")
+        if chat_id == FOCAL_CHAT_ID:
+            get_or_create_focal_chat()
+        else:
+            raise HTTPException(404, "Conversation unavailable")
     from starlette.datastructures import UploadFile
 
     from suzent.routes.sandbox_routes import save_uploads
@@ -1321,8 +1323,6 @@ async def send(request: Request) -> JSONResponse:
     db = get_database()
     config, native = turn_config(body.chat_id, body.model)
     payload = body.model_dump(exclude={"model", "attachments"}, exclude_none=True)
-    if body.attachments and body.chat_id == FOCAL_CHAT_ID:
-        raise HTTPException(400, "Regent does not accept attachments")
     if body.attachments:
         files = attachment_registry.resolve(
             grant.device_id, body.chat_id, body.attachments

@@ -1622,19 +1622,94 @@ def test_regent_cannot_be_replayed_or_forked(
     )
 
 
-def test_regent_upload_is_rejected_before_saving_files(
-    setup_client: tuple[TestClient, PairingStore],
+def test_regent_accepts_attachments_upload_and_send(
+    setup_client: tuple[TestClient, PairingStore], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, store = setup_client
-    result = grant(store, all_chats=True, send=True)
-    client.headers["Authorization"] = f"Bearer {result['token']}"
+    scoped = grant(store, chat_ids=["shared"], send=True)
+    client.headers["Authorization"] = f"Bearer {scoped['token']}"
     assert (
         client.post(
             "/mobile/client/upload?chat_id=focal-suzent",
             files={"files": ("note.txt", b"example")},
         ).status_code
-        == 400
+        == 403
     )
+
+    result = grant(store, all_chats=True, send=True)
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    monkeypatch.setattr(
+        "suzent.api.resources.attachment_registry", AttachmentRegistry()
+    )
+    from suzent.api.resources import get_database
+
+    db = get_database()
+    original = db.get_chat
+    created_focal: list[object] = []
+
+    def create_focal():
+        chat = SimpleNamespace(
+            id="focal-suzent",
+            title="Regent",
+            config={"platform": "focal", "model": "test/model"},
+        )
+        created_focal.append(chat)
+        return chat
+
+    monkeypatch.setattr("suzent.api.resources.get_or_create_focal_chat", create_focal)
+    monkeypatch.setattr(
+        db,
+        "get_chat",
+        lambda chat_id: (
+            (created_focal[0] if created_focal else None)
+            if chat_id == "focal-suzent"
+            else original(chat_id)
+        ),
+    )
+    saved = []
+
+    async def save_uploads(chat_id, files):
+        names = [file.filename for file in files]
+        saved.append((chat_id, names))
+        return [
+            {
+                "id": "meta",
+                "filename": name,
+                "path": f"/workspace/uploads/{name}",
+                "size": 7,
+                "mime_type": "text/plain",
+                "uploaded_at": "now",
+            }
+            for name in names
+        ]
+
+    monkeypatch.setattr("suzent.routes.sandbox_routes.save_uploads", save_uploads)
+    calls = []
+
+    async def send(request):
+        calls.append(await request.json())
+        return JSONResponse({"chat_id": "focal-suzent"}, status_code=202)
+
+    monkeypatch.setattr("suzent.routes.chat_routes.chat_send", send)
+    monkeypatch.setattr(db, "merge_chat_config", lambda *_args, **_kwargs: True)
+
+    upload_resp = client.post(
+        "/mobile/client/upload?chat_id=focal-suzent",
+        files={"files": ("note.txt", b"example", "text/plain")},
+    )
+    assert upload_resp.status_code == 200
+    assert len(created_focal) == 1
+    attachment = upload_resp.json()["attachments"][0]
+    assert attachment["filename"] == "note.txt"
+    assert saved == [("focal-suzent", ["note.txt"])]
+
+    send_resp = client.post(
+        "/mobile/client/send",
+        json={"chat_id": "focal-suzent", "attachments": [attachment["id"]]},
+    )
+    assert send_resp.status_code == 202
+    assert calls[-1]["chat_id"] == "focal-suzent"
+    assert calls[-1]["files"][0]["path"] == "/workspace/uploads/note.txt"
 
 
 def test_regent_detail_and_send_reuse_desktop_singleton(
