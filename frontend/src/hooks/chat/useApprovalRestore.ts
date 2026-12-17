@@ -34,9 +34,9 @@ export function resolvedApprovalToolCallIds(messages: Message[]): Set<string> {
  * re-hydrate the approval dialog with an actionable `approvalId`.
  *
  * The persisted DB message is NOT a substitute: a reloaded `approval-requested`
- * tool part carries no `approvalId`, so AssistantMessage renders it as denied/
- * skipped, not pending (see `isActionablyPending`). The seed is the only carrier
- * of the live approval handle across a chat switch.
+ * tool part shows that the turn is waiting, but AssistantMessage only offers the
+ * decision on a live stream (see `isActionablyPending`). The seed is the only
+ * carrier of the live approval handle across a chat switch.
  *
  * The bug this fixes
  * ------------------

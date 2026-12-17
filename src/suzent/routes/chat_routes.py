@@ -68,11 +68,10 @@ def _resolve_chat_runtime(chat_id: str | None, config: dict) -> str:
     config.  Consolidates the detection that ``chat()``, ``chat_send()``,
     and the steer routes all need.
     """
-    persisted = get_database().get_chat(chat_id) if chat_id else None
+    # Config only: a full chat load here folded the whole log on every send.
+    persisted = get_database().get_chat_config(chat_id) if chat_id else None
     return str(
-        config.get("runtime")
-        or ((persisted.config or {}).get("runtime") if persisted else "")
-        or "native"
+        config.get("runtime") or (persisted or {}).get("runtime") or "native"
     ).lower()
 
 
