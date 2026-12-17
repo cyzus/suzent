@@ -445,6 +445,7 @@ public func canonicalActivityTool(_ tool: String) -> String {
 
 public struct LiveActivityBuffer: Sendable {
     private var parts: [MessagePart] = []
+    private var sources: [CitationSource] = []
     private var textId = ""
     private var reasonIndex: Int?
     private var startedArgs: Set<String> = []
@@ -453,12 +454,13 @@ public struct LiveActivityBuffer: Sendable {
     public mutating func drain() -> [MessagePart]? {
         guard dirty else { return nil }; dirty = false; return normalizeParts(parts)
     }
+    public func citationSources() -> [CitationSource] { sources }
     public mutating func consume(_ event: StreamEvent) {
         let fields = event.fields
         let id = fields["toolCallId"]?.text ?? ""
         let delta = event.delta ?? ""
         switch event.type {
-        case "STREAM_RESET": parts = []; startedArgs = []; reasonIndex = nil; textId = ""
+        case "STREAM_RESET": parts = []; sources = []; startedArgs = []; reasonIndex = nil; textId = ""
         case "TEXT_MESSAGE_START":
             textId = fields["messageId"]?.text ?? ""
             parts.append(MessagePart(type: "text", text: "", messageId: textId))
@@ -513,17 +515,13 @@ public struct LiveActivityBuffer: Sendable {
                    let data = try? JSONEncoder().encode(sourcesVal),
                    let incoming = try? JSONDecoder().decode([CitationSource].self, from: data),
                    !incoming.isEmpty {
-                    if let idx = parts.firstIndex(where: { $0.type == "citation-sources" }) {
-                        var byId: [String: CitationSource] = [:]
-                        var order: [String] = []
-                        for src in (parts[idx].citationSources ?? []) + incoming {
-                            if byId[src.id] == nil { order.append(src.id) }
-                            byId[src.id] = src
-                        }
-                        parts[idx].citationSources = order.compactMap { byId[$0] }
-                    } else {
-                        parts.append(MessagePart(type: "citation-sources", citationSources: incoming))
+                    var byId: [String: CitationSource] = [:]
+                    var order: [String] = []
+                    for src in sources + incoming {
+                        if byId[src.id] == nil { order.append(src.id) }
+                        byId[src.id] = src
                     }
+                    sources = order.compactMap { byId[$0] }
                     dirty = true
                 }
                 return
@@ -580,6 +578,7 @@ public actor LiveActivityAccumulator {
         received = true
     }
     public func drain() -> [MessagePart]? { buffer.drain() }
+    public func citationSources() -> [CitationSource] { buffer.citationSources() }
 }
 
 /// Saved rows do not change when a new token arrives in the live reply.

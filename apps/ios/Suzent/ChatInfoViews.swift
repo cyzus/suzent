@@ -107,22 +107,23 @@ private struct RegentWorkQueue: View {
             InfoSectionHeader(title: "Work queue", trailing: rows.map { $0.isEmpty ? nil : "\($0.count)" } ?? nil)
             if let rows {
                 let projectNames = Array(Set(rows.compactMap { $0.projectName?.isEmpty == false ? $0.projectName : nil })).sorted()
+                let activeProject = selectedProject.flatMap { projectNames.contains($0) ? $0 : nil }
                 if projectNames.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            filterChip(label: String(localized: "All"), count: rows.count, active: selectedProject == nil) {
+                            filterChip(label: String(localized: "All"), count: rows.count, active: activeProject == nil) {
                                 selectedProject = nil
                             }
                             ForEach(projectNames, id: \.self) { name in
                                 let count = rows.filter { $0.projectName == name }.count
-                                filterChip(label: name, count: count, active: selectedProject == name) {
-                                    selectedProject = selectedProject == name ? nil : name
+                                filterChip(label: name, count: count, active: activeProject == name) {
+                                    selectedProject = activeProject == name ? nil : name
                                 }
                             }
                         }
                     }
                 }
-                let filtered = selectedProject == nil ? rows : rows.filter { $0.projectName == selectedProject }
+                let filtered = activeProject == nil ? rows : rows.filter { $0.projectName == activeProject }
                 if filtered.isEmpty {
                     Text("No conversations are waiting or running.").foregroundStyle(Color.suzentMuted)
                 }
@@ -131,8 +132,8 @@ private struct RegentWorkQueue: View {
                 let running = filtered.filter { $0.state == "running" }
                 if !waiting.isEmpty {
                     Text("Needs your attention · \(waiting.count)").font(.subheadline.weight(.semibold))
-                    ForEach(showAllWaiting || selectedProject != nil ? waiting : Array(waiting.prefix(Self.waitingPreview))) { row($0) }
-                    if selectedProject == nil && waiting.count > Self.waitingPreview {
+                    ForEach(showAllWaiting || activeProject != nil ? waiting : Array(waiting.prefix(Self.waitingPreview))) { row($0) }
+                    if activeProject == nil && waiting.count > Self.waitingPreview {
                         Button(showAllWaiting ? String(localized: "Show less") : String(localized: "Show \(waiting.count - Self.waitingPreview) more")) {
                             showAllWaiting.toggle()
                         }
@@ -142,8 +143,8 @@ private struct RegentWorkQueue: View {
                 }
                 if !running.isEmpty {
                     Text("Running · \(running.count)").font(.subheadline.weight(.semibold)).padding(.top, 4)
-                    ForEach(showAllRunning || selectedProject != nil ? running : Array(running.prefix(Self.runningPreview))) { row($0) }
-                    if selectedProject == nil && running.count > Self.runningPreview {
+                    ForEach(showAllRunning || activeProject != nil ? running : Array(running.prefix(Self.runningPreview))) { row($0) }
+                    if activeProject == nil && running.count > Self.runningPreview {
                         Button(showAllRunning ? String(localized: "Show less") : String(localized: "Show \(running.count - Self.runningPreview) more")) {
                             showAllRunning.toggle()
                         }

@@ -168,21 +168,22 @@ private fun RegentWorkQueue(
             rows == null -> Text(stringResource(R.string.regent_queue_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 val projectNames = rows.mapNotNull { it.projectName?.takeIf(String::isNotBlank) }.distinct().sorted()
+                val activeProject = selectedProject?.takeIf { it in projectNames }
                 if (projectNames.size > 1) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RegentFilterChip(stringResource(R.string.regent_filter_all), rows.size, selectedProject == null) {
+                        RegentFilterChip(stringResource(R.string.regent_filter_all), rows.size, activeProject == null) {
                             selectedProject = null
                         }
                         projectNames.forEach { name ->
                             val count = rows.count { it.projectName == name }
-                            RegentFilterChip(name, count, selectedProject == name) {
-                                selectedProject = if (selectedProject == name) null else name
+                            RegentFilterChip(name, count, activeProject == name) {
+                                selectedProject = if (activeProject == name) null else name
                             }
                         }
                     }
                 }
-                val filtered = if (selectedProject == null) rows else rows.filter { it.projectName == selectedProject }
+                val filtered = if (activeProject == null) rows else rows.filter { it.projectName == activeProject }
                 if (filtered.isEmpty()) {
                     Text(stringResource(R.string.regent_queue_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -192,10 +193,10 @@ private fun RegentWorkQueue(
                 if (waiting.isNotEmpty()) {
                     Text(stringResource(R.string.regent_queue_waiting, waiting.size), fontWeight = FontWeight.SemiBold,
                         fontSize = PresentationTokens.typeCaption.sp)
-                    (if (showAllWaiting || selectedProject != null) waiting else waiting.take(WAITING_PREVIEW)).forEach {
+                    (if (showAllWaiting || activeProject != null) waiting else waiting.take(WAITING_PREVIEW)).forEach {
                         RegentQueueRow(it, canManage, openChat, onResolve)
                     }
-                    if (selectedProject == null && waiting.size > WAITING_PREVIEW) Text(
+                    if (activeProject == null && waiting.size > WAITING_PREVIEW) Text(
                         if (showAllWaiting) stringResource(R.string.approval_show_less)
                         else stringResource(R.string.regent_queue_more, waiting.size - WAITING_PREVIEW),
                         Modifier.clickable(role = Role.Button) { showAllWaiting = !showAllWaiting }.padding(vertical = 6.dp),
@@ -204,10 +205,10 @@ private fun RegentWorkQueue(
                 if (running.isNotEmpty()) {
                     Text(stringResource(R.string.regent_queue_running, running.size), Modifier.padding(top = 4.dp),
                         fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeCaption.sp)
-                    (if (showAllRunning || selectedProject != null) running else running.take(RUNNING_PREVIEW)).forEach {
+                    (if (showAllRunning || activeProject != null) running else running.take(RUNNING_PREVIEW)).forEach {
                         RegentQueueRow(it, canManage, openChat, onResolve)
                     }
-                    if (selectedProject == null && running.size > RUNNING_PREVIEW) Text(
+                    if (activeProject == null && running.size > RUNNING_PREVIEW) Text(
                         if (showAllRunning) stringResource(R.string.approval_show_less)
                         else stringResource(R.string.regent_queue_more, running.size - RUNNING_PREVIEW),
                         Modifier.clickable(role = Role.Button) { showAllRunning = !showAllRunning }.padding(vertical = 6.dp),

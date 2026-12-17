@@ -101,7 +101,34 @@ export function extractStreamingRegentMessages(rawArgs: string | undefined): str
             }
             const hex = rawArgs.slice(i + 2, i + 6);
             if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
-            out += String.fromCharCode(parseInt(hex, 16));
+            const code = parseInt(hex, 16);
+            if (code >= 0xd800 && code <= 0xdbff) {
+              // High surrogate: wait for the paired low surrogate \uDC00-\uDFFF.
+              const rem = len - (i + 6);
+              if (rem < 6) {
+                const tail = rawArgs.slice(i + 6);
+                if (
+                  tail === '' ||
+                  tail === '\\' ||
+                  (tail.startsWith('\\u') && /^[0-9a-fA-F]*$/.test(tail.slice(2)))
+                ) {
+                  i = len;
+                  return { value: out, closed: false };
+                }
+                return null;
+              }
+              if (rawArgs[i + 6] !== '\\' || rawArgs[i + 7] !== 'u') return null;
+              const lowHex = rawArgs.slice(i + 8, i + 12);
+              if (!/^[0-9a-fA-F]{4}$/.test(lowHex)) return null;
+              const low = parseInt(lowHex, 16);
+              if (low < 0xdc00 || low > 0xdfff) return null;
+              const combined = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+              out += String.fromCodePoint(combined);
+              i += 12;
+              break;
+            }
+            if (code >= 0xdc00 && code <= 0xdfff) return null;
+            out += String.fromCharCode(code);
             i += 6;
             break;
           }

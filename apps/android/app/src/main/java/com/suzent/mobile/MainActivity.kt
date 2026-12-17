@@ -1596,7 +1596,7 @@ private fun ColumnScope.Conversation(
                 val isUserTurn = messages.lastOrNull()?.role == "user"
                 val liveTurn = @Composable {
                     ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming, suppressQuietPrefix = !isUserTurn) else model.liveParts,
-                        live = model.streaming, regent = chat.isRegent)
+                        live = model.streaming, regent = chat.isRegent, citationSources = model.liveCitationSources)
                 }
                 if (chat.isRegent) RegentReplyRow(live = model.streaming, showHeader = true, content = liveTurn) else liveTurn()
                 }

@@ -1525,10 +1525,10 @@ struct ContentView: View {
                                 if chat.isRegent {
                                     let isUserTurn = messages.last?.role == "user"
                                     RegentReplyRow(live: model.streaming, showHeader: true) {
-                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming, suppressQuietPrefix: !isUserTurn), live: model.streaming, regent: true)
+                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming, suppressQuietPrefix: !isUserTurn), live: model.streaming, regent: true, citationSources: model.liveCitationSources)
                                     }
                                 } else {
-                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false)
+                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false, citationSources: model.liveCitationSources)
                                 }
                             }
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))

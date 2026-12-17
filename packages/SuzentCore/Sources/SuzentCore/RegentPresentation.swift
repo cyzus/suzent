@@ -69,9 +69,31 @@ public func extractStreamingRegentMessages(_ rawArgs: String?) -> [String] {
                         return (out, false)
                     }
                     let hex = String(String.UnicodeScalarView(chars[(i + 2)..<(i + 6)]))
-                    guard let code = UInt32(hex, radix: 16), let scalar = UnicodeScalar(code) else { return nil }
-                    out.unicodeScalars.append(scalar)
-                    i += 6
+                    guard let code = UInt32(hex, radix: 16) else { return nil }
+                    if code >= 0xD800 && code <= 0xDBFF {
+                        let rem = count - (i + 6)
+                        if rem < 6 {
+                            let tail = String(String.UnicodeScalarView(chars[(i + 6)..<count]))
+                            if tail.isEmpty || tail == "\\" || (tail.hasPrefix("\\u") && tail.dropFirst(2).allSatisfy(\.isHexDigit)) {
+                                i = count
+                                return (out, false)
+                            }
+                            return nil
+                        }
+                        guard chars[i + 6] == "\\", chars[i + 7] == "u" else { return nil }
+                        let lowHex = String(String.UnicodeScalarView(chars[(i + 8)..<(i + 12)]))
+                        guard let low = UInt32(lowHex, radix: 16), low >= 0xDC00 && low <= 0xDFFF else { return nil }
+                        let combined = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                        guard let scalar = UnicodeScalar(combined) else { return nil }
+                        out.unicodeScalars.append(scalar)
+                        i += 12
+                    } else if code >= 0xDC00 && code <= 0xDFFF {
+                        return nil
+                    } else {
+                        guard let scalar = UnicodeScalar(code) else { return nil }
+                        out.unicodeScalars.append(scalar)
+                        i += 6
+                    }
                 default:
                     return nil
                 }

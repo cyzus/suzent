@@ -398,6 +398,7 @@ import UserNotifications
         }
     }
     var liveParts: [MessagePart] = []
+    var liveCitationSources: [CitationSource] = []
     var regentVisible = false
     /// The open conversation is on screen, so its finished replies count as read.
     var chatVisible = false
@@ -1904,6 +1905,7 @@ import UserNotifications
         guard !streaming, foreground else { return }
         streaming = true
         liveParts = []
+        liveCitationSources = []
         self.attaching = attaching
         let current = generation
         let buffer = LiveActivityAccumulator()
@@ -1933,6 +1935,7 @@ import UserNotifications
                     syncRunning(saved)
                 }
                 liveParts = []
+                liveCitationSources = []
             } catch {
                 if !Task.isCancelled, generation == current {
                     await publishActivity(from: buffer, generation: current)
@@ -1953,8 +1956,10 @@ import UserNotifications
     private func publishActivity(from buffer: LiveActivityAccumulator, generation current: UUID) async {
         let seen = await buffer.received
         let parts = await buffer.drain()
+        let sources = await buffer.citationSources()
         guard generation == current, foreground, !Task.isCancelled else { return }
         if let parts { liveParts = parts }
+        if liveCitationSources != sources { liveCitationSources = sources }
         // An empty drain can be a snapshot caught between its reset and its events; a quiet
         // tick after it means the run really has nothing to show yet.
         if seen, parts?.isEmpty != true { attaching = false }

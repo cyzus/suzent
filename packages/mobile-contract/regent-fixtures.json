@@ -220,6 +220,42 @@
     "live": true
   },
   {
+    "name": "running delivery decodes escaped surrogate pair emoji",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-surrogate",
+        "state": "running",
+        "args": "{\"messages\": [\"Hello \\ud83d\\udc4b world"
+      }
+    ],
+    "texts": [
+      "Hello 👋 world"
+    ],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
+    "name": "running delivery retains text before incomplete surrogate pair",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-surrogate-partial",
+        "state": "running",
+        "args": "{\"messages\": [\"Hello \\ud83d\\udc"
+      }
+    ],
+    "texts": [
+      "Hello "
+    ],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
     "name": "running delivery hides partial quiet token in args",
     "parts": [
       {

@@ -230,5 +230,5 @@ import Testing
     let parts = try #require(snapshot)
     #expect(parts.filter { $0.type == "text" }.compactMap(\.text) == ["clean reply"])
     #expect(parts.first { $0.type == "tool" }?.outcome == "failed")
-    #expect(parts.first { $0.type == "citation-sources" }?.citationSources?.map(\.id) == ["t0_src_1"])
+    #expect(buffer.citationSources().map(\.id) == ["t0_src_1"])
 }

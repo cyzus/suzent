@@ -203,7 +203,7 @@ class ChatPresentationTest {
         val parts = requireNotNull(buffer.drain())
         assertEquals(listOf("clean reply"), parts.filter { it.type == "text" }.map { it.text })
         assertEquals("failed", parts.first { it.type == "tool" }.outcome)
-        assertEquals(listOf("t0_src_1"), parts.first { it.type == "citation-sources" }.citationSources.map { it.id })
+        assertEquals(listOf("t0_src_1"), buffer.citationSources().map { it.id })
     }
 
 }

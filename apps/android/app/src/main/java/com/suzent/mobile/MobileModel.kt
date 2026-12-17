@@ -179,6 +179,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     /** The open conversation is on screen, so its finished replies count as read. */
     var chatVisible by mutableStateOf(false)
     var liveParts by mutableStateOf<List<MessagePart>>(emptyList())
+    var liveCitationSources by mutableStateOf<List<CitationSource>>(emptyList())
     var pendingApprovals by mutableStateOf<List<ApprovalRequest>>(emptyList())
     var approvalChoices by mutableStateOf<Map<String, String>>(emptyMap())
     var approvalBusy by mutableStateOf(false)
@@ -1810,6 +1811,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val current = generation
         streaming = true
         liveParts = emptyList()
+        liveCitationSources = emptyList()
         this.attaching = attaching
         streamJob = viewModelScope.launch {
             val buffer = LiveActivityBuffer()
@@ -1817,7 +1819,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             fun publishActivity() {
                 val seen = received.get()
                 val next = buffer.drain()
+                val nextSources = buffer.citationSources()
                 next?.let { liveParts = it }
+                if (liveCitationSources != nextSources) liveCitationSources = nextSources
                 // An empty drain can be a snapshot caught between its reset and its events; a quiet
                 // tick after it means the run really has nothing to show yet.
                 if (seen && next?.isEmpty() != true) this@MobileModel.attaching = false
@@ -1848,7 +1852,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (attaching && !received.get() && fetchedWithin(id, 10_000)) return@launch
                 when (val fetched = fetchChat(api, id, includeModels = false)) {
                     ChatFetch.NotModified -> {
-                        if (current == generation && selected?.id == id) liveParts = emptyList()
+                        if (current == generation && selected?.id == id) {
+                            liveParts = emptyList()
+                            liveCitationSources = emptyList()
+                        }
                     }
                     is ChatFetch.Updated -> {
                         if (current == generation && selected?.id == id) {
@@ -1856,6 +1863,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                             selected = saved
                             chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = it.unread) else it }
                             liveParts = emptyList()
+                            liveCitationSources = emptyList()
                         }
                     }
                 }

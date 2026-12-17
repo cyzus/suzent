@@ -41,8 +41,27 @@ fun extractStreamingRegentMessages(rawArgs: String?): List<String> {
                         if (i + 6 > len) { i = len; return out.toString() to false }
                         val hex = rawArgs.substring(i + 2, i + 6)
                         val code = hex.toIntOrNull(16) ?: return null
-                        out.append(code.toChar())
-                        i += 6
+                        if (code in 0xD800..0xDBFF) {
+                            val rem = len - (i + 6)
+                            if (rem < 6) {
+                                val tail = rawArgs.substring(i + 6)
+                                val validPrefix = tail.isEmpty() || tail == "\\" ||
+                                    (tail.startsWith("\\u") && tail.drop(2).all { it.isDigit() || it.lowercaseChar() in 'a'..'f' })
+                                if (validPrefix) { i = len; return out.toString() to false }
+                                return null
+                            }
+                            if (rawArgs[i + 6] != '\\' || rawArgs[i + 7] != 'u') return null
+                            val low = rawArgs.substring(i + 8, i + 12).toIntOrNull(16) ?: return null
+                            if (low !in 0xDC00..0xDFFF) return null
+                            val combined = 0x10000 + ((code - 0xD800) shl 10) + (low - 0xDC00)
+                            out.append(Character.toChars(combined))
+                            i += 12
+                        } else if (code in 0xDC00..0xDFFF) {
+                            return null
+                        } else {
+                            out.append(code.toChar())
+                            i += 6
+                        }
                     }
                     else -> return null
                 }
