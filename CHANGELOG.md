@@ -5,9 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.32.3] - 2026-12-16
+## [v0.32.3] - 2026-12-17
 
 ### Release notes
+- A second Suzent backend no longer starts on a data folder another one is already using; the app now says which running Suzent holds it instead of both fighting over the same chats and logs.
 - A stuck database write no longer freezes the whole backend: it now fails after two minutes, and the log names whatever is holding up background work.
 - On Windows, the minimize, maximize and close buttons now dim along with the page while the full-screen image viewer is open.
 - Settings, chat and Plugins now show a preview of the page loading in, with the cube animation on top, instead of a bare spinner or text.

@@ -123,6 +123,7 @@
     ".releases/changes/conversation-task-checklist.json",
     ".releases/changes/cube-loading-indicators.json",
     ".releases/changes/dark-yellow-inline-code.json",
+    ".releases/changes/data-dir-single-backend.json",
     ".releases/changes/db-write-lock.json",
     ".releases/changes/decision-models.json",
     ".releases/changes/decouple-desktop-release-from-tauri.json",
