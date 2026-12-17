@@ -3,6 +3,7 @@
 ## [mobile-v0.15.3] - 2026-12-17
 
 ### Release notes
+- Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
 - The demo inbox keeps its today, yesterday and earlier sections when opened just after midnight.
 - Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
 
