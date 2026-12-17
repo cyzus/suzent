@@ -1,6 +1,8 @@
 import copy
 import json
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timezone
 import re
@@ -98,6 +100,22 @@ _CONVERSATION_FIELDS: tuple[tuple[str, Any], ...] = (
     ("agent_state", None),
 )
 _HELD_KEY = "suzent_held_conversation"
+_BASE_QUEUE_LOCK = threading.Lock()
+_BASES_QUEUED: set[tuple[Any, str]] = set()
+_BASE_EXECUTOR: Optional[ThreadPoolExecutor] = None
+
+
+def _base_executor() -> ThreadPoolExecutor:
+    """One worker for every database in the process: bases are rare and large."""
+    global _BASE_EXECUTOR
+    with _BASE_QUEUE_LOCK:
+        if _BASE_EXECUTOR is None:
+            _BASE_EXECUTOR = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="chat-log-base"
+            )
+        return _BASE_EXECUTOR
+
+
 _RESTORE_KEY = "suzent_restore_conversation"
 _ASSIGNED_KEY = "suzent_assigned_conversation"
 
@@ -754,6 +772,49 @@ class ChatOperationsMixin:
             from suzent.core.artifact_index import invalidate_artifact_index
 
             invalidate_artifact_index()
+        for append in pending:
+            if append.projection is not None and self.chat_log.base_due(append.chat_id):
+                self._schedule_chat_base(append.chat_id)
+
+    def _schedule_chat_base(self, chat_id: str) -> None:
+        """Write the chat's next base on a worker, off this write's path."""
+        with _BASE_QUEUE_LOCK:
+            if (self, chat_id) in _BASES_QUEUED:
+                return
+            _BASES_QUEUED.add((self, chat_id))
+        _base_executor().submit(self._write_chat_base, chat_id)
+
+    def _write_chat_base(self, chat_id: str) -> bool:
+        """Append a base to the chat's log if one is due, and index the new size.
+
+        The base is written under the chat's log lock alone. The index is
+        moved past it only if it still describes the log as the base found
+        it, so a write that committed in between keeps its own entry; a crash
+        before the update only makes the next start replay this log once.
+        """
+        with _BASE_QUEUE_LOCK:
+            _BASES_QUEUED.discard((self, chat_id))
+        try:
+            with self.chat_log.lock(chat_id):
+                written = self.chat_log.write_base(chat_id)
+            if written is None:
+                return False
+            (size_before, mtime_before), seq, size, mtime_ns = written
+            with self.engine.begin() as connection:
+                connection.execute(
+                    update(ChatLogPositionModel)
+                    .where(
+                        ChatLogPositionModel.chat_id == chat_id,
+                        ChatLogPositionModel.size == size_before,
+                        ChatLogPositionModel.mtime_ns == mtime_before,
+                    )
+                    .values(seq=seq, size=size, mtime_ns=mtime_ns)
+                )
+            logger.debug("Wrote a base to the log of chat {} at seq {}", chat_id, seq)
+            return True
+        except Exception as exc:
+            logger.warning("Could not write a base for chat {}: {}", chat_id, exc)
+            return False
 
     def _logged_meta_only(
         self, session: Session, chat_id: str
