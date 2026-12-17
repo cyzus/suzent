@@ -10,7 +10,6 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -20,7 +19,12 @@ from suzent.desktop.driver import (
     CuaDesktopDriver,
     DesktopUnavailableError,
     _is_win32_hwnd_foreground,
+    _resolve_web_url,
+    is_blocked_shell_identity,
+    is_blocked_shell_spec,
+    is_blocked_shell_window,
     normalize_key_combo,
+    resolve_installed_app,
 )
 from suzent.desktop.elements import (
     DesktopFrame,
@@ -496,13 +500,7 @@ def _canonical_combo_str(combo: str) -> str:
 
 
 def _is_blocked_shell_app(app_query: str) -> bool:
-    raw = (app_query or "").strip().strip('"').strip("'")
-    stem = Path(raw).stem.lower()
-    if stem.endswith(".exe"):
-        stem = stem[:-4]
-    return (
-        stem in _TIER0_BLOCKED_SHELL_STEMS or raw.lower() in _TIER0_BLOCKED_SHELL_STEMS
-    )
+    return is_blocked_shell_identity(app_query)
 
 
 _NUMBERED_REF_RE = re.compile(r"@?#(\d{1,4})")
@@ -728,6 +726,31 @@ class DesktopSession:
             preview = table.format_lines(limit=max_lines)
             return frame, table, "\n".join([head, *preview])
 
+    async def _is_blocked_shell_target(self, app_query: str | None) -> bool:
+        """Check whether ``app_query`` or its resolved window/installed executable is a blocked shell."""
+        if not app_query:
+            return False
+        if _is_blocked_shell_app(app_query):
+            return True
+        if _resolve_web_url(app_query) is not None:
+            return False
+        if hasattr(self.driver, "find_window"):
+            try:
+                win = await self.driver.find_window(app_query, include_minimized=True)
+                if is_blocked_shell_window(win):
+                    return True
+                if win is not None:
+                    return False
+            except Exception:
+                pass
+        try:
+            spec = await asyncio.to_thread(resolve_installed_app, app_query)
+            if is_blocked_shell_spec(spec):
+                return True
+        except Exception:
+            pass
+        return False
+
     async def _require_explicit_app_window(self, explicit_app: str | None) -> Any:
         """Resolve an explicitly requested ``app`` window or raise ``_TargetWindowNotFoundError``."""
         if not explicit_app:
@@ -736,6 +759,10 @@ class DesktopSession:
         if win is None:
             raise _TargetWindowNotFoundError(
                 f"Could not locate application window '{explicit_app}'."
+            )
+        if is_blocked_shell_window(win):
+            raise PermissionError(
+                f"Acting on terminal or command interpreter '{win.app_name}' is blocked."
             )
         self._active_app_hint = win.app_name or explicit_app
         self._active_window_id = win.window_id
@@ -1169,11 +1196,15 @@ class DesktopSession:
             return GateVerdict(
                 "deny", "0:password", "Refusing to act on a password or secret field."
             )
-        if cmd.verb == "open" and cmd.target and _is_blocked_shell_app(cmd.target):
+        if (
+            cmd.verb in {"open", "focus"}
+            and cmd.target
+            and await self._is_blocked_shell_target(cmd.target)
+        ):
             return GateVerdict(
                 "deny",
                 "0:shell",
-                f"Launching terminal or command interpreter '{cmd.target}' is blocked.",
+                f"Launching or focusing terminal or command interpreter '{cmd.target}' is blocked.",
             )
         if cmd.verb == "press" and cmd.combo:
             mods, key = _parse_normalized_combo(cmd.combo)
@@ -1346,6 +1377,22 @@ class DesktopSession:
             )
 
             try:
+                if explicit_app and await self._is_blocked_shell_target(explicit_app):
+                    msg = f"denied: Acting on terminal or command interpreter '{explicit_app}' is blocked."
+                    await emit_desktop_overlay(
+                        "key",
+                        combo="DENY",
+                        label=msg[8:72],
+                        duration_ms=2200,
+                        space="physical",
+                    )
+                    logger.info(
+                        "DesktopSession gate deny (0:shell): app={!r} -> {}",
+                        redact_sensitive_text(explicit_app),
+                        msg,
+                    )
+                    return msg
+
                 # Track last clicked target & UI transitions across steps in the same batch:
                 # - Same-target follow-up (e.g. click @"页码" -> type @"页码" "19") reuses the
                 #   resolved target without a second LLM round-trip or double click.
@@ -1381,14 +1428,14 @@ class DesktopSession:
                             "Refusing to type secret-looking credentials.",
                         )
                     elif (
-                        cmd.verb == "open"
+                        cmd.verb in {"open", "focus"}
                         and cmd.target
-                        and _is_blocked_shell_app(cmd.target)
+                        and await self._is_blocked_shell_target(cmd.target)
                     ):
                         pre_verdict = GateVerdict(
                             "deny",
                             "0:shell",
-                            f"Launching terminal or command interpreter '{cmd.target}' is blocked.",
+                            f"Launching or focusing terminal or command interpreter '{cmd.target}' is blocked.",
                         )
                     elif (
                         cmd.verb == "press"
@@ -1627,6 +1674,10 @@ class DesktopSession:
                     redact_sensitive_text(summary[:220]),
                 )
                 return summary
+            except PermissionError as exc:
+                safe_deny = f"denied: {redact_sensitive_text(str(exc))}"
+                logger.info("DesktopSession gate deny (0:shell): {}", safe_deny)
+                return self._summarize_partial(done_steps, safe_deny)
             except _TargetWindowNotFoundError as exc:
                 safe_msg = f"not_found: {redact_sensitive_text(str(exc))}"
                 logger.info("DesktopSession act stopped: {}", safe_msg)

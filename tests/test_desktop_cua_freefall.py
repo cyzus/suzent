@@ -2217,3 +2217,81 @@ async def test_coordinate_click_invalidates_cached_observation_for_next_batch_st
     assert obs_count == 2
     assert "not_found:" in out and "stale" in out
     assert clicked_elements == []
+
+
+@pytest.mark.asyncio
+async def test_friendly_shell_names_and_resolved_specs_blocked_and_launch_timeout_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.driver as drv_mod
+    import suzent.desktop.session as sess_mod
+    from suzent.desktop.driver import InstalledAppSpec, WindowSummary
+
+    def _fake_resolve_installed_app(query: str) -> InstalledAppSpec | None:
+        if query == "My Innocuous Launcher":
+            return InstalledAppSpec(
+                display_name="My Innocuous Launcher",
+                process_stem="powershell",
+                path=r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            )
+        if query == "SlowCrashApp":
+            return InstalledAppSpec(
+                display_name="SlowCrashApp",
+                process_stem="slowcrash",
+                path=r"C:\Apps\slowcrash.exe",
+            )
+        return None
+
+    monkeypatch.setattr(drv_mod, "resolve_installed_app", _fake_resolve_installed_app)
+    monkeypatch.setattr(sess_mod, "resolve_installed_app", _fake_resolve_installed_app)
+
+    unrelated_win = WindowSummary(
+        99, 999, "notepad.exe", "Unrelated Notepad", 0, 0, 800, 600
+    )
+    launched_payloads: list[str] = []
+
+    class _RawLaunchStub:
+        async def call_tool(self, name: str, payload: str):
+            if name == "launch_app":
+                launched_payloads.append(payload)
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+    class _ShellAndTimeoutDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawLaunchStub())
+
+        async def list_windows(self, **_kw):
+            return [unrelated_win]
+
+        async def find_window(self, query=None, **_kw):
+            if query is None:
+                return unrelated_win
+            if query == "Running Shell Alias":
+                return WindowSummary(50, 505, "cmd.exe", "Admin Tool", 0, 0, 800, 600)
+            return None
+
+    sess = DesktopSession(
+        "shell-and-launch-test",
+        driver=_ShellAndTimeoutDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+
+    # 1. Friendly display names AND shortcuts resolving to powershell.exe/cmd.exe are Tier-0 denied!
+    for blocked_cmd in (
+        'open "Windows PowerShell"',
+        'open "Command Prompt"',
+        'open "Windows Terminal"',
+        'open "My Innocuous Launcher"',
+        'focus "Running Shell Alias"',
+    ):
+        res = await sess.execute_lines([blocked_cmd])
+        assert res.startswith("denied:"), f"{blocked_cmd} was not denied: {res}"
+    assert launched_payloads == []
+
+    # 2. When a launched app's window fails to appear, `launch_or_focus` MUST fail rather than
+    # adopting `unrelated_win` ("Unrelated Notepad") as the active window!
+    sess.driver._launch_window_timeout_s = 0.05
+    timeout_out = await sess.execute_lines(['open "SlowCrashApp"'])
+    assert timeout_out.startswith("error:")
+    assert "did not appear" in timeout_out
+    assert sess._active_app_hint is None

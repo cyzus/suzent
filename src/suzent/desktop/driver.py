@@ -40,6 +40,113 @@ logger = get_logger(__name__)
 _APP_CATALOG_TTL_SECONDS = 120.0
 _UNINSTALL_WORDS = ("uninstall", "uninst", "卸载", "移除")
 
+_BLOCKED_SHELL_STEMS: frozenset[str] = frozenset(
+    {
+        "cmd",
+        "powershell",
+        "pwsh",
+        "powershell_ise",
+        "wt",
+        "windowsterminal",
+        "openconsole",
+        "conhost",
+        "wsl",
+        "wslhost",
+        "bash",
+        "sh",
+        "zsh",
+        "fish",
+        "ksh",
+        "csh",
+        "tcsh",
+        "dash",
+        "regedit",
+        "regedt32",
+        "mshta",
+        "wscript",
+        "cscript",
+        "rundll32",
+        "mmc",
+        "terminal",
+        "iterm",
+        "iterm2",
+        "alacritty",
+        "kitty",
+        "wezterm",
+        "wezterm-gui",
+        "hyper",
+        "warp",
+        "ghostty",
+        "rio",
+        "tabby",
+        "mintty",
+        "putty",
+        "konsole",
+        "gnome-terminal",
+        "gnome-terminal-server",
+        "xfce4-terminal",
+        "lxterminal",
+        "mate-terminal",
+        "tilix",
+        "terminator",
+        "xterm",
+        "urxvt",
+        "foot",
+    }
+)
+
+_BLOCKED_SHELL_DISPLAY_RE = re.compile(
+    r"(?:"
+    r"\b(?:"
+    r"command\s+prompt|windows\s+powershell|powershell(?:\s+\d[\w.-]*)?|pwsh|"
+    r"windows\s+terminal|git\s+bash|git\s+cmd|registry\s+editor|"
+    r"com\.apple\.terminal|com\.googlecode\.iterm2|microsoft\.windowsterminal|"
+    r"dev\.warp\.warp|org\.alacritty|net\.kovidgoyal\.kitty|"
+    r"com\.github\.wez\.wezterm|com\.mitchellh\.ghostty"
+    r")\b|"
+    r"^(?:命令提示符|终端|注册表编辑器)$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def is_blocked_shell_identity(*values: str | None) -> bool:
+    """Return True when any process/executable/display/AUMID/bundle string identifies a terminal or interpreter."""
+    for val in values:
+        if not val:
+            continue
+        raw = val.strip().strip('"').strip("'")
+        if not raw:
+            continue
+        low = raw.lower()
+        stem = Path(raw).stem.lower()
+        if stem.endswith(".exe"):
+            stem = stem[:-4]
+        if stem in _BLOCKED_SHELL_STEMS or low in _BLOCKED_SHELL_STEMS:
+            return True
+        if _BLOCKED_SHELL_DISPLAY_RE.search(raw):
+            return True
+    return False
+
+
+def is_blocked_shell_spec(spec: InstalledAppSpec | None) -> bool:
+    if spec is None:
+        return False
+    return is_blocked_shell_identity(
+        spec.process_stem,
+        spec.path,
+        spec.display_name,
+        spec.aumid,
+        spec.bundle_id,
+    )
+
+
+def is_blocked_shell_window(win: WindowSummary | None) -> bool:
+    if win is None:
+        return False
+    return is_blocked_shell_identity(win.app_name)
+
+
 # Background OS overlay/helper windows that cover the full screen with transparent
 # layers and must never be mistaken for the user's active application window.
 _IGNORED_OVERLAY_APPS: frozenset[str] = frozenset(
@@ -669,6 +776,7 @@ class CuaDesktopDriver:
             tuple[int, int], tuple[float, float, float, float, int, int]
         ] = {}
         self._cursor_initialized = False
+        self._launch_window_timeout_s = 8.0
 
     def _load_cua_module(self) -> Any:
         try:
@@ -1040,12 +1148,21 @@ class CuaDesktopDriver:
                     None, window_id=target_bwin.window_id, include_minimized=False
                 )
                 return refreshed if refreshed is not None else target_bwin
-            top = await self.find_window(None, include_minimized=False)
-            if top is not None:
-                return top
+            raise RuntimeError(
+                f"Opened '{web_url}', but no browser window became visible."
+            )
+
+        if is_blocked_shell_identity(app_query):
+            raise PermissionError(
+                f"Launching or focusing terminal or command interpreter '{app_query}' is blocked."
+            )
 
         existing = await self.find_window(app_query, include_minimized=True)
         if existing is not None:
+            if is_blocked_shell_window(existing):
+                raise PermissionError(
+                    f"Focusing terminal or command interpreter '{existing.app_name}' is blocked."
+                )
             await emit_desktop_overlay(
                 "key",
                 combo="FOCUS",
@@ -1055,6 +1172,11 @@ class CuaDesktopDriver:
             )
             return await self.bring_to_front(existing)
 
+        spec = await asyncio.to_thread(resolve_installed_app, app_query)
+        if is_blocked_shell_spec(spec):
+            raise PermissionError(
+                f"Launching terminal or command interpreter '{app_query}' is blocked."
+            )
         await emit_desktop_overlay(
             "key",
             combo="OPEN",
@@ -1062,7 +1184,6 @@ class CuaDesktopDriver:
             duration_ms=1600,
             space="physical",
         )
-        spec = await asyncio.to_thread(resolve_installed_app, app_query)
         payload: dict[str, Any] = {"session": self._session_name}
         if spec is not None:
             if spec.aumid:
@@ -1090,9 +1211,13 @@ class CuaDesktopDriver:
                 f"Failed to launch '{app_query}': {launch_res['text'] or launch_res['error_code']}"
             )
 
-        deadline = time.monotonic() + 8.0
+        deadline = time.monotonic() + self._launch_window_timeout_s
         while time.monotonic() < deadline:
             win = await self.find_window(app_query, include_minimized=True)
+            if win is not None and is_blocked_shell_window(win):
+                raise PermissionError(
+                    f"Focusing terminal or command interpreter '{win.app_name}' is blocked."
+                )
             if win is not None and win.is_visible_geometry:
                 return await self.bring_to_front(win)
             if win is not None:
@@ -1101,12 +1226,9 @@ class CuaDesktopDriver:
                     return win
             await asyncio.sleep(0.25)
 
-        fallback = await self.find_window(
-            None, include_minimized=False, exclude_suzent=True
+        raise RuntimeError(
+            f"Launched '{app_query}', but its window did not appear within 8s."
         )
-        if fallback is not None:
-            return fallback
-        raise RuntimeError(f"Launched '{app_query}', but no window appeared within 8s.")
 
     async def _wait_for_browser_web_dom(
         self, win: WindowSummary, *, max_wait_s: float = 2.2
