@@ -335,6 +335,9 @@ function createUpdater(): DesktopUpdater | null {
     env: process.env,
     beforeInstall: async () => {
       exiting = true;
+      // Before the first await: a launch while the backend stops must not
+      // schedule a relaunch of the executable the installer is replacing.
+      relaunching = true;
       // The service runs from this install's runtime, which the installer
       // replaces: stop it now and start it again from the new version.
       if (backend && !backend.owned) {
@@ -348,7 +351,6 @@ function createUpdater(): DesktopUpdater | null {
       }
       await stopBackend();
       backendStopped = true;
-      relaunching = true;
     },
     log: (message) => console.log(message),
   });
@@ -437,9 +439,9 @@ const commands: Record<string, Handler> = {
   }),
   restart_app: async () => {
     exiting = true;
+    relaunching = true;
     await stopBackend();
     backendStopped = true;
-    relaunching = true;
     app.relaunch();
     app.exit(0);
   },
