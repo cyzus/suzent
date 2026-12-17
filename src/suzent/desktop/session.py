@@ -228,19 +228,24 @@ class GateVerdict:
     reason: str = ""
 
 
+_ESCAPE_MAP: dict[str, str] = {
+    '"': '"',
+    "'": "'",
+    "\\": "\\",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+}
+_ESCAPE_SEQ_RE = re.compile(r'\\(["\'\\nrt])')
+
+
 def _unquote(raw: str) -> str:
     s = raw.strip()
     if len(s) >= 2 and (
         (s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")
     ):
         inner = s[1:-1]
-        return (
-            inner.replace('\\"', '"')
-            .replace("\\'", "'")
-            .replace("\\n", "\n")
-            .replace("\\t", "\t")
-            .replace("\\\\", "\\")
-        )
+        return _ESCAPE_SEQ_RE.sub(lambda m: _ESCAPE_MAP[m.group(1)], inner)
     return s
 
 

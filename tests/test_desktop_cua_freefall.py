@@ -4275,3 +4275,18 @@ async def test_slow_vision_grounding_returns_consumable_ref_and_expires_on_new_s
     # 3. After a click/UI mutation or newer observe, the synthetic vision #N expires immediately!
     act_expired = await sess.execute_lines([f"click {vref}"], observe_after=False)
     assert act_expired.startswith("not_found:")
+
+
+def test_unquote_single_pass_preserves_windows_backslash_paths() -> None:
+    cmd_path = parse_command_line(r'type "C:\\notes\\today\\readme.txt"')
+    assert cmd_path.verb == "type"
+    assert cmd_path.text == r"C:\notes\today\readme.txt"
+
+    cmd_target = parse_command_line(
+        r'type @"Path (e.g. C:\\temp\\new)" "D:\\tools\\run.bat"'
+    )
+    assert cmd_target.target == r"Path (e.g. C:\temp\new)"
+    assert cmd_target.text == r"D:\tools\run.bat"
+
+    with pytest.raises(ValueError, match="single-line"):
+        parse_command_line(r'type "line1\nline2"')
