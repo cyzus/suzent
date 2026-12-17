@@ -4,6 +4,7 @@
 
 ### Release notes
 - The demo inbox keeps its today, yesterday and earlier sections when opened just after midnight.
+- Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
 
 ## [mobile-v0.15.2] - 2026-12-16
 
