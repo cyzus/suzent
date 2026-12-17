@@ -20,7 +20,8 @@ import Foundation
     private var uploads: [String: (chat: String, file: [String: String])] = [:]
     private var mailboxRead: [Int: Bool] = [:]
     private var boardResolved: [String: Bool] = [:]
-    private let opened = Date()
+    private let opened: Date
+    private let calendar: Calendar
 
     public var prompts: [String] { [label("prompt"), label("tool_prompt")] }
 
@@ -37,7 +38,9 @@ import Foundation
     }
 
     public init(storageURL: URL? = nil, language: String = Locale.preferredLanguages.first ?? "en",
-                streamDuration: TimeInterval = 4) throws {
+                streamDuration: TimeInterval = 4, now: Date = Date(), calendar: Calendar = .current) throws {
+        opened = now
+        self.calendar = calendar
         let data = try Data(contentsOf: Bundle.module.url(forResource: "demo", withExtension: "json")!)
         let fixture = try JSONSerialization.jsonObject(with: data) as! [String: [String: Any]]
         strings = fixture[language.lowercased().hasPrefix("zh") ? "zh" : "en"]!
@@ -85,7 +88,7 @@ import Foundation
         let all = try (strings["mailbox"] as? [[String: Any]] ?? []).map { fixture -> MailboxItem in
             var item = fixture
             let id = item["id"] as! Int
-            let created = opened.addingTimeInterval(-60 * Double(item["minutesAgo"] as? Int ?? 0))
+            let created = sampleStamp(minutesAgo: item["minutesAgo"] as? Int ?? 0)
             item["createdAt"] = stamp.string(from: created)
             item["readAt"] = mailboxRead[id] ?? (item["read"] as? Bool ?? false) ? stamp.string(from: created) : nil
             item["minutesAgo"] = nil; item["read"] = nil
@@ -100,6 +103,16 @@ import Foundation
             }
         }
         return MailboxPage(items: Array(items.dropFirst(offset).prefix(50)), unread: all.count { $0.unread }, hasMore: items.count > offset + 50)
+    }
+
+    /// A sample's stamp `minutesAgo` before the demo opened, kept on the calendar day those minutes name
+    /// (under a day is today, under two is yesterday), so just after midnight the inbox still has a today.
+    private func sampleStamp(minutesAgo: Int) -> Date {
+        let today = calendar.startOfDay(for: opened)
+        let day = calendar.date(byAdding: .day, value: -(minutesAgo / 1440), to: today) ?? today
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: day) ?? opened
+        let latest = min(opened, nextDay.addingTimeInterval(-1))
+        return min(max(opened.addingTimeInterval(-60 * Double(minutesAgo)), day), latest)
     }
 
     /// Sample board rows stamped relative to when the demo opened; resolving one moves it to Resolved.

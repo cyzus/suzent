@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "A second Suzent backend no longer starts on a data folder another one is already using; the app now says which running Suzent holds it instead of both fighting over the same chats and logs."
+}
