@@ -455,3 +455,189 @@ async def test_desktop_tool_connects_planner_approval_for_risky_labels_while_kee
         assert existing.read_text(encoding="utf-8") == "do-not-overwrite"
     finally:
         existing.unlink(missing_ok=True)
+
+
+@pytest.mark.asyncio
+async def test_desktop_tool_honors_explicit_window_id_for_act_and_find(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.session as sess_mod
+
+    fg_wid = {"id": 101}
+    monkeypatch.setattr(
+        sess_mod, "_is_win32_hwnd_foreground", lambda wid: wid == fg_wid["id"]
+    )
+
+    windows = {
+        101: WindowSummary(10, 101, "msedge.exe", "Tab A", 0, 0, 800, 600),
+        202: WindowSummary(10, 202, "msedge.exe", "Tab B", 1000, 0, 800, 600),
+        666: WindowSummary(
+            99, 666, "powershell.exe", "Windows PowerShell", 0, 600, 800, 600
+        ),
+    }
+
+    class _MultiWindowDriver:
+        def __init__(self) -> None:
+            self.typed_on_fg: list[tuple[int, str]] = []
+            self.grid_clicks: list[tuple[int, int, tuple[int, int] | None]] = []
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            if window_id is not None:
+                return windows.get(window_id)
+            if not query:
+                return windows.get(fg_wid["id"])
+            q = query.lower()
+            for w in windows.values():
+                if q in w.app_name.lower() or q in w.title.lower():
+                    return w
+            return None
+
+        async def bring_to_front(self, win):
+            fg_wid["id"] = win.window_id
+            return win
+
+        async def observe(self, store, *, window_id=None, **_kw):
+            wid = window_id if window_id in windows else 101
+            w = windows[wid]
+            region = CaptureRegion(
+                float(w.x),
+                float(w.y),
+                float(w.width),
+                float(w.height),
+                int(w.width),
+                int(w.height),
+                1.0,
+            )
+            seq = store.next_seq()
+            label = "Button A" if wid == 101 else "Submit B"
+            el = TrackedElement(
+                num=1,
+                token=f"tok-{wid}",
+                pid=w.pid,
+                window_id=wid,
+                snapshot_id=f"s-{wid}-{seq}",
+                role="button",
+                label=label,
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(float(w.x + 100), float(w.y + 100), 80.0, 30.0),
+                norm_center=(175, 191),
+            )
+            table = ElementTable(
+                snapshot_id=f"s-{wid}-{seq}",
+                frame_seq=seq,
+                pid=w.pid,
+                window_id=wid,
+                app_name=w.app_name,
+                window_title=w.title,
+                region=region,
+                elements={1: el},
+            )
+            frame = DesktopFrame(
+                seq=seq,
+                jpeg=_make_jpeg_bytes(),
+                region=region,
+                captured_at=sess_mod.time.monotonic(),
+            )
+            store.update(frame=frame, table=table)
+            return frame, table
+
+        async def type_text(self, text: str, **_kw) -> str:
+            self.typed_on_fg.append((fg_wid["id"], text))
+            return f"ok: typed {len(text)} chars"
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            return f"ok: clicked {el.window_id}:{el.label}"
+
+        async def click_phys_point(
+            self, x: int, y: int, *, window_target=None, **_kw
+        ) -> str:
+            self.grid_clicks.append((x, y, window_target))
+            return f"ok: clicked ({x},{y})"
+
+    drv = _MultiWindowDriver()
+    tool_mod._SESSIONS["chat-wid"] = DesktopSession("chat-wid", driver=drv)
+    tool = DesktopTool()
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="chat-wid",
+            permission_mode="full_access",
+            tool_approval_policy={},
+        )
+    )
+
+    # 1. Observe Window A (101)
+    obs_a = await tool.forward(ctx, action="observe", window_id=101)
+    assert obs_a.success is True
+    assert obs_a.metadata["window_id"] == 101
+
+    # 2. Act with explicit window_id=202 must NOT reuse Window A's #1 ref!
+    stale_ref = await tool.forward(
+        ctx,
+        action="act",
+        window_id=202,
+        lines=["click #1"],
+        observe_after=False,
+    )
+    assert stale_ref.success is False
+    assert stale_ref.error_code == ToolErrorCode.NOT_FOUND
+
+    # 3. Act with explicit window_id=202 focuses and types into Window B (202), NOT Window A (101)!
+    fg_wid["id"] = 101
+    act_type = await tool.forward(
+        ctx,
+        action="act",
+        window_id=202,
+        lines=['type "hello B"'],
+        observe_after=False,
+    )
+    assert act_type.success is True
+    assert drv.typed_on_fg == [(202, "hello B")]
+
+    # 4. Raw grid coordinates with explicit window_id=202 map into Window B's region (x=1000..1800)
+    await tool.forward(ctx, action="observe", window_id=101)
+    act_grid = await tool.forward(
+        ctx,
+        action="act",
+        window_id=202,
+        lines=["click 500,500"],
+        observe_after=False,
+    )
+    assert act_grid.success is True
+    assert drv.grid_clicks == [(1400, 300, (10, 202))]
+
+    # 5. Find with explicit window_id=202 searches Window B after observing Window A
+    await tool.forward(ctx, action="observe", window_id=101)
+    found_b = await tool.forward(
+        ctx,
+        action="find",
+        target="Submit B",
+        window_id=202,
+    )
+    assert found_b.success is True
+    assert "Submit B" in found_b.message
+
+    # 6. Conflicting app + window_id or shell window_id are rejected cleanly
+    conflict = await tool.forward(
+        ctx,
+        action="act",
+        app="Notepad",
+        window_id=202,
+        lines=['type "oops"'],
+        observe_after=False,
+    )
+    assert conflict.success is False
+    assert conflict.error_code == ToolErrorCode.NOT_FOUND
+
+    shell_deny = await tool.forward(
+        ctx,
+        action="act",
+        window_id=666,
+        lines=['type "whoami"'],
+        observe_after=False,
+    )
+    assert shell_deny.success is False
+    assert shell_deny.error_code == ToolErrorCode.PERMISSION_DENIED

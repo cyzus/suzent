@@ -744,8 +744,55 @@ class DesktopSession:
             pass
         return False
 
-    async def _require_explicit_app_window(self, explicit_app: str | None) -> Any:
-        """Resolve an explicitly requested ``app`` window or raise ``_TargetWindowNotFoundError``."""
+    async def _window_matches_app_query(self, win: Any, explicit_app: str) -> bool:
+        """Return True if ``win`` belongs to ``explicit_app`` (supporting app aliases)."""
+        q_low = explicit_app.strip().lower()
+        app_low = (getattr(win, "app_name", "") or "").lower()
+        title_low = (getattr(win, "title", "") or "").lower()
+        if q_low in app_low or q_low in title_low:
+            return True
+        if hasattr(self.driver, "find_window"):
+            matched = await self.driver.find_window(
+                explicit_app, include_minimized=True
+            )
+            if matched is not None:
+                if matched.window_id == win.window_id:
+                    return True
+                if matched.app_name and app_low and matched.app_name.lower() == app_low:
+                    return True
+        return False
+
+    async def _require_explicit_app_window(
+        self,
+        explicit_app: str | None,
+        explicit_window_id: int | None = None,
+    ) -> Any:
+        """Resolve an explicitly requested ``window_id`` / ``app`` window or raise ``_TargetWindowNotFoundError``."""
+        if explicit_window_id is not None:
+            if not hasattr(self.driver, "find_window"):
+                raise _TargetWindowNotFoundError(
+                    f"Could not locate window_id={explicit_window_id}."
+                )
+            win = await self.driver.find_window(
+                None, window_id=explicit_window_id, include_minimized=True
+            )
+            if win is None:
+                raise _TargetWindowNotFoundError(
+                    f"Could not locate window_id={explicit_window_id}."
+                )
+            if is_blocked_shell_window(win):
+                raise PermissionError(
+                    f"Acting on terminal or command interpreter '{win.app_name}' is blocked."
+                )
+            if explicit_app and not await self._window_matches_app_query(
+                win, explicit_app
+            ):
+                raise _TargetWindowNotFoundError(
+                    f"window_id={explicit_window_id} ('{win.app_name}') does not match app='{explicit_app}'."
+                )
+            self._active_app_hint = win.app_name or explicit_app
+            self._active_window_id = win.window_id
+            return win
         if not explicit_app:
             return None
         win = await self.driver.find_window(explicit_app, include_minimized=True)
@@ -761,10 +808,16 @@ class DesktopSession:
         self._active_window_id = win.window_id
         return win
 
-    async def _resolve_active_scope_window(self, explicit_app: str | None) -> Any:
-        """Return the ``WindowSummary`` for ``explicit_app`` or the session's active observed window."""
-        if explicit_app:
-            return await self._require_explicit_app_window(explicit_app)
+    async def _resolve_active_scope_window(
+        self,
+        explicit_app: str | None,
+        explicit_window_id: int | None = None,
+    ) -> Any:
+        """Return the ``WindowSummary`` for ``explicit_window_id`` / ``explicit_app`` or active observed window."""
+        if explicit_window_id is not None or explicit_app:
+            return await self._require_explicit_app_window(
+                explicit_app, explicit_window_id
+            )
         if self._active_app_hint and is_blocked_shell_identity(self._active_app_hint):
             raise PermissionError(
                 f"Acting on terminal or command interpreter '{self._active_app_hint}' is blocked."
@@ -818,6 +871,14 @@ class DesktopSession:
                         None,
                         None,
                         f"not_found: Could not locate window_id={window_id}.",
+                    )
+                if explicit_app and not await self._window_matches_app_query(
+                    win, explicit_app
+                ):
+                    return (
+                        None,
+                        None,
+                        f"not_found: window_id={window_id} ('{win.app_name}') does not match app='{explicit_app}'.",
                     )
                 self._active_app_hint = win.app_name or explicit_app
                 self._active_window_id = win.window_id
@@ -881,10 +942,13 @@ class DesktopSession:
         *,
         effective_app: str | None,
         explicit_app: str | None = None,
+        explicit_window_id: int | None = None,
     ) -> ResolvedTarget | None:
         """Resolve ``#N`` against the snapshot exposed to the caller, revalidating identity if stale."""
         t0 = time.perf_counter()
-        explicit_win = await self._require_explicit_app_window(explicit_app)
+        explicit_win = await self._require_explicit_app_window(
+            explicit_app, explicit_window_id
+        )
         ref_table = self.store.exposed_table or self.store.latest_table
         if ref_table is None:
             return None
@@ -892,7 +956,7 @@ class DesktopSession:
         if orig_el is None:
             return None
         if explicit_win is not None and orig_el.window_id != explicit_win.window_id:
-            # #N belonged to a different application's window than the requested `app` scope.
+            # #N belonged to a different window than the requested `app` / `window_id` scope.
             return None
 
         live_table = self.store.latest_table
@@ -987,7 +1051,11 @@ class DesktopSession:
         )
 
     async def _resolve_target_smart(
-        self, target: str, *, app: str | None = None
+        self,
+        target: str,
+        *,
+        app: str | None = None,
+        window_id: int | None = None,
     ) -> ResolvedTarget | None:
         """Fast L0/L1 check on fresh cache; refreshes observation BEFORE running L2/L3."""
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
@@ -998,9 +1066,10 @@ class DesktopSession:
                 int(m_num.group(1)),
                 effective_app=effective_app,
                 explicit_app=explicit_app,
+                explicit_window_id=window_id,
             )
 
-        explicit_win = await self._require_explicit_app_window(explicit_app)
+        explicit_win = await self._require_explicit_app_window(explicit_app, window_id)
         scoped_win = (
             explicit_win
             if explicit_win is not None
@@ -1160,11 +1229,21 @@ class DesktopSession:
         return f"#{next_num}", [norm_pt[0], norm_pt[1]]
 
     async def find_target(
-        self, target: str, *, app: str | None = None
+        self,
+        target: str,
+        *,
+        app: str | None = None,
+        window_id: int | None = None,
     ) -> dict[str, Any]:
         """Locate ``target`` using the 3-tier resolver, refreshing the ElementTable if needed."""
         denial = self.denial_reason(
-            action="find", args={"action": "find", "target": target, "app": app}
+            action="find",
+            args={
+                "action": "find",
+                "target": target,
+                "app": app,
+                "window_id": window_id,
+            },
         )
         if denial:
             return {
@@ -1184,13 +1263,25 @@ class DesktopSession:
                 space="physical",
             )
             try:
-                resolved = await self._resolve_target_smart(target, app=app)
+                resolved = await self._resolve_target_smart(
+                    target, app=app, window_id=window_id
+                )
+            except PermissionError as exc:
+                self.store.exposed_table = prev_exposed
+                safe_deny = f"denied: {redact_sensitive_text(str(exc))}"
+                return {
+                    "ok": False,
+                    "found": False,
+                    "denied": True,
+                    "error": safe_deny,
+                    "target": target,
+                }
             except _TargetWindowNotFoundError as exc:
                 self.store.exposed_table = prev_exposed
                 await emit_desktop_overlay(
                     "key",
                     combo="MISS",
-                    label=f"Not found: {(app or target)[:60]}",
+                    label=f"Not found: {(app or str(window_id or target))[:60]}",
                     duration_ms=1800,
                     space="physical",
                 )
@@ -1228,9 +1319,11 @@ class DesktopSession:
                     out["ref"], out["at"] = reg
             return out
 
-    async def _ensure_table_for_app(self, app: str | None) -> None:
+    async def _ensure_table_for_app(
+        self, app: str | None, *, window_id: int | None = None
+    ) -> None:
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
-        scoped_win = await self._resolve_active_scope_window(explicit_app)
+        scoped_win = await self._resolve_active_scope_window(explicit_app, window_id)
         effective_app = (
             (scoped_win.app_name or explicit_app)
             if scoped_win is not None
@@ -1266,6 +1359,7 @@ class DesktopSession:
         confirmed_by_user: bool,
         approved_by_tool_gate: bool = False,
         explicit_app: str | None = None,
+        explicit_window_id: int | None = None,
     ) -> GateVerdict:
         # Tier 0: unconditional hard blocks (never bypassable, even with confirmed_by_user or tool gate).
         # Include containing accessibility elements hit spatially by raw coordinates or vision points
@@ -1325,7 +1419,9 @@ class DesktopSession:
                         f"Acting on terminal or command interpreter '{el_tbl.app_name}' is blocked.",
                     )
             try:
-                active_win = await self._resolve_active_scope_window(None)
+                active_win = await self._resolve_active_scope_window(
+                    explicit_app, explicit_window_id
+                )
             except PermissionError as exc:
                 return GateVerdict("deny", "0:shell", str(exc))
             if (
@@ -1382,15 +1478,19 @@ class DesktopSession:
             return f"{e.window_id}:{e.role}:{e.label}"
 
         scope_wid = (
-            resolved.element.window_id
-            if (resolved is not None and resolved.element is not None)
+            explicit_window_id
+            if explicit_window_id is not None
             else (
-                resolved_to.element.window_id
-                if (resolved_to is not None and resolved_to.element is not None)
+                resolved.element.window_id
+                if (resolved is not None and resolved.element is not None)
                 else (
-                    table.window_id
-                    if table is not None
-                    else (self._active_window_id or 0)
+                    resolved_to.element.window_id
+                    if (resolved_to is not None and resolved_to.element is not None)
+                    else (
+                        self._active_window_id
+                        if self._active_window_id is not None
+                        else (table.window_id if table is not None else 0)
+                    )
                 )
             )
         )
@@ -1507,6 +1607,7 @@ class DesktopSession:
         lines: list[str] | str,
         *,
         app: str | None = None,
+        window_id: int | None = None,
         allow_raw_coords: bool = False,
         confirmed_by_user: bool = False,
         approved_by_tool_gate: bool = False,
@@ -1527,7 +1628,12 @@ class DesktopSession:
 
         denial = self.denial_reason(
             action="act",
-            args={"action": "act", "lines": raw_lines, "app": app},
+            args={
+                "action": "act",
+                "lines": raw_lines,
+                "app": app,
+                "window_id": window_id,
+            },
         )
         if denial:
             return f"denied: {denial}"
@@ -1588,6 +1694,8 @@ class DesktopSession:
                 focused_target: tuple[str, ResolvedTarget] | None = None
                 window_focused_in_batch = False
                 ui_mutated_since_observe = False
+                batch_app: str | None = explicit_app
+                batch_window_id: int | None = window_id
 
                 def _invalidate_observation_cache() -> None:
                     if self.store.latest_table is not None:
@@ -1663,6 +1771,22 @@ class DesktopSession:
                         )
                         return self._summarize_partial(done_steps, msg)
 
+                    if batch_window_id is not None or (
+                        batch_app is not None
+                        and cmd.verb not in {"wait", "open", "focus"}
+                    ):
+                        scoped_explicit = await self._require_explicit_app_window(
+                            batch_app, batch_window_id
+                        )
+                        if (
+                            scoped_explicit is not None
+                            and self.store.latest_table is not None
+                            and self.store.latest_table.window_id
+                            != scoped_explicit.window_id
+                        ):
+                            self.store.latest_table = None
+                            self.store.latest_frame = None
+
                     resolved: ResolvedTarget | None = None
                     resolved_to: ResolvedTarget | None = None
                     reused_focus = False
@@ -1686,7 +1810,10 @@ class DesktopSession:
                                 self.store.latest_frame = None
                                 ui_mutated_since_observe = False
                             resolved = await self._resolve_cmd_endpoint(
-                                cmd.target, cmd.coords, app=explicit_app
+                                cmd.target,
+                                cmd.coords,
+                                app=batch_app,
+                                window_id=batch_window_id,
                             )
                         if resolved is None:
                             is_stale_num = bool(
@@ -1728,7 +1855,10 @@ class DesktopSession:
 
                     if cmd.verb == "drag":
                         resolved_to = await self._resolve_cmd_endpoint(
-                            cmd.to_target, cmd.to_coords, app=explicit_app
+                            cmd.to_target,
+                            cmd.to_coords,
+                            app=batch_app,
+                            window_id=batch_window_id,
                         )
                         if resolved_to is None:
                             safe_dest = redact_sensitive_text(
@@ -1749,7 +1879,8 @@ class DesktopSession:
                         mode=mode,
                         confirmed_by_user=confirmed_by_user,
                         approved_by_tool_gate=approved_by_tool_gate,
-                        explicit_app=explicit_app,
+                        explicit_app=batch_app,
+                        explicit_window_id=batch_window_id,
                     )
                     if verdict.status == "deny":
                         msg = f"denied: {verdict.reason}"
@@ -1797,7 +1928,8 @@ class DesktopSession:
                         resolved,
                         resolved_to,
                         already_focused=step_already_focused,
-                        explicit_app=explicit_app,
+                        explicit_app=batch_app,
+                        explicit_window_id=batch_window_id,
                     )
                     done_steps.append(step_out)
 
@@ -1813,6 +1945,8 @@ class DesktopSession:
                     elif cmd.verb in {"open", "focus"}:
                         focused_target = None
                         window_focused_in_batch = True
+                        batch_app = None
+                        batch_window_id = None
                         ui_mutated_since_observe = (
                             False  # open/focus already re-observed
                         )
@@ -1884,9 +2018,10 @@ class DesktopSession:
         coords: tuple[int, int] | None,
         *,
         app: str | None = None,
+        window_id: int | None = None,
     ) -> ResolvedTarget | None:
         if coords is not None:
-            await self._ensure_table_for_app(app)
+            await self._ensure_table_for_app(app, window_id=window_id)
             frame = self.store.latest_frame
             region = (
                 frame.region
@@ -1898,7 +2033,7 @@ class DesktopSession:
                 )
             )
             if region is None:
-                obs_wid = self._active_window_id
+                obs_wid = window_id if window_id is not None else self._active_window_id
                 await self.driver.observe(
                     self.store,
                     app=None if obs_wid is not None else self._active_app_hint,
@@ -1923,7 +2058,9 @@ class DesktopSession:
                 element=None,
             )
         if target:
-            return await self._resolve_target_smart(target, app=app)
+            return await self._resolve_target_smart(
+                target, app=app, window_id=window_id
+            )
         return None
 
     def _summarize_partial(self, done_steps: list[str], terminal: str) -> str:
@@ -1939,6 +2076,7 @@ class DesktopSession:
         *,
         already_focused: bool = False,
         explicit_app: str | None = None,
+        explicit_window_id: int | None = None,
     ) -> str:
         if cmd.verb == "wait":
             await asyncio.sleep(cmd.wait_ms / 1000.0)
@@ -1983,7 +2121,9 @@ class DesktopSession:
         async def _focus_scoped_or_element_window(
             el_wt: tuple[int, int] | None = None,
         ) -> tuple[int, int] | None:
-            win = await self._resolve_active_scope_window(explicit_app)
+            win = await self._resolve_active_scope_window(
+                explicit_app, explicit_window_id
+            )
             if (
                 win is None
                 and el_wt is not None
@@ -2083,7 +2223,9 @@ class DesktopSession:
                     )
                     await asyncio.sleep(0.05)
                 return await self.driver.type_text(cmd.text, clear_first=True)
-            win = await self._resolve_active_scope_window(explicit_app)
+            win = await self._resolve_active_scope_window(
+                explicit_app, explicit_window_id
+            )
             if (
                 win is not None
                 and not already_focused
@@ -2095,7 +2237,9 @@ class DesktopSession:
 
         if cmd.verb == "press":
             assert cmd.combo is not None
-            win = await self._resolve_active_scope_window(explicit_app)
+            win = await self._resolve_active_scope_window(
+                explicit_app, explicit_window_id
+            )
             return await self.driver.press_combo(cmd.combo, win=win)
 
         if cmd.verb == "scroll":
@@ -2105,7 +2249,9 @@ class DesktopSession:
                 if (resolved is not None and resolved.element is not None)
                 else None
             )
-            win = await self._resolve_active_scope_window(explicit_app)
+            win = await self._resolve_active_scope_window(
+                explicit_app, explicit_window_id
+            )
             if (
                 win is None
                 and el_wt is not None

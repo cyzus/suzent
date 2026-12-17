@@ -297,7 +297,7 @@ class DesktopTool(Tool):
 
             if action == "find":
                 assert target is not None
-                found = await session.find_target(target, app=app)
+                found = await session.find_target(target, app=app, window_id=window_id)
                 Tool.audit_operation(
                     "desktop", "find", "ok" if found.get("found") else "not_found"
                 )
@@ -352,6 +352,7 @@ class DesktopTool(Tool):
             result_text = await session.execute_lines(
                 lines,
                 app=app,
+                window_id=window_id,
                 allow_raw_coords=True,
                 approved_by_tool_gate=True,
                 mode_override=effective_mode,
