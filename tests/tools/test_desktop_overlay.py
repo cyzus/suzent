@@ -272,3 +272,117 @@ async def test_cua_desktop_driver_emits_overlay_for_click_hover_type_key_and_scr
     }
     assert sent[2]["text"] == "Yung Lean"
     assert sent[3]["combo"] == "enter"
+
+
+def test_status_overlay_event_carries_session_transcript_watch_and_redacts_secrets() -> (
+    None
+):
+    ev = build_overlay_event(
+        "status",
+        phase="locating",
+        session_active=True,
+        watching_screen=True,
+        watch_tick=True,
+        working=False,
+        speaker="user",
+        transcript="帮我双击第二首歌",
+        transcript_final=True,
+        step='Locating "02 晴天"',
+        x=640,
+        y=420,
+    )
+    assert ev == {
+        "kind": "status",
+        "space": "auto",
+        "x": 640.0,
+        "y": 420.0,
+        "phase": "locating",
+        "sessionActive": True,
+        "watchingScreen": True,
+        "watchTick": True,
+        "working": False,
+        "speaker": "user",
+        "transcript": "帮我双击第二首歌",
+        "transcriptFinal": True,
+        "step": 'Locating "02 晴天"',
+    }
+
+    secret_ev = build_overlay_event(
+        "status",
+        phase="user_speaking",
+        speaker="user",
+        transcript="token is sk-proj-1234567890abcdefghijklmno",
+        step="password=supersecret",
+    )
+    assert secret_ev["transcript"] == "[REDACTED]"
+    assert secret_ev["step"] == "[REDACTED]"
+
+
+@pytest.mark.asyncio
+async def test_voice_bridge_streams_status_transcript_and_clear_to_overlay_only_when_desktop_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from suzent.voice.realtime import VoiceBridge
+
+    sent: list[dict] = []
+
+    async def capture_notify(payload: dict, *, timeout: float = 0.15) -> bool:
+        sent.append(payload)
+        return True
+
+    bridge_bus = browser_desktop.desktop_bridge
+    bridge_bus.socket = SimpleNamespace()  # type: ignore[assignment]
+    monkeypatch.setattr(bridge_bus, "notify_overlay", capture_notify)
+
+    ws_out: list[dict] = []
+    fake_ws = SimpleNamespace(
+        send_json=AsyncMock(side_effect=lambda msg: ws_out.append(msg)),
+        send_bytes=AsyncMock(),
+        close=AsyncMock(),
+    )
+
+    # 1. Desktop plugin disabled -> zero overlay traffic
+    vb_off = VoiceBridge(
+        fake_ws,
+        "c-off",
+        persist=lambda _e: None,
+        desktop_enabled=lambda: False,
+    )
+    await vb_off._set_state("listening")
+    await vb_off._on_transcript(1, "user", "你好", True)
+    await asyncio.sleep(0.02)
+    assert sent == []
+
+    # 2. Desktop plugin enabled -> state, transcript, working step, and watch state emit cleanly
+    vb_on = VoiceBridge(
+        fake_ws,
+        "c-on",
+        persist=lambda _e: None,
+        desktop_enabled=lambda: True,
+    )
+    await vb_on._set_state("listening")
+    await vb_on._on_transcript(1, "user", "播放晴天", True)
+    await vb_on._send_working(True)
+    await vb_on._send_working_step("web_search")
+    await asyncio.sleep(0.05)
+
+    assert len(sent) >= 3
+    assert all(ev["kind"] == "status" and ev["sessionActive"] is True for ev in sent)
+    tr_events = [ev for ev in sent if ev.get("transcript") == "播放晴天"]
+    assert len(tr_events) == 1
+    assert tr_events[0]["speaker"] == "user"
+    assert tr_events[0]["transcriptFinal"] is True
+    step_events = [ev for ev in sent if ev.get("step") == "agent · web_search"]
+    assert len(step_events) >= 1
+
+    # 3. Silent active call renews the Electron overlay session lease via heartbeat
+    sent.clear()
+    vb_on._overlay_heartbeat_interval = 0.02
+    hb_task = asyncio.create_task(vb_on._overlay_heartbeat_loop())
+    await asyncio.sleep(0.055)
+    vb_on._stopping.set()
+    hb_task.cancel()
+    await asyncio.gather(hb_task, return_exceptions=True)
+    assert len(sent) >= 1
+    assert sent[0]["kind"] == "status"
+    assert sent[0]["sessionActive"] is True
