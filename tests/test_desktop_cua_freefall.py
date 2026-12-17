@@ -4290,3 +4290,112 @@ def test_unquote_single_pass_preserves_windows_backslash_paths() -> None:
 
     with pytest.raises(ValueError, match="single-line"):
         parse_command_line(r'type "line1\nline2"')
+
+
+@pytest.mark.asyncio
+async def test_action_failure_and_drag_logs_never_record_semantic_target_pii(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.session as session_mod
+
+    logged_lines: list[str] = []
+
+    def _capture_info(fmt: str, *args: object) -> None:
+        logged_lines.append(fmt.format(*args) if args else fmt)
+
+    monkeypatch.setattr(session_mod.logger, "info", _capture_info)
+
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    el1 = TrackedElement(
+        num=1,
+        token="s1",
+        pid=10,
+        window_id=71,
+        snapshot_id="s-nf",
+        role="button",
+        label="Start",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=False,
+        enabled=True,
+        phys_rect=(50.0, 50.0, 80.0, 32.0),
+        norm_center=(112, 110),
+    )
+
+    class _EmptyMatchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            tbl = ElementTable("s-nf", seq, 10, 71, "app.exe", "App", region, {1: el1})
+            frm = DesktopFrame(seq, b"jpg", region, 1e9)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+    async def _no_decide(*_a, **_kw):
+        return None
+
+    async def _no_vision(*_a, **_kw):
+        return None
+
+    sess = DesktopSession(
+        "target-pii-log-scrub",
+        driver=_EmptyMatchDriver(),
+        resolver=DesktopResolver(decide_fn=_no_decide, vision_grounder=_no_vision),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await sess.observe_for_planner()
+
+    pii = "alice@example.com"
+    r1 = await sess.execute_lines([f'click @"{pii}"'])
+    r2 = await sess.execute_lines([f'drag #1 @"{pii}"'])
+    assert r1.startswith("not_found:")
+    assert r2.startswith("not_found:")
+    assert logged_lines
+    assert all(pii not in ln for ln in logged_lines)
+
+
+@pytest.mark.asyncio
+async def test_driver_type_text_aborts_before_typing_when_select_all_or_backspace_fails() -> (
+    None
+):
+    from types import SimpleNamespace
+
+    calls: list[str] = []
+    fail_mode = {"step": "hotkey"}
+
+    class _ClearFailRawDriver:
+        async def hotkey(self, _inp):
+            calls.append("hotkey")
+            if fail_mode["step"] == "hotkey":
+                return SimpleNamespace(is_error=True, text="select-all failed")
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def press_key(self, _inp):
+            calls.append("press_key")
+            if fail_mode["step"] == "press_key":
+                return SimpleNamespace(is_error=True, text="backspace failed")
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def type_text(self, _inp):
+            calls.append("type_text")
+            return SimpleNamespace(is_error=False, text="ok")
+
+    drv = CuaDesktopDriver(raw_driver=_ClearFailRawDriver())
+
+    # 1. Failed select-all aborts immediately before Backspace or text insertion!
+    with pytest.raises(RuntimeError, match="select-all failed"):
+        await drv.type_text("replacement", clear_first=True)
+    assert calls == ["hotkey"]
+
+    # 2. Failed Backspace aborts immediately before text insertion!
+    calls.clear()
+    fail_mode["step"] = "press_key"
+    with pytest.raises(RuntimeError, match="backspace failed"):
+        await drv.type_text("replacement", clear_first=True)
+    assert calls == ["hotkey", "press_key"]

@@ -509,25 +509,68 @@ def redact_sensitive_text(value: str) -> str:
     return _SENSITIVE_TEXT_RE.sub("[REDACTED]", value)
 
 
+def _format_redacted_endpoint(
+    target: str | None,
+    coords: tuple[int, int] | None,
+    *,
+    redact_targets: bool,
+    bare_quote: bool = False,
+) -> str:
+    if coords is not None:
+        return f"@{coords[0]},{coords[1]}"
+    if not target:
+        return ""
+    stripped = target.strip()
+    if _NUMBERED_REF_RE.fullmatch(stripped):
+        return stripped
+    if redact_targets:
+        return '"[REDACTED]"' if bare_quote else '@"[REDACTED]"'
+    safe_t = json.dumps(redact_sensitive_text(target), ensure_ascii=False)
+    return safe_t if bare_quote else f"@{safe_t}"
+
+
 def redact_command_for_log(
-    cmd: DesktopCommand, *, force_redact_text: bool = False
+    cmd: DesktopCommand,
+    *,
+    force_redact_text: bool = False,
+    redact_targets: bool = False,
 ) -> str:
     """Return a log/overlay/prompt-safe representation of ``cmd`` without secret payloads."""
     should_mask_typed = cmd.verb == "type" and (
         force_redact_text
+        or redact_targets
         or bool(cmd.text and _SENSITIVE_TEXT_RE.search(cmd.text))
         or bool(cmd.target and _PASSWORD_LABEL_RE.search(cmd.target))
     )
-    if should_mask_typed:
-        if cmd.target:
-            if _NUMBERED_REF_RE.fullmatch(cmd.target.strip()):
-                target_repr = cmd.target.strip()
-            else:
-                target_repr = f"@{json.dumps(redact_sensitive_text(cmd.target), ensure_ascii=False)}"
-            return f'type {target_repr} "[REDACTED]"'
-        if cmd.coords is not None:
-            return f'type @{cmd.coords[0]},{cmd.coords[1]} "[REDACTED]"'
-        return 'type "[REDACTED]"'
+    if cmd.verb == "type":
+        ep = _format_redacted_endpoint(
+            cmd.target, cmd.coords, redact_targets=redact_targets
+        )
+        txt_repr = (
+            '"[REDACTED]"'
+            if should_mask_typed
+            else json.dumps(redact_sensitive_text(cmd.text or ""), ensure_ascii=False)
+        )
+        return f"type {ep} {txt_repr}".strip() if ep else f"type {txt_repr}"
+    if redact_targets:
+        if cmd.verb in {"open", "focus"}:
+            ep = _format_redacted_endpoint(
+                cmd.target, None, redact_targets=True, bare_quote=True
+            )
+            return f"{cmd.verb} {ep}".strip()
+        if cmd.verb in {"click", "double", "right", "hover"}:
+            ep = _format_redacted_endpoint(cmd.target, cmd.coords, redact_targets=True)
+            return f"{cmd.verb} {ep}".strip()
+        if cmd.verb == "drag":
+            ep1 = _format_redacted_endpoint(cmd.target, cmd.coords, redact_targets=True)
+            ep2 = _format_redacted_endpoint(
+                cmd.to_target, cmd.to_coords, redact_targets=True
+            )
+            return f"drag {ep1} {ep2}".strip()
+        if cmd.verb == "scroll":
+            ep = _format_redacted_endpoint(cmd.target, cmd.coords, redact_targets=True)
+            parts = ["scroll", *([ep] if ep else []), cmd.direction, str(cmd.amount)]
+            return " ".join(parts)
     return redact_sensitive_text(cmd.raw)
 
 
@@ -1892,9 +1935,7 @@ class DesktopSession:
                         space="physical",
                     )
                     logger.info(
-                        "DesktopSession gate deny (0:shell): app={!r} -> {}",
-                        redact_sensitive_text(explicit_app),
-                        msg,
+                        "DesktopSession gate deny (0:shell): explicit_app_blocked=True"
                     )
                     return msg
 
@@ -1976,10 +2017,11 @@ class DesktopSession:
                             space="physical",
                         )
                         logger.info(
-                            "DesktopSession gate deny ({}): line={!r} -> {}",
+                            "DesktopSession gate deny ({}): line={!r}",
                             pre_verdict.tier,
-                            redact_command_for_log(cmd, force_redact_text=True),
-                            msg,
+                            redact_command_for_log(
+                                cmd, force_redact_text=True, redact_targets=True
+                            ),
                         )
                         return self._summarize_partial(done_steps, msg)
 
@@ -2059,9 +2101,11 @@ class DesktopSession:
                                 space="physical",
                             )
                             logger.info(
-                                "DesktopSession act stopped: line={!r} -> {}",
-                                redact_command_for_log(cmd, force_redact_text=True),
-                                msg,
+                                "DesktopSession act stopped (not_found): line={!r} stale_ref={}",
+                                redact_command_for_log(
+                                    cmd, force_redact_text=True, redact_targets=True
+                                ),
+                                is_stale_num,
                             )
                             return self._summarize_partial(done_steps, msg)
 
@@ -2078,9 +2122,10 @@ class DesktopSession:
                             )
                             msg = f"not_found: Could not locate drag destination '{safe_dest}'."
                             logger.info(
-                                "DesktopSession act stopped: line={!r} -> {}",
-                                redact_command_for_log(cmd, force_redact_text=True),
-                                msg,
+                                "DesktopSession act stopped (drag_dest_not_found): line={!r}",
+                                redact_command_for_log(
+                                    cmd, force_redact_text=True, redact_targets=True
+                                ),
                             )
                             return self._summarize_partial(done_steps, msg)
 
@@ -2114,15 +2159,19 @@ class DesktopSession:
                             space="physical",
                         )
                         logger.info(
-                            "DesktopSession gate deny ({}): line={!r} -> {}",
+                            "DesktopSession gate deny ({}): line={!r}",
                             verdict.tier,
-                            redact_command_for_log(cmd, force_redact_text=True),
-                            msg,
+                            redact_command_for_log(
+                                cmd, force_redact_text=True, redact_targets=True
+                            ),
                         )
                         return self._summarize_partial(done_steps, msg)
                     if verdict.status == "confirm":
-                        safe_log_line = redact_command_for_log(
+                        safe_overlay_line = redact_command_for_log(
                             cmd, force_redact_text=True
+                        )
+                        safe_log_line = redact_command_for_log(
+                            cmd, force_redact_text=True, redact_targets=True
                         )
                         msg = (
                             f"confirmation_required: {verdict.reason}. "
@@ -2131,7 +2180,7 @@ class DesktopSession:
                         await emit_desktop_overlay(
                             "key",
                             combo="ASK",
-                            label=f"Confirm: {safe_log_line[:60]}",
+                            label=f"Confirm: {safe_overlay_line[:60]}",
                             duration_ms=2600,
                             space="physical",
                         )
@@ -2252,17 +2301,19 @@ class DesktopSession:
                 return summary
             except PermissionError as exc:
                 safe_deny = f"denied: {redact_sensitive_text(str(exc))}"
-                logger.info("DesktopSession gate deny (0:shell): {}", safe_deny)
+                logger.info("DesktopSession gate deny (permission_error)")
                 return self._summarize_partial(done_steps, safe_deny)
             except _TargetWindowNotFoundError as exc:
                 safe_msg = f"not_found: {redact_sensitive_text(str(exc))}"
-                logger.info("DesktopSession act stopped: {}", safe_msg)
+                logger.info("DesktopSession act stopped (window_not_found)")
                 return self._summarize_partial(done_steps, safe_msg)
             except DesktopUnavailableError as exc:
                 return f"desktop_unavailable: {redact_sensitive_text(str(exc))}"
             except Exception as exc:
                 safe_exc = redact_sensitive_text(str(exc))
-                logger.warning("DesktopSession execution error: {}", safe_exc)
+                logger.warning(
+                    "DesktopSession execution error ({})", type(exc).__name__
+                )
                 return self._summarize_partial(done_steps, f"error: {safe_exc}")
 
     async def _resolve_cmd_endpoint(

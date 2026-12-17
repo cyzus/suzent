@@ -2842,7 +2842,7 @@ class CuaDesktopDriver:
         should_clear = (element is not None) if clear_first is None else clear_first
         if should_clear:
             select_all_mod = "meta" if sys.platform == "darwin" else "ctrl"
-            await drv.hotkey(
+            sel_res = await drv.hotkey(
                 cd.HotkeyInput(
                     keys=[select_all_mod, "a"],
                     target=target_desktop,
@@ -2850,8 +2850,12 @@ class CuaDesktopDriver:
                     session=self._session_name,
                 )
             )
+            if getattr(sel_res, "is_error", False):
+                raise RuntimeError(
+                    getattr(sel_res, "text", None) or "select-all hotkey failed"
+                )
             await asyncio.sleep(0.025)
-            await drv.press_key(
+            bs_res = await drv.press_key(
                 cd.PressKeyInput(
                     key="backspace",
                     target=target_desktop,
@@ -2860,6 +2864,10 @@ class CuaDesktopDriver:
                     modifiers=None,
                 )
             )
+            if getattr(bs_res, "is_error", False):
+                raise RuntimeError(
+                    getattr(bs_res, "text", None) or "clear backspace failed"
+                )
             await asyncio.sleep(0.025)
 
         px, py = element.click_phys_point() if element is not None else (None, None)
