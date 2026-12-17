@@ -14,7 +14,9 @@ from suzent.desktop.elements import (
     ElementStore,
     ElementTable,
     TrackedElement,
+    element_table_signature,
     frame_change_mad,
+    frame_change_region,
     frame_has_visual_change,
 )
 from suzent.desktop.resolver import DesktopResolver, ResolvedTarget
@@ -35,7 +37,9 @@ __all__ = [
     "ResolvedTarget",
     "TrackedElement",
     "WindowSummary",
+    "element_table_signature",
     "frame_change_mad",
+    "frame_change_region",
     "frame_has_visual_change",
     "parse_command_line",
     "resolve_installed_app",

@@ -330,6 +330,7 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
     style: Record<string, string> = {};
     children: FakeEl[] = [];
     parentNode: FakeEl | null = null;
+    listeners = new Map<string, Array<(ev: any) => void>>();
     private _text = '';
     private _html = '';
     width = 0;
@@ -337,6 +338,21 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
     constructor(id = '', initialClasses: string[] = []) {
       this.id = id;
       this.classList = new FakeClassList(initialClasses);
+    }
+    addEventListener(type: string, fn: (ev: any) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    emit(type: string, ev: Record<string, unknown> = {}) {
+      for (const fn of this.listeners.get(type) ?? []) {
+        fn({
+          button: 0,
+          preventDefault() {},
+          stopPropagation() {},
+          ...ev,
+        });
+      }
     }
     get textContent() {
       return this._text;
@@ -391,6 +407,12 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
     'drag-origin',
     'voxel-canvas',
     'voxel-fallback',
+    'voxel-column',
+    'voxel-wrap',
+    'hud-controls',
+    'btn-stop',
+    'btn-captions',
+    'btn-close',
   ]) {
     elements.set(id, new FakeEl(id, id === 'hud-card' ? ['quiet-rest'] : []));
   }
@@ -418,10 +440,27 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
     nowMs = target;
   };
 
+  const controlsSent: string[] = [];
+  const winListeners = new Map<string, Array<(ev: any) => void>>();
   const win: Record<string, any> = {
     innerWidth: 1440,
     innerHeight: 900,
-    suzentOverlay: { onCommand() {}, notifyIdle() {} },
+    addEventListener(type: string, fn: (ev: any) => void) {
+      const list = winListeners.get(type) ?? [];
+      list.push(fn);
+      winListeners.set(type, list);
+    },
+    emit(type: string, ev: Record<string, unknown> = {}) {
+      for (const fn of winListeners.get(type) ?? []) fn(ev);
+    },
+    suzentOverlay: {
+      onCommand() {},
+      notifyIdle() {},
+      sendControl(action: string) {
+        controlsSent.push(action);
+      },
+      reportInteractiveState() {},
+    },
   };
   const ctx = vm.createContext({
     window: win,
@@ -534,6 +573,50 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
     hudInset: { right: 20, bottom: 20 },
   });
   assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), true);
+
+  // 6. Dragging #voxel-wrap to the left half of the screen flips #hud to .left-docked and persists across status ticks
+  dispatch({ type: 'hover', active: true });
+  assert.equal(elements.get('voxel-column')!.classList.contains('hovered'), true);
+
+  elements.get('voxel-wrap')!.emit('mousedown', { clientX: 1380, clientY: 840 });
+  win.emit('mousemove', { clientX: 180, clientY: 160 });
+  win.emit('mouseup', {});
+  assert.equal(elements.get('hud')!.classList.contains('left-docked'), true);
+
+  // Subsequent status frame keeps the user's dragged left-docked anchor
+  dispatch({
+    seq: 6,
+    type: 'action',
+    kind: 'status',
+    phase: 'speaking',
+    sessionActive: true,
+    hudTag: 'SPEAKING',
+    hudInset: { right: 20, bottom: 20 },
+    speaker: 'assistant',
+    transcript: '仍在左侧位置',
+  });
+  assert.equal(elements.get('hud')!.classList.contains('left-docked'), true);
+  assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), false);
+
+  // Double-click #voxel-wrap resets position back to default right-docked corner
+  elements.get('voxel-wrap')!.emit('dblclick');
+  assert.equal(elements.get('hud')!.classList.contains('left-docked'), false);
+  assert.equal(elements.get('hud')!.style.right, '20px');
+
+  // 7. Interactive micro-buttons: Captions toggle, Stop, and Close
+  elements.get('btn-captions')!.emit('click');
+  assert.equal(elements.get('btn-captions')!.classList.contains('captions-muted'), true);
+  assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), true);
+  elements.get('btn-captions')!.emit('click');
+  assert.equal(elements.get('btn-captions')!.classList.contains('captions-muted'), false);
+
+  elements.get('btn-stop')!.emit('click');
+  assert.deepEqual(controlsSent, ['stop']);
+  assert.equal(elements.get('hud-tag')!.textContent, 'STOPPED');
+
+  elements.get('btn-close')!.emit('click');
+  assert.deepEqual(controlsSent, ['stop', 'close']);
+  assert.equal(elements.get('hud')!.classList.contains('visible'), false);
 });
 
 test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {

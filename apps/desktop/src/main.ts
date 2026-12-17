@@ -755,7 +755,9 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = createWindow();
     embedded = new EmbeddedPages(mainWindow);
     agentBrowser = new AgentBrowser(mainWindow, reveal);
-    desktopOverlay = new DesktopOverlay();
+    desktopOverlay = new DesktopOverlay({
+      onControl: (action) => agentLink?.emit('overlay.control', { action }),
+    });
     agentLink = new AgentBrowserLink({
       dataDir: layout.dataDir,
       port: () => backend?.port ?? null,
