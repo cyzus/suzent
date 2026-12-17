@@ -40,8 +40,15 @@ test('windowsTitleBarOverlay accepts valid opaque scheme colors and normalizes c
   });
 });
 
-test('windowsTitleBarOverlay rejects transparent or malformed colors', () => {
-  assert.equal(windowsTitleBarOverlay(false, '#00000000').color, LIGHT_HEADER_COLOR);
+test('windowsTitleBarOverlay accepts a fully transparent overlay for page backdrops', () => {
+  assert.deepEqual(windowsTitleBarOverlay(true, '#00000000'), {
+    height: WINDOWS_TITLE_BAR_HEIGHT,
+    color: '#00000000',
+    symbolColor: '#ffffff',
+  });
+});
+
+test('windowsTitleBarOverlay rejects partly transparent or malformed colors', () => {
   assert.equal(windowsTitleBarOverlay(true, '#27272a80').color, DARK_HEADER_COLOR);
   assert.equal(windowsTitleBarOverlay(true, 'transparent').color, DARK_HEADER_COLOR);
   assert.equal(windowsTitleBarOverlay(false, '#fff').color, LIGHT_HEADER_COLOR);

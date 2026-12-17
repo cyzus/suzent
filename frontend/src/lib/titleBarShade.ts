@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
  * The native Windows caption buttons are painted by the OS in the title bar
  * overlay color and stay bright above any page backdrop. Rather than every
  * dialog, drawer and viewer registering itself, the app looks at what is
- * actually drawn under the caption buttons: translucent fixed layers stacked
- * over the header there are composited into the overlay color.
+ * actually drawn under the caption buttons. While translucent fixed layers
+ * cover the header there, the overlay turns transparent so the backdrop shows
+ * through, and the layers decide whether the symbols need to be light.
  */
+
+export const TRANSPARENT_TITLE_BAR = '#00000000';
 
 /** A translucent layer, `[r, g, b, alpha]` with channels 0-255 and alpha 0-1. */
 export type ShadeLayer = [number, number, number, number];
