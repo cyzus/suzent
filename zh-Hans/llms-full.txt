@@ -8796,6 +8796,7 @@ checkpoint, which has no row.
 | `checkpoint.set` | The retry checkpoint for the coming turn (see below). |
 | `checkpoint.update` | `{"id", "set"}`: fields of that checkpoint, ignored if a newer checkpoint replaced it. |
 | `chat.deleted` | Empty. The file then moves to `.trash/`. |
+| `base` | The whole projection at this point, so readers can start here (see [Base snapshots](#base-snapshots)): `{"meta", "run_ends", "messages", "checkpoint", "state"}`. Changes nothing. |
 
 Anywhere in `data`, a string of 64 KiB or more is written as
 `{"$media": "<sha256>"}` and read back from `.media/`.
@@ -8958,6 +8959,80 @@ snapshot, finalize) in a temporary database:
 | Synthetic, 2,400 messages, 13.5 MB | 789 ms | 119 ms |
 | Copy of a real log, 257 messages, 8.0 MB | 480 ms | 75 ms |
 
+## Base snapshots
+
+A log records every rewrite of the agent history, so a long chat's log ends up
+many times larger than the conversation in it. One real chat was 263 MB after
+181 turns, 191 MB of it `history.splice` events, while its projection was
+13 MB. Every cold read (opening the chat after a restart, the first save after
+one) folded all of it. The log stays append-only, as Codex CLI and Claude Code
+keep their session JSONL: nothing is rewritten or compacted. Instead a `base`
+event is appended from time to time, holding the whole projection, and readers
+start from the latest one.
+
+**Writing.** After `commit_chat_changes` releases its locks, it asks
+`ChatEventLog.base_due`, which only compares sizes: a base is due once the
+bytes written since the last base reach `BASE_GROWTH_FACTOR` (4) times that
+base's size, and at least `BASE_MIN_BYTES` (4 MiB). A due base is written on a
+single background worker (`_write_chat_base`), under the chat's log lock alone,
+never SQLite's write lock, so it adds nothing to the turn-end path. The worker
+then moves `chat_log_positions` past the base only if the entry still
+describes the log as the base found it; a write that committed in between
+keeps its own entry, and a crash before the update makes the next start replay
+the log once, which changes nothing. A base that would be larger than a
+quarter of what it saves is not written, and its size is remembered as the
+estimate for the next check. So bases add about a quarter to a log's growth,
+and a cold read folds at most four projections' worth of events after one.
+
+The base's data keys are written in a fixed order, small ones first. `meta`
+holds the row fields and `config`; `run_ends` holds the legacy run-end
+timestamps the transcript reader recovers from append times (only for replies
+without run timings, since only the events before the base know them).
+`$media` externalization applies as usual.
+
+**Reading.** A base line starts `{"v": 1, "seq": N, "ts": "...", "type":
+"base", `, and the type comes before `data`, so no message text can look like
+one. `_base_starts` reads the file backwards in 4 MiB blocks looking for that
+prefix after a newline, which costs about the bytes written after the latest
+base, the same bytes the fold reads next. No side index is kept.
+
+- `fold` parses the latest base and folds the lines after it. Folding from the
+  first line skips base lines without parsing them. `fold(until_seq=n)` starts
+  from the latest base at or before `n`.
+- `logged_messages` (transcript reads) decodes only `run_ends` and `messages`
+  from the base with `JSONDecoder.raw_decode`, never the agent history after
+  them, then continues as before. An incremental read that crosses a new base
+  skips it, since it already has what the base holds.
+- `logged_meta` decodes only `meta`, then scans the lines after the base.
+- `events()` skips bases unless `include_bases=True`, so the memory extraction
+  queue and other event readers see the same events as before.
+
+A base that is torn, cut short, or fails to parse is skipped with a warning
+and the reader falls back to the base before it, or to the first line. A
+crash in the middle of writing one leaves a torn final line, which readers
+ignore and the next append truncates.
+
+**Retry checkpoints.** A checkpoint saved at the start of a turn points before
+any base written at that turn's end, so its restore folds from an earlier base.
+That costs a little more than a cold read, and only when a retry happens.
+
+Measured on copies of two real logs (`SUZENT_DATA_DIR` in a temp folder, a
+fresh `ChatDatabase`, the chat's cache dropped before each cold step):
+
+| | 263 MB log, 13 MB projection: before | after | 213 MB log, 27 MB projection: before | after |
+|---|---|---|---|---|
+| Open with agent state, cold | 3.39 s | 0.37 s | 3.06 s | 0.67 s |
+| Open transcript only, cold (no `.cache/`) | 0.99 s | 0.24 s | 0.75 s | 0.39 s |
+| Pin or rename, cold (`logged_meta`) | 0.60 s | 0.05 s | 0.31 s | 0.07 s |
+| Turn-end save, cold cache | 3.16 s | 0.30 s | 3.18 s | 0.33 s |
+| Turn-end save, warm cache | 40 ms | 30 ms | 29 ms | 29 ms |
+| File size after the first base | 263.3 MB | 275.3 MB | 212.7 MB | 228.6 MB |
+
+The first base costs the projection's size once (about 0.3 s on the
+background worker); later ones about a quarter of the log's growth. A log
+without a base still folds in full on its first cold read (about 3 s here,
+unchanged), and gets a base on its next write.
+
 ## Starting up
 
 `ChatDatabase.__init__` runs `reconcile_chat_logs()` after the migrations and
@@ -8989,8 +9064,9 @@ written before the import reaches it gets its `chat.imported` from that write.
 is the chat as stored, which is the normal case, the checkpoint's `before` is
 `{"seq": n}`: the position of the event just before it. Only a checkpoint that
 differs from the stored chat carries a copy of the messages and state. A retry
-folds the log up to `n` to get the state it restores, then writes that state as
-an ordinary rewrite, so the log keeps every turn that was retried away.
+folds the log up to `n` to get the state it restores, starting from the latest
+base at or before `n`, then writes that state as an ordinary rewrite, so the
+log keeps every turn that was retried away.
 
 ## Commands
 
