@@ -20,6 +20,8 @@ const idleVoice: VoiceSession = {
   active: false,
   transcripts: [],
   working: false,
+  watchingScreen: false,
+  desktopAction: null,
   liveCaptions: null,
   errorKey: null,
   playing: false,
@@ -29,6 +31,7 @@ const idleVoice: VoiceSession = {
   start: () => {},
   stop: () => {},
   interrupt: () => {},
+  toggleScreenWatch: () => {},
 };
 
 function renderComposer(): string {

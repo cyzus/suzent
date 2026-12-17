@@ -35,11 +35,17 @@ describe('voice session reducer', () => {
     expect(state.transcripts[0]).toMatchObject({ text: 'final words', final: true });
   });
 
-  it('tracks whether Suzent is working, and an error clears it', () => {
-    let state = run([{ type: 'start' }, { type: 'working', active: true }]);
-    expect(state.working).toBe(true);
+  it('tracks whether Suzent is working, updates workingStep, and clears both on finish or error', () => {
+    let state = run([
+      { type: 'start' },
+      { type: 'working', active: true },
+      { type: 'working_step', step: 'memory_search' },
+    ]);
+    expect(state).toMatchObject({ working: true, workingStep: 'memory_search' });
+    const finished = voiceSessionReducer(state, { type: 'working', active: false });
+    expect(finished).toMatchObject({ working: false, workingStep: null });
     state = voiceSessionReducer(state, { type: 'error', key: 'voice.errors.session_error' });
-    expect(state).toMatchObject({ status: 'error', working: false });
+    expect(state).toMatchObject({ status: 'error', working: false, workingStep: null });
   });
 
   it('ignores late server states after the call ended or failed', () => {

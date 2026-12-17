@@ -1,209 +1,267 @@
-"""Desktop tool: one agent-desktop command per call, on the host only."""
+"""Desktop tool: in-process CuaDriver + Freefall same-origin ElementTable & 3-tier grounding."""
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 from pydantic_ai import RunContext
 
 from suzent.core.agent_deps import AgentDeps
+from suzent.desktop import (
+    DesktopSession,
+    DesktopUnavailableError,
+    parse_command_line,
+)
+from suzent.desktop.session import ACT_LINE_LIMIT
 from suzent.logger import get_logger
+from suzent.permissions.models import PermissionMode
 from suzent.tools.base import RememberAs, Tool, ToolErrorCode, ToolResult
-
-from . import runner as desktop_runner
-from .catalog import (
-    DesktopCommand,
-    DesktopOptions,
-    is_readonly_desktop_args,
-    prepare_call,
-    prepare_from_tool_args,
-)
-from .runner import (
-    DesktopBinaryError,
-    DesktopTimeout,
-    parse_envelope,
-    render_envelope,
-)
 
 logger = get_logger(__name__)
 
-_COMMAND_HELP = (
-    "agent-desktop command. Observe with snapshot, find, get, or is, then act "
-    "on a qualified ref (@snapshot:eN). Read-only commands are allowed; clicks, "
-    "typing, launch, and other changes ask for approval. "
-    "Before the first use, call skills with subcommand get and skill desktop, "
-    "then skill platform. trace and cursor-overlay are not wrapped."
-)
+DesktopAction = Literal["observe", "windows", "find", "act"]
+_READONLY_ACTIONS: frozenset[str] = frozenset({"observe", "windows", "find"})
+
+_SESSIONS: dict[str, DesktopSession] = {}
+
+
+def get_or_create_desktop_session(chat_id: str) -> DesktopSession:
+    session = _SESSIONS.get(chat_id)
+    if session is None:
+        # Tool-level approval is already enforced by Suzent's tool approval pipeline;
+        # keep Tier 0 hard blocks active inside DesktopSession via FULL_ACCESS mode.
+        session = DesktopSession(
+            chat_id,
+            permission_mode_resolver=lambda _cid: PermissionMode.FULL_ACCESS,
+        )
+        _SESSIONS[chat_id] = session
+    return session
+
+
+def reset_desktop_sessions() -> None:
+    _SESSIONS.clear()
 
 
 class DesktopTool(Tool):
-    """Read and operate native desktop apps through agent-desktop."""
+    """Read and operate native desktop applications via in-process CUA + 3-tier grounding."""
 
     name = "DesktopTool"
     tool_name = "desktop"
     display_name = "Desktop"
     description = (
-        "Read and operate native apps on this computer. Observation runs on its "
-        "own; clicks, typing, and other changes ask first. Always uses the host "
-        "desktop, never the Docker sandbox."
+        "Observe and operate native desktop applications on this computer using "
+        "projected #N accessibility tables and 3-tier grounding (AX -> Choice -> Vision). "
+        "Read-only actions (observe, windows, find) run immediately; act mutates the desktop."
     )
     group = "Desktop"
     requires_approval = True
     deferrable = True
     guidance_priority = 40
     session_guidance = (
-        "Desktop control uses the desktop tool and the host's agent-desktop CLI, "
-        "never the shell and never the Docker sandbox. Load the suzent-desktop "
-        "skill first. Snapshot or find, act on a qualified ref, then snapshot "
-        "again. Leave headed off unless a command reports that physical input is "
-        "required. Retry an action only when the error says retry is safe."
+        "Desktop control runs on the host via the `desktop` tool (never shell or sandbox). "
+        "Load `suzent-desktop` first. Observe an app (`action='observe', app='App Name'`) to get "
+        "its `#N role \"label\" @x,y` element table, then batch 1-12 actions in one `action='act'` "
+        "call (`lines=['click #14', 'type \"query\"', 'press enter']` or semantic `@\"target\"`). "
+        "`act` automatically returns an updated element table after execution."
     )
 
     @classmethod
     def is_readonly_call(cls, args: dict[str, Any]) -> bool:
-        return is_readonly_desktop_args(args)
+        return str(args.get("action") or "").strip() in _READONLY_ACTIONS
 
     @classmethod
     def invalid_call_reason(cls, args: dict[str, Any]) -> str | None:
-        try:
-            prepare_from_tool_args(args)
-        except ValueError as exc:
-            return str(exc)
+        action = str(args.get("action") or "").strip()
+        if action not in {"observe", "windows", "find", "act"}:
+            return "action must be one of: observe, windows, find, act"
+        if action == "find":
+            target = args.get("target")
+            if not isinstance(target, str) or not target.strip():
+                return "find requires a non-empty 'target' string"
+        if action == "act":
+            lines = args.get("lines")
+            if isinstance(lines, str):
+                raw_lines = [ln.strip() for ln in lines.splitlines() if ln.strip()]
+            elif isinstance(lines, list):
+                raw_lines = [str(ln).strip() for ln in lines if str(ln).strip()]
+            else:
+                return "act requires 'lines' (list of 1-12 command strings)"
+            if not raw_lines:
+                return "act requires at least one command line in 'lines'"
+            if len(raw_lines) > ACT_LINE_LIMIT:
+                return f"act accepts at most {ACT_LINE_LIMIT} lines per call"
+            for ln in raw_lines:
+                try:
+                    parse_command_line(ln, allow_raw_coords=True)
+                except ValueError as exc:
+                    return str(exc)
         return None
 
     @classmethod
     def remember_as(cls, args: dict[str, Any]) -> RememberAs:
-        # Trust one command at a time: allowing "click" must not allow "type".
-        command = str(args.get("command") or "").strip()
-        if not command:
+        action = str(args.get("action") or "").strip()
+        if not action:
             return RememberAs(None)
-        return RememberAs({"command": command}, f"desktop {command}")
+        return RememberAs({"action": action}, f"desktop {action}")
 
     async def forward(
         self,
         ctx: RunContext[AgentDeps],
-        command: Annotated[DesktopCommand, Field(description=_COMMAND_HELP)],
-        options: Annotated[
-            DesktopOptions | None,
+        action: Annotated[
+            DesktopAction,
             Field(
                 description=(
-                    "Command flags. Common keys: app, window_id, ref, text, value, "
-                    "timeout_ms. snapshot also takes interactive_only, compact, "
-                    "skeleton, root, and surface. Batch entries are {command, args} "
-                    "in the CLI's underscore form. headed is a separate argument."
+                    "'observe' (capture window/desktop #N element table + optional screenshot), "
+                    "'windows' (list open windows), 'find' (locate a target via 3-tier grounding), "
+                    "or 'act' (execute 1-12 batched command lines)."
+                )
+            ),
+        ],
+        app: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Target application or window name (e.g. '网易云音乐', 'VS Code', 'Safari'). "
+                    "Omit to inspect or act on the topmost active window."
                 )
             ),
         ] = None,
-        headed: Annotated[
-            bool,
+        window_id: Annotated[
+            int | None,
             Field(
-                description=(
-                    "Pass --headed. Default false: accessibility actions do not move "
-                    "the pointer or steal focus. Set true only when the command "
-                    "needs physical input."
-                )
+                description="Explicit numeric window_id from `windows` or `observe`."
             ),
-        ] = False,
-        session: Annotated[
+        ] = None,
+        target: Annotated[
             str | None,
             Field(
-                description="agent-desktop --session id. Omit to use the default namespace."
+                description="For `find`: UI control description or `#N` ref to locate."
+            ),
+        ] = None,
+        lines: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "For `act`: 1-12 Freefall-style command lines executed sequentially, e.g. "
+                    "['open \"网易云音乐\"', 'click @\"搜索框\"', 'type \"周杰伦\"', 'press enter'] "
+                    "or ['double #22']. Supports: open, focus, click, double, right, type, press, scroll, wait."
+                )
+            ),
+        ] = None,
+        observe_after: Annotated[
+            bool,
+            Field(
+                description="For `act`: append the updated `#N` element table after actions complete."
+            ),
+        ] = True,
+        screenshot_path: Annotated[
+            str | None,
+            Field(
+                description="For `observe`: optional file path to save the captured JPEG screenshot."
             ),
         ] = None,
     ) -> ToolResult:
-        """Drive a native desktop app through the agent-desktop CLI.
-
-        The loop is snapshot (or find), act on a ref from that snapshot, then
-        snapshot again. Refs look like @s8f3k2p9:e8 and die when the UI changes;
-        a bare @eN is invalid. On STALE_REF or AMBIGUOUS_TARGET, take a new
-        snapshot. ok true does not prove the app saved the change: read
-        delivery and retry, and only repeat an action when retry is safe.
-
-        This always runs on the host computer. The chat sandbox has no display
-        and is not used. If the CLI is missing, tell the user to confirm
-        installation in Settings → Plugins or with `suzent plugin install desktop`. Do not try
-        to download it yourself.
-        """
-        try:
-            prepared = prepare_call(command, options, headed=headed, session=session)
-        except ValueError as exc:
-            return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, str(exc))
-
-        # Shell commands may be diverted into the chat sandbox. Desktop commands
-        # stay in this process because that sandbox has no display.
-        logger.debug(
-            "Desktop {} on the host (chat sandbox enabled: {})",
-            prepared.command,
-            bool(getattr(ctx.deps, "sandbox_enabled", False)),
+        reason = self.invalid_call_reason(
+            {"action": action, "target": target, "lines": lines}
         )
+        if reason:
+            return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, reason)
+
+        chat_key = getattr(ctx.deps, "chat_id", None) or "default"
+        session = get_or_create_desktop_session(str(chat_key))
 
         try:
-            binary = desktop_runner.resolve_binary()
-        except DesktopBinaryError as exc:
-            return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, str(exc))
+            if action == "windows":
+                text = await session.list_windows_text()
+                Tool.audit_operation("desktop", "windows", "ok")
+                return ToolResult.success_result(text)
 
-        unsupported = await desktop_runner.ensure_supported_binary(binary)
-        if unsupported:
-            return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, unsupported)
+            if action == "observe":
+                need_shot = bool(screenshot_path) or True
+                frame, table, summary = await session.observe_for_planner(
+                    app=app,
+                    window_id=window_id,
+                    include_screenshot=need_shot,
+                )
+                saved_to: str | None = None
+                if screenshot_path and frame is not None:
+                    out_path = Path(screenshot_path)
+                    if not out_path.is_absolute():
+                        custom_ws = getattr(ctx.deps, "custom_workspace", None)
+                        if custom_ws:
+                            out_path = Path(custom_ws) / out_path
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_path.write_bytes(frame.jpeg)
+                    saved_to = str(out_path)
+                    summary = f"Saved screenshot: {saved_to}\n{summary}"
+                Tool.audit_operation("desktop", "observe", "ok")
+                return ToolResult.success_result(
+                    summary,
+                    metadata={
+                        "element_count": len(table) if table else 0,
+                        "window_id": table.window_id if table else None,
+                        "screenshot_path": saved_to,
+                    },
+                )
 
-        try:
-            _code, stdout, stderr = await desktop_runner.run_cli(
-                binary, prepared.argv, timeout=prepared.timeout_seconds
+            if action == "find":
+                assert target is not None
+                found = await session.find_target(target, app=app)
+                Tool.audit_operation(
+                    "desktop", "find", "ok" if found.get("found") else "not_found"
+                )
+                if not found.get("found"):
+                    return ToolResult.error_result(
+                        ToolErrorCode.NOT_FOUND,
+                        f"Could not locate '{target}' on screen.",
+                        metadata=found,
+                    )
+                ref_part = f" {found['ref']}" if "ref" in found else ""
+                at_part = (
+                    f" @{found['at'][0]},{found['at'][1]}" if "at" in found else ""
+                )
+                msg = (
+                    f"Found{ref_part} {found['label']}{at_part} "
+                    f"(via {found['via']} in {found['ms']}ms)"
+                )
+                return ToolResult.success_result(msg, metadata=found)
+
+            # action == "act"
+            assert lines is not None
+            result_text = await session.execute_lines(
+                lines,
+                app=app,
+                allow_raw_coords=True,
+                observe_after=observe_after,
             )
-        except DesktopTimeout as exc:
-            Tool.audit_operation("desktop", prepared.command, "timeout")
-            return ToolResult.error_result(ToolErrorCode.TIMEOUT, str(exc))
-        except DesktopBinaryError as exc:
-            return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, str(exc))
-        except OSError as exc:
-            logger.error("Failed to start agent-desktop: {}", exc)
-            return ToolResult.error_result(
-                ToolErrorCode.EXECUTION_FAILED,
-                f"Could not start agent-desktop: {exc}",
+            failed_prefixes = (
+                "invalid_argument:",
+                "denied:",
+                "not_found:",
+                "desktop_unavailable:",
+                "error:",
             )
-        except ValueError as exc:
+            first_line = result_text.splitlines()[0]
+            if first_line.startswith(failed_prefixes) or "stopped -> " in first_line:
+                code = ToolErrorCode.EXECUTION_FAILED
+                if "invalid_argument:" in first_line:
+                    code = ToolErrorCode.INVALID_ARGUMENT
+                elif "denied:" in first_line:
+                    code = ToolErrorCode.PERMISSION_DENIED
+                elif "not_found:" in first_line:
+                    code = ToolErrorCode.NOT_FOUND
+                Tool.audit_operation("desktop", "act", code.value)
+                return ToolResult.error_result(code, result_text)
+
+            Tool.audit_operation("desktop", "act", "ok")
+            return ToolResult.success_result(result_text)
+
+        except DesktopUnavailableError as exc:
+            Tool.audit_operation("desktop", action, "unavailable")
             return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, str(exc))
-
-        try:
-            envelope = parse_envelope(stdout)
-        except ValueError as exc:
-            detail = stderr.strip()
-            message = str(exc)
-            if detail:
-                message = f"{message}\nstderr: {detail[:500]}"
-            Tool.audit_operation("desktop", prepared.command, "invalid_output")
-            return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, message)
-
-        rendered = render_envelope(envelope)
-        outcome = "ok" if rendered.ok else str(rendered.error_code or "error")
-        Tool.audit_operation("desktop", prepared.command, outcome)
-        if rendered.ok:
-            return ToolResult.success_result(
-                rendered.message, metadata=rendered.metadata
-            )
-        return ToolResult.error_result(
-            _tool_error_code(rendered.error_code or "INTERNAL"),
-            rendered.message,
-            metadata=rendered.metadata,
-        )
-
-
-def _tool_error_code(agent_code: str) -> ToolErrorCode:
-    match agent_code:
-        case "PERM_DENIED":
-            return ToolErrorCode.PERMISSION_DENIED
-        case "TIMEOUT":
-            return ToolErrorCode.TIMEOUT
-        case "INVALID_ARGS":
-            return ToolErrorCode.INVALID_ARGUMENT
-        case (
-            "ELEMENT_NOT_FOUND"
-            | "APP_NOT_FOUND"
-            | "WINDOW_NOT_FOUND"
-            | "NOTIFICATION_NOT_FOUND"
-            | "SNAPSHOT_NOT_FOUND"
-        ):
-            return ToolErrorCode.NOT_FOUND
-        case _:
-            return ToolErrorCode.EXECUTION_FAILED
+        except Exception as exc:
+            logger.warning("DesktopTool {} failed: {}", action, exc)
+            Tool.audit_operation("desktop", action, "error")
+            return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, str(exc))

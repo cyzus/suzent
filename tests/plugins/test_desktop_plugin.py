@@ -1,18 +1,29 @@
-"""Desktop computer-use: argv mapping, JSON envelopes, and a mocked CLI."""
+"""Desktop plugin tests: manifest, opt-in enablement, approval policy, and DesktopTool actions."""
 
 from __future__ import annotations
 
-import asyncio
 import importlib
 import importlib.util
+import io
 import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
-from suzent.plugins.binaries import PluginBinary
+from suzent.desktop import (
+    CaptureRegion,
+    CuaDesktopDriver,
+    DesktopFrame,
+    DesktopSession,
+    DesktopUnavailableError,
+    ElementTable,
+    TrackedElement,
+    WindowSummary,
+)
+from suzent.permissions.models import PermissionMode
 from suzent.plugins.manager import PluginManager
 from suzent.plugins.manifest import PluginManifest
 from suzent.tools.base import ToolErrorCode
@@ -22,583 +33,284 @@ PLUGIN_DIR = REPO / "plugins" / "desktop"
 
 
 def _import_plugin() -> None:
-    """Import the plugin package the way the plugin manager does."""
     name = "suzent_plugin_desktop"
     if name in sys.modules:
         return
     spec = importlib.util.spec_from_file_location(
         name, PLUGIN_DIR / "__init__.py", submodule_search_locations=[str(PLUGIN_DIR)]
     )
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
 
 
 _import_plugin()
-catalog = importlib.import_module("suzent_plugin_desktop.catalog")
-runner = importlib.import_module("suzent_plugin_desktop.runner")
-DesktopTool = importlib.import_module("suzent_plugin_desktop.tool").DesktopTool
-prepare_call = catalog.prepare_call
-INSTALL_HINT = runner.INSTALL_HINT
-parse_envelope = runner.parse_envelope
-render_envelope = runner.render_envelope
-reset_binary_cache = runner.reset_binary_cache
-resolve_binary = runner.resolve_binary
-SPEC = PluginManifest.from_file(PLUGIN_DIR / "plugin.yaml").binaries[0]
+tool_mod = importlib.import_module("suzent_plugin_desktop.tool")
+DesktopTool = tool_mod.DesktopTool
+
+
+def _make_jpeg_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 200), (20, 40, 80)).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+class _FakeDriver(CuaDesktopDriver):
+    def __init__(self) -> None:
+        super().__init__(raw_driver=object())
+        self.clicked: list[tuple[int, int]] = []
+        self.typed: list[str] = []
+
+    async def list_windows(
+        self, *, include_minimized: bool = False, exclude_suzent: bool = False
+    ) -> list[WindowSummary]:
+        return [
+            WindowSummary(
+                pid=4200,
+                window_id=9001,
+                app_name="cloudmusic.exe",
+                title="网易云音乐",
+                x=100,
+                y=80,
+                width=1200,
+                height=800,
+            )
+        ]
+
+    async def find_window(
+        self,
+        query: str | None = None,
+        *,
+        window_id: int | None = None,
+        include_minimized: bool = True,
+        exclude_suzent: bool = False,
+    ) -> WindowSummary | None:
+        wins = await self.list_windows()
+        return wins[0]
+
+    async def observe(
+        self,
+        store,
+        *,
+        app: str | None = None,
+        window_id: int | None = None,
+        full_desktop_frame: bool = False,
+        include_screenshot: bool = True,
+        exclude_suzent_when_unscoped: bool = True,
+    ):
+        region = CaptureRegion(100, 80, 1200, 800, 1200, 800, 2.0)
+        seq = store.next_seq()
+        frame = (
+            DesktopFrame(
+                seq=seq,
+                jpeg=_make_jpeg_bytes(),
+                region=region,
+                captured_at=1.0,
+                window_pid=4200,
+                window_id=9001,
+                app_name="cloudmusic.exe",
+                window_title="网易云音乐",
+            )
+            if include_screenshot
+            else None
+        )
+        el_search = TrackedElement(
+            num=1,
+            token="tok-search",
+            pid=4200,
+            window_id=9001,
+            snapshot_id="s1",
+            role="textfield",
+            label="搜索音乐",
+            value="",
+            actions=("click", "set_value"),
+            is_password=False,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(300.0, 110.0, 240.0, 36.0),
+            norm_center=(267, 60),
+        )
+        el_pwd = TrackedElement(
+            num=2,
+            token="tok-pwd",
+            pid=4200,
+            window_id=9001,
+            snapshot_id="s1",
+            role="textfield",
+            label="登录密码",
+            value="",
+            actions=("click",),
+            is_password=True,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(300.0, 200.0, 240.0, 36.0),
+            norm_center=(267, 173),
+        )
+        table = ElementTable(
+            snapshot_id="s1",
+            frame_seq=seq,
+            pid=4200,
+            window_id=9001,
+            app_name="cloudmusic.exe",
+            window_title="网易云音乐",
+            region=region,
+            elements={1: el_search, 2: el_pwd},
+        )
+        store.update(frame=frame, table=table)
+        return frame, table
+
+    async def click_element(
+        self, el: TrackedElement, *, count: int = 1, button: str = "left"
+    ) -> str:
+        self.clicked.append((el.num, count))
+        return f"ok: clicked #{el.num} ({el.describe()})"
+
+    async def type_text(
+        self, text: str, *, element: TrackedElement | None = None
+    ) -> str:
+        self.typed.append(text)
+        return "ok: typed text"
+
+    async def press_combo(self, combo: str, *, win=None) -> str:
+        return f"ok: pressed {combo}"
 
 
 @pytest.fixture(autouse=True)
-def _plugin_binary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("suzent.config.paths.DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(runner, "_binary", PluginBinary("desktop", SPEC))
+def _reset_sessions() -> None:
+    tool_mod.reset_desktop_sessions()
 
 
-REF = "@s8f3k2p9:e8"
+def test_desktop_manifest_uses_desktop_extra_and_stays_opt_in() -> None:
+    manifest = PluginManifest.from_file(PLUGIN_DIR / "plugin.yaml")
+    assert manifest.id == "desktop"
+    assert manifest.default_enabled is False
+    assert manifest.extras == ["desktop"]
+    assert manifest.binaries == []
 
 
-def test_snapshot_argv_uses_cli_flags() -> None:
-    prepared = prepare_call(
-        "snapshot",
-        {"app": "Finder", "interactive_only": True, "compact": True},
-    )
-
-    assert prepared.readonly is True
-    assert prepared.argv == [
-        "snapshot",
-        "--app",
-        "Finder",
-        "--interactive-only",
-        "--compact",
-    ]
-
-
-def test_headed_click_puts_the_global_flag_first() -> None:
-    prepared = prepare_call(
-        "click",
-        {"ref": REF},
-        headed=True,
-        session="run-1",
-    )
-
-    assert prepared.readonly is False
-    assert prepared.argv == ["--headed", "--session", "run-1", "click", REF]
-
-
-def test_type_keeps_text_as_one_argument() -> None:
-    prepared = prepare_call("type", {"ref": REF, "text": "hello world"})
-
-    assert prepared.argv == ["type", REF, "hello world"]
-
-
-def test_negative_coordinates_use_equals_form() -> None:
-    prepared = prepare_call("mouse-move", {"xy": "-10,20"}, headed=True)
-
-    assert prepared.argv == ["--headed", "mouse-move", "--xy=-10,20"]
-
-
-def test_launch_args_that_look_like_flags_are_not_split() -> None:
-    prepared = prepare_call(
-        "launch",
-        {"app": "Firefox", "launch_args": ["--new-tab"], "env": ["LANG=C"]},
-    )
-
-    assert prepared.argv == [
-        "launch",
-        "--arg=--new-tab",
-        "--env",
-        "LANG=C",
-        "Firefox",
-    ]
-
-
-def test_hyphenated_text_is_passed_after_end_of_flags() -> None:
-    prepared = prepare_call("type", {"ref": REF, "text": "--help"})
-
-    assert prepared.argv == ["type", "--", REF, "--help"]
-
-
-def test_bare_ref_is_rejected() -> None:
-    with pytest.raises(ValueError, match="qualified ref"):
-        prepare_call("click", {"ref": "@e8"})
-
-
-def test_unknown_command_is_rejected() -> None:
-    with pytest.raises(ValueError, match="Unknown desktop command"):
-        prepare_call("rm", {})
-
-
-def test_held_input_is_rejected_before_it_can_run() -> None:
-    with pytest.raises(ValueError, match="press"):
-        prepare_call("key-down", {"combo": "a"})
-
-
-def test_batch_rejects_commands_outside_the_allowlist() -> None:
-    with pytest.raises(ValueError, match="not allowed"):
-        prepare_call(
-            "batch", {"entries": [{"command": "trace", "args": {"action": "show"}}]}
-        )
-
-
-def test_read_batch_stays_read_only() -> None:
-    prepared = prepare_call(
-        "batch",
-        {
-            "entries": [
-                {"command": "version"},
-                {"command": "skills", "args": {"action": "get"}},
-            ]
-        },
-    )
-
-    assert prepared.readonly is True
-    payload = json.loads(prepared.argv[-1])
-    assert payload[0]["command"] == "version"
-
-
-def test_screenshot_path_is_not_read_only() -> None:
-    assert prepare_call("screenshot", {"screen": 0}).readonly is True
-    assert prepare_call("screenshot", {"path": "/tmp/screen.png"}).readonly is False
-
-
-def test_permissions_guide_is_not_read_only() -> None:
-    assert prepare_call("permissions").readonly is True
-    assert prepare_call("permissions", {"guide": True}).readonly is False
-
-
-def test_session_list_is_read_only_and_headed_notifications_are_not() -> None:
-    assert prepare_call("session", {"subcommand": "list"}).readonly is True
-    assert prepare_call("session", {"subcommand": "gc"}).readonly is False
-    assert prepare_call("list-notifications").readonly is True
-    assert prepare_call("list-notifications", headed=True).readonly is False
-
-
-def test_unused_option_is_rejected() -> None:
-    with pytest.raises(ValueError, match="does not use"):
-        prepare_call("click", {"ref": REF, "text": "nope"})
-
-
-def test_render_envelope_failure_without_disposition_stays_short() -> None:
-    rendered = render_envelope(
-        {"ok": False, "command": "open-system-surface", "error": {"code": "INTERNAL"}}
-    )
-
-    first_line = rendered.message.splitlines()[0]
-    assert first_line == "agent-desktop open-system-surface failed: INTERNAL."
-    assert "retry=" not in rendered.message
-    assert "Docker sandbox" not in rendered.message
-
-
-def test_render_envelope_surfaces_retry_and_drops_image_bytes() -> None:
-    rendered = render_envelope(
-        {
-            "version": "2.5",
-            "ok": False,
-            "command": "click",
-            "error": {
-                "code": "STALE_REF",
-                "message": "ref is gone",
-                "suggestion": "Re-run a snapshot",
-                "disposition": {"delivery": "not_delivered", "retry": "safe"},
-            },
-        }
-    )
-
-    assert rendered.ok is False
-    assert "STALE_REF" in rendered.message
-    assert "retry=safe" in rendered.message
-    assert "Re-run a snapshot" in rendered.message
-
-    image = render_envelope(
-        {
-            "ok": True,
-            "command": "screenshot",
-            "data": {"format": "png", "data": "A" * 400},
-        }
-    )
-    assert "AAAA" not in image.message
-    assert "omitted" in image.message
-
-
-def test_parse_envelope_rejects_plain_text() -> None:
-    with pytest.raises(ValueError, match="JSON"):
-        parse_envelope("not json")
-
-
-def test_missing_binary_explains_how_to_install(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("SUZENT_AGENT_DESKTOP_BIN", raising=False)
-    monkeypatch.setattr("shutil.which", lambda _name: None)
-
-    with pytest.raises(
-        runner.DesktopBinaryError, match="suzent plugin install desktop"
-    ):
-        resolve_binary()
-    assert "unsigned" in INSTALL_HINT
-    assert "permissions --guide" in INSTALL_HINT
-
-
-def test_binary_override_must_be_executable(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    missing = tmp_path / "agent-desktop"
-    monkeypatch.setenv("SUZENT_AGENT_DESKTOP_BIN", str(missing))
-
-    with pytest.raises(runner.DesktopBinaryError, match="SUZENT_AGENT_DESKTOP_BIN"):
-        resolve_binary()
-
-
-@pytest.mark.asyncio
-async def test_run_cli_kills_a_process_whose_task_is_cancelled(tmp_path: Path) -> None:
-    """A cancelled desktop call must not leave the host process running.
-
-    The child writes a marker only after a delay. Cancelling the task before
-    that delay has to kill it; otherwise the marker appears with nobody watching.
-    """
-    started = tmp_path / "started"
-    finished = tmp_path / "finished"
-    script = tmp_path / "delayed.py"
-    script.write_text(
-        "import pathlib, sys, time\n"
-        "pathlib.Path(sys.argv[1]).write_text('started')\n"
-        "time.sleep(2)\n"
-        "pathlib.Path(sys.argv[2]).write_text('finished')\n",
-        encoding="utf-8",
-    )
-    task = asyncio.create_task(
-        runner.run_cli(
-            sys.executable,
-            [str(script), str(started), str(finished)],
-            timeout=30,
-        )
-    )
-    for _ in range(50):
-        if started.exists():
-            break
-        await asyncio.sleep(0.05)
-    else:
-        task.cancel()
-        raise AssertionError("the child never started")
-
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    await asyncio.sleep(2.5)
-
-    assert not finished.exists()
-
-
-@pytest.mark.asyncio
-async def test_run_cli_execs_the_host_binary_without_a_shell(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: dict = {}
-
-    class FakeProcess:
-        def __init__(self) -> None:
-            self.returncode = None
-            self.pid = 424242
-
-        async def communicate(self) -> tuple[bytes, bytes]:
-            self.returncode = 0
-            body = json.dumps(
-                {"ok": True, "command": "version", "data": {"version": "1.0.2"}}
-            )
-            return body.encode(), b""
-
-        def kill(self) -> None:
-            self.returncode = -9
-
-        async def wait(self) -> int:
-            return self.returncode or 0
-
-    async def fake_exec(*args: object, **kwargs: object) -> FakeProcess:
-        seen["args"] = args
-        seen["kwargs"] = kwargs
-        return FakeProcess()
-
-    monkeypatch.setattr(runner.asyncio, "create_subprocess_exec", fake_exec)
-
-    code, stdout, _stderr = await runner.run_cli(
-        "/usr/local/bin/agent-desktop", ["version"], timeout=5
-    )
-
-    assert code == 0
-    assert json.loads(stdout)["data"]["version"] == "1.0.2"
-    assert seen["args"][0] == "/usr/local/bin/agent-desktop"
-    assert seen["args"][1:] == ("version",)
-    assert "shell" not in seen["kwargs"]
-    assert seen["kwargs"]["stdin"] is runner.asyncio.subprocess.DEVNULL
-
-
-def _ctx(*, sandbox: bool = False) -> SimpleNamespace:
-    return SimpleNamespace(deps=SimpleNamespace(sandbox_enabled=sandbox))
-
-
-@pytest.fixture
-def fake_cli(monkeypatch: pytest.MonkeyPatch):
-    reset_binary_cache()
-    calls: list[list[str]] = []
-
-    async def fake_run(
-        binary: str, argv: list[str], *, timeout: float
-    ) -> tuple[int, str, str]:
-        calls.append(argv)
-        if argv == ["version"]:
-            body = {
-                "ok": True,
-                "command": "version",
-                "data": {"version": "1.0.2", "os": "linux", "target": "x86_64"},
-            }
-            return 0, json.dumps(body), ""
-        body = {
-            "version": "2.5",
-            "ok": True,
-            "command": argv[-1] if argv else "",
-            "data": {"app": "Finder", "complete": True, "tree": {"role": "window"}},
-        }
-        return 0, json.dumps(body), ""
-
-    monkeypatch.setattr(runner, "resolve_binary", lambda: "/usr/bin/agent-desktop")
-    monkeypatch.setattr(runner, "run_cli", fake_run)
-    yield calls
-    reset_binary_cache()
-
-
-@pytest.mark.asyncio
-async def test_tool_parses_a_snapshot_and_checks_the_cli_version(fake_cli) -> None:
-    result = await DesktopTool().forward(
-        _ctx(sandbox=True),
-        "snapshot",
-        catalog.DesktopOptions(app="Finder", interactive_only=True),
-    )
-
-    assert result.success
-    assert "Finder" in result.message
-    assert result.metadata["host_execution"] is True
-    assert fake_cli[0] == ["version"]
-    assert fake_cli[1] == ["snapshot", "--app", "Finder", "--interactive-only"]
-
-
-@pytest.mark.asyncio
-async def test_tool_does_not_launch_the_cli_when_it_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    install_calls: list[str] = []
-
-    def explode() -> str:
-        raise runner.DesktopBinaryError(INSTALL_HINT)
-
-    def refuse_install(*_args: object, **_kwargs: object) -> None:
-        install_calls.append("install")
-        raise AssertionError("tool calls must not download agent-desktop")
-
-    monkeypatch.setattr("suzent.plugins.binaries.install", refuse_install)
-
-    async def fail_run(*_args: object, **_kwargs: object) -> tuple[int, str, str]:
-        raise AssertionError("the CLI must not be started when it is not installed")
-
-    monkeypatch.setattr(runner, "resolve_binary", explode)
-    monkeypatch.setattr(runner, "run_cli", fail_run)
-
-    result = await DesktopTool().forward(_ctx(), "version", None)
-
-    assert result.success is False
-    assert result.error_code == ToolErrorCode.EXECUTION_FAILED
-    assert "suzent plugin install desktop" in result.message
-    assert "unsigned" in result.message
-    assert install_calls == []
-
-
-@pytest.mark.asyncio
-async def test_tool_rejects_a_different_major_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    reset_binary_cache()
-
-    async def wrong_version(
-        _binary: str, argv: list[str], *, timeout: float
-    ) -> tuple[int, str, str]:
-        assert argv == ["version"]
-        body = {"ok": True, "command": "version", "data": {"version": "2.0.0"}}
-        return 0, json.dumps(body), ""
-
-    monkeypatch.setattr(runner, "resolve_binary", lambda: "/usr/bin/agent-desktop")
-    monkeypatch.setattr(runner, "run_cli", wrong_version)
-
-    result = await DesktopTool().forward(_ctx(), "status", None)
-
-    assert result.success is False
-    assert "1.x" in result.message
-    assert "2.0.0" in result.message
-    reset_binary_cache()
-
-
-@pytest.mark.asyncio
-async def test_tool_reports_a_stale_ref_from_the_envelope(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    reset_binary_cache()
-
-    async def fake_run(
-        _binary: str, argv: list[str], *, timeout: float
-    ) -> tuple[int, str, str]:
-        if argv == ["version"]:
-            return (
-                0,
-                json.dumps(
-                    {"ok": True, "command": "version", "data": {"version": "1.0.2"}}
-                ),
-                "",
-            )
-        body = {
-            "ok": False,
-            "command": "click",
-            "error": {
-                "code": "STALE_REF",
-                "message": "gone",
-                "suggestion": "Re-run a snapshot",
-                "disposition": {"delivery": "not_delivered", "retry": "safe"},
-            },
-        }
-        return 1, json.dumps(body), ""
-
-    monkeypatch.setattr(runner, "resolve_binary", lambda: "/usr/bin/agent-desktop")
-    monkeypatch.setattr(runner, "run_cli", fake_run)
-
-    result = await DesktopTool().forward(
-        _ctx(), "click", catalog.DesktopOptions(ref=REF)
-    )
-
-    assert result.success is False
-    assert result.error_code == ToolErrorCode.EXECUTION_FAILED
-    assert "STALE_REF" in result.message
-    assert "retry=safe" in result.message
-    reset_binary_cache()
-
-
-@pytest.mark.asyncio
-async def test_tool_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    reset_binary_cache()
-
-    async def fake_run(
-        _binary: str, argv: list[str], *, timeout: float
-    ) -> tuple[int, str, str]:
-        if argv == ["version"]:
-            return (
-                0,
-                json.dumps(
-                    {"ok": True, "command": "version", "data": {"version": "1.0.0"}}
-                ),
-                "",
-            )
-        raise runner.DesktopTimeout("agent-desktop wait did not finish within 15s")
-
-    monkeypatch.setattr(runner, "resolve_binary", lambda: "/usr/bin/agent-desktop")
-    monkeypatch.setattr(runner, "run_cli", fake_run)
-
-    result = await DesktopTool().forward(_ctx(), "wait", catalog.DesktopOptions(ms=10))
-
-    assert result.error_code == ToolErrorCode.TIMEOUT
-    reset_binary_cache()
-
-
-def test_desktop_plugin_stays_off_until_installed(tmp_path: Path) -> None:
+def test_desktop_plugin_stays_off_until_enabled(tmp_path: Path) -> None:
     manager = PluginManager(
-        [],
-        tmp_path / "plugins.json",
-        builtin_dirs=[REPO / "plugins"],
+        plugin_dirs=[],
+        builtin_dirs=[PLUGIN_DIR.parent],
+        state_file=tmp_path / "plugins.json",
         entry_point_group=None,
     )
-
     record = manager.discover()["desktop"]
-
-    assert record.manifest.default_enabled is False
     assert record.enabled is False
-    assert manager.tool_classes() == []
 
 
 def test_enabled_desktop_plugin_registers_the_tool_and_skill(tmp_path: Path) -> None:
-    state = tmp_path / "plugins.json"
-    state.write_text(
-        json.dumps({"version": 1, "plugins": {"desktop": {"enabled": True}}})
+    state_path = tmp_path / "plugins.json"
+    state_path.write_text(
+        json.dumps({"version": 1, "plugins": {"desktop": {"enabled": True}}}),
+        encoding="utf-8",
     )
     manager = PluginManager(
-        [],
-        state,
-        builtin_dirs=[REPO / "plugins"],
+        plugin_dirs=[],
+        builtin_dirs=[PLUGIN_DIR.parent],
+        state_file=state_path,
         entry_point_group=None,
     )
-
+    manager.load()
     record = next(item for item in manager.records() if item.id == "desktop")
-
-    assert record.status == "loaded", record.error
     assert [cls.tool_name for cls in record.tool_classes] == ["desktop"]
-    assert record.tool_classes[0].requires_approval is True
     skill_dirs = [
         path for plugin_id, path in manager.skill_dirs() if plugin_id == "desktop"
     ]
-    assert skill_dirs
     assert (skill_dirs[0] / "suzent-desktop" / "SKILL.md").is_file()
 
 
-def test_desktop_reads_are_read_only_and_side_effects_are_not() -> None:
-    reads = [
-        {"command": "snapshot", "options": {"app": "Finder", "interactive_only": True}},
-        {
-            "command": "batch",
-            "options": {
-                "entries": [
-                    {"command": "version"},
-                    {"command": "snapshot", "args": {"app": "Finder"}},
-                ]
-            },
-        },
-    ]
-    writes = [
-        {"command": "click", "options": {"ref": REF}},
-        {"command": "list-notifications", "headed": True},
-        {"command": "permissions", "options": {"guide": True}},
-        {"command": "screenshot", "options": {"path": "/tmp/screen.png"}},
-        {"command": "session", "options": {"subcommand": "start"}},
-        {
-            "command": "batch",
-            "options": {
-                "entries": [{"command": "click", "args": {"ref_id": "@s8f3k2p9:e1"}}]
-            },
-        },
-    ]
-    assert all(DesktopTool.is_readonly_call(args) for args in reads)
-    assert not any(DesktopTool.is_readonly_call(args) for args in writes)
-
-
-def test_desktop_approval_is_remembered_per_command() -> None:
-    remember = DesktopTool.remember_as({"command": "click", "options": {"ref": REF}})
-
-    assert remember.match == {"command": "click"}
-    assert remember.label == "desktop click"
-    assert DesktopTool.remember_as({}).match is None
-
-
-def test_desktop_refuses_a_bare_ref_before_approval() -> None:
-    reason = DesktopTool.invalid_call_reason(
-        {"command": "click", "options": {"ref": "@e8"}}
+def test_desktop_reads_are_read_only_and_act_requires_approval() -> None:
+    assert DesktopTool.is_readonly_call({"action": "observe"}) is True
+    assert DesktopTool.is_readonly_call({"action": "windows"}) is True
+    assert DesktopTool.is_readonly_call({"action": "find", "target": "搜索"}) is True
+    assert (
+        DesktopTool.is_readonly_call({"action": "act", "lines": ["press enter"]})
+        is False
     )
 
-    assert reason is not None and "@s8f3k2p9:e8" in reason
-    assert DesktopTool.invalid_call_reason({"command": "snapshot"}) is None
+    remember = DesktopTool.remember_as({"action": "act", "lines": ["press enter"]})
+    assert remember.label == "desktop act"
+    assert remember.match == {"action": "act"}
 
 
-def test_desktop_plugin_pins_every_platform_to_the_npm_tarball() -> None:
-    assert SPEC.package == "agent-desktop"
-    assert SPEC.version == "1.2.0"
-    assert set(SPEC.platforms) == {
-        "darwin-arm64",
-        "darwin-x64",
-        "linux-arm64",
-        "linux-x64",
-        "win32-arm64",
-        "win32-x64",
-    }
-    assert "agent-desktop-macos-helper" in SPEC.platforms["darwin-arm64"].files
-    assert SPEC.after_install == {"darwin": ["permissions", "--guide"]}
+def test_desktop_validates_invalid_calls_before_approval() -> None:
+    assert DesktopTool.invalid_call_reason({"action": "bogus"}) is not None
+    assert DesktopTool.invalid_call_reason({"action": "find"}) is not None
+    assert DesktopTool.invalid_call_reason({"action": "act"}) is not None
+    assert (
+        DesktopTool.invalid_call_reason({"action": "act", "lines": ["unknown_verb x"]})
+        is not None
+    )
+    assert (
+        DesktopTool.invalid_call_reason(
+            {"action": "act", "lines": ["click #1", 'type "周杰伦"', "press enter"]}
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_desktop_tool_observe_find_and_act_batch(tmp_path: Path) -> None:
+    fake_driver = _FakeDriver()
+    session = DesktopSession(
+        "chat-1",
+        driver=fake_driver,
+        permission_mode_resolver=lambda _cid: PermissionMode.FULL_ACCESS,
+    )
+    tool_mod._SESSIONS["chat-1"] = session
+
+    tool = DesktopTool()
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(chat_id="chat-1", custom_workspace=str(tmp_path))
+    )
+
+    obs = await tool.forward(
+        ctx, action="observe", app="网易云音乐", screenshot_path="shot.jpg"
+    )
+    assert obs.success is True
+    assert '#1 textfield "搜索音乐" @267,60' in obs.message
+    assert (tmp_path / "shot.jpg").is_file()
+
+    fnd = await tool.forward(ctx, action="find", target="搜索音乐", app="网易云音乐")
+    assert fnd.success is True
+    assert "#1" in fnd.message
+
+    act = await tool.forward(
+        ctx,
+        action="act",
+        app="网易云音乐",
+        lines=["click #1", 'type "周杰伦"', "press enter"],
+        observe_after=True,
+    )
+    assert act.success is True
+    assert fake_driver.clicked == [(1, 1)]
+    assert fake_driver.typed == ["周杰伦"]
+    assert "Elements (#N" in act.message
+
+    denied = await tool.forward(
+        ctx,
+        action="act",
+        app="网易云音乐",
+        lines=["click #2"],
+    )
+    assert denied.success is False
+    assert denied.error_code == ToolErrorCode.PERMISSION_DENIED
+
+
+@pytest.mark.asyncio
+async def test_desktop_tool_reports_missing_driver_cleanly() -> None:
+    class _UnavailableDriver(CuaDesktopDriver):
+        async def list_windows(self, **_kw):
+            raise DesktopUnavailableError("cua-driver missing")
+
+    tool_mod._SESSIONS["chat-missing"] = DesktopSession(
+        "chat-missing", driver=_UnavailableDriver(raw_driver=object())
+    )
+    tool = DesktopTool()
+    ctx = SimpleNamespace(deps=SimpleNamespace(chat_id="chat-missing"))
+    res = await tool.forward(ctx, action="windows")
+    assert res.success is False
+    assert res.error_code == ToolErrorCode.EXECUTION_FAILED
+    assert "cua-driver missing" in res.message

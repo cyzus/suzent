@@ -1,0 +1,1106 @@
+"""Unit tests for Suzent's unified cua-driver + Freefall 3-tier CUA architecture."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from PIL import Image
+from pydantic_ai.messages import BinaryImage
+
+from suzent.core.decisions import Decided
+from suzent.desktop.driver import CuaDesktopDriver
+from suzent.desktop.elements import (
+    CaptureRegion,
+    DesktopFrame,
+    ElementStore,
+    ElementTable,
+    TrackedElement,
+    frame_change_mad,
+)
+from suzent.desktop.resolver import DesktopResolver
+from suzent.desktop.session import DesktopSession, parse_command_line
+from suzent.permissions.models import PermissionMode
+from suzent.voice.realtime import VoiceBridge, resolve_realtime_model
+from suzent.voice.settings import VoiceSettings
+
+
+def _png_b64(color: tuple[int, int, int] = (40, 90, 140)) -> str:
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 400), color).save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _thumb_bytes(val: int) -> bytes:
+    return bytes([val]) * (96 * 60)
+
+
+def test_capture_region_clamping_and_norm1000_projection() -> None:
+    # 200% DPI 2880x1800 desktop window positioned at (200, 100) size 1600x1000
+    region = CaptureRegion(
+        x=200.0,
+        y=100.0,
+        width=1600.0,
+        height=1000.0,
+        image_width=1280,
+        image_height=800,
+        scale_factor=2.0,
+    )
+    # Overflowing Electron CSS box extending far past the right edge (rw=4200)
+    clamped = region.clamp_phys_rect(250.0, 300.0, 4200.0, 60.0, inset=2.0)
+    assert clamped == (250.0, 300.0, 1548.0, 60.0)
+
+    # Round-trip 0..1000 projection
+    nx, ny = region.phys_to_norm1000(1000.0, 600.0)  # exact center
+    assert (nx, ny) == (500, 500)
+    assert region.norm1000_to_phys(nx, ny) == (1000, 600)
+
+    # Point outside region returns None
+    assert region.phys_to_norm1000(100.0, 500.0) is None
+
+
+def test_wide_row_click_point_aims_at_primary_title_column() -> None:
+    wide_row = TrackedElement(
+        num=5,
+        token=None,
+        pid=1,
+        window_id=2,
+        snapshot_id="s1",
+        role="row",
+        label="La Mamá de la Mamá  El Alfa  Album",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=True,
+        enabled=True,
+        phys_rect=(400.0, 500.0, 1200.0, 54.0),
+        norm_center=(500, 500),
+    )
+    cx, cy = wide_row.click_phys_point()
+    # Avoids horizontal midpoint (1000) where album hyperlink sits; lands near x=600
+    assert cx == 600
+    assert cy == 527
+
+
+def test_frame_change_mad_gates_identical_frames() -> None:
+    reg = CaptureRegion(0, 0, 1920, 1080, 1280, 720)
+    f1 = DesktopFrame(
+        seq=1, jpeg=b"a", region=reg, captured_at=1.0, thumb_luma=_thumb_bytes(50)
+    )
+    f2 = DesktopFrame(
+        seq=2, jpeg=b"a", region=reg, captured_at=2.0, thumb_luma=_thumb_bytes(51)
+    )
+    f3 = DesktopFrame(
+        seq=3, jpeg=b"b", region=reg, captured_at=3.0, thumb_luma=_thumb_bytes(90)
+    )
+
+    assert frame_change_mad(None, f1) == 255.0
+    assert frame_change_mad(f1, f2) == pytest.approx(1.0)
+    assert frame_change_mad(f1, f3) == pytest.approx(40.0)
+
+
+@pytest.mark.asyncio
+async def test_3_tier_resolver_ax_choice_and_vision_cascade() -> None:
+    region = CaptureRegion(100.0, 50.0, 1000.0, 800.0, 1000, 800)
+    frame = DesktopFrame(seq=1, jpeg=b"jpeg", region=region, captured_at=1.0)
+    elements = {
+        1: TrackedElement(
+            num=1,
+            token="t1",
+            pid=10,
+            window_id=20,
+            snapshot_id="s1",
+            role="button",
+            label="pause",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(560.0, 780.0, 48.0, 48.0),
+            norm_center=(484, 943),
+        ),
+        2: TrackedElement(
+            num=2,
+            token="t2",
+            pid=10,
+            window_id=20,
+            snapshot_id="s1",
+            role="statictext",
+            label="第一首歌 Alpha",
+            value="",
+            actions=(),
+            is_password=False,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(300.0, 300.0, 220.0, 30.0),
+            norm_center=(310, 331),
+        ),
+        3: TrackedElement(
+            num=3,
+            token="t3",
+            pid=10,
+            window_id=20,
+            snapshot_id="s1",
+            role="statictext",
+            label="第二首歌 Beta",
+            value="",
+            actions=(),
+            is_password=False,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(300.0, 360.0, 220.0, 30.0),
+            norm_center=(310, 406),
+        ),
+        4: TrackedElement(
+            num=4,
+            token="t4",
+            pid=10,
+            window_id=20,
+            snapshot_id="s1",
+            role="button",
+            label="MiniEqualizerWidget",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(920.0, 780.0, 40.0, 40.0),
+            norm_center=(840, 938),
+        ),
+    }
+    table = ElementTable(
+        snapshot_id="s1",
+        frame_seq=1,
+        pid=10,
+        window_id=20,
+        app_name="cloudmusic.exe",
+        window_title="网易云音乐",
+        region=region,
+        elements=elements,
+    )
+
+    decide_calls = 0
+    vision_calls = 0
+
+    async def fake_decide(output_type: type[Any], state: str, **_kw: Any) -> Any:
+        nonlocal decide_calls
+        decide_calls += 1
+        if "音效均衡器" in state:
+            return Decided(
+                output=output_type(choice="4"),
+                confidence={"choice": 0.9},
+                model_id="test",
+            )
+        return Decided(
+            output=output_type(choice="none"),
+            confidence={"choice": 0.9},
+            model_id="test",
+        )
+
+    async def fake_vision(target: str, f: DesktopFrame) -> tuple[int, int] | None:
+        nonlocal vision_calls
+        vision_calls += 1
+        if "自定义画布波形" in target or "进度条" in target:
+            return f.region.norm1000_to_phys(750, 600)
+        return None
+
+    resolver = DesktopResolver(decide_fn=fake_decide, vision_grounder=fake_vision)
+
+    # Tier 0: direct #N ref (0 model calls)
+    r0 = await resolver.resolve("#3", table=table, frame=frame)
+    assert r0 is not None and r0.via == "ref" and r0.element == elements[3]
+    assert decide_calls == 0 and vision_calls == 0
+
+    # Tier 1: bilingual synonym ("暂停按钮" -> button "pause") + ordinal ("第二首 歌")
+    r1_syn = await resolver.resolve("暂停按钮", table=table, frame=frame)
+    assert r1_syn is not None and r1_syn.via == "ax" and r1_syn.element == elements[1]
+    r1_ord = await resolver.resolve("第二首歌", table=table, frame=frame)
+    assert r1_ord is not None and r1_ord.via == "ax" and r1_ord.element == elements[3]
+    assert decide_calls == 0 and vision_calls == 0
+
+    # Tier 2: semantic choice via decide() when lexical match fails
+    r2 = await resolver.resolve("右下角的音效均衡器", table=table, frame=frame)
+    assert r2 is not None and r2.via == "ax_choice" and r2.element == elements[4]
+    assert decide_calls == 1 and vision_calls == 0
+
+    # Tier 3: custom canvas control absent from AX tree falls through to Vision grounder
+    # and preserves exact (px, py) without snapping to any parent container center!
+    r3 = await resolver.resolve("底部进度条 31% 位置", table=table, frame=frame)
+    assert r3 is not None and r3.via == "vision"
+    assert r3.element is None
+    assert (r3.phys_x, r3.phys_y) == (850, 530)  # 100 + 0.75*1000, 50 + 0.60*800
+    assert vision_calls == 1
+    # Visual-only target ("进度条 ... %") skips Tier 2 text decision completely!
+    assert decide_calls == 1
+
+
+def test_parse_command_line_enforces_live_voice_raw_coordinate_ban() -> None:
+    # Live voice mode forbids raw pixel/grid coordinates
+    with pytest.raises(ValueError, match="Raw coordinates are disabled"):
+        parse_command_line("click 450 320", allow_raw_coords=False)
+
+    # Planner mode allows 0..1000 grid coordinates
+    cmd_grid = parse_command_line("click 450 320", allow_raw_coords=True)
+    assert cmd_grid.verb == "click" and cmd_grid.coords == (450, 320)
+
+    cmd_dbl = parse_command_line('double @"La Mamá de la Mamá"', allow_raw_coords=False)
+    assert cmd_dbl.verb == "double" and cmd_dbl.target == "La Mamá de la Mamá"
+
+    cmd_type = parse_command_line('type @"搜索框" "周杰伦"', allow_raw_coords=False)
+    assert (
+        cmd_type.verb == "type"
+        and cmd_type.target == "搜索框"
+        and cmd_type.text == "周杰伦"
+    )
+
+    # Multi-line text injection rejected
+    with pytest.raises(ValueError, match="single-line"):
+        parse_command_line('type "rm -rf\n"')
+
+
+@pytest.mark.asyncio
+async def test_cua_driver_filters_overlays_and_wakes_electron_tree(monkeypatch) -> None:
+    """Verify NVIDIA Overlay ghost filtering and 150ms Chromium/Electron tree wakeup."""
+    calls = {"get_window_state": 0}
+
+    class FakeCuaModule:
+        class ListWindowsInput:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        class GetScreenSizeInput:
+            def __init__(self, **kw):
+                pass
+
+        class GetWindowStateInput:
+            def __init__(self, **kw):
+                self.kw = kw
+
+    class FakeRawDriver:
+        async def call_tool(self, name: str, payload: str):
+            return SimpleNamespace(is_error=False, text="ok", structured_json="{}")
+
+        async def get_screen_size(self, _inp):
+            return SimpleNamespace(
+                structured_json='{"width": 2880, "height": 1800, "scale_factor": 2.0}'
+            )
+
+        async def list_windows(self, _inp):
+            return SimpleNamespace(
+                windows=[
+                    SimpleNamespace(
+                        pid=99,
+                        window_id=1,
+                        app_name="NVIDIA Overlay.exe",
+                        title="NVIDIA GeForce Overlay",
+                        bounds=SimpleNamespace(x=0, y=0, width=2880, height=1800),
+                        minimized=False,
+                    ),
+                    SimpleNamespace(
+                        pid=500,
+                        window_id=202,
+                        app_name="cloudmusic.exe",
+                        title="网易云音乐",
+                        bounds=SimpleNamespace(x=200, y=100, width=1600, height=1000),
+                        minimized=False,
+                    ),
+                ]
+            )
+
+        async def get_window_state(self, inp):
+            calls["get_window_state"] += 1
+            imgs = (
+                [SimpleNamespace(data_base64=_png_b64())]
+                if inp.kw["include_screenshot"]
+                else []
+            )
+            if calls["get_window_state"] == 1:
+                # Cold Electron window: only 3 caption buttons on first touch
+                els = [
+                    SimpleNamespace(
+                        element_token=f"cap-{i}",
+                        role="Button",
+                        label=lbl,
+                        value=None,
+                        actions=["click"],
+                        is_password=False,
+                        in_web_content=False,
+                        enabled=True,
+                        depth=1,
+                        frame=SimpleNamespace(x=1700 + i * 20, y=110, w=18, h=18),
+                    )
+                    for i, lbl in enumerate(("最小化", "最大化", "关闭"))
+                ]
+            else:
+                # Awakened Chromium web subtree!
+                els = [
+                    SimpleNamespace(
+                        element_token=f"el-{i}",
+                        role="StaticText",
+                        label=f"Song {i}",
+                        value=None,
+                        actions=["click"],
+                        is_password=False,
+                        in_web_content=True,
+                        enabled=True,
+                        depth=5,
+                        frame=SimpleNamespace(x=400, y=200 + i * 35, w=300, h=28),
+                    )
+                    for i in range(12)
+                ]
+            return SimpleNamespace(
+                snapshot_id="snap-electron",
+                app_name="cloudmusic.exe",
+                window_title="网易云音乐",
+                window_bounds=SimpleNamespace(x=200, y=100, width=1600, height=1000),
+                screenshot_width=1280,
+                screenshot_height=800,
+                screenshot_scale=2.0,
+                images=imgs,
+                elements=els,
+                truncated=False,
+            )
+
+    drv = CuaDesktopDriver(raw_driver=FakeRawDriver())
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: FakeCuaModule)
+
+    wins = await drv.list_windows()
+    assert len(wins) == 1
+    assert wins[0].app_name == "cloudmusic.exe"
+
+    store = ElementStore()
+    frame, table = await drv.observe(store, app="cloudmusic")
+    assert calls["get_window_state"] == 2
+    assert frame is not None and len(frame.jpeg) > 100
+    assert table is not None and len(table) == 12
+
+
+@pytest.mark.asyncio
+async def test_desktop_session_safety_tiers_and_single_use_confirmation() -> None:
+    executed: list[str] = []
+
+    class DummyDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            reg = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+            els = {
+                1: TrackedElement(
+                    num=1,
+                    token="t1",
+                    pid=1,
+                    window_id=1,
+                    snapshot_id="s1",
+                    role="statictext",
+                    label="晴天",
+                    value="",
+                    actions=("click",),
+                    is_password=False,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(200, 300, 160, 30),
+                    norm_center=(280, 394),
+                ),
+                2: TrackedElement(
+                    num=2,
+                    token="t2",
+                    pid=1,
+                    window_id=1,
+                    snapshot_id="s1",
+                    role="button",
+                    label="删除歌单",
+                    value="",
+                    actions=("click",),
+                    is_password=False,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(600, 300, 120, 32),
+                    norm_center=(660, 395),
+                ),
+                3: TrackedElement(
+                    num=3,
+                    token="t3",
+                    pid=1,
+                    window_id=1,
+                    snapshot_id="s1",
+                    role="textfield",
+                    label="账户密码",
+                    value="",
+                    actions=("click",),
+                    is_password=True,
+                    in_web_content=True,
+                    enabled=True,
+                    phys_rect=(200, 500, 200, 32),
+                    norm_center=(300, 645),
+                ),
+            }
+            tbl = ElementTable("s1", 1, 1, 1, "app", "win", reg, els)
+            store.update(table=tbl)
+            return None, tbl
+
+        async def click_element(self, el, *, count=1, button="left"):
+            executed.append(f"{button}:{count}:#{el.num}")
+            return f"ok: clicked #{el.num}"
+
+    async def strict_decide(output_type: type[Any], _state: str, **_kw: Any) -> Any:
+        return Decided(
+            output=output_type(allow=False),
+            confidence={"allow": 0.95},
+            model_id="test",
+        )
+
+    session = DesktopSession(
+        "c1",
+        driver=DummyDriver(),
+        decide_fn=strict_decide,
+        permission_mode_resolver=lambda _cid: PermissionMode.AUTO,
+    )
+
+    # Tier 0 blocks: shell launch, Win+R, and password field (even with confirmed_by_user=True!)
+    assert (
+        await session.execute_lines(['open "powershell"'], confirmed_by_user=True)
+    ).startswith("denied:")
+    assert (
+        await session.execute_lines(["press win+r"], confirmed_by_user=True)
+    ).startswith("denied:")
+    assert (
+        await session.execute_lines(['click @"账户密码"'], confirmed_by_user=True)
+    ).startswith("denied:")
+
+    # Tier 1 benign fast-pass: double-clicking song "晴天" executes immediately
+    ok_res = await session.execute_lines(['double @"晴天"'])
+    assert "ok: clicked #1" in ok_res
+    assert executed == ["left:2:#1"]
+
+    # Tier 2 risky button ("删除歌单"): first asks confirmation, self-bypass on same utterance fails
+    ask1 = await session.execute_lines(['click @"删除歌单"'])
+    assert ask1.startswith("confirmation_required:")
+    bypass = await session.execute_lines(['click @"删除歌单"'], confirmed_by_user=True)
+    assert bypass.startswith("confirmation_required:")
+
+    # After user speaks a new utterance, single-use confirmation succeeds once, then resets!
+    session.note_user_utterance()
+    confirmed = await session.execute_lines(
+        ['click @"删除歌单"'], confirmed_by_user=True
+    )
+    assert "ok: clicked #2" in confirmed
+    replay = await session.execute_lines(['click @"删除歌单"'], confirmed_by_user=True)
+    assert replay.startswith("confirmation_required:")
+
+
+def test_gemini_realtime_enables_all_video_and_context_compression(monkeypatch) -> None:
+    monkeypatch.setattr("suzent.voice.realtime.resolve_api_key", lambda _p: "test-key")
+    _id, model = resolve_realtime_model(
+        VoiceSettings(realtime_model="gemini/gemini-3.8-live")
+    )
+    assert model.settings["google_turn_coverage"] == "all_video"
+    assert model.settings["google_context_compression"] == {}
+
+
+@pytest.mark.asyncio
+async def test_voice_bridge_screen_watch_streams_host_frames() -> None:
+    sent_to_provider: list[tuple[Any, bool]] = []
+    sent_to_client: list[dict[str, Any]] = []
+
+    class FakeSession:
+        audio_input_sample_rate = 16000
+        audio_output_sample_rate = 24000
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def send(self, content: Any, *, respond: bool = True):
+            sent_to_provider.append((content, respond))
+
+        async def stream_audio(self):
+            if False:
+                yield b""
+
+        async def stream_transcripts(self, **_kw):
+            if False:
+                yield None
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            await asyncio.sleep(10)
+            raise StopAsyncIteration
+
+    class FakeWebSocket:
+        def __init__(self) -> None:
+            self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+            self._queue.put_nowait(
+                {
+                    "type": "websocket.receive",
+                    "text": '{"type":"screen_watch","enabled":true}',
+                }
+            )
+
+        async def send_json(self, msg: dict[str, Any]) -> None:
+            sent_to_client.append(msg)
+            if msg.get("type") == "screen_watch" and msg.get("enabled") is True:
+                await self._queue.put(
+                    {"type": "websocket.receive", "text": '{"type":"stop"}'}
+                )
+
+        async def send_bytes(self, _b: bytes) -> None:
+            pass
+
+        async def receive(self) -> dict[str, Any]:
+            return await self._queue.get()
+
+        async def close(self) -> None:
+            pass
+
+    class FakeWatchDesktop(DesktopSession):
+        def __init__(self) -> None:
+            self.closed = False
+
+        def note_user_utterance(self) -> None:
+            pass
+
+        async def capture_watch_frame(self, *, app: str | None = None):
+            reg = CaptureRegion(0, 0, 1920, 1080, 1280, 720)
+            frame = DesktopFrame(
+                seq=1,
+                jpeg=b"\xff\xd8\xff\xe0fakejpeg\xff\xd9",
+                region=reg,
+                captured_at=1.0,
+                thumb_luma=_thumb_bytes(80),
+            )
+            return frame, None
+
+        async def close(self) -> None:
+            self.closed = True
+
+    fake_desktop = FakeWatchDesktop()
+    bridge = VoiceBridge(
+        FakeWebSocket(),  # type: ignore[arg-type]
+        "chat-watch",
+        session_factory=lambda: FakeSession(),
+        startup_messages=[],
+        persist=lambda _entries: None,
+        desktop=fake_desktop,
+    )
+    await bridge.run()
+
+    watch_acks = [m for m in sent_to_client if m.get("type") == "screen_watch"]
+    assert watch_acks == [{"type": "screen_watch", "enabled": True}]
+    images = [
+        c
+        for c, respond in sent_to_provider
+        if isinstance(c, BinaryImage) and respond is False
+    ]
+    assert len(images) == 1
+    assert images[0].media_type == "image/jpeg"
+    assert fake_desktop.closed is True
+
+
+def test_browser_tab_telemetry_stripping_and_suzent_webui_self_filter() -> None:
+    from suzent.desktop.driver import _window_hosts_suzent_active_tab
+    from suzent.desktop.elements import clean_ui_text
+
+    assert (
+        clean_ui_text(
+            "潜影科技-Robot-Cameraman-BP-20261216(1).pdf - 睡眠 - 内存使用率 - 374 MB"
+        )
+        == "潜影科技-Robot-Cameraman-BP-20261216(1).pdf"
+    )
+    assert (
+        clean_ui_text("trycua/cua - Discarded - Memory usage - 199 MB") == "trycua/cua"
+    )
+
+    suzent_tab_els = [
+        SimpleNamespace(role="Document", label="Suzent", in_web_content=None),
+        SimpleNamespace(role="Button", label="Open Regent", in_web_content=True),
+        SimpleNamespace(role="Button", label="Start voice mode", in_web_content=True),
+        SimpleNamespace(role="Text", label='click @"前沿科技"', in_web_content=True),
+        SimpleNamespace(role="TabItem", label="潜影科技.pdf", in_web_content=None),
+    ]
+    assert _window_hosts_suzent_active_tab(suzent_tab_els) is True
+
+    github_tab_els = [
+        SimpleNamespace(
+            role="Document", label="cyzus/suzent - GitHub", in_web_content=None
+        ),
+        SimpleNamespace(role="Button", label="Pull requests", in_web_content=True),
+    ]
+    assert _window_hosts_suzent_active_tab(github_tab_els) is False
+
+
+@pytest.mark.asyncio
+async def test_batch_focus_reuse_and_cross_step_reobserve() -> None:
+    import time
+
+    observe_calls = 0
+    events: list[str] = []
+
+    class BatchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            nonlocal observe_calls
+            observe_calls += 1
+            reg = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+            # First observe shows Tab; second observe (after clicking Tab) reveals Page Input!
+            if observe_calls == 1:
+                els = {
+                    1: TrackedElement(
+                        num=1,
+                        token="t1",
+                        pid=1,
+                        window_id=10,
+                        snapshot_id="s1",
+                        role="tab",
+                        label="潜影科技.pdf",
+                        value="",
+                        actions=("click",),
+                        is_password=False,
+                        in_web_content=False,
+                        enabled=True,
+                        phys_rect=(20.0, 200.0, 200.0, 40.0),
+                        norm_center=(120, 275),
+                    )
+                }
+            else:
+                els = {
+                    1: TrackedElement(
+                        num=1,
+                        token="t2",
+                        pid=1,
+                        window_id=10,
+                        snapshot_id="s2",
+                        role="textfield",
+                        label="页码输入框",
+                        value="3",
+                        actions=("set_value",),
+                        is_password=False,
+                        in_web_content=True,
+                        enabled=True,
+                        phys_rect=(500.0, 100.0, 60.0, 32.0),
+                        norm_center=(530, 145),
+                    )
+                }
+            tbl = ElementTable(
+                snapshot_id=f"s{observe_calls}",
+                frame_seq=observe_calls,
+                pid=1,
+                window_id=10,
+                app_name="msedge.exe",
+                window_title="Edge",
+                region=reg,
+                elements=els,
+            )
+            frm = DesktopFrame(
+                seq=observe_calls, jpeg=b"jpg", region=reg, captured_at=time.monotonic()
+            )
+            store.latest_frame = frm
+            store.latest_table = tbl
+            return frm, tbl
+
+        async def click_element(self, el, *, count=1, button="left"):
+            events.append(f"click:{el.label}")
+            return f"ok: clicked #{el.num}"
+
+        async def type_text(
+            self, text, *, element=None, clear_first=None, already_focused=False
+        ):
+            eff_clear = (element is not None) if clear_first is None else clear_first
+            events.append(f"type:{text}:clear={eff_clear}:reused={already_focused}")
+            return f"ok: typed {text}"
+
+        async def press_combo(self, combo, *, win=None):
+            events.append(f"press:{combo}")
+            return f"ok: pressed {combo}"
+
+    session = DesktopSession(
+        "chat-batch",
+        driver=BatchDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. Cross-UI batch: clicking tab invalidates pre-click table so step 2 re-observes & finds 页码输入框!
+    out1 = await session.execute_lines(
+        ['click @"潜影科技.pdf"', 'fill @"页码输入框" "19"', "press enter"]
+    )
+    assert "ok: typed 19" in out1
+    assert observe_calls == 2
+    assert events == [
+        "click:潜影科技.pdf",
+        "type:19:clear=True:reused=False",
+        "press:enter",
+    ]
+
+    # 2. Same-target batch: click @"页码输入框" -> press ctrl+a -> type @"页码输入框" "25"
+    # reuses focus without re-observing or double-clicking!
+    events.clear()
+    out2 = await session.execute_lines(
+        [
+            'click @"页码输入框"',
+            "press ctrl+a",
+            "press backspace",
+            'type @"页码输入框" "25"',
+            "press enter",
+        ]
+    )
+    assert "ok: typed 25" in out2
+    assert events == [
+        "click:页码输入框",
+        "press:ctrl+a",
+        "press:backspace",
+        "type:25:clear=True:reused=True",
+        "press:enter",
+    ]
+
+
+def test_at_hash_ref_parsing_and_web_url_resolution() -> None:
+    from suzent.desktop.driver import _resolve_web_url
+
+    c = parse_command_line("click @#153")
+    assert c.verb == "click" and c.target == "#153"
+
+    assert _resolve_web_url("google.com") == "https://google.com"
+    assert (
+        _resolve_web_url("docs.google.com/document")
+        == "https://docs.google.com/document"
+    )
+    assert _resolve_web_url("Google Docs") == "https://docs.google.com"
+    assert _resolve_web_url("cloudmusic.exe") is None
+    assert _resolve_web_url("网易云音乐") is None
+
+
+@pytest.mark.asyncio
+async def test_global_physical_input_lock_serializes_concurrent_sessions() -> None:
+    trace: list[str] = []
+
+    class SlowActDriver:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+
+        async def press_combo(self, combo, *, win=None):
+            trace.append(f"{self.tag}:start:{combo}")
+            await asyncio.sleep(0.06)
+            trace.append(f"{self.tag}:end:{combo}")
+            return f"ok: pressed {combo}"
+
+    s1 = DesktopSession(
+        "chat-subagent-1",
+        driver=SlowActDriver("A"),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    s2 = DesktopSession(
+        "chat-subagent-2",
+        driver=SlowActDriver("B"),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    await asyncio.gather(
+        s1.execute_lines(["press enter", "press tab"]),
+        s2.execute_lines(["press space", "press escape"]),
+    )
+
+    # All steps of the first batch must complete atomically before the second batch starts!
+    assert trace[:4] in (
+        ["A:start:enter", "A:end:enter", "A:start:tab", "A:end:tab"],
+        ["B:start:space", "B:end:space", "B:start:escape", "B:end:escape"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_hedged_parallel_tier2_tier3_and_active_browser_tab_hijack_guard() -> (
+    None
+):
+    import time
+
+    region = CaptureRegion(
+        x=0, y=0, width=1000, height=800, image_width=1000, image_height=800
+    )
+    frame = DesktopFrame(
+        seq=1,
+        jpeg=b"fake-jpeg",
+        region=region,
+        captured_at=time.monotonic(),
+        app_name="msedge.exe",
+        window_title="Google 文档 和另外 14 个页面 - 个人 - Microsoft Edge",
+    )
+    elements = {
+        34: TrackedElement(
+            num=34,
+            token="t34",
+            pid=1,
+            window_id=10,
+            snapshot_id="s1",
+            role="tab",
+            label="Google 文档",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(10.0, 200.0, 300.0, 50.0),
+            norm_center=(155, 281),
+        ),
+        35: TrackedElement(
+            num=35,
+            token="t35",
+            pid=1,
+            window_id=10,
+            snapshot_id="s1",
+            role="tab",
+            label="潜影科技-BP.pdf",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(10.0, 260.0, 300.0, 50.0),
+            norm_center=(155, 356),
+        ),
+    }
+    table = ElementTable(
+        snapshot_id="s1",
+        frame_seq=1,
+        pid=1,
+        window_id=10,
+        app_name="msedge.exe",
+        window_title="Google 文档 和另外 14 个页面 - 个人 - Microsoft Edge",
+        region=region,
+        elements=elements,
+    )
+
+    async def slow_hijacking_decide(
+        output_type: type[Any], state: str, **_kw: Any
+    ) -> Any:
+        # Verify browser chrome tags are injected into the L2 prompt
+        assert "[browser-tab]" in state
+        await asyncio.sleep(0.16)
+        if "前沿科技" in state:
+            return Decided(
+                output=output_type(choice="35"),
+                confidence={"choice": 0.88},
+                model_id="test",
+            )
+        # Simulate L2 mistakenly picking the already-active tab #34 ("Google 文档") for "空白文档"
+        return Decided(
+            output=output_type(choice="34"),
+            confidence={"choice": 0.72},
+            model_id="test",
+        )
+
+    async def parallel_vision(target: str, f: DesktopFrame) -> tuple[int, int] | None:
+        await asyncio.sleep(0.20)
+        if target == "空白文档":
+            return (420, 360)
+        return None
+
+    resolver = DesktopResolver(
+        decide_fn=slow_hijacking_decide,
+        vision_grounder=parallel_vision,
+        vision_hedge_delay_s=0.04,
+    )
+
+    # 1. "空白文档" rejects active tab #34 hijack AND completes via hedged parallel Vision (~0.24s < 0.36s serial)!
+    t0 = time.perf_counter()
+    res_blank = await resolver.resolve("空白文档", table=table, frame=frame)
+    elapsed = time.perf_counter() - t0
+    assert res_blank is not None
+    assert res_blank.via == "vision"
+    assert (res_blank.phys_x, res_blank.phys_y) == (420, 360)
+    assert elapsed < 0.32
+
+    # 2. Background tab switch ("前沿科技" -> inactive tab #35 "潜影科技-BP.pdf") is still allowed!
+    res_bg = await resolver.resolve("前沿科技", table=table, frame=frame)
+    assert res_bg is not None
+    assert res_bg.via == "ax_choice"
+    assert res_bg.element == elements[35]
+
+
+@pytest.mark.asyncio
+async def test_exe_suffix_window_matching_tile_change_and_voice_post_act_refresh() -> (
+    None
+):
+    import time
+
+    from suzent.desktop.driver import CuaDesktopDriver, WindowSummary
+    from suzent.desktop.elements import (
+        THUMB_HEIGHT,
+        THUMB_WIDTH,
+        frame_change_mad,
+        frame_has_visual_change,
+    )
+    from suzent.desktop.resolver import match_element_table
+    from suzent.voice.realtime import build_front_desk_agent
+
+    # 1. .exe suffix in query or _active_app_hint ("cloudmusic.exe", "ChatGPT.exe") matches live windows!
+    class StubWinDriver(CuaDesktopDriver):
+        async def list_windows(
+            self, *, include_minimized: bool = True, exclude_suzent: bool = False
+        ):
+            return [
+                WindowSummary(
+                    100, 1001, "cloudmusic.exe", "网易云音乐", 0, 0, 1200, 800, False
+                ),
+                WindowSummary(
+                    200, 2002, "ChatGPT.exe", "ChatGPT", 0, 0, 1000, 700, False
+                ),
+            ]
+
+    drv = StubWinDriver()
+    w_cm = await drv.find_window("cloudmusic.exe")
+    w_gpt = await drv.find_window("ChatGPT.exe")
+    assert w_cm is not None and w_cm.window_id == 1001
+    assert w_gpt is not None and w_gpt.window_id == 2002
+
+    # 2. Sub-window 12x12 tile change with tiny global MAD (<0.3) triggers frame_has_visual_change!
+    region = CaptureRegion(0, 0, 2880, 1800, 1280, 800)
+    base_luma = bytes([40] * (THUMB_WIDTH * THUMB_HEIGHT))
+    mut_arr = bytearray(base_luma)
+    for dy in range(12):
+        for dx in range(12):
+            mut_arr[dy * THUMB_WIDTH + dx] = (
+                52  # +12 in 1/40th tile -> global MAD = 0.30, tile MAD = 12.0
+            )
+    f_prev = DesktopFrame(
+        1,
+        b"j1",
+        region,
+        time.monotonic(),
+        thumb_luma=base_luma,
+        window_id=10,
+        window_title="A",
+    )
+    f_same = DesktopFrame(
+        2,
+        b"j1",
+        region,
+        time.monotonic(),
+        thumb_luma=base_luma,
+        window_id=10,
+        window_title="A",
+    )
+    f_tile = DesktopFrame(
+        3,
+        b"j2",
+        region,
+        time.monotonic(),
+        thumb_luma=bytes(mut_arr),
+        window_id=10,
+        window_title="A",
+    )
+    assert not frame_has_visual_change(f_prev, f_same)
+    assert frame_change_mad(f_prev, f_tile) < 0.35
+    assert frame_has_visual_change(f_prev, f_tile)
+
+    # 3. Song title statictext "STORM II" beats secondary Album hyperlink link "STORM"
+    els = {
+        1: TrackedElement(
+            1,
+            "t1",
+            1,
+            10,
+            "s",
+            "statictext",
+            "STORM II (风暴 Part II)",
+            "",
+            (),
+            False,
+            False,
+            True,
+            (200, 400, 320, 36),
+            (360, 418),
+        ),
+        2: TrackedElement(
+            2,
+            "t2",
+            1,
+            10,
+            "s",
+            "link",
+            "STORM",
+            "",
+            (),
+            False,
+            False,
+            True,
+            (750, 400, 95, 35),
+            (797, 418),
+        ),
+    }
+    tbl = ElementTable("s", 1, 1, 10, "cloudmusic.exe", "网易云音乐", region, els)
+    hit = match_element_table("STORM", tbl)
+    assert hit is not None and hit[0].num == 1
+
+    # 4. Voice desktop_look & desktop_act push fresh DesktopFrame and return [Updated window: ...]
+    pushed_frames: list[DesktopFrame] = []
+
+    class RefreshStubDriver:
+        def __init__(self) -> None:
+            self.page = 1
+
+        async def press_combo(self, combo, *, win=None):
+            self.page += 1
+            return f"ok: pressed {combo}"
+
+        async def observe(self, store, **_kw):
+            f = DesktopFrame(
+                self.page,
+                b"fresh-jpeg",
+                region,
+                time.monotonic(),
+                app_name="cloudmusic.exe",
+                window_title=f"Page-{self.page}",
+            )
+            t = ElementTable(
+                f"s{self.page}",
+                self.page,
+                1,
+                1001,
+                "cloudmusic.exe",
+                f"Page-{self.page}",
+                region,
+                els,
+            )
+            store.update(frame=f, table=t)
+            return f, t
+
+    sess = DesktopSession(
+        "voice-refresh-test",
+        driver=RefreshStubDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    class StubRouter:
+        async def delegate(self, req: str) -> str:
+            return req
+
+        async def cancel_task(self) -> str:
+            return "cancelled"
+
+    ag = build_front_desk_agent(
+        StubRouter(),  # type: ignore[arg-type]
+        desktop=sess,
+        on_desktop_frame=lambda fr: pushed_frames.append(fr),
+    )
+    tools = ag._function_toolset.tools
+    look_out = await tools["desktop_look"].function()
+    assert "Page-1" in look_out and len(pushed_frames) == 1
+    act_out = await tools["desktop_act"].function(lines=["press enter"])
+    assert "[Updated window: cloudmusic.exe — Page-2" in act_out
+    assert len(pushed_frames) == 2 and pushed_frames[-1].window_title == "Page-2"

@@ -4,6 +4,11 @@ export const en = {
     stopSpeaking: 'Stop speaking',
     end: 'End voice mode',
     working: 'Suzent is working',
+    watchScreen: 'Let Suzent watch your screen',
+    stopWatchingScreen: 'Stop watching screen',
+    watchingScreen: 'Watching screen',
+    screenBadge: 'Screen',
+    composerPlaceholder: 'Type a note or link while speaking…',
     captionsAfterSpeech: 'Your words appear after you finish speaking',
     transcript: {
       you: 'You',
