@@ -121,8 +121,8 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-zinc-900 w-full min-h-0 relative">
-      {/* Calm L0 Header Bar */}
-      <div className="shrink-0 flex items-stretch justify-between bg-white dark:bg-zinc-900 border-b border-neutral-200 dark:border-zinc-700 w-full min-w-0 z-30">
+      {/* Structural Shell Header Bar */}
+      <div className="shrink-0 flex items-stretch justify-between bg-white dark:bg-zinc-900 border-b-3 border-brutal-black dark:border-black w-full min-w-0 z-30">
         {/* Left Side: Current Context Button (Switches to Browser if clicked) */}
         <button
           onClick={() => {

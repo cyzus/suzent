@@ -1301,16 +1301,11 @@ class BrowsingTool(Tool):
                         )
                     return await self.session_mgr.run_script(str(request.site), args[0])
                 case "snapshot":
-                    snap = await self.session_mgr.get_snapshot(
+                    return await self.session_mgr.get_snapshot(
                         interactive_only=arguments == ["-i"],
                         offset=int(args[0]) if args else 0,
                         limit=int(args[1]) if len(args) > 1 else 80,
                     )
-                    if snap.success and isinstance(
-                        self.session_mgr, BrowserSessionManager
-                    ):
-                        self.session_mgr._actions.emit(build_action_event("snapshot"))
-                    return snap
                 case "click" | "dblclick" | "hover" | "fill" | "type" | "press":
                     return await self.session_mgr.interact(
                         command,

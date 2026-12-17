@@ -336,7 +336,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
       className="flex flex-col h-full min-h-0 min-w-0 bg-neutral-100 dark:bg-zinc-900"
       ref={containerRef}
     >
-      <div className="px-3 pt-3 pb-3 bg-white dark:bg-zinc-800 border-b border-neutral-200 dark:border-zinc-700 shrink-0">
+      <div className="px-3 pt-3 pb-3 bg-white dark:bg-zinc-800 border-b-2 border-brutal-black shrink-0">
         <div className="flex flex-wrap items-center gap-2 pb-3 text-xs">
           <div className="flex-1 min-w-0 basis-32">
             <p className="flex items-center gap-2 font-bold">

@@ -520,9 +520,7 @@ class BridgeSession:
                     "List tabs and select one, or open a page, before interacting."
                 )
             if command == "snapshot":
-                snap = await self.snapshot(args, interactive_only)
-                self.actions.emit(build_action_event("snapshot"))
-                return snap
+                return await self.snapshot(args, interactive_only)
             if command == "run_js":
                 self.actions.emit(build_action_event("run_js", url=str(request.site)))
                 return await self.run_script(str(request.site), args[0])

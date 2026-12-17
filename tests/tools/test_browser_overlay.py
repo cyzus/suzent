@@ -358,6 +358,12 @@ async def test_live_dom_id_and_autocomplete_mask_broadcast_before_emit() -> None
         assert manager._actions.last_action["sensitive"] is True
         assert manager._actions.last_action["value"] == "••••••"
         assert "984512" not in manager._actions.last_action["summary"]
+
+        # Automatic post-action snapshot must not overwrite last_action
+        tool = BrowsingTool()
+        tool.session_mgr = manager
+        await tool._run("snapshot", [])
+        assert manager._actions.last_action["command"] == "fill"
     finally:
         await manager.close_session()
 
