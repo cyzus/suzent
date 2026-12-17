@@ -2443,6 +2443,16 @@ async def stream_agent_responses(
                     await draft_accumulator.maybe_persist()
                 await out_queue.put(("chunk", _encoder.encode(event)))
 
+        async def _emit_display_custom(name: str, value: dict[str, Any]) -> None:
+            # Approval events change a tool part's state, so the saved reply has
+            # to see them too: a turn that paused on an approval was otherwise
+            # saved with the call still "running" and no sign it was waiting.
+            event = CustomEvent(name=name, value=value)
+            if draft_accumulator is not None:
+                draft_accumulator.apply(event)
+                await draft_accumulator.maybe_persist()
+            await out_queue.put(("chunk", _encoder.encode(event)))
+
         async def _flush_citation_sources() -> None:
             nonlocal citation_sources_last_sent
             _all_sources = citation_mgr.get_all()
@@ -2673,11 +2683,7 @@ async def stream_agent_responses(
                                 f"[Streaming] Failed to save pending_approval: {_pa_err}"
                             )
 
-                    await _queue_custom_event(
-                        out_queue,
-                        "tool_approval_request",
-                        approval_info,
-                    )
+                    await _emit_display_custom("tool_approval_request", approval_info)
 
                 elif msg_type == "permission_decision":
                     yield CustomEvent(name="tool_permission_decision", value=payload)
@@ -2696,8 +2702,7 @@ async def stream_agent_responses(
 
                 elif msg_type == "tool_recovery":
                     # HITL: emit recovered tool result with output
-                    await _queue_custom_event(
-                        out_queue,
+                    await _emit_display_custom(
                         "tool_approval_result",
                         {
                             "toolCallId": payload["tool_call_id"],

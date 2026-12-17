@@ -161,3 +161,38 @@ def test_writer_gives_up_on_a_holder_that_never_releases(
         after = object()
         executor.submit(queue.acquire, after, "after-release").result(timeout=3)
         queue.release(after)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda db, chat_id: db.mark_chat_read(chat_id),
+        lambda db, chat_id: db.append_chat_message(
+            chat_id, {"role": "user", "content": "hi"}
+        ),
+        lambda db, chat_id: db.commit_snapshot_state(chat_id, b""),
+    ],
+    ids=["mark_read", "append_message", "snapshot"],
+)
+def test_write_waiting_on_a_chat_read_does_not_hold_other_chats(
+    temp_db: ChatDatabase, write
+) -> None:
+    """A long read of one chat must not stall writes to every other chat.
+
+    Opening a long chat folds its log under the chat's log lock. A write to
+    that chat used to take SQLite's process-wide write lock first and then
+    wait for the fold, so writes to unrelated chats queued behind the read.
+    """
+    db = temp_db
+    busy_id = db.create_chat("Being opened", {})
+    other_id = db.create_chat("Other", {})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        with db.chat_log.lock(busy_id):
+            waiting = executor.submit(write, db, busy_id)
+            other = executor.submit(db.update_chat, other_id, title="Saved")
+            assert other.result(timeout=3)
+            assert not waiting.done()
+        waiting.result(timeout=3)
+
+    assert db.get_chat(other_id).title == "Saved"

@@ -655,6 +655,21 @@ class ChatOperationsMixin:
             "project_extra_folders": row[6] or [],
         }
 
+    def _settle_chat_log(self, chat_id: str, *, fold: bool = True) -> None:
+        """Do a write's slow log work before it takes SQLite's write lock.
+
+        :meth:`commit_chat_changes` takes the chat's log lock while SQLite's
+        write lock is already held, and then folds the log when it is not
+        cached. A reader opening a long chat holds that log lock for the whole
+        fold, so every writer in the process queued behind one chat being
+        opened. Waiting for the reader and folding here, with no SQLite lock
+        held, leaves the locked section a cache hit. *fold* is False for writes
+        that change only meta and config, which never fold.
+        """
+        with self.chat_log.lock(chat_id):
+            if fold:
+                self.chat_log.logged(chat_id)
+
     def commit_chat_changes(
         self,
         session: Session,
@@ -1068,6 +1083,7 @@ class ChatOperationsMixin:
         position instead of carrying a copy, so a checkpoint per turn costs a
         few hundred bytes rather than the whole conversation.
         """
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             # Hold SQLite's write lock so the row cannot move between the
             # comparison below and the checkpoint's position in the log.
@@ -1212,6 +1228,9 @@ class ChatOperationsMixin:
         row for the chat. Use it only for writes a later write supersedes,
         never for content that must be findable.
         """
+        self._settle_chat_log(
+            chat_id, fold=messages is not None or agent_state is not None
+        )
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:
@@ -1279,6 +1298,7 @@ class ChatOperationsMixin:
 
     def append_chat_message(self, chat_id: str, message: Dict[str, Any]) -> bool:
         """Append one display message to a chat."""
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1300,6 +1320,7 @@ class ChatOperationsMixin:
         """Upsert one run's assistant row, as the turn's own write would."""
         from suzent.core.display_log import merge_streamed_message
 
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1342,6 +1363,7 @@ class ChatOperationsMixin:
         self, chat_id: str, message: Dict[str, Any], client_message_id: str
     ) -> str:
         """Append a client-authored message once, returning its claim status."""
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1399,6 +1421,7 @@ class ChatOperationsMixin:
                 stored state untouched, as the heartbeat rollback does.
             turn_count_delta: Added to ``turn_count`` (e.g. -1 for a heartbeat rollback).
         """
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             if agent_state is not _UNSET:
                 claim = update(ChatModel).where(ChatModel.id == chat_id)
@@ -1442,6 +1465,7 @@ class ChatOperationsMixin:
         Like ``update_chat(config=...)``, config-only merges preserve ``chat.updated_at``
         unless an explicit ``updated_at`` is supplied.
         """
+        self._settle_chat_log(chat_id, fold=False)
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:
@@ -1480,6 +1504,7 @@ class ChatOperationsMixin:
             revision no longer matches.
         """
         now = datetime.now()
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             if expected_revision is not None:
                 claimed = session.execute(
@@ -1568,6 +1593,7 @@ class ChatOperationsMixin:
         Returns:
             True when the chat exists.
         """
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1605,6 +1631,7 @@ class ChatOperationsMixin:
             True when finalized commit succeeds, False when stale/not found.
         """
         now = datetime.now()
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             # Claim the revision before reading so replay cannot race finalization.
             result = session.execute(
@@ -1768,6 +1795,7 @@ class ChatOperationsMixin:
 
     def mark_chat_read(self, chat_id: str) -> None:
         """Reset unread count to zero when the user views a chat."""
+        self._settle_chat_log(chat_id, fold=False)
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:

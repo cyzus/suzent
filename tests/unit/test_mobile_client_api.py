@@ -108,6 +108,7 @@ def setup_client(tmp_path, monkeypatch, request):
         get_subagent_chat_ids_for_parent_chat=lambda chat_id: [],
         update_chat=update_chat,
         get_chat=records.get,
+        get_chat_row_metadata=records.get,
         get_chat_projects=lambda ids: {
             key: ("p-" + key, key.title()) for key in ids if key in records
         },

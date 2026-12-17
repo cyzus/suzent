@@ -112,6 +112,49 @@ def test_crash_mid_turn_recovers_an_interrupted_reply(temp_db: ChatDatabase) -> 
     _assert_log_matches(temp_db)
 
 
+def _claim_journal(path: Path, pid: int) -> None:
+    lines = _lines(path)
+    lines[0]["data"]["pid"] = pid
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), "utf-8")
+
+
+def test_recovery_skips_a_turn_another_live_process_is_streaming(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat_id = temp_db.create_chat(
+        title="Busy", messages=[{"role": "user", "content": "go"}], config={}
+    )
+    writer = LiveTurns(temp_db.chat_log.root)
+    path = _journal(writer, chat_id, "run-1", [{"type": "text", "text": "partial"}])
+    for journal in writer._open.values():
+        journal.handle.close()
+    # Another process (the app) is still writing this turn.
+    _claim_journal(path, 424242)
+    monkeypatch.setattr("suzent.core.live_turn.psutil.pid_exists", lambda pid: True)
+
+    assert LiveTurns(temp_db.chat_log.root).recover_all(temp_db) == 0
+    assert temp_db.get_chat(chat_id).messages == [{"role": "user", "content": "go"}]
+    assert path.exists()
+
+
+def test_recovery_writes_back_a_turn_whose_process_is_gone(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chat_id = temp_db.create_chat(
+        title="Crashed", messages=[{"role": "user", "content": "go"}], config={}
+    )
+    writer = LiveTurns(temp_db.chat_log.root)
+    path = _journal(writer, chat_id, "run-1", [{"type": "text", "text": "partial"}])
+    for journal in writer._open.values():
+        journal.handle.close()
+    _claim_journal(path, 424242)
+    monkeypatch.setattr("suzent.core.live_turn.psutil.pid_exists", lambda pid: False)
+
+    assert LiveTurns(temp_db.chat_log.root).recover_all(temp_db) == 1
+    assert temp_db.get_chat(chat_id).messages[-1]["interrupted"] is True
+    assert not path.exists()
+
+
 def test_recovery_leaves_a_reply_that_already_landed(temp_db: ChatDatabase) -> None:
     final = {
         "role": "assistant",

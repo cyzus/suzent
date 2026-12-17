@@ -46,7 +46,11 @@ chat logs are reconciled, any journal left by a crash is folded into an
 assistant row: a run that never finished is marked `interrupted`, its running
 or pending tools become errors with `outcome: "interrupted"`, and its end time
 is the last journal line. Journals for chats that are gone, or whose run
-already has a finished row, are deleted.
+already has a finished row, are deleted. `turn.started` records the writing
+process's pid, and a journal whose process is still running is left alone:
+every process that opens the database runs this recovery (a test run or CLI
+command against the same data folder too), and recovering a turn the app was
+still streaming wrote it as interrupted and then saved it a second time.
 
 Before this, the draft was rewritten into the SQLite row every 0.75s. Rows with
 `_streaming_draft` written by older versions are still read as before.
@@ -162,6 +166,16 @@ directly (heartbeat config, the heartbeat route, the turn-end file snapshot).
    same SQLite transaction.
 5. SQLite commits. If the commit fails, the log is truncated back to its old
    size; if the process dies first, the log is ahead of SQLite.
+
+Step 2 runs with SQLite's write lock held, and a reader opening a chat holds
+that chat's lock while it folds the log, which takes seconds for a log of tens
+of megabytes. So the write methods first call `_settle_chat_log`, before their
+first write statement: it waits for the chat's lock and, for a write that
+changes messages or state, folds the log into the cache. The locked section is
+then a cache hit, and one chat being opened no longer stalls the writes of
+every other chat. On a copy of a real 52 MB chat log, a write to an unrelated
+chat while that chat was being opened went from about 0.94s to under 1ms, and
+`append_display_rows` held the lock for 0.02s instead of 0.66s.
 
 Because the difference is taken against the row, a write that reached the row
 some other way is recorded by the next logged write to that chat.

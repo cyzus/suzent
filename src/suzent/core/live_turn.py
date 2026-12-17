@@ -22,7 +22,8 @@ chat, so writes to a file never interleave.
 
 Journal lines are ``{"v": 1, "ts": ..., "type": ..., "data": ...}``:
 
-* ``turn.started`` ``{chat_id, run_id, started_at, model}``
+* ``turn.started`` ``{chat_id, run_id, started_at, model, pid}``: *pid* is the
+  process writing the journal
 * ``turn.part`` ``{index, part}``: the full part at that index, replacing any
   earlier line for the same index
 * ``turn.finished`` ``{finished_at}``
@@ -40,6 +41,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any, Optional
 from urllib.parse import quote
+
+import psutil
 
 from suzent.logger import get_logger
 
@@ -89,6 +92,23 @@ class FoldedTurn:
     parts: list[dict[str, Any]]
     finished_at: Optional[str]
     last_ts: Optional[str]
+    pid: Optional[int] = None
+
+    def owned_by_other_live_process(self) -> bool:
+        """Whether another running process is still writing this journal.
+
+        Any process that opens the database recovers leftover journals, a
+        test run or CLI command against the same data folder included. A run
+        still streaming in the app has no ``turn.finished`` yet, so without
+        this check such a process wrote it back as an interrupted reply and
+        the app's own save then added the same message a second time.
+        """
+        if self.pid is None or self.pid == os.getpid():
+            return False
+        try:
+            return psutil.pid_exists(self.pid)
+        except Exception:
+            return False
 
     def message(self) -> dict[str, Any]:
         """The assistant row this run shows as, closing any work left open."""
@@ -164,6 +184,7 @@ def fold_journal(path: Path) -> Optional[FoldedTurn]:
         parts=[parts[index] for index in sorted(parts)],
         finished_at=finished_at,
         last_ts=last_ts,
+        pid=header["pid"] if isinstance(header.get("pid"), int) else None,
     )
 
 
@@ -212,6 +233,7 @@ class LiveTurns:
             "run_id": run_id,
             "started_at": started_at,
             "model": model,
+            "pid": os.getpid(),
         }
         return self._writer.submit(
             self._record, self.path(chat_id, run_id), header, parts
@@ -280,6 +302,9 @@ class LiveTurns:
         if self._open.get(path) is not None or not path.exists():
             return False
         turn = fold_journal(path)
+        if turn is not None and turn.owned_by_other_live_process():
+            logger.debug(f"Live turn {path.name} belongs to a running process")
+            return False
         written = False
         if turn is not None and turn.parts:
             chat = db.get_chat(turn.chat_id)
