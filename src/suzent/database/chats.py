@@ -18,14 +18,17 @@ from suzent.logger import get_logger
 from .chat_log import (
     ChatEventLog,
     ChatLogError,
+    DumpedState,
     PendingAppend,
     Projection,
     RetryCheckpoint,
+    dumped_state,
     normalize_json,
     project_chat,
     project_meta,
     project_state,
     projection_differences,
+    share_unchanged_items,
     state_bytes,
     visible_messages,
 )
@@ -462,7 +465,7 @@ class ChatOperationsMixin:
         title: str,
         config: Dict[str, Any],
         messages: List[Dict[str, Any]] = None,
-        agent_state: bytes = None,
+        agent_state: bytes | DumpedState | None = None,
         chat_id: str = None,
         working_directory: str = None,
         context_usage: Dict[str, Any] = None,
@@ -522,14 +525,22 @@ class ChatOperationsMixin:
         *,
         include_agent_state: bool = True,
         copy_messages: bool = True,
+        dumped_state: bool = False,
     ) -> Optional[ChatModel]:
-        """Get a chat, optionally excluding the agent state for transcript reads."""
+        """Get a chat, optionally excluding the agent state for transcript reads.
+
+        With *dumped_state*, a chat whose state is JSON gets ``agent_state`` as a
+        :class:`DumpedState` sharing the log's cached items instead of bytes,
+        which saves encoding the whole history only for the caller to decode
+        it. Callers must not mutate it.
+        """
         with self._session() as session:
             return self._load_chat(
                 session,
                 chat_id,
                 state=include_agent_state,
                 copy_messages=copy_messages,
+                dumped=dumped_state,
             )
 
     def _load_chat(
@@ -539,6 +550,7 @@ class ChatOperationsMixin:
         *,
         state: bool = True,
         copy_messages: bool = True,
+        dumped: bool = False,
     ) -> Optional[ChatModel]:
         """Load a chat with its messages (and state) read from its log."""
         options = [] if state else [defer(ChatModel.agent_state)]
@@ -565,7 +577,12 @@ class ChatOperationsMixin:
                 if copy_messages
                 else list(logged["messages"])
             )
-            agent_state = state_bytes(logged["state"]) if state else None
+            if not state:
+                agent_state = None
+            elif dumped:
+                agent_state = dumped_state(logged["state"])
+            else:
+                agent_state = state_bytes(logged["state"])
         set_committed_value(chat, "messages", messages)
         if state:
             set_committed_value(chat, "agent_state", agent_state)
@@ -783,7 +800,15 @@ class ChatOperationsMixin:
         else:
             projection["messages"] = visible_messages(row.messages)
         if "agent_state" in assigned:
-            projection["state"] = project_state(assigned["agent_state"])
+            value = assigned["agent_state"]
+            projection["state"] = project_state(value)
+            if logged is not None and projection["state"]["kind"] == "json":
+                history = projection["state"]["history"]
+                share_unchanged_items(logged["state"]["history"], history)
+                if isinstance(value, DumpedState):
+                    # The writer's next dump starts from these items, so it
+                    # compares against the log by identity too.
+                    value.history[:] = history
         elif logged is not None:
             projection["state"] = logged["state"]
         else:
@@ -1030,7 +1055,7 @@ class ChatOperationsMixin:
         chat_id: str,
         *,
         checkpoint_id: str,
-        agent_state_before: Optional[bytes],
+        agent_state_before: Optional[bytes | DumpedState],
         messages_before: List[Dict[str, Any]],
         user_message: str,
         user_files: List[Any],
@@ -1173,7 +1198,7 @@ class ChatOperationsMixin:
         title: str = None,
         config: Dict[str, Any] = None,
         messages: List[Dict[str, Any]] = None,
-        agent_state: bytes = None,
+        agent_state: bytes | DumpedState | None = None,
         working_directory: str = None,
         context_usage: Dict[str, Any] = None,
         reindex: bool = True,
@@ -1432,7 +1457,7 @@ class ChatOperationsMixin:
     def commit_snapshot_state(
         self,
         chat_id: str,
-        agent_state: bytes,
+        agent_state: bytes | DumpedState,
         append_display_messages: Optional[List[Dict[str, Any]]] = None,
         draft_run_id: Optional[str] = None,
         streamed_message: Optional[dict[str, Any]] = None,
@@ -1566,7 +1591,7 @@ class ChatOperationsMixin:
         self,
         chat_id: str,
         expected_revision: int,
-        agent_state: bytes,
+        agent_state: bytes | DumpedState,
         messages: Optional[List[Dict[str, Any]]] = None,
         update_lifecycle: bool = True,
         count_unread: bool = True,

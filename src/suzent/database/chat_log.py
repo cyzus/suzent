@@ -112,6 +112,22 @@ class ChatLogError(Exception):
     """A chat log cannot be read or folded."""
 
 
+@dataclass(eq=False)
+class DumpedState:
+    """Agent state as JSON values: what ``serialize_state`` writes, not yet encoded.
+
+    Writers pass it in place of state bytes so a save skips encoding the whole
+    history only for the log projection to decode it again. ``history`` items
+    may be the log's own cached items, so they are never mutated. ``sources``
+    holds the message objects the items were dumped from, one per item, which
+    lets the next dump of the same conversation reuse every unchanged item.
+    """
+
+    meta: dict[str, Any]
+    history: list[Any]
+    sources: tuple[Any, ...] = ()
+
+
 def normalize_json(value: Any) -> Any:
     """Return *value* exactly as it reads back from the log."""
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
@@ -143,13 +159,21 @@ def _is_streaming_draft(message: Any) -> bool:
     return isinstance(message, dict) and bool(message.get("_streaming_draft"))
 
 
-def project_state(raw: Optional[bytes]) -> dict[str, Any]:
+def project_state(raw: Optional[bytes | DumpedState]) -> dict[str, Any]:
     """Split serialized agent state into its history list and everything else.
 
     ``None`` (never serialized) and ``b""`` (deliberately cleared) are kept apart
     because callers treat them differently. Anything that is not the JSON
-    format written by ``serialize_state`` is stored opaquely as base64.
+    format written by ``serialize_state`` is stored opaquely as base64. A
+    :class:`DumpedState` is already split, so its history is taken as it is.
     """
+    if isinstance(raw, DumpedState):
+        return {
+            "kind": "json",
+            "meta": normalize_json(raw.meta),
+            "raw": None,
+            "history": list(raw.history),
+        }
     if raw is None:
         return {"kind": "none", "meta": {}, "raw": None, "history": []}
     if raw == b"":
@@ -186,6 +210,31 @@ def state_bytes(state: dict[str, Any]) -> Optional[bytes]:
         case _:
             payload = {**state["meta"], "message_history": state["history"]}
             return json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+
+
+def dumped_state(state: dict[str, Any]) -> Optional[bytes | DumpedState]:
+    """A projected state as a writer would pass it, without encoding its history.
+
+    JSON state comes back as a :class:`DumpedState` sharing the projection's
+    items; anything else as the bytes :func:`state_bytes` gives.
+    """
+    if state["kind"] != "json":
+        return state_bytes(state)
+    return DumpedState(
+        meta=copy.deepcopy(state["meta"]), history=list(state["history"])
+    )
+
+
+def share_unchanged_items(previous: list[Any], items: list[Any]) -> None:
+    """Point each item of *items* equal to the one at its index in *previous* at that one.
+
+    The log's cached projection and the next write's base then hold one copy
+    of the conversation, and comparing them is mostly identity checks.
+    """
+    for index in range(min(len(previous), len(items))):
+        item, old = items[index], previous[index]
+        if item is not old and item == old:
+            items[index] = old
 
 
 def visible_messages(messages: Optional[list[Any]]) -> list[Any]:
