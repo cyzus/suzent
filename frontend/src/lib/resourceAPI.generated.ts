@@ -60,10 +60,16 @@ export interface WireApiChatStates {
   [key: string]: unknown;
 }
 
+export interface WireApiMailboxItem {
+  id: number;
+  payload: string;
+}
+
 export interface WireApiMailboxPage {
   items: Array<Record<string, unknown>>;
   unread: number;
   hasMore: boolean;
+  chats?: Array<WireApiChat> | null;
 }
 
 export interface WireApiMailboxRead {
@@ -146,6 +152,10 @@ export interface WireApprovalChoice {
   request_id: string;
   action_id: string;
   kind?: "tool" | "acp";
+}
+
+export interface WireArtifactFileQuery {
+  w?: number | null;
 }
 
 export interface WireChatDetailQuery {
@@ -284,7 +294,7 @@ export const resourceRequests = {
   media: (chatId: string, mediaId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/media/{media_id}", {chat_id: chatId, media_id: mediaId}), method: "GET", readOnly: true}),
   projects: (): ResourceRequest => ({path: resourcePath("/api/v1/projects", {}), method: "GET", readOnly: true}),
   artifacts: (): ResourceRequest => ({path: resourcePath("/api/v1/artifacts", {}), method: "GET", readOnly: true}),
-  artifactFile: (artifactId: string): ResourceRequest => ({path: resourcePath("/api/v1/artifacts/{artifact_id}", {artifact_id: artifactId}), method: "GET", readOnly: true}),
+  artifactFile: (artifactId: string, query: WireArtifactFileQuery = {}): ResourceRequest => ({path: resourcePath("/api/v1/artifacts/{artifact_id}", {artifact_id: artifactId}), method: "GET", readOnly: true, query: Object.fromEntries(Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]))}),
   createProject: (body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/projects", {}), method: "POST", readOnly: false, body}),
   updateProject: (projectId: string, body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/projects/{project_id}", {project_id: projectId}), method: "PATCH", readOnly: false, body}),
   deleteProject: (projectId: string): ResourceRequest => ({path: resourcePath("/api/v1/projects/{project_id}", {project_id: projectId}), method: "DELETE", readOnly: false}),
@@ -293,6 +303,7 @@ export const resourceRequests = {
   moveChat: (chatId: string, body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/project", {chat_id: chatId}), method: "POST", readOnly: false, body}),
   scheduledTasks: (): ResourceRequest => ({path: resourcePath("/api/v1/scheduled-tasks", {}), method: "GET", readOnly: true}),
   mailboxPage: (body: WireMailboxPageRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/page", {}), method: "POST", readOnly: true, body}),
+  mailboxItem: (itemId: string): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/{item_id}", {item_id: itemId}), method: "GET", readOnly: true}),
   readMailbox: (body: WireMailboxReadRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/read", {}), method: "POST", readOnly: false, body}),
   unreadMailbox: (body: WireMailboxUnreadRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/unread", {}), method: "POST", readOnly: false, body}),
   approvals: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/approvals", {chat_id: chatId}), method: "GET", readOnly: true}),
@@ -344,6 +355,7 @@ export const resourcePaths = {
   moveChat: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/project", {chat_id: chatId}),
   scheduledTasks: (): string => resourcePath("/api/v1/scheduled-tasks", {}),
   mailboxPage: (): string => resourcePath("/api/v1/mailbox/page", {}),
+  mailboxItem: (itemId: string): string => resourcePath("/api/v1/mailbox/{item_id}", {item_id: itemId}),
   readMailbox: (): string => resourcePath("/api/v1/mailbox/read", {}),
   unreadMailbox: (): string => resourcePath("/api/v1/mailbox/unread", {}),
   approvals: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/approvals", {chat_id: chatId}),
@@ -400,6 +412,7 @@ export class ResourceClient {
   moveChat(chatId: string, body: WireHostFieldsRequest): Promise<WireApiResult> { return this.json(resourceRequests.moveChat(chatId, body)); }
   scheduledTasks(): Promise<WireApiTasks> { return this.json(resourceRequests.scheduledTasks()); }
   mailboxPage(body: WireMailboxPageRequest): Promise<WireApiMailboxPage> { return this.json(resourceRequests.mailboxPage(body)); }
+  mailboxItem(itemId: string): Promise<WireApiMailboxItem> { return this.json(resourceRequests.mailboxItem(itemId)); }
   readMailbox(body: WireMailboxReadRequest): Promise<WireApiMailboxRead> { return this.json(resourceRequests.readMailbox(body)); }
   unreadMailbox(body: WireMailboxUnreadRequest): Promise<WireApiMailboxRead> { return this.json(resourceRequests.unreadMailbox(body)); }
   approvals(chatId: string): Promise<WireApiApprovals> { return this.json(resourceRequests.approvals(chatId)); }

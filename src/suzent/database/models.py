@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, List, Optional
 
 from pydantic import BaseModel
-from sqlalchemy import literal_column
+from sqlalchemy import Index, desc, literal_column
 from sqlalchemy import table as sa_table
 from sqlmodel import Column, Field, JSON, Relationship, Session, SQLModel, select
 
@@ -528,6 +528,11 @@ class MailboxItemModel(SQLModel, table=True):
     """Inbound event stored in the unified Mailbox (webhook, email, peer, or schedule)."""
 
     __tablename__ = "mailbox_items"
+    __table_args__ = (
+        Index("ix_mailbox_items_route_status_id", "route_status", desc("id")),
+        Index("ix_mailbox_items_route_status_read_at", "route_status", "read_at"),
+        Index("ix_mailbox_items_source_kind_id", "source_kind", desc("id")),
+    )
 
     id: Optional[int] = Field(default=None, primary_key=True)
     source_kind: str = Field(default="webhook", index=True)

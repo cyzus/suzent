@@ -209,7 +209,7 @@ internal fun MailboxThreadDetail(model: MobileModel, key: String, back: () -> Un
                     HorizontalDivider(thickness = 1.dp, color = suzentLine)
                 }
             }
-            if (latest.payload.isNotBlank() && latest.payload.trim() != "{}") MailboxRawPayload(latest.payload, collapsed = true)
+            if (latest.hasRawPayload) MailboxRawPayload(latest, collapsed = true) { model.loadMailboxPayload(latest) }
         }
         MailboxDetailActions(latest, target, card?.link, card?.github == true, openChat)
     }
@@ -296,8 +296,21 @@ private fun MailboxBadgeChip(badge: MailboxBadge) {
 
 /** The payload as sent, behind a toggle when the summary above already reads it out; it can be copied. */
 @Composable
-private fun MailboxRawPayload(payload: String, collapsed: Boolean) {
-    var open by remember(payload) { mutableStateOf(!collapsed) }
+private fun MailboxRawPayload(item: MailboxItem, collapsed: Boolean, loadFull: suspend () -> String?) {
+    var open by remember(item.id) { mutableStateOf(!collapsed) }
+    var fullPayload by remember(item.id) { mutableStateOf<String?>(null) }
+    var loading by remember(item.id) { mutableStateOf(false) }
+    val displayedPayload = fullPayload ?: item.payload
+    LaunchedEffect(item.id, open) {
+        if (open && item.needsPayloadFetch && fullPayload == null) {
+            loading = true
+            try {
+                loadFull()?.let { fullPayload = it }
+            } finally {
+                loading = false
+            }
+        }
+    }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -306,15 +319,22 @@ private fun MailboxRawPayload(payload: String, collapsed: Boolean) {
                 fontFamily = FontFamily.Monospace, color = muted)
         }
         Spacer(Modifier.weight(1f))
-        if (open) SuzentTextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(payload)) },
+        if (open && !loading) SuzentTextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(displayedPayload)) },
             contentPadding = PaddingValues(vertical = 2.dp)) {
             Text(stringResource(R.string.mailbox_copy), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = muted)
         }
     }
-    if (open) SelectionContainer {
-        Text(payload, Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(PresentationTokens.background_dark))
-            .verticalScroll(rememberScrollState()).padding(12.dp),
-            fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, color = Color(PresentationTokens.text_dark))
+    if (open) {
+        if (loading) {
+            Box(Modifier.fillMaxWidth().height(56.dp).background(Color(PresentationTokens.background_dark)),
+                contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(PresentationTokens.text_dark))
+            }
+        } else SelectionContainer {
+            Text(displayedPayload, Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(PresentationTokens.background_dark))
+                .verticalScroll(rememberScrollState()).padding(12.dp),
+                fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, color = Color(PresentationTokens.text_dark))
+        }
     }
 }
 
