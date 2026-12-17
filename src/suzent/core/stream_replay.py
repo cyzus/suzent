@@ -33,9 +33,10 @@ class StreamReplay:
         self.closed = False
         self.superseded = False
         self.closed_at: float | None = None
-        # Resolves True once this turn is in the database. A task on the native
-        # path (post-processing runs after the stream closes), a plain future on
-        # the ACP path (the write is synchronous, so it is resolved inline).
+        # Resolves True once this turn is in the database. On the native path
+        # that is the turn-end snapshot when it landed the streamed draft, else
+        # the post-processing task; a plain future on the ACP path (the write
+        # is synchronous, so it is resolved inline).
         # None means no producer claimed the contract — treated as persisted,
         # which is why every recoverable producer must attach one.
         self.persistence: asyncio.Future[bool] | None = None

@@ -1835,7 +1835,28 @@ class ChatProcessor:
                     persistence_task = asyncio.create_task(_make_post_process_coro())
 
             if replay_queue is not None:
-                replay_queue.replay.persistence = persistence_task
+                # The snapshot already merged this run's streamed draft into the
+                # display log, which is all the finalize writes there too, so a
+                # reload now shows the finished turn. Waiting for the finalize
+                # instead kept the turn looking live, and queued messages held,
+                # for as long as post-processing took. The next turn still waits
+                # for post-processing itself (see the top of process_turn), and
+                # the finalize's revision check still loses to a newer turn.
+                # A heartbeat is excluded: its caller may roll the rows back
+                # after the turn ends, so the reload must wait for that.
+                snapshot_reloadable = (
+                    snapshot_revision is not None
+                    and getattr(deps, "streamed_message", None) is not None
+                    and not is_heartbeat
+                )
+                if snapshot_reloadable:
+                    landed: asyncio.Future[bool] = (
+                        asyncio.get_running_loop().create_future()
+                    )
+                    landed.set_result(True)
+                    replay_queue.replay.persistence = landed
+                else:
+                    replay_queue.replay.persistence = persistence_task
 
             # Charge the goal before continuation is allowed to look at the
             # budget. Doing it inside the background post-process raced this
