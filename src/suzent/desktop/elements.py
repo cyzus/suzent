@@ -186,6 +186,81 @@ def frame_change_mad(prev: DesktopFrame | None, cur: DesktopFrame) -> float:
     return total / len(cur.thumb_luma)
 
 
+def frame_change_region(
+    prev: DesktopFrame | None,
+    cur: DesktopFrame,
+    *,
+    global_threshold: float = 0.35,
+    tile_threshold: float = 3.2,
+) -> tuple[bool, float, tuple[int, int, int, int] | None]:
+    """Detect visual updates and estimate the changed 0..1000 bounding box on 96x60 luma.
+
+    Returns ``(changed, changed_fraction, norm_bbox)`` where ``norm_bbox`` is
+    ``(x0, y0, x1, y1)`` in ``0..1000`` normalized coordinates when tile luma is available.
+    """
+    if prev is None:
+        return True, 1.0, (0, 0, 1000, 1000)
+    window_changed = (
+        prev.window_id != cur.window_id or prev.window_title != cur.window_title
+    )
+    expected_len = THUMB_WIDTH * THUMB_HEIGHT
+    if len(prev.thumb_luma) != expected_len or len(cur.thumb_luma) != expected_len:
+        mad = frame_change_mad(prev, cur)
+        changed = window_changed or mad > 0.0
+        return (
+            changed,
+            1.0 if changed else 0.0,
+            (0, 0, 1000, 1000) if changed else None,
+        )
+    if (prev.region.width, prev.region.height) != (cur.region.width, cur.region.height):
+        return True, 1.0, (0, 0, 1000, 1000)
+
+    tile_w = 12  # 8 columns
+    tile_h = 12  # 5 rows (40 tiles)
+    tile_area = tile_w * tile_h
+    cols = THUMB_WIDTH // tile_w
+    rows = THUMB_HEIGHT // tile_h
+    p_buf = prev.thumb_luma
+    c_buf = cur.thumb_luma
+
+    changed_tiles = 0
+    min_col, min_row = cols, rows
+    max_col, max_row = -1, -1
+    for r_idx, ty in enumerate(range(0, THUMB_HEIGHT, tile_h)):
+        for c_idx, tx in enumerate(range(0, THUMB_WIDTH, tile_w)):
+            tile_diff = 0
+            for dy in range(tile_h):
+                row_off = (ty + dy) * THUMB_WIDTH + tx
+                for dx in range(tile_w):
+                    idx = row_off + dx
+                    tile_diff += abs(p_buf[idx] - c_buf[idx])
+            if (tile_diff / tile_area) >= tile_threshold:
+                changed_tiles += 1
+                if c_idx < min_col:
+                    min_col = c_idx
+                if c_idx > max_col:
+                    max_col = c_idx
+                if r_idx < min_row:
+                    min_row = r_idx
+                if r_idx > max_row:
+                    max_row = r_idx
+
+    mad = frame_change_mad(prev, cur)
+    if changed_tiles > 0:
+        total_tiles = max(1, cols * rows)
+        frac = changed_tiles / total_tiles
+        bbox = (
+            round(min_col * 1000 / cols),
+            round(min_row * 1000 / rows),
+            round((max_col + 1) * 1000 / cols),
+            round((max_row + 1) * 1000 / rows),
+        )
+        return True, frac, bbox
+    if window_changed or mad >= global_threshold:
+        return True, min(1.0, max(0.05, mad / 16.0)), (0, 0, 1000, 1000)
+    return False, 0.0, None
+
+
 def frame_has_visual_change(
     prev: DesktopFrame | None,
     cur: DesktopFrame,
@@ -198,32 +273,32 @@ def frame_has_visual_change(
     A single window/tab/playlist change inside a 2880x1800 full-desktop capture often
     produces global MAD < 1.5 across all 5,760 pixels while changing 1-4 local tiles by > 10.
     """
-    if prev is None:
-        return True
-    if prev.window_id != cur.window_id or prev.window_title != cur.window_title:
-        return True
-    mad = frame_change_mad(prev, cur)
-    if mad >= global_threshold:
-        return True
-    expected_len = THUMB_WIDTH * THUMB_HEIGHT
-    if len(prev.thumb_luma) != expected_len or len(cur.thumb_luma) != expected_len:
-        return mad > 0.0
-    tile_w = 12  # 96 / 12 = 8 columns
-    tile_h = 12  # 60 / 12 = 5 rows (40 local tiles total)
-    tile_area = tile_w * tile_h
-    p_buf = prev.thumb_luma
-    c_buf = cur.thumb_luma
-    for ty in range(0, THUMB_HEIGHT, tile_h):
-        for tx in range(0, THUMB_WIDTH, tile_w):
-            tile_diff = 0
-            for dy in range(tile_h):
-                row_off = (ty + dy) * THUMB_WIDTH + tx
-                for dx in range(tile_w):
-                    idx = row_off + dx
-                    tile_diff += abs(p_buf[idx] - c_buf[idx])
-            if (tile_diff / tile_area) >= tile_threshold:
-                return True
-    return False
+    changed, _frac, _bbox = frame_change_region(
+        prev,
+        cur,
+        global_threshold=global_threshold,
+        tile_threshold=tile_threshold,
+    )
+    return changed
+
+
+def element_table_signature(
+    table: ElementTable | None, *, limit: int = 120
+) -> tuple[object, ...] | None:
+    """Compact structural & value fingerprint for detecting subtle AX UI state changes."""
+    if table is None:
+        return None
+    items = tuple(
+        (
+            el.role,
+            el.label,
+            "" if el.is_password else el.value,
+            el.enabled,
+            el.norm_center,
+        )
+        for el in table.reading_order()[:limit]
+    )
+    return (table.window_id, table.window_title, len(table), items)
 
 
 @dataclass(frozen=True)
