@@ -8,7 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.33.0] - 2026-12-17
 
 ### Release notes
+- A reply that stopped to ask for your approval now says it is waiting on you instead of looking finished and empty, and a turn still streaming is no longer saved twice when another Suzent process opens the same data folder.
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
+- Long chats no longer freeze the app at the end of a turn: opening a chat no longer holds up other chats' saves, and turn-end bookkeeping no longer runs on the server's main loop.
 - In-process cua-driver desktop computer use with Freefall-style 4-tier parallel grounding, click-through Electron cursor/target overlay, and refined realtime voice screen-watch UX.
 - Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed.
 - On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
