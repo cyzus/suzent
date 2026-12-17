@@ -281,6 +281,11 @@ class ApprovalBatch(ChatRequest):
     decisions: list[ApprovalChoice] = Field(min_length=1, max_length=64)
 
 
+class ToolDetailQuery(BaseModel):
+    # The desktop opens a file diff from the whole result; the phone reads a capped one.
+    full: bool = False
+
+
 class ChatDetailQuery(BaseModel):
     include_models: bool = True
     limit: Annotated[int, Field(ge=1, le=500)] | None = None

@@ -40,6 +40,7 @@ export interface ToolRendererProps {
   parsedArgs: Record<string, unknown> | null;
   metadata?: Record<string, unknown> | null;
   output?: string;
+  toolCallId?: string;
 }
 
 // Renders in the args section; stays visible after execution.
@@ -922,6 +923,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                           toolName={toolName}
                           parsedArgs={parsedToolArgs}
                           metadata={rendererMetadata}
+                          toolCallId={toolCallId}
                         />
                       ) : OutputRenderer ? (
                         <OutputRenderer

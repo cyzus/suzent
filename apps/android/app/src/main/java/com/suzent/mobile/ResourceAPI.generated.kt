@@ -51,6 +51,7 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is WireStarModelRequest -> value.json()
     is WireSteerRequest -> value.json()
     is WireSurfaceAnswerRequest -> value.json()
+    is WireToolDetailQuery -> value.json()
     else -> value
 }
 data class WireApiApprovals(val pending: List<Map<String, Any?>>, val isRunning: Boolean) {
@@ -572,6 +573,15 @@ data class WireSurfaceAnswerRequest(val chatId: String, val surfaceId: String, v
     ) }
 }
 
+data class WireToolDetailQuery(val full: Boolean? = false) {
+    fun json(): JSONObject = JSONObject().apply {
+        full?.let { put("full", resourceEncodeValue(it)) }
+    }
+    companion object { fun fromJson(value: JSONObject): WireToolDetailQuery = WireToolDetailQuery(
+        full = if (value.has("full") && !value.isNull("full")) (value.get("full") as Boolean) else false,
+    ) }
+}
+
 
 data class ResourceRequest(val path: String, val legacyPath: String?, val method: String, val body: JSONObject?, val readOnly: Boolean, val query: Map<String, String> = emptyMap()) {
     fun path(shared: Boolean): String = if (shared) path else legacyPath ?: path
@@ -610,7 +620,7 @@ object ResourceRequests {
     fun steer(body: WireSteerRequest): ResourceRequest = ResourceRequest(path("api/v1/steer", mapOf()), path("mobile/client/steer", mapOf()), "POST", body.json(), false)
     fun observe(body: WireObserveRequest): ResourceRequest = ResourceRequest(path("api/v1/live", mapOf()), path("mobile/client/live", mapOf()), "POST", body.json(), true)
     fun upload(): ResourceRequest = ResourceRequest(path("api/v1/upload", mapOf()), path("mobile/client/upload", mapOf()), "POST", null, false)
-    fun toolDetail(chatId: String, toolCallId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), "GET", null, true)
+    fun toolDetail(chatId: String, toolCallId: String, query: WireToolDetailQuery = WireToolDetailQuery()): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), "GET", null, true, query.json().let { value -> value.keys().asSequence().associateWith { value.get(it).toString() } })
     fun media(chatId: String, mediaId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), path("mobile/client/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), "GET", null, true)
     fun projects(): ResourceRequest = ResourceRequest(path("api/v1/projects", mapOf()), path("mobile/client/projects", mapOf()), "GET", null, true)
     fun artifacts(): ResourceRequest = ResourceRequest(path("api/v1/artifacts", mapOf()), path("mobile/client/artifacts", mapOf()), "GET", null, true)
@@ -659,7 +669,7 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun send(body: WireSendRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.send(body)))
     suspend fun stop(body: WireChatRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.stop(body)))
     suspend fun steer(body: WireSteerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.steer(body)))
-    suspend fun toolDetail(chatId: String, toolCallId: String): WireApiToolDetail = WireApiToolDetail.fromJson(transport(ResourceRequests.toolDetail(chatId, toolCallId)))
+    suspend fun toolDetail(chatId: String, toolCallId: String, query: WireToolDetailQuery = WireToolDetailQuery()): WireApiToolDetail = WireApiToolDetail.fromJson(transport(ResourceRequests.toolDetail(chatId, toolCallId, query)))
     suspend fun projects(): WireApiProjects = WireApiProjects.fromJson(transport(ResourceRequests.projects()))
     suspend fun artifacts(): WireApiArtifacts = WireApiArtifacts.fromJson(transport(ResourceRequests.artifacts()))
     suspend fun createProject(body: WireHostFieldsRequest): WireApiProject = WireApiProject.fromJson(transport(ResourceRequests.createProject(body)))

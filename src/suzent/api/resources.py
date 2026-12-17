@@ -31,6 +31,7 @@ from suzent.api.contracts import (
     CreateRequest,
     ChatRequest,
     ChatDetailQuery,
+    ToolDetailQuery,
     SendRequest,
     SteerRequest,
     ManageRequest,
@@ -613,6 +614,11 @@ async def tool_detail(request: Request) -> JSONResponse:
     )
     if part is None:
         raise HTTPException(404, "Tool call unavailable")
+    cap = (
+        None
+        if ToolDetailQuery.model_validate(dict(request.query_params)).full
+        else MAX_TOOL_DETAIL
+    )
     values = {
         key: value
         if isinstance(value := part.get(key) or "", str)
@@ -623,8 +629,9 @@ async def tool_detail(request: Request) -> JSONResponse:
     return reply(
         {
             "toolCallId": part["toolCallId"],
-            **{key: value[:MAX_TOOL_DETAIL] for key, value in values.items()},
-            "truncated": any(len(value) > MAX_TOOL_DETAIL for value in values.values()),
+            **{key: value[:cap] for key, value in values.items()},
+            "truncated": cap is not None
+            and any(len(value) > cap for value in values.values()),
         }
     )
 

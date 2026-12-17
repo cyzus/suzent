@@ -202,6 +202,7 @@ OPERATIONS = (
         "tool_detail",
         response=c.ApiToolDetail,
         chat="path",
+        query=c.ToolDetailQuery,
     ),
     Operation(
         "media",

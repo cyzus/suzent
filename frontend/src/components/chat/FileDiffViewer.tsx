@@ -1,8 +1,9 @@
 import { getMonacoThemeName, makeBeforeMount } from './editorTheme';
 import { getLanguageForFile } from '../../lib/fileUtils';
-import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import type { DiffOnMount } from '@monaco-editor/react';
 import { useOpenFile } from './openFileContext';
+import { useToolMetadataLoader } from './toolDetailContext';
 import { PlainFileView } from './PlainFileView';
 import { useI18n } from '../../i18n';
 import { countChangedLines, fileToolPath, metadataLineCounts } from '../../lib/fileToolPreview';
@@ -235,14 +236,48 @@ export const FileContentDiffViewer: React.FC<FileContentDiffViewerProps> = ({
   );
 };
 
+/**
+ * A loaded conversation leaves out the whole-file snapshots (contents_omitted);
+ * fetch the call's full metadata once its diff is shown. Resolves to the
+ * metadata as given when there is nothing to fetch or the fetch fails.
+ */
+function useFullFileMetadata(
+  metadata: Record<string, unknown> | null | undefined,
+  toolCallId: string | undefined
+): { metadata: Record<string, unknown> | null | undefined; loading: boolean } {
+  const loadMetadata = useToolMetadataLoader();
+  const needsFetch = Boolean(metadata?.contents_omitted && toolCallId && loadMetadata);
+  const [fetched, setFetched] = useState<{
+    toolCallId: string;
+    metadata: Record<string, unknown> | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!needsFetch || !toolCallId || !loadMetadata) return;
+    let cancelled = false;
+    void loadMetadata(toolCallId).then((full) => {
+      if (!cancelled) setFetched({ toolCallId, metadata: full });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsFetch, toolCallId, loadMetadata]);
+
+  if (!needsFetch) return { metadata, loading: false };
+  if (!fetched || fetched.toolCallId !== toolCallId) return { metadata, loading: true };
+  return { metadata: fetched.metadata ?? metadata, loading: false };
+}
+
 export const FileDiffViewer: React.FC<FileDiffViewerProps> = ({
   toolName,
   parsedArgs,
-  metadata,
+  metadata: givenMetadata,
   output,
+  toolCallId,
 }) => {
   const { t } = useI18n();
   const openFile = useOpenFile();
+  const { metadata, loading } = useFullFileMetadata(givenMetadata, toolCallId);
   const { filePath, isDiff, original, modified, canPreview, addedLines, removedLines } =
     useMemo(() => {
       const config = FILE_TOOL_PREVIEW_CONFIG[toolName];
@@ -280,6 +315,8 @@ export const FileDiffViewer: React.FC<FileDiffViewerProps> = ({
         removedLines: counts?.removedLines ?? 0,
       };
     }, [toolName, parsedArgs, metadata]);
+
+  if (loading) return LOADING_FALLBACK;
 
   if (!canPreview) {
     return (
