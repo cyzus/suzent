@@ -8,6 +8,7 @@ import { BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 
 import path from 'node:path';
 
 import {
+  isPointInsideHudRegion,
   parseOverlayEvent,
   resolveOverlayCommand,
   shouldAcceptIdle,
@@ -50,10 +51,16 @@ export class DesktopOverlay {
   private pending: ResolvedOverlayCommand[] = [];
   private lastDispatchSeq = 0;
   private fallbackHideTimer: ReturnType<typeof setTimeout> | null = null;
+  private sessionPinned = false;
+  private sessionLeaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private dodgeTimer: ReturnType<typeof setInterval> | null = null;
+  private cursorDodged = false;
+  private latestHudInset = { right: 20, bottom: 20 };
 
   private readonly onIdle = (event: IpcMainEvent, reportedSeq: unknown): void => {
     if (!this.window || this.window.isDestroyed()) return;
     if (event.sender !== this.window.webContents) return;
+    if (this.sessionPinned) return;
     if (!shouldAcceptIdle(reportedSeq, this.lastDispatchSeq)) return;
     this.hideWindow();
   };
@@ -90,7 +97,10 @@ export class DesktopOverlay {
   reset(): void {
     const seq = ++this.lastDispatchSeq;
     this.pending = [];
+    this.sessionPinned = false;
+    this.clearSessionLease();
     this.clearFallbackTimer();
+    this.stopDodgeMonitor();
     if (!this.window || this.window.isDestroyed()) return;
     if (this.loaded) {
       this.window.webContents.send('suzent:overlay-command', { type: 'clear', seq });
@@ -102,7 +112,10 @@ export class DesktopOverlay {
   destroy(): void {
     this.destroyed = true;
     this.pending = [];
+    this.sessionPinned = false;
+    this.clearSessionLease();
     this.clearFallbackTimer();
+    this.stopDodgeMonitor();
     ipcMain.removeListener('suzent:overlay-idle', this.onIdle);
     const win = this.window;
     this.window = null;
@@ -114,6 +127,21 @@ export class DesktopOverlay {
   }
 
   private dispatch(command: ResolvedOverlayCommand): void {
+    if (command.kind === 'status' && command.sessionActive === false && command.phase === 'idle') {
+      this.reset();
+      return;
+    }
+    if (command.sessionActive === true) {
+      this.sessionPinned = true;
+      this.armSessionLease(45_000);
+    } else if (command.sessionActive === false) {
+      this.sessionPinned = false;
+      this.clearSessionLease();
+    } else if (this.sessionPinned) {
+      this.armSessionLease(45_000);
+    }
+
+    this.latestHudInset = command.hudInset;
     const win = this.ensureWindow(command.viewport);
     if (!sameRect(this.currentBounds, command.viewport)) {
       win.setBounds(command.viewport, false);
@@ -122,7 +150,15 @@ export class DesktopOverlay {
 
     const seq = ++this.lastDispatchSeq;
     const payload: ResolvedOverlayCommand = { ...command, seq };
-    this.scheduleFallbackHide(seq, (command.durationMs ?? 380) + 3200);
+    if (this.sessionPinned) {
+      this.clearFallbackTimer();
+    } else {
+      const isLocatingPhase =
+        command.kind === 'status' &&
+        (command.phase === 'observing' || command.phase === 'locating');
+      const fallbackMs = isLocatingPhase ? 12_000 : (command.durationMs ?? 380) + 3200;
+      this.scheduleFallbackHide(seq, fallbackMs);
+    }
 
     if (!this.loaded) {
       // Do not call showInactive() before the transparent HTML has loaded:
@@ -137,6 +173,7 @@ export class DesktopOverlay {
     if (!win.isVisible()) {
       win.showInactive();
     }
+    this.startDodgeMonitor();
     win.webContents.send('suzent:overlay-command', payload);
   }
 
@@ -181,6 +218,14 @@ export class DesktopOverlay {
     win.setMenuBarVisibility(false);
     applyClickThrough(win);
     win.setAlwaysOnTop(true, 'screen-saver', 1);
+    // Exclude the overlay from OS screen capture (Windows WDA_EXCLUDEFROMCAPTURE /
+    // macOS NSWindowSharingNone) so CUA screenshots and 1fps screen_watch never
+    // see or read back the overlay's own cursor, target frame, or live captions.
+    try {
+      win.setContentProtection(true);
+    } catch {
+      // Ignore if unsupported by the host window manager.
+    }
     if (process.platform !== 'win32') {
       try {
         win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -203,6 +248,7 @@ export class DesktopOverlay {
         if (!win.isVisible()) {
           win.showInactive();
         }
+        this.startDodgeMonitor();
         for (const item of queued) {
           win.webContents.send('suzent:overlay-command', item);
         }
@@ -223,6 +269,7 @@ export class DesktopOverlay {
 
   private hideWindow(): void {
     this.clearFallbackTimer();
+    this.stopDodgeMonitor();
     if (this.window && !this.window.isDestroyed() && this.window.isVisible()) {
       this.window.hide();
     }
@@ -232,7 +279,7 @@ export class DesktopOverlay {
     this.clearFallbackTimer();
     this.fallbackHideTimer = setTimeout(() => {
       this.fallbackHideTimer = null;
-      if (this.lastDispatchSeq === seq) {
+      if (!this.sessionPinned && this.lastDispatchSeq === seq) {
         this.hideWindow();
       }
     }, delayMs);
@@ -243,5 +290,56 @@ export class DesktopOverlay {
       clearTimeout(this.fallbackHideTimer);
       this.fallbackHideTimer = null;
     }
+  }
+
+  private armSessionLease(timeoutMs: number): void {
+    this.clearSessionLease();
+    this.sessionLeaseTimer = setTimeout(() => {
+      this.sessionLeaseTimer = null;
+      this.sessionPinned = false;
+      this.reset();
+    }, timeoutMs);
+  }
+
+  private clearSessionLease(): void {
+    if (this.sessionLeaseTimer) {
+      clearTimeout(this.sessionLeaseTimer);
+      this.sessionLeaseTimer = null;
+    }
+  }
+
+  private startDodgeMonitor(): void {
+    if (this.dodgeTimer) return;
+    this.dodgeTimer = setInterval(() => {
+      const win = this.window;
+      if (!win || win.isDestroyed() || !win.isVisible() || !this.currentBounds) {
+        this.stopDodgeMonitor();
+        return;
+      }
+      try {
+        const cursor = screen.getCursorScreenPoint();
+        const local = {
+          x: cursor.x - this.currentBounds.x,
+          y: cursor.y - this.currentBounds.y,
+        };
+        const inside = isPointInsideHudRegion(local, this.currentBounds, this.latestHudInset);
+        if (inside !== this.cursorDodged) {
+          this.cursorDodged = inside;
+          if (this.loaded) {
+            win.webContents.send('suzent:overlay-command', { type: 'dodge', active: inside });
+          }
+        }
+      } catch {
+        // Ignore transient screen query errors during display reconfiguration.
+      }
+    }, 120);
+  }
+
+  private stopDodgeMonitor(): void {
+    if (this.dodgeTimer) {
+      clearInterval(this.dodgeTimer);
+      this.dodgeTimer = null;
+    }
+    this.cursorDodged = false;
   }
 }

@@ -40,7 +40,7 @@ from suzent.desktop.elements import (
 from suzent.desktop.resolver import DecideFn, DesktopResolver, ResolvedTarget
 from suzent.logger import get_logger
 from suzent.permissions.models import PermissionMode
-from suzent.tools.desktop_overlay import emit_desktop_overlay
+from suzent.tools.desktop_overlay import emit_desktop_overlay, fire_desktop_overlay
 
 logger = get_logger(__name__)
 _DEFAULT_WIN32_HWND_FOREGROUND = _is_win32_hwnd_foreground
@@ -993,6 +993,12 @@ class DesktopSession:
                 self._active_app_hint = None
                 self._active_window_id = None
 
+            obs_target_label = explicit_app or self._active_app_hint or "screen"
+            fire_desktop_overlay(
+                "status",
+                phase="observing",
+                step=f"Observing {obs_target_label}",
+            )
             frame, table = await self.driver.observe(
                 self.store,
                 app=explicit_app if window_id is None else None,
@@ -1212,6 +1218,11 @@ class DesktopSession:
         )
         if table is None or age > 1.0 or window_mismatch or frame_stale_or_mismatched:
             obs_wid = scoped_win.window_id if scoped_win is not None else None
+            fire_desktop_overlay(
+                "status",
+                phase="observing",
+                step=f"Observing {effective_app or 'screen'}",
+            )
             await self.driver.observe(
                 self.store,
                 app=None if obs_wid is not None else effective_app,
@@ -1220,9 +1231,28 @@ class DesktopSession:
                 include_screenshot=True,
             )
 
+        fresh_table = self.store.latest_table
+        if fresh_table is not None:
+            fast_after_obs = self.resolver.resolve_fast(target, table=fresh_table)
+            if fast_after_obs is not None:
+                return fast_after_obs
+
+        hint_x: float | None = None
+        hint_y: float | None = None
+        if fresh_table is not None and fresh_table.region is not None:
+            reg = fresh_table.region
+            hint_x = reg.x + reg.width / 2.0
+            hint_y = reg.y + reg.height / 2.0
+        fire_desktop_overlay(
+            "status",
+            phase="locating",
+            x=hint_x,
+            y=hint_y,
+            step=f'Locating "{redact_sensitive_text(target)[:44]}"',
+        )
         return await self.resolver.resolve(
             target,
-            table=self.store.latest_table,
+            table=fresh_table,
             frame=self.store.latest_frame,
         )
 

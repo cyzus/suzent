@@ -36,6 +36,7 @@ from suzent.desktop import (
     frame_has_visual_change,
 )
 from suzent.logger import get_logger
+from suzent.tools.desktop_overlay import emit_desktop_overlay, fire_desktop_overlay
 from suzent.voice.handoff import HandoffRouter
 from suzent.voice.settings import VoiceSettings, get_voice_settings
 
@@ -632,6 +633,10 @@ class VoiceBridge:
         self._last_sent_frame: DesktopFrame | None = None
         self._last_frame_sent_at: float = 0.0
         self._last_activity_at: float = time.monotonic()
+        self._overlay_working: bool = False
+        self._overlay_step: str | None = None
+        self._overlay_shown: bool = False
+        self._last_overlay_tr_at: float = 0.0
         self.router = HandoffRouter(
             chat_id,
             send_context=self._send_context,
@@ -652,17 +657,51 @@ class VoiceBridge:
         async with self._send_lock:
             await self.websocket.send_bytes(chunk)
 
+    def _emit_voice_overlay(
+        self,
+        *,
+        phase: str | None = None,
+        watch_tick: bool = False,
+        speaker: str | None = None,
+        transcript: str | None = None,
+        transcript_final: bool | None = None,
+        step: str | None = None,
+    ) -> None:
+        if self._stopping.is_set() or not self._desktop_enabled():
+            return
+        self._overlay_shown = True
+        effective_step = step if step is not None else self._overlay_step
+        fire_desktop_overlay(
+            "status",
+            session_active=True,
+            phase=phase or self._state or "listening",
+            watching_screen=self._screen_watch_enabled,
+            watch_tick=watch_tick,
+            working=self._overlay_working,
+            speaker=speaker,
+            transcript=transcript,
+            transcript_final=transcript_final,
+            step=effective_step,
+        )
+
     async def _set_state(self, state: str) -> None:
         if state == self._state:
             return
         self._state = state
         await self._send_json({"type": "state", "state": state})
+        self._emit_voice_overlay(phase=state)
 
     async def _send_working(self, active: bool) -> None:
+        self._overlay_working = bool(active)
+        if not active:
+            self._overlay_step = None
         await self._send_json({"type": "working", "active": active})
+        self._emit_voice_overlay()
 
     async def _send_working_step(self, step: str | None) -> None:
+        self._overlay_step = f"agent · {step}" if step else None
         await self._send_json({"type": "working_step", "step": step})
+        self._emit_voice_overlay()
 
     async def _send_context(self, text: str) -> None:
         if self._session is not None:
@@ -716,6 +755,14 @@ class VoiceBridge:
                 "final": final,
             }
         )
+        now_tr = time.monotonic()
+        if final or (now_tr - self._last_overlay_tr_at) >= 0.08:
+            self._last_overlay_tr_at = now_tr
+            self._emit_voice_overlay(
+                speaker=speaker,
+                transcript=text,
+                transcript_final=final,
+            )
         if not final:
             return
         first = line_id not in self._finals
@@ -747,6 +794,7 @@ class VoiceBridge:
 
     async def _send_desktop_action(self, summary: str) -> None:
         self._last_activity_at = time.monotonic()
+        self._emit_voice_overlay(phase="acting", step=summary)
         try:
             await self._send_json({"type": "desktop_action", "summary": summary})
         except Exception:
@@ -864,6 +912,11 @@ class VoiceBridge:
                     )
                 self._screen_watch_task = None
             with anyio.CancelScope(shield=True):
+                if self._overlay_shown:
+                    try:
+                        await emit_desktop_overlay("clear")
+                    except Exception:
+                        pass
                 try:
                     await self.desktop.close()
                 except Exception:
@@ -957,6 +1010,7 @@ class VoiceBridge:
             self._last_sent_frame = None
             logger.info("Voice {} screen_watch disabled", self._key)
             await self._send_json({"type": "screen_watch", "enabled": False})
+            self._emit_voice_overlay()
             return
 
         from suzent.desktop.session import resolve_chat_desktop_denial
@@ -1015,6 +1069,7 @@ class VoiceBridge:
             len(table) if table is not None else 0,
         )
         await self._send_json({"type": "screen_watch", "enabled": True})
+        self._emit_voice_overlay(watch_tick=True)
 
     async def _push_watch_frame(
         self, session: Any, frame: DesktopFrame, *, force: bool = False
@@ -1030,6 +1085,7 @@ class VoiceBridge:
         )
         self._last_sent_frame = frame
         self._last_frame_sent_at = now
+        self._emit_voice_overlay(watch_tick=True)
         return True
 
     async def _screen_watch_loop(self, session: Any) -> None:

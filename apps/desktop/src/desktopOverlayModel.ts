@@ -8,7 +8,29 @@
  */
 
 export type OverlayActionKind =
-  'click' | 'double_click' | 'right_click' | 'move' | 'type' | 'key' | 'scroll' | 'drag' | 'clear';
+  | 'click'
+  | 'double_click'
+  | 'right_click'
+  | 'move'
+  | 'type'
+  | 'key'
+  | 'scroll'
+  | 'drag'
+  | 'status'
+  | 'clear';
+
+export type OverlaySessionPhase =
+  | 'idle'
+  | 'connecting'
+  | 'listening'
+  | 'user_speaking'
+  | 'thinking'
+  | 'speaking'
+  | 'observing'
+  | 'locating'
+  | 'acting'
+  | 'working'
+  | 'error';
 
 export type CoordinateSpace = 'auto' | 'physical' | 'dip';
 
@@ -50,9 +72,18 @@ export interface DesktopOverlayEvent {
   count?: number;
   durationMs?: number;
   space?: CoordinateSpace;
+  phase?: OverlaySessionPhase;
+  sessionActive?: boolean;
+  watchingScreen?: boolean;
+  watchTick?: boolean;
+  working?: boolean;
+  speaker?: 'user' | 'assistant';
+  transcript?: string;
+  transcriptFinal?: boolean;
+  step?: string;
 }
 
-export type OverlayBadge = 'CLICK' | 'TYPE' | 'KEY' | 'SCROLL' | 'DRAG' | 'MOVE';
+export type OverlayBadge = 'CLICK' | 'TYPE' | 'KEY' | 'SCROLL' | 'DRAG' | 'MOVE' | 'STATUS';
 
 export interface ResolvedOverlayCommand {
   seq?: number;
@@ -66,8 +97,18 @@ export interface ResolvedOverlayCommand {
   fromPoint?: OverlayPoint;
   bounds?: OverlayRect;
   pulseCount: 1 | 2;
+  count?: number;
   direction?: ScrollDirection;
   durationMs?: number;
+  phase?: OverlaySessionPhase;
+  sessionActive?: boolean;
+  watchingScreen?: boolean;
+  watchTick?: boolean;
+  working?: boolean;
+  speaker?: 'user' | 'assistant';
+  transcript?: string;
+  transcriptFinal?: boolean;
+  step?: string;
 }
 
 /** True only when an idle IPC notification belongs to the latest dispatched command. */
@@ -89,7 +130,22 @@ const VALID_KINDS = new Set<OverlayActionKind>([
   'key',
   'scroll',
   'drag',
+  'status',
   'clear',
+]);
+
+const VALID_PHASES = new Set<OverlaySessionPhase>([
+  'idle',
+  'connecting',
+  'listening',
+  'user_speaking',
+  'thinking',
+  'speaking',
+  'observing',
+  'locating',
+  'acting',
+  'working',
+  'error',
 ]);
 
 const VALID_DIRECTIONS = new Set<ScrollDirection>(['up', 'down', 'left', 'right']);
@@ -253,6 +309,30 @@ export function parseOverlayEvent(raw: unknown): DesktopOverlayEvent | null {
   if (button) event.button = button;
   if (count !== undefined) event.count = count;
   if (durationMs !== undefined) event.durationMs = durationMs;
+
+  if (typeof data.phase === 'string' && VALID_PHASES.has(data.phase as OverlaySessionPhase)) {
+    event.phase = data.phase as OverlaySessionPhase;
+  }
+  if (typeof data.sessionActive === 'boolean') event.sessionActive = data.sessionActive;
+  if (typeof data.watchingScreen === 'boolean') event.watchingScreen = data.watchingScreen;
+  if (data.watchTick === true) event.watchTick = true;
+  if (typeof data.working === 'boolean') event.working = data.working;
+  if (data.speaker === 'user' || data.speaker === 'assistant') {
+    event.speaker = data.speaker;
+  }
+  if (typeof data.transcript === 'string') {
+    const cleanTr = cleanSingleLine(data.transcript, 160);
+    if (cleanTr) {
+      event.transcript = isSensitiveInput(cleanTr) ? '[REDACTED]' : cleanTr;
+    }
+  }
+  if (typeof data.transcriptFinal === 'boolean') event.transcriptFinal = data.transcriptFinal;
+  if (typeof data.step === 'string') {
+    const cleanStep = cleanSingleLine(data.step, 96);
+    if (cleanStep) {
+      event.step = isSensitiveInput(cleanStep) ? '[REDACTED]' : cleanStep;
+    }
+  }
   return event;
 }
 
@@ -272,6 +352,8 @@ export function badgeForKind(kind: Exclude<OverlayActionKind, 'clear'>): Overlay
       return 'DRAG';
     case 'move':
       return 'MOVE';
+    case 'status':
+      return 'STATUS';
   }
 }
 
@@ -293,6 +375,30 @@ function hudTagForEvent(event: DesktopOverlayEvent): string {
       return 'DRAG';
     case 'move':
       return 'MOVE';
+    case 'status': {
+      switch (event.phase) {
+        case 'observing':
+          return 'OBSERVE';
+        case 'locating':
+          return 'LOCATE';
+        case 'acting':
+          return 'ACTING';
+        case 'user_speaking':
+          return 'HEARING';
+        case 'speaking':
+          return 'SPEAKING';
+        case 'thinking':
+          return 'THINKING';
+        case 'working':
+          return 'WORKING';
+        case 'connecting':
+          return 'CONNECT';
+        case 'error':
+          return 'ERROR';
+        default:
+          return event.watchingScreen ? 'WATCHING' : 'LISTENING';
+      }
+    }
     case 'clear':
       return '';
   }
@@ -339,9 +445,31 @@ export function formatHudSummary(event: DesktopOverlayEvent): string {
       if (from && to) return clipHud(`${from} → ${to}`);
       return clipHud(target || 'Drag');
     }
+    case 'status':
+      return clipHud(event.step ?? event.label ?? '');
     case 'clear':
       return '';
   }
+}
+
+/** True when a window-local cursor or target point overlaps the bottom-right HUD zone. */
+export function isPointInsideHudRegion(
+  localPoint: OverlayPoint,
+  viewport: { width: number; height: number },
+  hudInset: { right: number; bottom: number },
+  hudWidth = 376,
+  hudHeight = 108
+): boolean {
+  const rightEdge = viewport.width - Math.max(12, hudInset.right) + 12;
+  const leftEdge = rightEdge - hudWidth;
+  const bottomEdge = viewport.height - Math.max(12, hudInset.bottom) + 12;
+  const topEdge = bottomEdge - hudHeight;
+  return (
+    localPoint.x >= leftEdge &&
+    localPoint.x <= rightEdge &&
+    localPoint.y >= topEdge &&
+    localPoint.y <= bottomEdge
+  );
 }
 
 export function effectiveCoordinateSpace(
@@ -574,7 +702,7 @@ export function resolveOverlayCommand(
       }
     : undefined;
 
-  return {
+  const resolved: ResolvedOverlayCommand = {
     kind: event.kind,
     badge: badgeForKind(event.kind),
     hudTag: hudTagForEvent(event),
@@ -585,7 +713,18 @@ export function resolveOverlayCommand(
     fromPoint: localFromPoint,
     bounds: localBounds,
     pulseCount: event.kind === 'double_click' ? 2 : 1,
+    count: event.count,
     direction: event.direction,
     durationMs: event.durationMs,
   };
+  if (event.phase !== undefined) resolved.phase = event.phase;
+  if (event.sessionActive !== undefined) resolved.sessionActive = event.sessionActive;
+  if (event.watchingScreen !== undefined) resolved.watchingScreen = event.watchingScreen;
+  if (event.watchTick) resolved.watchTick = true;
+  if (event.working !== undefined) resolved.working = event.working;
+  if (event.speaker !== undefined) resolved.speaker = event.speaker;
+  if (event.transcript !== undefined) resolved.transcript = event.transcript;
+  if (event.transcriptFinal !== undefined) resolved.transcriptFinal = event.transcriptFinal;
+  if (event.step !== undefined) resolved.step = event.step;
+  return resolved;
 }

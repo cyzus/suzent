@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { AgentBrowserLink, tokenFile } from '../src/agentBrowserLink';
 import {
   formatHudSummary,
+  isPointInsideHudRegion,
   parseOverlayEvent,
   pointToDip,
   rectToDip,
@@ -192,12 +193,74 @@ test('overlay renderer HTML follows Suzent calm B&W design standard with linear 
   assert.match(html, /id="target-box"/);
   assert.match(html, /id="cursor"/);
   assert.match(html, /id="hud"/);
+  assert.match(html, /id="voxel-canvas"/);
+  assert.match(html, /id="hud-transcript"/);
   assert.match(html, /sz-ripple/);
   assert.match(html, /<svg /);
   // Restrained neutral B&W palette: no glaring yellow borders/fills, no gradients, no emoji/dingbats
   assert.doesNotMatch(html, /#FFE666/i);
   assert.doesNotMatch(html, /linear-gradient|radial-gradient/i);
   assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}▲▼◀▶•]/u);
+});
+
+test('status events carry live voice transcripts, locating phases, redaction, and HUD dodge geometry', () => {
+  const primary: DisplayMetrics = {
+    id: 1,
+    bounds: { x: 0, y: 0, width: 1440, height: 900 },
+    workArea: { x: 0, y: 0, width: 1440, height: 852 },
+    scaleFactor: 2,
+  };
+
+  const voiceStatus = parseOverlayEvent({
+    kind: 'status',
+    phase: 'speaking',
+    sessionActive: true,
+    watchingScreen: true,
+    watchTick: true,
+    speaker: 'assistant',
+    transcript: '  正在为你播放第二首《晴天》  ',
+    transcriptFinal: true,
+    step: 'double @"02 晴天"',
+  });
+  assert.ok(voiceStatus);
+  assert.equal(voiceStatus.kind, 'status');
+  assert.equal(voiceStatus.phase, 'speaking');
+  assert.equal(voiceStatus.sessionActive, true);
+  assert.equal(voiceStatus.watchingScreen, true);
+  assert.equal(voiceStatus.watchTick, true);
+  assert.equal(voiceStatus.speaker, 'assistant');
+  assert.equal(voiceStatus.transcript, '正在为你播放第二首《晴天》');
+
+  const resolved = resolveOverlayCommand(voiceStatus, [primary], primary, 'win32');
+  assert.ok(resolved);
+  assert.equal(resolved.badge, 'STATUS');
+  assert.equal(resolved.hudTag, 'SPEAKING');
+  assert.equal(resolved.hudSummary, 'double @"02 晴天"');
+  assert.equal(resolved.sessionActive, true);
+  assert.equal(resolved.watchingScreen, true);
+  assert.equal(resolved.watchTick, true);
+
+  // Secret tokens spoken or displayed in step must be redacted automatically
+  const secretTranscript = parseOverlayEvent({
+    kind: 'status',
+    phase: 'user_speaking',
+    speaker: 'user',
+    transcript: 'My key is sk-proj-1234567890abcdefghijklmno',
+    step: 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+  });
+  assert.ok(secretTranscript);
+  assert.equal(secretTranscript.transcript, '[REDACTED]');
+  assert.equal(secretTranscript.step, '[REDACTED]');
+
+  // Cursor dodge region sits in bottom-right above taskbar inset
+  assert.equal(
+    isPointInsideHudRegion({ x: 1380, y: 810 }, resolved.viewport, resolved.hudInset),
+    true
+  );
+  assert.equal(
+    isPointInsideHudRegion({ x: 200, y: 200 }, resolved.viewport, resolved.hudInset),
+    false
+  );
 });
 
 test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {
