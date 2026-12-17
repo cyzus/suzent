@@ -268,7 +268,7 @@ def _extract_target_token(rest: str) -> tuple[str | None, tuple[int, int] | None
     if m_at_sq:
         return _unquote(f"'{m_at_sq.group(1)}'"), None, m_at_sq.group(2).strip()
 
-    m_xy = re.match(r"^\(?(\d{1,4})\s*[, ]\s*(\d{1,4})\)?(?:\s+(.*))?$", s)
+    m_xy = re.match(r"^@?\(?(\d{1,4})\s*[, ]\s*(\d{1,4})\)?(?:\s+(.*))?$", s)
     if m_xy:
         return (
             None,
@@ -328,7 +328,12 @@ def parse_command_line(line: str, *, allow_raw_coords: bool = False) -> DesktopC
             raise ValueError(
                 'Use @"start" @"end" or #A #B for drag in live voice mode.'
             )
-        if not (t1 or c1) or not (t2 or c2):
+        for coord_pt in (c1, c2):
+            if coord_pt is not None and not (
+                0 <= coord_pt[0] <= 1000 and 0 <= coord_pt[1] <= 1000
+            ):
+                raise ValueError("Grid coordinates must be in 0..1000")
+        if not (t1 or c1 is not None) or not (t2 or c2 is not None):
             raise ValueError(
                 '\'drag\' requires start and end targets, e.g. drag @"滑块" @"进度条 50% 位置"'
             )
@@ -343,15 +348,19 @@ def parse_command_line(line: str, *, allow_raw_coords: bool = False) -> DesktopC
 
     if verb == "type":
         target, coords, after = _extract_target_token(rest)
-        if coords is not None and not allow_raw_coords:
-            raise ValueError(
-                'Use @"field description" or #N for type target, not raw coordinates.'
-            )
-        if target and after:
+        if (target or coords is not None) and after:
+            if coords is not None:
+                if not allow_raw_coords:
+                    raise ValueError(
+                        'Use @"field description" or #N for type target, not raw coordinates.'
+                    )
+                if not (0 <= coords[0] <= 1000 and 0 <= coords[1] <= 1000):
+                    raise ValueError("Grid coordinates must be in 0..1000")
             typed = _unquote(after)
         else:
             # Bare `type "hello"` without a target types into current focus.
             target = None
+            coords = None
             typed = _unquote(rest)
         if not typed:
             raise ValueError("'type' requires non-empty text")
@@ -373,10 +382,13 @@ def parse_command_line(line: str, *, allow_raw_coords: bool = False) -> DesktopC
 
     if verb == "scroll":
         target, coords, after = _extract_target_token(rest)
-        if coords is not None and not allow_raw_coords:
-            raise ValueError(
-                'Use @"area description" or omit target on scroll, not raw coordinates.'
-            )
+        if coords is not None:
+            if not allow_raw_coords:
+                raise ValueError(
+                    'Use @"area description" or omit target on scroll, not raw coordinates.'
+                )
+            if not (0 <= coords[0] <= 1000 and 0 <= coords[1] <= 1000):
+                raise ValueError("Grid coordinates must be in 0..1000")
         tokens = (after if (target or coords) else rest).lower().split()
         direction: Literal["up", "down", "left", "right"] = "down"
         amount = 3
@@ -1524,7 +1536,7 @@ class DesktopSession:
                             ui_mutated_since_observe = True
                         else:
                             focused_target = None
-                            if combo_low in {"enter", "return", "escape", "esc", "tab"}:
+                            if combo_low not in {"ctrl+c", "cmd+c"}:
                                 ui_mutated_since_observe = True
 
                 if ui_mutated_since_observe:

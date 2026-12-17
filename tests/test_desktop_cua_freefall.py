@@ -1733,3 +1733,114 @@ async def test_unresolved_app_scope_rejected_and_watch_preserves_exposed_refs() 
     ok_click = await sess.execute_lines(["click #1"], app="Chrome")
     assert "ok: clicked #2" in ok_click
     assert clicked_labels == ["Search"]
+
+
+@pytest.mark.asyncio
+async def test_shortcut_press_invalidates_observations_and_coord_type_extracts_text() -> (
+    None
+):
+    import time
+
+    # 1. `type 500 500 "hello"` and `type @250,400 "world"` must extract only the trailing text!
+    c_space = parse_command_line('type 500 500 "hello"', allow_raw_coords=True)
+    assert c_space.coords == (500, 500)
+    assert c_space.target is None
+    assert c_space.text == "hello"
+
+    c_at = parse_command_line('type @250,400 "world"', allow_raw_coords=True)
+    assert c_at.coords == (250, 400)
+    assert c_at.target is None
+    assert c_at.text == "world"
+
+    # Bare numeric text `type "100 200"` or `type 100 200` without trailing text types into focus
+    c_bare = parse_command_line('type "100 200"', allow_raw_coords=True)
+    assert c_bare.coords is None
+    assert c_bare.text == "100 200"
+
+    # 2. `['press ctrl+tab', 'click #1']` must invalidate the pre-shortcut table and re-observe
+    # before resolving `#1` (rejecting `#1` when the switched tab replaced `#1` with a different button)!
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    tab_idx = 1
+    observe_count = 0
+    clicked: list[str] = []
+
+    class _TabSwitchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            nonlocal observe_count
+            observe_count += 1
+            seq = store.next_seq()
+            lbl = "Tab1 Submit" if tab_idx == 1 else "Tab2 Delete All"
+            el = TrackedElement(
+                num=1,
+                token=f"e-{tab_idx}",
+                pid=10,
+                window_id=90,
+                snapshot_id=f"s-tab-{tab_idx}",
+                role="button",
+                label=lbl,
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(200.0, 150.0, 120.0, 36.0),
+                norm_center=(260, 210),
+            )
+            tbl = ElementTable(
+                f"s-tab-{tab_idx}",
+                seq,
+                10,
+                90,
+                "msedge.exe",
+                f"Tab{tab_idx}",
+                region,
+                {1: el},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            nonlocal tab_idx
+            if combo == "ctrl+tab":
+                tab_idx = 2
+            return f"ok: pressed {combo}"
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked.append(el.label)
+            return f"ok: clicked #{el.num}"
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            clicked.append(f"pt:{px},{py}")
+            return f"ok: clicked ({px},{py})"
+
+        async def type_text(self, text: str, **_kw) -> str:
+            clicked.append(f"typed:{text}")
+            return f"ok: typed {text}"
+
+    sess = DesktopSession(
+        "shortcut-invalidate-test",
+        driver=_TabSwitchDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    await sess.observe_for_planner()
+    assert observe_count == 1
+
+    # `press ctrl+tab` switches to Tab 2 (where #1 is "Tab2 Delete All", NOT "Tab1 Submit").
+    # `click #1` MUST re-observe (observe_count == 2) and reject stale #1 instead of clicking Tab 2's #1!
+    res = await sess.execute_lines(["press ctrl+tab", "click #1"])
+    assert observe_count == 2
+    assert "not_found:" in res and "stale" in res
+    assert clicked == []
+
+    # And `type 500 500 "hello"` clicks (500, 400) and types only `"hello"`!
+    res_type = await sess.execute_lines(['type 500 500 "hello"'], allow_raw_coords=True)
+    assert "ok: typed hello" in res_type
+    assert clicked == ["pt:500,400", "typed:hello"]
