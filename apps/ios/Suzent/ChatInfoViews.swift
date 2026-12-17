@@ -205,18 +205,26 @@ private struct RegentQueueRow: View {
         text.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    var body: some View {
-        let reason = chat.state == "waiting"
+    private var reason: String? {
+        chat.state == "waiting"
             ? present(chat.waitingReason) ?? kindReason(chat.waitingKind == "reply" ? nil : chat.waitingKind)
                 ?? present(chat.summary) ?? kindReason(chat.waitingKind)
             : present(chat.summary)
-        let totalTasks = (chat.openTasks ?? 0) + (chat.doneTasks ?? 0)
-        var metaParts: [String] = []
-        if let project = present(chat.projectName) { metaParts.append(project) }
-        if totalTasks > 0 { metaParts.append(String(localized: "\(chat.doneTasks ?? 0)/\(totalTasks) tasks")) }
-        let meta = metaParts.joined(separator: " · ")
-        let stamp = chat.lastActiveAt.flatMap(suzentParseDate).map(mailboxRelativeStamp)
+    }
 
+    private var meta: String {
+        let totalTasks = (chat.openTasks ?? 0) + (chat.doneTasks ?? 0)
+        var parts: [String] = []
+        if let project = present(chat.projectName) { parts.append(project) }
+        if totalTasks > 0 { parts.append(String(localized: "\(chat.doneTasks ?? 0)/\(totalTasks) tasks")) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var stamp: String? {
+        chat.lastActiveAt.flatMap(suzentParseDate).map(mailboxRelativeStamp)
+    }
+
+    var body: some View {
         Button { openChat(chat.chatId, chat.title) } label: {
             HStack(alignment: .top, spacing: 10) {
                 ChatStatusMark(kind: chat.state == "running" ? "running" : chat.waitingKind ?? "reply").padding(.top, 5)
