@@ -531,30 +531,51 @@ def _enrich_rest_pr(
     if head_sha:
         combined_checks: list[dict[str, Any]] = []
         has_checks_data = False
+        per_page = 100
         try:
-            checks_payload = _github_rest_get_json(
-                client,
-                f"{github_api}/repos/{owner}/{repo}/commits/{head_sha}/check-runs?per_page=100",
-                token,
-            )
-            if isinstance(checks_payload, dict) and isinstance(
-                checks_payload.get("check_runs"), list
-            ):
-                combined_checks.extend(checks_payload["check_runs"])
+            seen_check_runs = 0
+            for page in range(1, 11):
+                checks_payload = _github_rest_get_json(
+                    client,
+                    f"{github_api}/repos/{owner}/{repo}/commits/{head_sha}/check-runs?per_page={per_page}&page={page}",
+                    token,
+                )
+                if not isinstance(checks_payload, dict) or not isinstance(
+                    checks_payload.get("check_runs"), list
+                ):
+                    break
+                page_runs = checks_payload["check_runs"]
+                combined_checks.extend(page_runs)
+                seen_check_runs += len(page_runs)
                 has_checks_data = True
+                total_count = checks_payload.get("total_count")
+                if len(page_runs) < per_page or (
+                    isinstance(total_count, int) and seen_check_runs >= total_count
+                ):
+                    break
         except Exception:
             pass
         try:
-            status_payload = _github_rest_get_json(
-                client,
-                f"{github_api}/repos/{owner}/{repo}/commits/{head_sha}/status?per_page=100",
-                token,
-            )
-            if isinstance(status_payload, dict) and isinstance(
-                status_payload.get("statuses"), list
-            ):
-                combined_checks.extend(status_payload["statuses"])
+            seen_statuses = 0
+            for page in range(1, 11):
+                status_payload = _github_rest_get_json(
+                    client,
+                    f"{github_api}/repos/{owner}/{repo}/commits/{head_sha}/status?per_page={per_page}&page={page}",
+                    token,
+                )
+                if not isinstance(status_payload, dict) or not isinstance(
+                    status_payload.get("statuses"), list
+                ):
+                    break
+                page_statuses = status_payload["statuses"]
+                combined_checks.extend(page_statuses)
+                seen_statuses += len(page_statuses)
                 has_checks_data = True
+                total_count = status_payload.get("total_count")
+                if len(page_statuses) < per_page or (
+                    isinstance(total_count, int) and seen_statuses >= total_count
+                ):
+                    break
         except Exception:
             pass
         if has_checks_data:

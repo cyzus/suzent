@@ -240,16 +240,25 @@ def test_get_pr_by_number_nonblocking_caches_peeks_and_invalidates(monkeypatch) 
 def test_enrich_rest_pr_combines_commit_statuses_and_paginates_reviews(
     monkeypatch,
 ) -> None:
+    page1_checks = [
+        {"status": "completed", "conclusion": "success"} for _ in range(100)
+    ]
+    page2_checks = [{"status": "completed", "conclusion": "failure"}]
     page1_reviews = [{"user": {"login": "alice"}, "state": "APPROVED"}] + [
         {"user": {"login": f"bot-{i}"}, "state": "COMMENTED"} for i in range(99)
     ]
     page2_reviews = [{"user": {"login": "alice"}, "state": "CHANGES_REQUESTED"}]
 
     def fake_get_json(_client, url: str, _token: str):
-        if "/check-runs" in url:
-            return {"check_runs": [{"status": "completed", "conclusion": "success"}]}
-        if "/status?" in url:
-            return {"statuses": [{"context": "external/ci", "state": "failure"}]}
+        if "check-runs?per_page=100&page=1" in url:
+            return {"total_count": 101, "check_runs": page1_checks}
+        if "check-runs?per_page=100&page=2" in url:
+            return {"total_count": 101, "check_runs": page2_checks}
+        if "status?per_page=100&page=1" in url:
+            return {
+                "total_count": 1,
+                "statuses": [{"context": "external/ci", "state": "failure"}],
+            }
         if "reviews?per_page=100&page=1" in url:
             return page1_reviews
         if "reviews?per_page=100&page=2" in url:
@@ -277,7 +286,7 @@ def test_enrich_rest_pr_combines_commit_statuses_and_paginates_reviews(
         },
     )
     assert enriched["ci_status"] == "FAILING"
-    assert enriched["ci_passed"] == 1
-    assert enriched["ci_failed"] == 1
-    assert enriched["ci_total"] == 2
+    assert enriched["ci_passed"] == 100
+    assert enriched["ci_failed"] == 2
+    assert enriched["ci_total"] == 102
     assert enriched["review_status"] == "CHANGES_REQUESTED"
