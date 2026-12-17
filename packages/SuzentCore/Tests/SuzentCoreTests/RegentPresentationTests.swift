@@ -41,3 +41,19 @@ import Testing
     let regent = try JSONDecoder().decode(Chat.self, from: Data(#"{"id":"focal-suzent","title":"Regent","platform":"focal","regent":{"waiting":2,"unread":1}}"#.utf8))
     #expect(regent.isRegent && regent.regent?.waiting == 2)
 }
+
+@Test func regentStreamingArgsAndLinkedChats() {
+    #expect(extractStreamingRegentMessages("{\"other\": 1, \"messages\": [\"A\\u2713\", \"B\\") == ["A✓", "B"])
+    #expect(extractStreamingRegentMessages("{\"messages\": [\"A\\u27") == ["A"])
+    #expect(extractStreamingRegentMessages(#"{"messages": [42]}"#) == [])
+    #expect(regentDisplayParts([MessagePart(type: "text", text: "HTTP")], live: true, suppressQuietPrefix: false).map { $0.text ?? "" } == ["HTTP"])
+
+    let dispatch1 = MessagePart(type: "tool", toolName: "agent_dispatch", output: #"{"success":true,"metadata":{"agent_id":"chat-1","agent_title":" Fix CI "}}"#, toolCallId: "d1", state: "completed")
+    let dispatchDup = MessagePart(type: "tool", toolName: "agent_dispatch", output: #"{"success":true,"metadata":{"agent_id":"chat-1","agent_title":"Fix CI"}}"#, toolCallId: "d2", state: "completed")
+    let remote = MessagePart(type: "tool", toolName: "agent_dispatch", output: #"{"success":true,"metadata":{"agent_id":"peer:mac"}}"#, toolCallId: "d3", state: "completed")
+    let mailbox = MessagePart(type: "tool", toolName: "mailbox", output: #"{"success":true,"metadata":{"agent_id":"chat-2","agent_title":"Inbox review"}}"#, toolCallId: "d4", state: "completed")
+    #expect(linkedChatsFromParts([dispatch1, dispatchDup, remote, mailbox]) == [
+        LinkedChat(id: "chat-1", title: "Fix CI"),
+        LinkedChat(id: "chat-2", title: "Inbox review"),
+    ])
+}

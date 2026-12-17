@@ -420,6 +420,47 @@ class LiveActivityBuffer {
                         if (index >= 0) parts[index] = parts[index].copy(surface = surface) else parts.add(MessagePart("a2ui", surface = surface))
                     }
                     "a2ui.resolved" -> parts.removeAll { it.type == "a2ui" && it.surface?.deferred == true && it.surface.id == value.optString("surfaceId") }
+                    "model_recovery" -> {
+                        while (parts.isNotEmpty()) {
+                            val last = parts.last()
+                            val unfinishedCall = last.type == "tool" && last.state == "running" && last.output.isEmpty()
+                            if (last.type != "text" && last.type != "reasoning" && !unfinishedCall) break
+                            if (last.type == "tool" && last.toolCallId.isNotEmpty()) startedArgs.remove(last.toolCallId)
+                            parts.removeAt(parts.lastIndex)
+                        }
+                        reasonIndex = -1
+                    }
+                    "incoming_message" -> {
+                        val content = value.optString("content")
+                        if (content.isNotEmpty()) parts.add(MessagePart("incoming-message", text = content)) else return
+                    }
+                    "heartbeat_ok" -> parts.removeAll { it.type == "text" }
+                    "citation_sources" -> {
+                        val sourcesArray = value.optJSONArray("sources") ?: return
+                        val incoming = (0 until sourcesArray.length()).mapNotNull { idx ->
+                            sourcesArray.optJSONObject(idx)?.let { src ->
+                                CitationSource(
+                                    src.optString("id"), src.optString("type"), src.optString("title"),
+                                    src.optString("url"), src.optString("snippet"), src.optString("favicon")
+                                )
+                            }
+                        }
+                        if (incoming.isEmpty()) return
+                        val index = parts.indexOfFirst { it.type == "citation-sources" }
+                        if (index >= 0) {
+                            val merged = LinkedHashMap<String, CitationSource>()
+                            (parts[index].citationSources + incoming).forEach { merged[it.id] = it }
+                            parts[index] = parts[index].copy(citationSources = merged.values.toList())
+                        } else {
+                            parts.add(MessagePart("citation-sources", citationSources = incoming))
+                        }
+                    }
+                    "tool_call_outcome" -> {
+                        val toolId = value.optString("toolCallId")
+                        val index = parts.indexOfLast { it.type == "tool" && it.toolCallId == toolId }
+                        if (index >= 0) parts[index] = parts[index].copy(outcome = value.opt("outcome") as? String ?: "")
+                        else return
+                    }
                     "tool_approval_request" -> {
                         val toolId = value.optString("toolCallId")
                         val index = parts.indexOfFirst { it.type == "tool" && it.toolCallId == toolId }

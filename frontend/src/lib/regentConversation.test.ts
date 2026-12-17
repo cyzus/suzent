@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { processEvent } from '../hooks/useAGUI';
 import type { AGUIPart } from '../types/agui';
 import type { Message } from '../types/api';
-import { readRegentDelivery, regentDisplayParts, regentReactions } from './regentConversation';
+import {
+  extractStreamingRegentMessages,
+  readRegentDelivery,
+  regentDisplayParts,
+  regentReactions,
+} from './regentConversation';
 import { buildAguiActivityChunks } from '../components/chat/ActivityRail';
+import sharedFixtures from '../../../packages/mobile-contract/regent-fixtures.json';
 
 const delivery = (
   id: string,
@@ -69,7 +75,7 @@ describe('Regent conversation delivery', () => {
       [4, '❤️'],
     ]);
   });
-  it('does not render arguments or malformed results as delivered messages', () => {
+  it('does not render arguments or malformed results as delivered messages when not live', () => {
     expect(
       regentDisplayParts([
         {
@@ -81,6 +87,61 @@ describe('Regent conversation delivery', () => {
       ])
     ).toEqual([]);
     expect(readRegentDelivery(delivery('bad', { regent_messages: [42] }))).toBeUndefined();
+  });
+  it('streams partial send_message args while live and transitions cleanly to tool result', () => {
+    const running: AGUIPart = {
+      type: 'tool',
+      toolName: 'send_message',
+      toolCallId: 'send-1',
+      state: 'running',
+      args: '{"messages": ["Checking now\\nLine 2", "Almost \\"done\\"',
+    };
+    const liveParts = regentDisplayParts([running], true);
+    expect(liveParts.map((p) => ({ text: p.text, id: p.messageId, streaming: p.regentStreaming }))).toEqual([
+      { text: 'Checking now\nLine 2', id: 'send-1:0', streaming: true },
+      { text: 'Almost "done"', id: 'send-1:1', streaming: true },
+    ]);
+    const completed = delivery('send-1', {
+      regent_messages: ['Checking now\nLine 2', 'Almost "done"'],
+    });
+    const settled = regentDisplayParts([running, completed], true);
+    expect(settled.map((p) => ({ text: p.text, id: p.messageId, streaming: p.regentStreaming }))).toEqual([
+      { text: 'Checking now\nLine 2', id: 'send-1:0', streaming: undefined },
+      { text: 'Almost "done"', id: 'send-1:1', streaming: undefined },
+    ]);
+  });
+  it('handles edge cases in extractStreamingRegentMessages', () => {
+    expect(extractStreamingRegentMessages('{"other": 1, "messages": ["A\\u2713", "B\\')).toEqual([
+      'A✓',
+      'B',
+    ]);
+    expect(extractStreamingRegentMessages('{"messages": ["A\\u27')).toEqual(['A']);
+    expect(extractStreamingRegentMessages('{"messages": [42]}')).toEqual([]);
+    expect(extractStreamingRegentMessages('{"messages": [')).toEqual([]);
+  });
+  it('passes all shared mobile-contract regent-fixtures', () => {
+    for (const fixture of sharedFixtures as Array<{
+      name: string;
+      parts: AGUIPart[];
+      texts: string[];
+      activities: number;
+      live: boolean;
+    }>) {
+      const display = regentDisplayParts(fixture.parts, fixture.live);
+      expect(
+        display.filter((p) => p.type === 'text').map((p) => p.text),
+        fixture.name
+      ).toEqual(fixture.texts);
+      expect(display.filter((p) => p.type !== 'text').length, fixture.name).toBe(
+        fixture.activities
+      );
+    }
+  });
+  it('does not swallow uppercase H prefix on user-initiated streaming turns', () => {
+    expect(regentDisplayParts([{ type: 'text', text: 'HTTP' }], true, false)).toEqual([
+      { type: 'text', text: 'HTTP' },
+    ]);
+    expect(regentDisplayParts([{ type: 'text', text: 'HEART' }], true, true)).toEqual([]);
   });
 });
 

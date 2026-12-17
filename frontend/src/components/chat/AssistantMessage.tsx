@@ -113,6 +113,8 @@ interface AssistantMessageProps {
   regent?: boolean;
   /** Whether to show Regent's animated mark on this turn (defaults to latest / streaming turn). */
   showRegentIdentity?: boolean;
+  /** When false, streaming Regent turns won't swallow uppercase 'H'/'HE' prefixes that could start HEARTBEAT_OK. */
+  suppressQuietPrefix?: boolean;
   message: Message;
   /** Wall-clock seconds the agent worked on this message's whole turn. */
   workedDurationSeconds?: number;
@@ -698,7 +700,11 @@ const AGUIPartsContent: React.FC<{
           <AssistantTextChunk
             key={ci}
             text={fullText}
-            isStreaming={Boolean(isStreaming && isLastChunk && !chunk.items[0]?.regentBubble)}
+            isStreaming={Boolean(
+              isStreaming &&
+                isLastChunk &&
+                (!chunk.items[0]?.regentBubble || chunk.items[0]?.regentStreaming)
+            )}
             onFileClick={onFileClick}
           />
         );
@@ -906,6 +912,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   conversational = false,
   regent = false,
   showRegentIdentity,
+  suppressQuietPrefix,
   message,
   workedDurationSeconds,
   messageIndex,
@@ -934,9 +941,13 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const isStreamingThis = isStreaming && isLastMessage;
   const rawParts = aguiParts ?? message.parts;
+  const effectiveSuppressQuietPrefix = suppressQuietPrefix ?? isStreamingThis;
   const effectiveParts = useMemo(
-    () => (regent && rawParts ? regentDisplayParts(rawParts, isStreamingThis) : rawParts),
-    [regent, rawParts, isStreamingThis]
+    () =>
+      regent && rawParts
+        ? regentDisplayParts(rawParts, isStreamingThis, effectiveSuppressQuietPrefix)
+        : rawParts,
+    [regent, rawParts, isStreamingThis, effectiveSuppressQuietPrefix]
   );
   const hasParts = effectiveParts && effectiveParts.length > 0;
   const dispatchedChats = useMemo(
@@ -1300,7 +1311,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
             </div>
           ))}
           {replyContext}
-          {(!regent || !hasParts) && badgeContainer}
+          {(!regent || !hasParts || isThinking) && badgeContainer}
 
           <div
             className={
@@ -1318,7 +1329,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                   conversational={conversational}
                   regent={regent}
                   showSuzentBot={showRailSuzentBot}
-                  identity={showRegentHeader ? badgeContainer : undefined}
+                  identity={showRegentHeader && !isThinking ? badgeContainer : undefined}
                   messageIndex={messageIndex}
                   workedDurationSeconds={workedDurationSeconds}
                   streamStartedAtMs={streamStartedAtMs}

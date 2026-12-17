@@ -496,6 +496,42 @@ public struct LiveActivityBuffer: Sendable {
                 guard let id = value["surfaceId"]?.text else { return }
                 parts.removeAll { $0.type == "a2ui" && $0.surface?.id == id && $0.surface?.isDeferred == true }
                 dirty = true; return
+            case "model_recovery":
+                dropUnfinishedResponse()
+                dirty = true; return
+            case "incoming_message":
+                if let content = value["content"]?.text, !content.isEmpty {
+                    parts.append(MessagePart(type: "incoming-message", text: content))
+                    dirty = true
+                }
+                return
+            case "heartbeat_ok":
+                parts.removeAll { $0.type == "text" }
+                dirty = true; return
+            case "citation_sources":
+                if let sourcesVal = value["sources"],
+                   let data = try? JSONEncoder().encode(sourcesVal),
+                   let incoming = try? JSONDecoder().decode([CitationSource].self, from: data),
+                   !incoming.isEmpty {
+                    if let idx = parts.firstIndex(where: { $0.type == "citation-sources" }) {
+                        var byId: [String: CitationSource] = [:]
+                        var order: [String] = []
+                        for src in (parts[idx].citationSources ?? []) + incoming {
+                            if byId[src.id] == nil { order.append(src.id) }
+                            byId[src.id] = src
+                        }
+                        parts[idx].citationSources = order.compactMap { byId[$0] }
+                    } else {
+                        parts.append(MessagePart(type: "citation-sources", citationSources: incoming))
+                    }
+                    dirty = true
+                }
+                return
+            case "tool_call_outcome":
+                guard let toolId = value["toolCallId"]?.text, !toolId.isEmpty,
+                      let index = parts.lastIndex(where: { $0.type == "tool" && $0.toolCallId == toolId }) else { return }
+                parts[index].outcome = value["outcome"]?.text
+                dirty = true; return
             default: break
             }
             guard let toolId = value["toolCallId"]?.text, !toolId.isEmpty else { return }
@@ -510,6 +546,16 @@ public struct LiveActivityBuffer: Sendable {
         default: return
         }
         dirty = true
+    }
+    /// Removes trailing text, reasoning, and unfinished tool calls when a model request retries.
+    private mutating func dropUnfinishedResponse() {
+        while let last = parts.last {
+            let unfinishedCall = last.type == "tool" && last.state == "running" && (last.output ?? "").isEmpty
+            if last.type != "text" && last.type != "reasoning" && !unfinishedCall { break }
+            if last.type == "tool", let callId = last.toolCallId { startedArgs.remove(callId) }
+            parts.removeLast()
+        }
+        reasonIndex = nil
     }
     private mutating func toolIndex(_ id: String) -> Int {
         if let index = parts.firstIndex(where: { $0.type == "tool" && $0.toolCallId == id }) { return index }

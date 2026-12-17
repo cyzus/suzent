@@ -139,14 +139,20 @@ private struct RegentMessageBubble<S: InsettableShape>: ViewModifier {
     }
 }
 
-/// Regent's reply beside its small crowned mark, like a contact in a messenger; the reply never runs full width.
+/// Regent's reply beside its small crowned mark; when streaming with no visible parts yet, shows typing dots.
 struct RegentReplyRow<Content: View>: View {
+    var live = false
     @ViewBuilder let content: Content
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            RegentMark(size: 20).padding(.bottom, 2)
-            content.padding(.trailing, 28).frame(maxWidth: .infinity, alignment: .leading)
+            RegentMark(working: live, size: 20).padding(.bottom, 2)
+            VStack(alignment: .leading, spacing: 6) {
+                content
+                if live {
+                    RegentTypingIndicator().padding(.leading, 4)
+                }
+            }.padding(.trailing, 28).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

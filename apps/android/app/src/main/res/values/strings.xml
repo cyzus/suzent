@@ -31,6 +31,8 @@
     <string name="connection_retrying">Reconnecting…</string>
     <string name="request_error">The backend request failed. Refresh before trying again.</string>
     <string name="send_unknown">Send could not be confirmed. Check the conversation before trying again.</string>
+    <string name="send_conflict_attaching">A reply is already in progress. Showing live progress.</string>
+    <string name="regent_thinking">Regent is thinking</string>
     <string name="task_error">Task failed. Review the conversation on desktop.</string>
     <string name="stream_error">Live connection ended. Refresh history before sending again.</string>
     <string name="activity">Activity</string>

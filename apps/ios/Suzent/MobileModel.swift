@@ -1830,7 +1830,19 @@ import UserNotifications
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
-            else { self.error = String(localized: "Send could not be confirmed. Check the conversation before trying again.") }
+            else if case ClientError.http(409) = error {
+                // Another run (for example a background Regent wake-up) is already in flight:
+                // attach to it right away instead of stranding the user on a generic error.
+                if var chat = selected, chat.id == id {
+                    chat.isRunning = true
+                    selected = chat
+                    syncRunning(chat)
+                }
+                if foreground { observe(id, client: client, attaching: true) }
+                self.error = String(localized: "A reply is already in progress. Showing live progress.")
+            } else {
+                self.error = String(localized: "Send could not be confirmed. Check the conversation before trying again.")
+            }
             return false
         }
     }

@@ -316,6 +316,29 @@ struct RegentGreeting: View {
     }
 }
 
+/// Three pulsing dots matching desktop's `.regent-typing` while Regent is thinking or streaming.
+struct RegentTypingIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || scenePhase != .active)) { context in
+            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { index in
+                    let phase = (t * 4.2 - Double(index) * 0.7).truncatingRemainder(dividingBy: .pi * 2)
+                    let pulse = reduceMotion ? 0.65 : 0.3 + 0.7 * (0.5 + 0.5 * sin(phase))
+                    Circle()
+                        .fill(Color.suzentMuted)
+                        .frame(width: 5, height: 5)
+                        .opacity(pulse)
+                }
+            }
+        }
+        .accessibilityLabel(Text("Regent is thinking"))
+    }
+}
+
 /// Plain button that reports its press, so a label can play desktop's hover animation on touch.
 struct PressReportingButtonStyle: ButtonStyle {
     @Binding var pressed: Bool

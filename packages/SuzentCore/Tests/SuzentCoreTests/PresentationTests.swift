@@ -211,3 +211,23 @@ import Testing
     #expect(activityChunks(reasoning).count == 1)
     #expect(activityStepCount(activityChunks(reasoning)[0]) == 1)
 }
+
+@Test func liveActivityBufferHandlesRecoveryCitationsAndOutcomes() throws {
+    var buffer = LiveActivityBuffer()
+    func decode(_ json: String) throws -> StreamEvent {
+        try JSONDecoder().decode(StreamEvent.self, from: Data(json.utf8))
+    }
+    buffer.consume(try decode(#"{"type":"TOOL_CALL_START","toolCallId":"t1","toolCallName":"read_file"}"#))
+    buffer.consume(try decode(#"{"type":"TOOL_CALL_RESULT","toolCallId":"t1","content":"ok"}"#))
+    buffer.consume(try decode(#"{"type":"TEXT_MESSAGE_START","messageId":"m1"}"#))
+    buffer.consume(try decode(#"{"type":"TEXT_MESSAGE_CONTENT","messageId":"m1","delta":"broken half"}"#))
+    buffer.consume(try decode(#"{"type":"CUSTOM","name":"model_recovery","value":{"attempt":1,"maxAttempts":2,"reason":"timeout"}}"#))
+    buffer.consume(try decode(#"{"type":"TEXT_MESSAGE_START","messageId":"m2"}"#))
+    buffer.consume(try decode(#"{"type":"TEXT_MESSAGE_CONTENT","messageId":"m2","delta":"clean reply"}"#))
+    buffer.consume(try decode(#"{"type":"CUSTOM","name":"tool_call_outcome","value":{"toolCallId":"t1","outcome":"failed"}}"#))
+    buffer.consume(try decode(#"{"type":"CUSTOM","name":"citation_sources","value":{"sources":[{"id":"t0_src_1","type":"webpage","title":"Docs","url":"https://example.com"}]}}"#))
+    let parts = try #require(buffer.drain())
+    #expect(parts.filter { $0.type == "text" }.compactMap(\.text) == ["clean reply"])
+    #expect(parts.first { $0.type == "tool" }?.outcome == "failed")
+    #expect(parts.first { $0.type == "citation-sources" }?.citationSources?.map(\.id) == ["t0_src_1"])
+}

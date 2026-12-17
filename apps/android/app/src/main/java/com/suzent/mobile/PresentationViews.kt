@@ -444,12 +444,15 @@ private fun Modifier.regentMessageBubble(shape: androidx.compose.ui.graphics.Sha
         .border(1.dp, if (dark) Color.White.copy(alpha = .14f) else suzentLine, shape)
 }
 
-/** Regent's reply beside its small crowned mark, like a contact in a messenger; the reply never runs full width. */
+/** Regent's reply beside its small crowned mark; when streaming with no visible parts yet, shows typing dots. */
 @Composable
-fun RegentReplyRow(content: @Composable () -> Unit) {
+fun RegentReplyRow(live: Boolean = false, content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.padding(bottom = 2.dp)) { RegentMark(size = 20.dp) }
-        Box(Modifier.weight(1f).padding(end = 28.dp)) { content() }
+        Box(Modifier.padding(bottom = 2.dp)) { RegentMark(working = live, size = 20.dp) }
+        Column(Modifier.weight(1f).padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            content()
+            if (live) RegentTypingIndicator(Modifier.padding(start = 4.dp))
+        }
     }
 }
 

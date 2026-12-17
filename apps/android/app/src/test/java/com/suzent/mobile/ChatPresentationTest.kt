@@ -189,4 +189,21 @@ class ChatPresentationTest {
         } finally { executor.shutdownNow() }
     }
 
+    @Test fun liveActivityBufferHandlesRecoveryCitationsAndOutcomes() {
+        val buffer = LiveActivityBuffer()
+        buffer.consume(JSONObject("""{"type":"TOOL_CALL_START","toolCallId":"t1","toolCallName":"read_file"}"""))
+        buffer.consume(JSONObject("""{"type":"TOOL_CALL_RESULT","toolCallId":"t1","content":"ok"}"""))
+        buffer.consume(JSONObject("""{"type":"TEXT_MESSAGE_START","messageId":"m1"}"""))
+        buffer.consume(JSONObject("""{"type":"TEXT_MESSAGE_CONTENT","messageId":"m1","delta":"broken half"}"""))
+        buffer.consume(JSONObject("""{"type":"CUSTOM","name":"model_recovery","value":{"attempt":1,"maxAttempts":2,"reason":"timeout"}}"""))
+        buffer.consume(JSONObject("""{"type":"TEXT_MESSAGE_START","messageId":"m2"}"""))
+        buffer.consume(JSONObject("""{"type":"TEXT_MESSAGE_CONTENT","messageId":"m2","delta":"clean reply"}"""))
+        buffer.consume(JSONObject("""{"type":"CUSTOM","name":"tool_call_outcome","value":{"toolCallId":"t1","outcome":"failed"}}"""))
+        buffer.consume(JSONObject("""{"type":"CUSTOM","name":"citation_sources","value":{"sources":[{"id":"t0_src_1","type":"webpage","title":"Docs","url":"https://example.com"}]}}"""))
+        val parts = requireNotNull(buffer.drain())
+        assertEquals(listOf("clean reply"), parts.filter { it.type == "text" }.map { it.text })
+        assertEquals("failed", parts.first { it.type == "tool" }.outcome)
+        assertEquals(listOf("t0_src_1"), parts.first { it.type == "citation-sources" }.citationSources.map { it.id })
+    }
+
 }

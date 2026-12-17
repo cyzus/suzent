@@ -288,3 +288,30 @@ fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: D
         }
     }
 }
+
+/** Three pulsing dots matching desktop's `.regent-typing` while Regent is thinking or streaming. */
+@Composable
+fun RegentTypingIndicator(modifier: Modifier = Modifier) {
+    val reduced = !ValueAnimator.areAnimatorsEnabled()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var seconds by remember { mutableDoubleStateOf(0.0) }
+    LaunchedEffect(reduced, lifecycle) {
+        if (!reduced) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var previous = 0L
+            while (true) withFrameNanos { now ->
+                if (previous != 0L) seconds += ((now - previous) / 1_000_000_000.0).coerceAtMost(.05)
+                previous = now
+            }
+        }
+    }
+    val label = stringResource(R.string.regent_thinking)
+    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.clearAndSetSemantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (index in 0 until 3) {
+            val pulse = if (reduced) 0.65f else (0.3 + 0.7 * (0.5 + 0.5 * sin(seconds * 4.2 - index * 0.7))).toFloat()
+            Box(Modifier.size(5.dp).graphicsLayer { alpha = pulse }
+                .background(dotColor, androidx.compose.foundation.shape.CircleShape))
+        }
+    }
+}

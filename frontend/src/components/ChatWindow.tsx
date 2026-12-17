@@ -894,6 +894,11 @@ const MessageList: React.FC<{
                           : !liveTurn && idx === lastVisibleRegentIdx
                         : undefined
                     }
+                    suppressQuietPrefix={
+                      chatId === FOCAL_CHAT_ID
+                        ? idx === 0 || messages[idx - 1]?.role !== 'user'
+                        : undefined
+                    }
                     message={m}
                     aguiParts={live?.parts}
                     streamStartedAtMs={live?.startedAtMs}
@@ -3021,7 +3026,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     currentChatMessagesLoaded,
     loadChat,
   ]);
-  const isBackgroundChat = !!currentChatSummary?.platform || !!currentChatSummary?.heartbeatEnabled;
+  const isBackgroundChat =
+    currentChatId === FOCAL_CHAT_ID ||
+    !!currentChatSummary?.platform ||
+    !!currentChatSummary?.heartbeatEnabled;
   // Keep useEventBus subscribed so the singleton EventSource stays open.
   const { memoryChats } = useEventBus();
   // Set to `currentChatId` once switching into a chat has finished probing

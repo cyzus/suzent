@@ -1517,11 +1517,12 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         if (live) item(key = "live") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
+                val isUserTurn = messages.lastOrNull()?.role == "user"
                 val liveTurn = @Composable {
-                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming) else model.liveParts,
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming, suppressQuietPrefix = !isUserTurn) else model.liveParts,
                         live = model.streaming, regent = chat.isRegent)
                 }
-                if (chat.isRegent) RegentReplyRow(liveTurn) else liveTurn()
+                if (chat.isRegent) RegentReplyRow(live = model.streaming, content = liveTurn) else liveTurn()
                 }
             }
         }

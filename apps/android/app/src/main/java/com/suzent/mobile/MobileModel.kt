@@ -1737,6 +1737,18 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 delivered = true
                 if (foreground) observe(id, attaching = false)
             } catch (failure: CancellationException) { throw failure }
+            catch (failure: BackendClient.HttpFailure) {
+                if (current == generation) {
+                    if (failure.code == 409) {
+                        // Another run (e.g. a background Regent wake-up) is already in flight:
+                        // attach to its stream immediately instead of leaving a generic failure.
+                        selected?.takeIf { it.id == id }?.let { selected = it.copy(running = true) }
+                        chats = chats.map { if (it.id == id) it.copy(running = true) else it }
+                        if (foreground) observe(id, attaching = true)
+                        error = text(R.string.send_conflict_attaching)
+                    } else handle(failure, R.string.send_unknown)
+                }
+            }
             catch (failure: Exception) { if (current == generation) handle(failure, R.string.send_unknown) }
             finally { if (current == generation) { busy = false; pairingStatus = null }; done(delivered) }
         }
@@ -1780,9 +1792,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 }
                 publisher.cancel()
                 if (current == generation && foreground) publishActivity()
-                // Nothing to watch (the turn ended or has not registered yet): the poll that
-                // brought us here will notice the change, so don't re-download on every retry.
-                if (!received.get() && fetchedWithin(id, 10_000)) return@launch
+                // Only throttle silent background probes (attaching == true). After an explicit
+                // send (attaching == false), a fast turn may finish before /live attaches (204),
+                // so always refresh the transcript immediately.
+                if (attaching && !received.get() && fetchedWithin(id, 10_000)) return@launch
                 when (val fetched = fetchChat(api, id, includeModels = false)) {
                     ChatFetch.NotModified -> {
                         if (current == generation && selected?.id == id) liveParts = emptyList()

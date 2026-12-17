@@ -1464,8 +1464,9 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
                                 if chat.isRegent {
-                                    RegentReplyRow {
-                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming), live: model.streaming, regent: true)
+                                    let isUserTurn = messages.last?.role == "user"
+                                    RegentReplyRow(live: model.streaming) {
+                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming, suppressQuietPrefix: !isUserTurn), live: model.streaming, regent: true)
                                     }
                                 } else {
                                     ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false)
