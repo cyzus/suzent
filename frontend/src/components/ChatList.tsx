@@ -77,6 +77,7 @@ import { BrutalDialog } from './BrutalDialog';
 import { isImeComposing } from '../lib/ime';
 import { pollWhileVisible } from '../lib/visiblePolling';
 import { SidebarRenameInput } from './sidebar/SidebarRenameInput';
+import { CountBadge } from './CountBadge';
 
 const ALL_PROJECTS_FILTER = '__all__';
 // Long enough for the backend to finish its start-up work first.
@@ -2511,12 +2512,10 @@ export const ChatList: React.FC<ChatListProps> = ({
                 <InboxStackIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="flex-1 truncate">{t('nav.mailbox')}</span>
                 {mailboxUnread > 0 ? (
-                  <span
-                    className="min-w-5 border border-brutal-black bg-brutal-yellow px-1 text-center text-[10px] font-bold tabular-nums text-brutal-black"
+                  <CountBadge
+                    count={mailboxUnread}
                     aria-label={t('mailboxView.unreadCount', { count: String(mailboxUnread) })}
-                  >
-                    {mailboxUnread}
-                  </span>
+                  />
                 ) : null}
               </button>
               <button
@@ -2890,15 +2889,13 @@ export const ChatList: React.FC<ChatListProps> = ({
                                       {project.name}
                                     </span>
                                     {!isOpen && unread > 0 && (
-                                      <span
+                                      <CountBadge
+                                        count={unread}
                                         aria-label={t('chatList.labels.unreadCount', {
                                           count: unread,
                                         })}
                                         title={t('chatList.labels.unreadCount', { count: unread })}
-                                        className="shrink-0 rounded-xs bg-neutral-100 px-1 text-[10px] font-bold tabular-nums text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200"
-                                      >
-                                        {unread}
-                                      </span>
+                                      />
                                     )}
                                     {mobile && projectStatus && (
                                       <span className="ml-auto flex shrink-0 items-center pr-1">
@@ -3339,9 +3336,7 @@ export const ChatList: React.FC<ChatListProps> = ({
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
                 {badge !== undefined && (
-                  <span className="absolute top-0.5 right-0.5 min-w-[0.95rem] border border-brutal-black bg-brutal-yellow px-0.5 text-center font-mono text-[8.5px] font-extrabold leading-3 tabular-nums text-brutal-black">
-                    {badge > 99 ? '99+' : badge}
-                  </span>
+                  <CountBadge count={badge} size="xs" className="absolute top-0.5 right-0.5" />
                 )}
               </button>
             ))}

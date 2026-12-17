@@ -8,6 +8,10 @@ object PresentationTokens {
     const val green: Long = 0xFFA8E6A3
     const val yellow: Long = 0xFFFFE666
     const val yellow_dark: Long = 0xFFE8C200
+    const val count_badge_light: Long = 0xFF171717
+    const val count_badge_ink_light: Long = 0xFFFFFFFF
+    const val count_badge_dark: Long = 0xFFF5F5F5
+    const val count_badge_ink_dark: Long = 0xFF171717
     const val red: Long = 0xFFFF0000
     const val gray: Long = 0xFF333333
     const val code_bg: Long = 0xFFf5f5f5
