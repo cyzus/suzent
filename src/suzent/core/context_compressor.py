@@ -1708,6 +1708,9 @@ def make_compaction_history_processor(
     async def _capture_request_history(
         ctx: RunContext[AgentDeps], messages: list
     ) -> list:
+        on_request_history = getattr(ctx.deps, "on_request_history", None)
+        if on_request_history is not None:
+            on_request_history(messages)
         processed = await _processor(ctx, messages)
         # Checkpoints must start from the context actually sent to the model,
         # including compaction and injected messages, rather than the run's

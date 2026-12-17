@@ -95,6 +95,10 @@ class AgentDeps:
     run_budget_wrote_files: bool = False
     streamed_message: Optional[dict[str, Any]] = None
     model_request_history: Optional[list] = None
+    # Called with pydantic-ai's own history as a model request starts, before
+    # compaction. A tool batch is checkpointed from it, since it holds the
+    # real response and tool results the next save would otherwise rewrite.
+    on_request_history: Optional[Callable[[list], None]] = None
     # History length before this turn's own request was appended, so a quiet
     # heartbeat can be rolled back to exactly where the conversation stood.
     turn_start_index: Optional[int] = None

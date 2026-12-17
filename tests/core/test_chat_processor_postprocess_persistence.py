@@ -76,8 +76,8 @@ async def test_persist_agent_state_snapshot_updates_only_agent_state(monkeypatch
 
     monkeypatch.setattr("suzent.core.chat_processor.get_database", lambda: fake_db)
     monkeypatch.setattr(
-        "suzent.core.chat_processor.serialize_state",
-        lambda messages, model_id=None, tool_names=None: b"state-bytes",
+        "suzent.core.chat_processor.dump_state",
+        lambda messages, model_id=None, tool_names=None, **_: b"state-bytes",
     )
 
     processor = ChatProcessor()
@@ -149,7 +149,7 @@ async def test_process_turn_persists_snapshot_before_background_postprocess(
         return None
 
     class FakeDB:
-        def get_chat(self, chat_id):
+        def get_chat(self, chat_id, **_):
             return None
 
         def commit_snapshot_state(
@@ -206,7 +206,7 @@ async def test_persist_state_skips_stale_revision_guard(monkeypatch):
             self.finalize_calls = []
             self.update_calls = []
 
-        def get_chat(self, chat_id):
+        def get_chat(self, chat_id, **_):
             return SimpleNamespace(messages=[], turn_count=0)
 
         def finalize_state_if_revision_matches(
@@ -228,8 +228,8 @@ async def test_persist_state_skips_stale_revision_guard(monkeypatch):
 
     monkeypatch.setattr("suzent.core.chat_processor.get_database", lambda: fake_db)
     monkeypatch.setattr(
-        "suzent.core.chat_processor.serialize_state",
-        lambda messages, model_id=None, tool_names=None: b"state-bytes",
+        "suzent.core.chat_processor.dump_state",
+        lambda messages, model_id=None, tool_names=None, **_: b"state-bytes",
     )
 
     processor = ChatProcessor()
