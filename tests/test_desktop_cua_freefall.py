@@ -1977,3 +1977,171 @@ async def test_shortcut_alias_tier0_block_scroll_focus_and_window_id_scope_switc
     assert "ok: scrolled down" in res_scroll
     assert brought_to_front == [222]
     assert scrolled_points == [(500.0, 350.0)]
+
+
+@pytest.mark.asyncio
+async def test_partial_batch_early_exit_invalidates_cache_and_drag_focuses_owning_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+    import time
+    import suzent.desktop.driver as drv_mod
+    import suzent.desktop.session as sess_mod
+    from suzent.desktop.driver import WindowSummary
+
+    monkeypatch.setattr(drv_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+    monkeypatch.setattr(sess_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+    monkeypatch.setattr(drv_mod, "_restore_win32_hwnd_if_minimized", lambda _wid: None)
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    tab_num = 1
+    obs_calls = 0
+    front_calls: list[int] = []
+    clicked_labels: list[str] = []
+
+    class _FakeDragCD:
+        class ActionTarget:
+            @staticmethod
+            def DESKTOP(display_id: str):
+                return ("desktop", display_id)
+
+            @staticmethod
+            def WINDOW(*, pid: int, window_id: int):
+                return ("window", pid, window_id)
+
+        class DesktopScope:
+            DESKTOP = "desktop"
+
+        class ClickButton:
+            LEFT = "left"
+
+        class MoveCursorInput:
+            def __init__(self, **_kw):
+                pass
+
+        class DragInput:
+            def __init__(self, **_kw):
+                pass
+
+    class _RawDragDriver:
+        async def call_tool(self, name: str, payload: str):
+            if name == "bring_to_front":
+                data = json.loads(payload)
+                front_calls.append(int(data["window_id"]))
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+        async def move_cursor(self, _inp):
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def drag(self, _inp):
+            return SimpleNamespace(is_error=False, text="ok")
+
+    class _PartialAndDragDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawDragDriver())
+            self._screen_size_cache = (1920.0, 1080.0, 1.0)
+
+        def _load_cua_module(self):
+            return _FakeDragCD
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            if window_id == 333 or query in ("Paint", "paint.exe"):
+                return WindowSummary(30, 333, "paint.exe", "Paint", 0, 0, 1000, 800)
+            return None
+
+        async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+            front_calls.append(win.window_id)
+            return win
+
+        async def observe(self, store, **_kw):
+            nonlocal obs_calls
+            obs_calls += 1
+            seq = store.next_seq()
+            lbl1 = "Safe Knob" if tab_num == 1 else "Danger Wipe"
+            el1 = TrackedElement(
+                num=1,
+                token=f"t1-{tab_num}",
+                pid=30,
+                window_id=333,
+                snapshot_id=f"s-{tab_num}",
+                role="button",
+                label=lbl1,
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(200.0, 200.0, 80.0, 32.0),
+                norm_center=(240, 270),
+            )
+            el2 = TrackedElement(
+                num=2,
+                token=f"t2-{tab_num}",
+                pid=30,
+                window_id=333,
+                snapshot_id=f"s-{tab_num}",
+                role="button",
+                label="Drop Zone",
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(500.0, 200.0, 80.0, 32.0),
+                norm_center=(540, 270),
+            )
+            tbl = ElementTable(
+                f"s-{tab_num}",
+                seq,
+                30,
+                333,
+                "paint.exe",
+                "Paint",
+                region,
+                {1: el1, 2: el2},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            nonlocal tab_num
+            if combo == "ctrl+tab":
+                tab_num = 2
+            return f"ok: pressed {combo}"
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked_labels.append(el.label)
+            return f"ok: clicked #{el.num}"
+
+    sess = DesktopSession(
+        "round7-test",
+        driver=_PartialAndDragDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    await sess.observe_for_planner(app="Paint")
+    assert obs_calls == 1
+
+    # 1. Primary-monitor drag brings owning window 333 forward before delivering physical drag!
+    front_calls.clear()
+    drag_res = await sess.execute_lines(["drag #1 #2"], app="Paint")
+    assert "ok: dragged" in drag_res
+    assert 333 in front_calls
+
+    # 2. Partial batch: step 1 (`press ctrl+tab`) mutates UI to tab 2, then step 2 (`press win+r`)
+    # aborts the batch via Tier 0 denial. Follow-up `click #1` (<2.2s later) MUST re-observe
+    # and reject stale `#1` rather than clicking tab 2's `#1` ("Danger Wipe")!
+    tab_num = 1
+    await sess.observe_for_planner(app="Paint")
+    obs_before = obs_calls
+    partial_out = await sess.execute_lines(
+        ["press ctrl+tab", "press win+r"], app="Paint"
+    )
+    assert "denied:" in partial_out
+
+    followup = await sess.execute_lines(["click #1"], app="Paint")
+    assert obs_calls > obs_before
+    assert followup.startswith("not_found:")
+    assert "stale" in followup
+    assert clicked_labels == []

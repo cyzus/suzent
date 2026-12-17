@@ -1799,10 +1799,16 @@ class CuaDesktopDriver:
 
     async def hover_element(self, el: TrackedElement) -> str:
         px, py = el.click_phys_point()
-        await self._call_tool_json(
-            "bring_to_front",
-            {"pid": el.pid, "window_id": el.window_id, "session": self._session_name},
-        )
+        if not _is_win32_hwnd_foreground(el.window_id):
+            await asyncio.to_thread(_restore_win32_hwnd_if_minimized, el.window_id)
+            await self._call_tool_json(
+                "bring_to_front",
+                {
+                    "pid": el.pid,
+                    "window_id": el.window_id,
+                    "session": self._session_name,
+                },
+            )
         return await self.hover_phys_point(
             px,
             py,
@@ -1850,6 +1856,18 @@ class CuaDesktopDriver:
         label: str | None = None,
         window_target: tuple[int, int] | None = None,
     ) -> str:
+        if window_target is not None and not _is_win32_hwnd_foreground(
+            window_target[1]
+        ):
+            await asyncio.to_thread(_restore_win32_hwnd_if_minimized, window_target[1])
+            await self._call_tool_json(
+                "bring_to_front",
+                {
+                    "pid": window_target[0],
+                    "window_id": window_target[1],
+                    "session": self._session_name,
+                },
+            )
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
         fx, fy, from_primary = await self._clamp_virtual_point(

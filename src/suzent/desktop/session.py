@@ -1355,6 +1355,11 @@ class DesktopSession:
                 window_focused_in_batch = False
                 ui_mutated_since_observe = False
 
+                def _invalidate_observation_cache() -> None:
+                    if self.store.latest_table is not None:
+                        self.store.latest_table.captured_at = 0.0
+                    self.store.latest_frame = None
+
                 for cmd in parsed:
                     # Pre-grounding Tier 0 / read-only check: reject blocked targets, secrets,
                     # shells, shortcuts, and read-only modes BEFORE taking screenshots or
@@ -1564,6 +1569,7 @@ class DesktopSession:
                         focused_target = (cmd.target, resolved)
                         window_focused_in_batch = True
                         ui_mutated_since_observe = True
+                        _invalidate_observation_cache()
                     elif cmd.verb in {"open", "focus"}:
                         focused_target = None
                         window_focused_in_batch = True
@@ -1574,23 +1580,25 @@ class DesktopSession:
                         focused_target = None
                         window_focused_in_batch = True
                         ui_mutated_since_observe = True
+                        _invalidate_observation_cache()
                     elif cmd.verb == "type":
                         window_focused_in_batch = True
                         ui_mutated_since_observe = True
+                        _invalidate_observation_cache()
                     elif cmd.verb == "press":
                         combo_low = _canonical_combo_str(cmd.combo or "")
                         if combo_low in {"ctrl+a", "meta+a", "backspace", "delete"}:
                             # Keep focused_target alive across select-all / backspace!
                             ui_mutated_since_observe = True
+                            _invalidate_observation_cache()
                         else:
                             focused_target = None
                             if combo_low not in {"ctrl+c", "meta+c"}:
                                 ui_mutated_since_observe = True
+                                _invalidate_observation_cache()
 
                 if ui_mutated_since_observe:
-                    if self.store.latest_table is not None:
-                        self.store.latest_table.captured_at = 0.0
-                    self.store.latest_frame = None
+                    _invalidate_observation_cache()
 
                 tail = ""
                 if observe_after:
@@ -1646,10 +1654,14 @@ class DesktopSession:
                 )
             )
             if region is None:
+                obs_wid = self._active_window_id
                 await self.driver.observe(
                     self.store,
-                    app=self._active_app_hint,
-                    full_desktop_frame=not bool(self._active_app_hint),
+                    app=None if obs_wid is not None else self._active_app_hint,
+                    window_id=obs_wid,
+                    full_desktop_frame=not bool(
+                        obs_wid is not None or self._active_app_hint
+                    ),
                     include_screenshot=True,
                 )
                 region = (
@@ -1724,13 +1736,36 @@ class DesktopSession:
             else None
         )
 
+        async def _focus_scoped_or_element_window(
+            el_wt: tuple[int, int] | None = None,
+        ) -> tuple[int, int] | None:
+            win = await self._resolve_active_scope_window(explicit_app)
+            if (
+                win is None
+                and el_wt is not None
+                and hasattr(self.driver, "find_window")
+            ):
+                win = await self.driver.find_window(
+                    None, window_id=el_wt[1], include_minimized=True
+                )
+            if win is not None:
+                if win.minimized or not _is_win32_hwnd_foreground(win.window_id):
+                    win = await self.driver.bring_to_front(win)
+                return (win.pid, win.window_id)
+            return el_wt or table_win_target
+
         if cmd.verb == "drag":
             assert resolved is not None and resolved_to is not None
-            drag_wt = (
+            el_wt = (
                 (resolved.element.pid, resolved.element.window_id)
                 if resolved.element is not None
-                else table_win_target
+                else (
+                    (resolved_to.element.pid, resolved_to.element.window_id)
+                    if resolved_to.element is not None
+                    else None
+                )
             )
+            drag_wt = await _focus_scoped_or_element_window(el_wt)
             return await self.driver.drag_phys_points(
                 resolved.phys_x,
                 resolved.phys_y,
@@ -1745,6 +1780,7 @@ class DesktopSession:
             if resolved.element is not None:
                 out = await self.driver.hover_element(resolved.element)
             else:
+                hover_wt = await _focus_scoped_or_element_window(None)
                 out = await self.driver.hover_phys_point(
                     resolved.phys_x,
                     resolved.phys_y,
@@ -1755,7 +1791,7 @@ class DesktopSession:
                         "width": 28.0,
                         "height": 28.0,
                     },
-                    window_target=table_win_target,
+                    window_target=hover_wt,
                 )
             return f"{out} [{resolved.via}]"
 
@@ -1768,12 +1804,7 @@ class DesktopSession:
                     resolved.element, count=count, button=button
                 )
             else:
-                win_target = table_win_target
-                if self._active_app_hint:
-                    win = await self.driver.find_window(self._active_app_hint)
-                    if win is not None:
-                        await self.driver.bring_to_front(win)
-                        win_target = (win.pid, win.window_id)
+                win_target = await _focus_scoped_or_element_window(None)
                 out = await self.driver.click_phys_point(
                     resolved.phys_x,
                     resolved.phys_y,
@@ -1799,7 +1830,13 @@ class DesktopSession:
                 return await self.driver.type_text(cmd.text, **kw)
             if resolved is not None:
                 if not already_focused:
-                    await self.driver.click_phys_point(resolved.phys_x, resolved.phys_y)
+                    type_wt = await _focus_scoped_or_element_window(None)
+                    click_kw: dict[str, Any] = {}
+                    if type_wt is not None:
+                        click_kw["window_target"] = type_wt
+                    await self.driver.click_phys_point(
+                        resolved.phys_x, resolved.phys_y, **click_kw
+                    )
                     await asyncio.sleep(0.05)
                 return await self.driver.type_text(cmd.text, clear_first=True)
             win = await self._resolve_active_scope_window(explicit_app)
