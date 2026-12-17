@@ -646,8 +646,9 @@ class ChatProcessor:
             return
         title = ""
         try:
-            chat = get_database().get_chat(chat_id)
-            title = (getattr(chat, "title", "") or "").strip()
+            title = (
+                get_database().get_chat_titles([chat_id]).get(chat_id) or ""
+            ).strip()
         except Exception:
             pass
         await history.commit(
@@ -1023,7 +1024,8 @@ class ChatProcessor:
             except Exception as e:
                 logger.error(f"Failed to process attachments: {e}")
                 if chat_id:
-                    try:
+
+                    def _persist_attachment_error() -> None:
                         db = get_database()
                         chat = db.get_chat(chat_id)
                         if chat is not None:
@@ -1033,6 +1035,9 @@ class ChatProcessor:
                                 ATTACHMENT_PROCESSING_ERROR_NOTICE,
                             )
                             db.update_chat(chat_id, messages=updated_messages)
+
+                    try:
+                        await asyncio.to_thread(_persist_attachment_error)
                     except Exception as persist_error:
                         logger.debug(
                             "Failed to persist attachment error notice for {}: {}",
@@ -1491,12 +1496,15 @@ class ChatProcessor:
                         message_history or [], "its approval expired"
                     )
                 )
-                try:
+
+                def _persist_expired_approvals(
+                    history: list, expired_ids: list[str], cancelled: bool
+                ) -> None:
                     db = get_database()
                     chat = db.get_chat(chat_id)
                     display_messages = _expire_display_tool_parts(
                         list(chat.messages or []) if chat else [],
-                        set(requested_tool_call_ids),
+                        set(expired_ids),
                         APPROVAL_EXPIRED_NOTICE,
                     )
                     display_messages.append(
@@ -1506,12 +1514,20 @@ class ChatProcessor:
                         chat_id,
                         messages=display_messages,
                         agent_state=serialize_state(
-                            message_history,
+                            history,
                             model_id=getattr(agent, "_model_id", None),
                             tool_names=getattr(agent, "_tool_names", []),
                         )
-                        if cancelled_tool_call_ids
+                        if cancelled
                         else None,
+                    )
+
+                try:
+                    await asyncio.to_thread(
+                        _persist_expired_approvals,
+                        message_history,
+                        list(requested_tool_call_ids),
+                        bool(cancelled_tool_call_ids),
                     )
                     if cancelled_tool_call_ids:
                         await remove_pending_approvals(chat_id, cancelled_tool_call_ids)
@@ -2212,15 +2228,18 @@ class ChatProcessor:
 
         # 2. Load persisted state from DB
         message_history = None
-        try:
-            db = get_database()
-            chat = db.get_chat(chat_id)
-            if chat and chat.agent_state:
-                from suzent.core.agent_serializer import deserialize_state
 
-                state = deserialize_state(chat.agent_state)
-                if state and state.get("message_history"):
-                    message_history = state["message_history"]
+        def _restore_steer_history() -> Any:
+            from suzent.core.agent_serializer import deserialize_state
+
+            chat = get_database().get_chat(chat_id)
+            if not (chat and chat.agent_state):
+                return None
+            state = deserialize_state(chat.agent_state)
+            return state.get("message_history") if state else None
+
+        try:
+            message_history = await asyncio.to_thread(_restore_steer_history) or None
         except Exception as e:
             logger.error(f"Error restoring history for steer: {e}")
 
@@ -2511,17 +2530,18 @@ class ChatProcessor:
         turns must NOT feed memory extraction or transcript indexing — otherwise the
         consolidation agent's housekeeping chatter would re-enter memory (plan NEW-7).
         """
+        # Config only: these run on the event loop several times a turn, and a
+        # full get_chat projects and serializes the whole history (issue #1087).
         try:
-            chat = get_database().get_chat(chat_id)
-            platform = (chat.config or {}).get("platform") if chat else None
-            return platform in ("dream", "subagent", "subagent_wakeup")
+            config = get_database().get_chat_config(chat_id) or {}
+            return config.get("platform") in ("dream", "subagent", "subagent_wakeup")
         except Exception:
             return False
 
     def _is_subagent_chat(self, chat_id: str) -> bool:
         try:
-            chat = get_database().get_chat(chat_id)
-            return bool(chat) and (chat.config or {}).get("platform") == "subagent"
+            config = get_database().get_chat_config(chat_id)
+            return config is not None and config.get("platform") == "subagent"
         except Exception:
             return False
 

@@ -1618,7 +1618,9 @@ async def stream_agent_responses(
         try:
             from suzent.database import get_database as _get_db
 
-            _chat = _get_db().get_chat(chat_id)
+            # Row metadata only: this runs on the event loop at the start of
+            # every turn, and the title check needs no messages or state.
+            _chat = _get_db().get_chat_row_metadata(chat_id)
             _turn_count = getattr(_chat, "turn_count", 0) or 0
             logger.info(f"[AutoTitle] chat={chat_id} turn_count={_turn_count}")
             from suzent.core.auto_title import (
