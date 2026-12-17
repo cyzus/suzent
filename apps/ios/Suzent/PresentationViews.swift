@@ -1673,6 +1673,7 @@ struct AssemblyBadge: View {
     var parts: [MessagePart] = []
     var streaming = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = Date()
 
@@ -1680,8 +1681,14 @@ struct AssemblyBadge: View {
         if thinking {
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { timeline in
                 Canvas { context, size in
-                    context.scaleBy(x: size.width / 320, y: size.height / 108)
-                    for mark in AssemblyScene.frame(seconds: timeline.date.timeIntervalSince(started), reduced: reduceMotion) {
+                    let scale = min(size.width / 320, size.height / 108)
+                    context.translateBy(x: (size.width - 320 * scale) / 2, y: (size.height - 108 * scale) / 2)
+                    context.scaleBy(x: scale, y: scale)
+                    for mark in AssemblyScene.frame(
+                        seconds: timeline.date.timeIntervalSince(started),
+                        reduced: reduceMotion,
+                        dark: colorScheme == .dark
+                    ) {
                         var path = Path()
                         for (index, point) in mark.points.enumerated() {
                             let position = CGPoint(x: point.x, y: point.y)
@@ -1689,8 +1696,11 @@ struct AssemblyBadge: View {
                         }
                         if mark.points.count > 2 { path.closeSubpath() }
                         let shading = GraphicsContext.Shading.color(Color(presentation: mark.color).opacity(mark.alpha))
-                        if mark.stroke { context.stroke(path, with: shading, lineWidth: mark.width) }
-                        else { context.fill(path, with: shading) }
+                        if mark.stroke {
+                            context.stroke(path, with: shading, style: StrokeStyle(lineWidth: mark.width, lineCap: .square, lineJoin: .miter))
+                        } else {
+                            context.fill(path, with: shading)
+                        }
                     }
                 }
             }.frame(maxWidth: 320).frame(height: 108)
