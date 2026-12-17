@@ -309,7 +309,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val current = generation
         return try {
             api.manageChat(chatId, "resolve")
-            if (boardSupported) {
+            if (api.supportsChatStates) {
                 val rows = runCatching { api.chatBoard() }.getOrNull()
                 if (rows != null && generation == current) board = rows
             }
