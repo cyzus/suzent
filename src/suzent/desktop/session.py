@@ -2415,8 +2415,12 @@ class DesktopSession:
                     return msg
 
                 mutating_cmds = [c for c in parsed if c.verb != "wait"]
-                batch_sig = tuple(
+                batch_display = tuple(
                     redact_command_for_log(c, force_redact_text=True)
+                    for c in mutating_cmds
+                )
+                batch_sig = tuple(
+                    hashlib.sha256(repr(c).encode("utf-8", "replace")).hexdigest()[:16]
                     for c in mutating_cmds
                 )
                 if (
@@ -2427,7 +2431,7 @@ class DesktopSession:
                     self._repeat_streak = 0
                     self._prev_no_change_batch_sig = None
                     return (
-                        f"stuck: Skipped third identical attempt ({'; '.join(batch_sig)[:120]}) "
+                        f"stuck: Skipped third identical attempt ({'; '.join(batch_display)[:120]}) "
                         "because the previous two attempts caused no visible screen or control change. "
                         "Try a different control/method or report what is blocking you."
                     )

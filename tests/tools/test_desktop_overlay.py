@@ -472,6 +472,9 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
         async def scroll(self, direction: str, amount: int, **_kw) -> str:
             return f"ok: scrolled {direction} {amount}"
 
+        async def type_text(self, text: str, **_kw) -> str:
+            return f"ok: typed {len(text)} chars"
+
     drv = _VerifyDriver()
 
     async def _fake_verifier(question: str, *, frame, table, decide_fn):
@@ -557,3 +560,17 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
     assert vb._overlay_dismissed is True
     await vb._send_desktop_action("stopped: Stopped by user", is_start=False)
     assert vb._overlay_dismissed is True
+
+    # 7. Distinct untargeted `type "..."` payloads do NOT collide in the repeat guard despite log redaction
+    drv.luma_queue = [luma_a]
+    await sess.observe_for_planner()
+    await sess.execute_lines(['type "first"'], observe_after=False)
+    await sess.capture_post_action_state(
+        settle_s=0.01, max_settle_s=0.02, poll_interval_s=0.01
+    )
+    await sess.execute_lines(['type "second"'], observe_after=False)
+    await sess.capture_post_action_state(
+        settle_s=0.01, max_settle_s=0.02, poll_interval_s=0.01
+    )
+    third_distinct = await sess.execute_lines(['type "third"'], observe_after=False)
+    assert not third_distinct.startswith("stuck:")
