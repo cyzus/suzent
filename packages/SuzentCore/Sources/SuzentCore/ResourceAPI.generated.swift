@@ -770,6 +770,16 @@ public struct WireSurfaceAnswerRequest: Codable, Sendable {
     }
 }
 
+public struct WireToolDetailQuery: Codable, Sendable {
+    public var full: Bool?
+    public init(full: Bool? = false) {
+        self.full = full
+    }
+    enum CodingKeys: String, CodingKey {
+        case full = "full"
+    }
+}
+
 
 public struct ResourceRequest: Sendable {
     public let path: String
@@ -859,8 +869,10 @@ public enum ResourceRequests {
     public static func upload() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/upload", [:]), legacyPath: try path("mobile/client/upload", [:]), method: "POST", body: nil, readOnly: false)
     }
-    public static func toolDetail(chatId: String, toolCallId: String) throws -> ResourceRequest {
-        ResourceRequest(path: try path("api/v1/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), legacyPath: try path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), method: "GET", body: nil, readOnly: true)
+    public static func toolDetail(chatId: String, toolCallId: String, query: WireToolDetailQuery = .init()) throws -> ResourceRequest {
+        var call = ResourceRequest(path: try path("api/v1/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), legacyPath: try path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), method: "GET", body: nil, readOnly: true)
+        call.query = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(query)).mapValues(\.text)
+        return call
     }
     public static func media(chatId: String, mediaId: String) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/media/{media_id}", ["chat_id": chatId, "media_id": mediaId]), legacyPath: try path("mobile/client/chats/{chat_id}/media/{media_id}", ["chat_id": chatId, "media_id": mediaId]), method: "GET", body: nil, readOnly: true)
@@ -1006,8 +1018,8 @@ public struct ResourceClient: Sendable {
     public func steer(body: WireSteerRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.steer(body: body)))
     }
-    public func toolDetail(chatId: String, toolCallId: String) async throws -> WireApiToolDetail {
-        try JSONDecoder().decode(WireApiToolDetail.self, from: await transport(ResourceRequests.toolDetail(chatId: chatId, toolCallId: toolCallId)))
+    public func toolDetail(chatId: String, toolCallId: String, query: WireToolDetailQuery = .init()) async throws -> WireApiToolDetail {
+        try JSONDecoder().decode(WireApiToolDetail.self, from: await transport(ResourceRequests.toolDetail(chatId: chatId, toolCallId: toolCallId, query: query)))
     }
     public func projects() async throws -> WireApiProjects {
         try JSONDecoder().decode(WireApiProjects.self, from: await transport(ResourceRequests.projects()))

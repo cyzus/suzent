@@ -242,6 +242,10 @@ export interface WireSurfaceAnswerRequest {
   answer?: Record<string, unknown>;
 }
 
+export interface WireToolDetailQuery {
+  full?: boolean;
+}
+
 
 export interface ResourceRequest { path: string; method: string; body?: unknown; readOnly: boolean; query?: Record<string, string>; }
 export type ResourceTransport = (request: ResourceRequest) => Promise<Response>;
@@ -276,7 +280,7 @@ export const resourceRequests = {
   steer: (body: WireSteerRequest): ResourceRequest => ({path: resourcePath("/api/v1/steer", {}), method: "POST", readOnly: false, body}),
   observe: (body: WireObserveRequest): ResourceRequest => ({path: resourcePath("/api/v1/live", {}), method: "POST", readOnly: true, body}),
   upload: (): ResourceRequest => ({path: resourcePath("/api/v1/upload", {}), method: "POST", readOnly: false}),
-  toolDetail: (chatId: string, toolCallId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/tools/{tool_call_id}", {chat_id: chatId, tool_call_id: toolCallId}), method: "GET", readOnly: true}),
+  toolDetail: (chatId: string, toolCallId: string, query: WireToolDetailQuery = {}): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/tools/{tool_call_id}", {chat_id: chatId, tool_call_id: toolCallId}), method: "GET", readOnly: true, query: Object.fromEntries(Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]))}),
   media: (chatId: string, mediaId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/media/{media_id}", {chat_id: chatId, media_id: mediaId}), method: "GET", readOnly: true}),
   projects: (): ResourceRequest => ({path: resourcePath("/api/v1/projects", {}), method: "GET", readOnly: true}),
   artifacts: (): ResourceRequest => ({path: resourcePath("/api/v1/artifacts", {}), method: "GET", readOnly: true}),
@@ -385,7 +389,7 @@ export class ResourceClient {
   send(body: WireSendRequest): Promise<WireApiResult> { return this.json(resourceRequests.send(body)); }
   stop(body: WireChatRequest): Promise<WireApiResult> { return this.json(resourceRequests.stop(body)); }
   steer(body: WireSteerRequest): Promise<WireApiResult> { return this.json(resourceRequests.steer(body)); }
-  toolDetail(chatId: string, toolCallId: string): Promise<WireApiToolDetail> { return this.json(resourceRequests.toolDetail(chatId, toolCallId)); }
+  toolDetail(chatId: string, toolCallId: string, query: WireToolDetailQuery = {}): Promise<WireApiToolDetail> { return this.json(resourceRequests.toolDetail(chatId, toolCallId, query)); }
   projects(): Promise<WireApiProjects> { return this.json(resourceRequests.projects()); }
   artifacts(): Promise<WireApiArtifacts> { return this.json(resourceRequests.artifacts()); }
   createProject(body: WireHostFieldsRequest): Promise<WireApiProject> { return this.json(resourceRequests.createProject(body)); }

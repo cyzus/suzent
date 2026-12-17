@@ -1807,6 +1807,14 @@ async def load_chat_payload(
     )
 
 
+def _desktop_chat_response(payload: dict[str, Any]) -> JSONResponse:
+    if isinstance(payload.get("messages"), list):
+        from suzent.core.file_tool_contents import omit_file_contents
+
+        payload = {**payload, "messages": omit_file_contents(payload["messages"])}
+    return JSONResponse(payload)
+
+
 async def get_chat(request: Request, *, include_runtime: bool = True) -> Response:
     """Return a specific chat by ID (excluding binary agent_state)."""
     try:
@@ -1837,7 +1845,7 @@ async def get_chat(request: Request, *, include_runtime: bool = True) -> Respons
         )
         if payload is None:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
-        response = await asyncio.to_thread(JSONResponse, payload)
+        response = await asyncio.to_thread(_desktop_chat_response, payload)
         etag = fast_etag or f'W/"{hashlib.sha256(response.body).hexdigest()[:16]}"'
         if _etag_matches(if_none_match, etag):
             return Response(
