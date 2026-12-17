@@ -1,5 +1,10 @@
 # Mobile changelog
 
+## [mobile-v0.15.3] - 2026-12-17
+
+### Release notes
+- The demo inbox keeps its today, yesterday and earlier sections when opened just after midnight.
+
 ## [mobile-v0.15.2] - 2026-12-16
 
 ### Release notes
