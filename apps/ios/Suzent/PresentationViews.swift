@@ -33,6 +33,8 @@ extension Color {
     static let suzentDanger = Color(uiColor: .suzentAdaptive(light: PresentationTokens.danger, dark: PresentationTokens.danger_dark))
     /// The shared accent. Light mode keeps the bright yellow; dark mode uses the deeper one.
     static let suzentYellow = Color(uiColor: .suzentAdaptive(light: PresentationTokens.yellow, dark: PresentationTokens.yellow_dark))
+    static let suzentCountBadge = Color(uiColor: .suzentAdaptive(light: PresentationTokens.count_badge_light, dark: PresentationTokens.count_badge_dark))
+    static let suzentCountBadgeInk = Color(uiColor: .suzentAdaptive(light: PresentationTokens.count_badge_ink_light, dark: PresentationTokens.count_badge_ink_dark))
     static let suzentInfo = Color(uiColor: .suzentAdaptive(light: PresentationTokens.info, dark: PresentationTokens.info_dark))
     static let suzentWarning = Color(uiColor: .suzentAdaptive(light: PresentationTokens.warning, dark: PresentationTokens.warning_dark))
     static let suzentErrorSurface = Color(uiColor: .suzentAdaptive(light: PresentationTokens.error_surface, dark: PresentationTokens.error_surface_dark))

@@ -239,7 +239,7 @@ struct RegentStage: View {
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
                 if unread > 0 {
-                    RegentUnreadBadge(count: unread)
+                    RegentUnreadBadge(count: unread, ring: Color.suzentBackground)
                         .rotationEffect(.degrees(frame.badgeRotation))
                         .position(x: (RegentGeometry.badgeCenter.x + Self.margin) * unit, y: RegentGeometry.badgeCenter.y * unit)
                 }
@@ -291,16 +291,14 @@ struct RegentStage: View {
     }
 }
 
-/// Regent's unread count: a square yellow tag with an ink border, pinned to the mark's corner.
+/// Regent's unread count in the shared count style; `ring` separates it from the mark it is pinned to.
 struct RegentUnreadBadge: View {
     let count: Int
+    var ring: Color? = nil
 
     var body: some View {
-        Text(verbatim: count > 99 ? "99+" : String(count))
-            .font(.system(size: 11, weight: .heavy).monospacedDigit()).foregroundStyle(Color.black)
-            .padding(.horizontal, 4).frame(minWidth: 20, minHeight: 20)
-            .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
-            .fixedSize()
+        SuzentCountBadge(count: count, minSize: ring == nil ? 20 : 17, ring: ring)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("\(count) unread messages"))
     }
 }

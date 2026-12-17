@@ -75,7 +75,7 @@ struct HomeTabBar: View {
             HomeTabIcon(tab: tab, selected: selected)
                 .foregroundStyle(hovered == tab ? Color.suzentText : Color.suzentMuted)
                 .overlay(alignment: .topTrailing) {
-                    if tab == .inbox && unread > 0 { SuzentCountBadge(count: unread).offset(x: 12, y: -6) }
+                    if tab == .inbox && unread > 0 { SuzentCountBadge(count: unread, ring: Color.suzentBackground).offset(x: 13.5, y: -7.5) }
                 }
                 .frame(width: 64, height: 44)
                 .frame(maxWidth: .infinity, minHeight: 48)

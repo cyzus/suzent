@@ -2,8 +2,10 @@ package com.suzent.mobile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -23,14 +25,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Compact unread count shared by navigation and inbox filters. */
+/**
+ * The one notification count style, shared with desktop: a small ink tile with a light numeral, inverted in dark mode.
+ * [ring] cuts the tile out of whatever it overlaps, such as an icon or the Regent mark, in that surface's colour.
+ */
 @Composable
-internal fun SuzentCountBadge(count: Int, modifier: Modifier = Modifier) {
-    Box(modifier.heightIn(min = 18.dp).widthIn(min = 18.dp)
-        .background(suzentYellow(), androidx.compose.foundation.shape.CircleShape)
-        .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+internal fun SuzentCountBadge(count: Int, modifier: Modifier = Modifier, minSize: Dp = 18.dp, ring: Color? = null) {
+    val dark = isSystemInDarkTheme()
+    val fill = Color(if (dark) PresentationTokens.count_badge_dark else PresentationTokens.count_badge_light)
+    val ink = Color(if (dark) PresentationTokens.count_badge_ink_dark else PresentationTokens.count_badge_ink_light)
+    val shape = RoundedCornerShape(4.dp)
+    val cutout = if (ring != null) Modifier.background(ring, RoundedCornerShape(5.5.dp)).padding(1.5.dp) else Modifier
+    Box(modifier.then(cutout).heightIn(min = minSize).widthIn(min = minSize).background(fill, shape)
+        .padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
         Text(if (count > 99) "99+" else count.toString(), fontSize = 10.sp, lineHeight = 12.sp,
-            fontWeight = FontWeight.Bold, color = Color.Black, maxLines = 1)
+            fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
     }
 }
 
