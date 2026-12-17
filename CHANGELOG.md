@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Speed up mobile Files and Inbox loading with cached O(1) artifact lookup, ETag/304, server-side image thumbnails, slimmed mailbox pages with on-demand raw payloads, inlined chat statuses, composite SQLite indexes, and lighter background polling.
 - Align mobile iOS and Android chat lists with desktop ChatList sub-agent and fork hierarchy presentation: tree guide/elbow connectors, fork branch icons, boxed L4+ depth badges, semantic nested vs sub-agent fold chips, recursive collapsed subtree and project status rollup, and live fork title / ACP summary metadata.
 - Long chats no longer freeze the app at the start and end of each turn: checks that only need a chat's settings no longer load and re-serialize its whole history, which made the chat time out while loading.
+- A finished reply now stops showing as running, and sends your queued messages, as soon as it is saved instead of after background cleanup.
 
 ## [v0.32.3] - 2026-12-17
 
