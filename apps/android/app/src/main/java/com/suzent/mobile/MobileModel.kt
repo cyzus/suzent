@@ -1581,6 +1581,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     fun send() = submit(draft.trim(), attachments, fromDraft = true)
 
+    fun sendPrompt(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isNotEmpty()) submit(trimmed, emptyList(), fromDraft = false)
+    }
+
     var queues by mutableStateOf(MessageQueues())
         private set
     val queued: List<QueuedMessage> get() = queues.of(selected?.id)

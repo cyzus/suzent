@@ -45,6 +45,9 @@ public struct RegentStatus: Decodable, Sendable {
     public let waiting: Int
     public let unread: Int
     public let lastMessageAt: String?
+    public let running: Int?
+    public let lastMessage: String?
+    public let hasBlockingWait: Bool?
 }
 
 public struct Chat: Decodable, Identifiable, Sendable {

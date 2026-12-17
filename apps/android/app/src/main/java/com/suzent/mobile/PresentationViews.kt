@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -430,36 +431,95 @@ private data class MarkdownBinding(
     val sources: List<CitationSource>,
 )
 
-/** Regent's chat reads as a conversation: its replies are bubbles with a tail toward its mark. */
-private val regentReplyShape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)
-/** The user's bubble in Regent's chat, tailed toward the right edge. */
-private val regentUserShape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
-/** A normal chat's user bubble: plain yellow, lightly rounded. */
-private val userBubbleShape = RoundedCornerShape(4.dp)
+/** A user bubble: plain yellow, matching desktop's clean square/low-radius contract. */
+private val userBubbleShape = RoundedCornerShape(PresentationTokens.radiusBubble.dp)
 
+/**
+ * Desktop-aligned Regent reply container: full-width borderless prose with a compact top identity row
+ * on the active/latest turn, freeing horizontal reading width on narrow phones.
+ */
 @Composable
-private fun Modifier.regentMessageBubble(shape: androidx.compose.ui.graphics.Shape = regentReplyShape): Modifier {
-    val dark = isSystemInDarkTheme()
-    return background(if (dark) Color(PresentationTokens.card_dark) else Color(PresentationTokens.card_light), shape)
-        .border(1.dp, if (dark) Color.White.copy(alpha = .14f) else suzentLine, shape)
+fun RegentReplyRow(live: Boolean = false, showHeader: Boolean = true, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showHeader) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RegentMark(working = live, size = 18.dp)
+                Text(stringResource(R.string.regent_name), fontSize = PresentationTokens.typeLabel.sp,
+                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                if (live) RegentTypingIndicator(Modifier.padding(start = 2.dp))
+            }
+        }
+        Box(Modifier.fillMaxWidth()) { content() }
+    }
 }
 
-/** Regent's reply beside its small crowned mark; when streaming with no visible parts yet, shows typing dots. */
+/** Clickable outgoing dispatch links under a Regent reply, mirroring desktop's DispatchReference. */
 @Composable
-fun RegentReplyRow(live: Boolean = false, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.padding(bottom = 2.dp)) { RegentMark(working = live, size = 20.dp) }
-        Column(Modifier.weight(1f).padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            content()
-            if (live) RegentTypingIndicator(Modifier.padding(start = 4.dp))
+fun DispatchReferenceView(chats: List<LinkedChat>, onOpenChat: (String, String) -> Unit) {
+    if (chats.isEmpty()) return
+    var expanded by remember(chats) { mutableStateOf(false) }
+    val surface = MaterialTheme.colorScheme.surface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (chats.size == 1) {
+        val single = chats.first()
+        val label = single.title ?: single.id
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
+            .background(surface).border(1.dp, suzentLine)
+            .clickable(role = Role.Button) { onOpenChat(single.id, label) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.ic_tool_paper_airplane), contentDescription = null, modifier = Modifier.size(13.dp), tint = muted)
+            Text(stringResource(R.string.regent_dispatch_sent_to, label), fontSize = PresentationTokens.typeLabel.sp,
+                fontWeight = FontWeight.Medium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(12.dp), tint = muted)
+        }
+    } else {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                .background(surface).border(1.dp, suzentLine)
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(painterResource(R.drawable.ic_tool_paper_airplane), contentDescription = null, modifier = Modifier.size(13.dp), tint = muted)
+                Text(stringResource(R.string.regent_dispatch_sent_to_many, chats.size), fontSize = PresentationTokens.typeLabel.sp,
+                    fontWeight = FontWeight.Medium, color = muted, modifier = Modifier.weight(1f))
+                SuzentChevron(expanded, size = 12.dp, tint = muted)
+            }
+            if (expanded) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 10.dp)) {
+                    Box(Modifier.width(2.dp).fillMaxHeight().background(suzentLine))
+                    Column(Modifier.weight(1f)) {
+                        chats.forEach { chat ->
+                            val label = chat.title ?: chat.id
+                            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                                .clickable(role = Role.Button) { onOpenChat(chat.id, label) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(painterResource(R.drawable.ic_tool_chat_bubble_left_right), contentDescription = null,
+                                    modifier = Modifier.size(13.dp), tint = muted)
+                                Text(label, fontSize = PresentationTokens.typeLabel.sp,
+                                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f))
+                                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null,
+                                    modifier = Modifier.size(12.dp), tint = muted)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Boolean = false, fallbackModel: String? = null,
+fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Boolean = false, showRegentHeader: Boolean = false, fallbackModel: String? = null,
                 canRetry: Boolean = false, canEdit: Boolean = false, canFork: Boolean = false,
-                onAction: (String, String?) -> Unit = { _, _ -> }) {
+                onAction: (String, String?) -> Unit = { _, _ -> },
+                onOpenChat: ((String, String) -> Unit)? = null) {
     val view = LocalView.current
     var menu by remember { mutableStateOf(false) }
     var menuAnchor by remember { mutableStateOf<Offset?>(null) }
@@ -476,7 +536,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
     } else if (message.role == "user") Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
         val foreground = Color.Black
         // Plain yellow, no border or offset shadow: the message reads as something said, not a form field.
-        val bubble = Modifier.background(suzentYellow(), if (regent) regentUserShape else userBubbleShape)
+        val bubble = Modifier.background(suzentYellow(), userBubbleShape)
         Column(Modifier.widthIn(max = 320.dp), horizontalAlignment = androidx.compose.ui.Alignment.End,
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
             message.sentBy?.let { sender ->
@@ -515,17 +575,23 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         }
     } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (message.triggers.isNotEmpty()) TriggerReferenceView(message.triggers, message.citationSources)
-        // Regent's bubbles open the reply actions on a long press, like the user's own messages.
+        // Regent's replies open actions on long press, like the user's own messages.
         val turn = @Composable {
             ActivityTurn(message.parts, regent = regent, compact = !isLatest, workedSeconds = message.workedSeconds, citationSources = message.citationSources,
                 onBubbleLongPress = { point -> menuAnchor = point; menuBottom = null; view.suzentHaptic(SuzentHaptic.LongPress); menu = true })
         }
-        if (regent) RegentReplyRow(turn) else turn()
+        if (regent) {
+            val dispatched = remember(message.parts) { linkedChatsFromParts(message.parts) }
+            RegentReplyRow(live = false, showHeader = showRegentHeader, content = turn)
+            if (dispatched.isNotEmpty() && onOpenChat != null) {
+                DispatchReferenceView(dispatched, onOpenChat)
+            }
+        } else turn()
     }
     message.reaction?.takeIf { it.isNotEmpty() }?.let { reaction ->
         val label = stringResource(R.string.regent_reaction, reaction)
         val dark = isSystemInDarkTheme()
-        // Tucked over the bubble's bottom edge like the desktop tapback.
+        // Tucked over the bubble's bottom edge like the desktop tapback, using warm tokens.json paper tones.
         Text(reaction, fontSize = PresentationTokens.typeCaption.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.align(androidx.compose.ui.Alignment.End).padding(end = 12.dp)
             .layout { measurable, constraints ->
@@ -533,8 +599,8 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
                 val overlap = 18.dp.roundToPx()
                 layout(placeable.width, (placeable.height - overlap).coerceAtLeast(0)) { placeable.place(0, -overlap) }
             }
-            .background(Color(if (dark) 0xFF27272A else 0xFFF5F5F5), RoundedCornerShape(50))
-            .border(1.dp, (if (dark) Color.White else Color.Black).copy(alpha = if (dark) .14f else .12f), RoundedCornerShape(50))
+            .background(Color(if (dark) PresentationTokens.card_dark else PresentationTokens.card_light), RoundedCornerShape(50))
+            .border(1.dp, suzentLine, RoundedCornerShape(50))
             .widthIn(min = 28.dp).heightIn(min = 24.dp).padding(horizontal = 6.dp, vertical = 2.dp)
             .semantics { contentDescription = label })
     }
@@ -1228,26 +1294,20 @@ fun SuzentWordmark(leading: Boolean = false) {
 @Composable
 private fun ActivityText(text: String, citationSources: List<CitationSource>, regent: Boolean,
                          onBubbleLongPress: ((Offset) -> Unit)?, regentItem: Boolean = false) {
-    // A long press on a reply opens its actions; picking out part of the text is the Select action.
+    // Desktop-aligned borderless full-width prose for Regent; long press still opens reply actions.
     val bubbleMenu = onBubbleLongPress
     val bubbleMenuState = rememberUpdatedState(bubbleMenu)
     var bubbleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val bubbleCoordsState = rememberUpdatedState(bubbleCoords)
-    // Each thing Regent sends you is a card with a yellow mark; its own words stay a bubble.
-    Box(if (regent) Modifier.regentMessageBubble(if (regentItem) RoundedCornerShape(10.dp) else regentReplyShape)
+    Box(Modifier.fillMaxWidth()
         .onGloballyPositioned { bubbleCoords = it }
-        .then(if (bubbleMenu != null) Modifier.pointerInput(Unit) {
+        .then(if (regent && bubbleMenu != null) Modifier.pointerInput(Unit) {
             detectTapGestures(onLongPress = { local ->
                 val menu = bubbleMenuState.value ?: return@detectTapGestures
                 menu(bubbleCoordsState.value?.localToWindow(local) ?: return@detectTapGestures)
             })
-        } else Modifier)
-        .padding(horizontal = 14.dp, vertical = 10.dp) else Modifier) {
-        if (regentItem) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.padding(top = 7.dp).size(8.dp).background(suzentYellow(), RoundedCornerShape(2.dp))
-                .border(1.dp, Color.Black.copy(alpha = .25f), RoundedCornerShape(2.dp)))
-            Box(Modifier.weight(1f)) { MarkdownText(text, citationSources, onLongPress = bubbleMenu) }
-        } else MarkdownText(text, citationSources, onLongPress = bubbleMenu)
+        } else Modifier)) {
+        MarkdownText(text, citationSources, onLongPress = bubbleMenu)
     }
 }
 

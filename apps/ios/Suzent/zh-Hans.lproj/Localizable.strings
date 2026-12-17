@@ -591,3 +591,12 @@
 "Reopen" = "重新打开";
 "Resolve" = "解决";
 "Open chat" = "打开会话";
+"Back to Regent" = "返回 Regent";
+"%lld waiting" = "%lld 待处理";
+"%lld running" = "%lld 运行中";
+"All clear" = "一切正常";
+"Sent to %@" = "已派发给 %@";
+"Sent to %lld chats" = "已派发给 %lld 个会话";
+"What needs my attention right now?" = "现在有哪些事项需要我处理？";
+"Summarize progress across active projects" = "汇总当前活跃项目的进度";
+"Check recent updates and notifications" = "检查最近的更新与通知";

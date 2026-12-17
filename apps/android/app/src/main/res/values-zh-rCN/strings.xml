@@ -551,4 +551,14 @@
     <string name="board_mark_resolved">标记已解决</string>
     <string name="board_resolve">解决</string>
     <string name="board_reopen">重新打开</string>
+    <string name="board_open_chat">打开会话</string>
+    <string name="back_to_regent">返回 Regent</string>
+    <string name="regent_waiting_count">%1$d 待处理</string>
+    <string name="regent_running_count">%1$d 运行中</string>
+    <string name="regent_all_clear">一切正常</string>
+    <string name="regent_dispatch_sent_to">已派发给 %1$s</string>
+    <string name="regent_dispatch_sent_to_many">已派发给 %1$d 个会话</string>
+    <string name="regent_prompt_attention">现在有哪些事项需要我处理？</string>
+    <string name="regent_prompt_projects">汇总当前活跃项目的进度</string>
+    <string name="regent_prompt_updates">检查最近的更新与通知</string>
 </resources>

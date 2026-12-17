@@ -554,4 +554,14 @@
     <string name="board_mark_resolved">Mark resolved</string>
     <string name="board_resolve">Resolve</string>
     <string name="board_reopen">Reopen</string>
+    <string name="board_open_chat">Open chat</string>
+    <string name="back_to_regent">Back to Regent</string>
+    <string name="regent_waiting_count">%1$d waiting</string>
+    <string name="regent_running_count">%1$d running</string>
+    <string name="regent_all_clear">All clear</string>
+    <string name="regent_dispatch_sent_to">Sent to %1$s</string>
+    <string name="regent_dispatch_sent_to_many">Sent to %1$d chats</string>
+    <string name="regent_prompt_attention">What needs my attention right now?</string>
+    <string name="regent_prompt_projects">Summarize progress across active projects</string>
+    <string name="regent_prompt_updates">Check recent updates and notifications</string>
 </resources>

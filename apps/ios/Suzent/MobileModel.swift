@@ -1673,6 +1673,12 @@ import UserNotifications
         _ = await submit(draft.trimmingCharacters(in: .whitespacesAndNewlines), outgoing: attachments, fromDraft: true)
     }
 
+    func sendPrompt(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = await submit(trimmed, outgoing: [], fromDraft: false)
+    }
+
     var queued: [QueuedMessage] { queues.of(selected?.id) }
     /// Whether typed text can redirect the running turn here, rather than only wait in the queue.
     var redirectSupported: Bool { steerSupported && device?.permissions.stop == true }

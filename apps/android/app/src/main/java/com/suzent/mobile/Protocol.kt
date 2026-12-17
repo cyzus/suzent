@@ -26,7 +26,14 @@ data class ChatMessage(val role: String, val content: String, val parts: List<Me
     val runActiveSeconds: Double? = null, val lastActivityAt: String? = null,
     /** Who a prompt came from when someone other than the person typed it here (an ACP client, a chat app). */
     val sender: String? = null, val channel: String? = null, val context: String? = null)
-data class RegentStatus(val waiting: Int = 0, val unread: Int = 0, val lastMessageAt: String? = null)
+data class RegentStatus(
+    val waiting: Int = 0,
+    val unread: Int = 0,
+    val lastMessageAt: String? = null,
+    val running: Int = 0,
+    val lastMessage: String? = null,
+    val hasBlockingWait: Boolean = false,
+)
 
 data class Chat(val id: String, val title: String, val running: Boolean, val messages: List<ChatMessage>,
     val projectId: String? = null, val projectName: String? = null, val model: String? = null, val models: List<String> = emptyList(), val pinned: Boolean = false, val platform: String? = null, val parentChatId: String? = null, val regent: RegentStatus? = null, val unread: Int = 0,
@@ -78,7 +85,16 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                         channel = item.optJSONObject("metadata")?.optString("channel")?.takeIf(String::isNotBlank),
                         context = item.optJSONObject("metadata")?.optString("context")?.takeIf(String::isNotBlank))
                 }, projectId = json.opt("projectId") as? String, projectName = json.opt("projectName") as? String,
-                regent = json.optJSONObject("regent")?.let { RegentStatus(it.optInt("waiting"), it.optInt("unread"), it.opt("lastMessageAt") as? String) },
+                regent = json.optJSONObject("regent")?.let {
+                    RegentStatus(
+                        waiting = it.optInt("waiting"),
+                        unread = it.optInt("unread"),
+                        lastMessageAt = it.opt("lastMessageAt") as? String,
+                        running = it.optInt("running"),
+                        lastMessage = (it.opt("lastMessage") as? String)?.takeIf(String::isNotBlank),
+                        hasBlockingWait = it.optBoolean("hasBlockingWait"),
+                    )
+                },
                 platform = json.opt("platform") as? String, parentChatId = json.opt("parentChatId") as? String,
                 updatedAt = json.opt("updatedAt") as? String,
                 pinned = json.optBoolean("pinned"), unread = json.optInt("unreadCount"), model = json.opt("model") as? String, models = json.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),

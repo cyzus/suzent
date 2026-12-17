@@ -295,6 +295,7 @@ struct ContentView: View {
     @State private var showModelPicker = false
     @State private var showProjectPicker = false
     @State private var showInfo = false
+    @State private var returnToRegent = false
     @State private var sends = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -624,7 +625,7 @@ struct ContentView: View {
             if let id = model.selected?.id {
                 ChatInfoPanel(model: model, chatID: id) { queued, title in
                     showInfo = false
-                    Task { await model.open(model.chats.first { $0.id == queued } ?? Chat(id: queued, title: title)) }
+                    openFromRegent(chatID: queued, title: title)
                 }
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
@@ -668,7 +669,12 @@ struct ContentView: View {
     @ViewBuilder private var conversationTitle: some View {
         if let chat = model.selected, !chat.id.isEmpty {
             if chat.isRegent {
-                RegentIdentity(working: model.streaming || chat.isRunning == true, waiting: chat.regent?.waiting ?? 0)
+                RegentIdentity(
+                    working: model.streaming || chat.isRunning == true,
+                    waiting: chat.regent?.waiting ?? 0,
+                    running: chat.regent?.running ?? 0,
+                    hasBlockingWait: chat.regent?.hasBlockingWait ?? false
+                )
             } else {
                 VStack(spacing: 2) {
                     if let project = chat.projectName {
@@ -684,7 +690,11 @@ struct ContentView: View {
     private func regentHero(_ regent: Chat) -> some View {
         Button { openSidebarChat(regent) } label: {
             RegentHero(working: regent.isRunning == true || (model.selected?.isRegent == true && model.streaming),
-                       waiting: regent.regent?.waiting ?? 0, unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
+                       waiting: regent.regent?.waiting ?? 0,
+                       running: regent.regent?.running ?? 0,
+                       hasBlockingWait: regent.regent?.hasBlockingWait ?? false,
+                       unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
+                       lastMessage: regent.regent?.lastMessage,
                        lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
                 .frame(maxWidth: .infinity).padding(.vertical, 18).contentShape(Rectangle())
                 .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1) }
@@ -1007,8 +1017,24 @@ struct ContentView: View {
 
     private func openSidebarChat(_ chat: Chat) {
         mailboxOpen = false
+        returnToRegent = false
         showConversation()
         Task { await model.open(chat) }
+    }
+
+    /// Jumps from Regent's dispatch link or work queue into a session while keeping a one-tap way back.
+    private func openFromRegent(chatID: String, title: String) {
+        let fromRegent = model.selected?.isRegent == true
+        let target = model.chats.first { $0.id == chatID } ?? Chat(id: chatID, title: title)
+        if fromRegent && !target.isRegent { returnToRegent = true }
+        else if target.isRegent { returnToRegent = false }
+        Task { await model.open(target) }
+    }
+
+    private func returnBackToRegent() {
+        returnToRegent = false
+        guard let regent = model.chats.first(where: { $0.isRegent }) else { return }
+        Task { await model.open(regent) }
     }
 
     private func expandSelectedAgents() {
@@ -1402,6 +1428,21 @@ struct ContentView: View {
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
+            if returnToRegent && !chat.isRegent {
+                Button(action: returnBackToRegent) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.left").font(.system(size: 12, weight: .bold))
+                        Text("Back to Regent").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Color.suzentText)
+                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                    .background(Color.suzentSurface)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentLine).frame(height: 1) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
                                    startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
                                    prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,
@@ -1431,7 +1472,11 @@ struct ContentView: View {
                             }
                             .id("older-messages")
                         }
-                        if !loadingHistory && chat.isRegent && messages.isEmpty && !model.streaming { RegentGreeting() }
+                        if !loadingHistory && chat.isRegent && messages.isEmpty && !model.streaming {
+                            RegentGreeting(onQuickPrompt: model.device?.permissions.send == true ? { prompt in
+                                Task { await model.sendPrompt(prompt) }
+                            } : nil)
+                        }
                         if let source = chat.forkedFromChatId {
                             // Desktop's "Continued from" marker: this conversation was branched from another one.
                             Button {
@@ -1451,12 +1496,16 @@ struct ContentView: View {
                         let lastUserLocal = (chat.messages ?? []).lastIndex { $0.role == "user" }
                         let lastUser = lastUserLocal.map { (chat.messageOffset ?? 0) + $0 }
                         let canReplay = !chat.isRegent && idle && (chat.model != nil || !(chat.models ?? []).isEmpty) && lastUser != nil && model.device?.permissions.send == true && model.device?.permissions.manageChats == true
+                        let lastAssistantIndex = messages.lastIndex { $0.role == "assistant" }
                         ForEach(Array(messages.enumerated()), id: \.element.messageIndex) { index, message in
-                            MessageView(message: message, regent: chat.isRegent, isLatest: !hasLiveMessage && index == messages.count - 1, fallbackModel: chat.model,
+                            MessageView(message: message, regent: chat.isRegent, isLatest: !hasLiveMessage && index == messages.count - 1,
+                                showRegentHeader: chat.isRegent && !hasLiveMessage && index == lastAssistantIndex,
+                                fallbackModel: chat.model,
                                 canRetry: canReplay && (message.messageIndex == lastUser || (index == messages.count - 1 && message.role == "assistant")),
                                 canEdit: canReplay && message.role == "user" && message.messageIndex == lastUser,
                                 canFork: !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions.createChats == true,
-                                onAction: { action, text in Task { await model.messageAction(message, action: action, text: text) } })
+                                onAction: { action, text in Task { await model.messageAction(message, action: action, text: text) } },
+                                onOpenChat: chat.isRegent ? { id, title in openFromRegent(chatID: id, title: title) } : nil)
                                 .environment(\.railScope, railScope(chatId: chat.id, messageKey: "m\(message.messageIndex)"))
                                 .id("m-\(message.messageIndex)")
                         }
@@ -1465,7 +1514,7 @@ struct ContentView: View {
                                 // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
                                 if chat.isRegent {
                                     let isUserTurn = messages.last?.role == "user"
-                                    RegentReplyRow(live: model.streaming) {
+                                    RegentReplyRow(live: model.streaming, showHeader: true) {
                                         ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming, suppressQuietPrefix: !isUserTurn), live: model.streaming, regent: true)
                                     }
                                 } else {

@@ -15,7 +15,8 @@ struct ChatInfoPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             // Closing is the sheet's drag or the header toggle, so the title stands alone.
-            Text("Conversation info").suzentFont(PresentationTokens.typeControl, weight: .semibold)
+            Text(model.selected?.isRegent == true ? LocalizedStringKey("Regent") : LocalizedStringKey("Conversation info"))
+                .suzentFont(PresentationTokens.typeControl, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, PresentationTokens.spacePage).padding(.top, 8)
                 .accessibilityAddTraits(.isHeader)
@@ -276,8 +277,16 @@ private struct PlanTaskRow: View {
 
 private struct ContextSection: View {
     let context: ChatOverview.Context
-    private let palette: [UInt32] = [PresentationTokens.blue, PresentationTokens.green, PresentationTokens.yellow,
-                                     PresentationTokens.muted_light, PresentationTokens.gray]
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: [UInt32] {
+        [
+            PresentationTokens.blue,
+            PresentationTokens.green,
+            colorScheme == .dark ? PresentationTokens.yellow_dark : PresentationTokens.yellow,
+            colorScheme == .dark ? PresentationTokens.muted_dark : PresentationTokens.muted_light,
+            PresentationTokens.gray,
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {

@@ -210,6 +210,7 @@ def regent_summary() -> dict[str, object]:
     """Discover Regent without activating its heartbeat until the user opens it."""
     exists = get_database().get_chat(FOCAL_CHAT_ID) is not None
     status = focal_status() if exists else {}
+    states = status.get("states") or {}
     return {
         "id": FOCAL_CHAT_ID,
         "title": FOCAL_TITLE,
@@ -217,8 +218,11 @@ def regent_summary() -> dict[str, object]:
         "isRunning": bool(status.get("running", False)),
         "regent": {
             "waiting": status.get("waiting", 0),
+            "running": int(states.get("running", 0)),
             "unread": status.get("unread", 0),
+            "lastMessage": status.get("lastMessage"),
             "lastMessageAt": status.get("lastMessageAt"),
+            "hasBlockingWait": bool(status.get("hasBlockingWait", False)),
         },
     }
 

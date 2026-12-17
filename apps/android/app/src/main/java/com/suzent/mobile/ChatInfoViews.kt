@@ -73,7 +73,8 @@ fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modif
     }
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
         // Closing is the sheet's drag or the header toggle, so the title stands alone.
-        Text(stringResource(R.string.chat_info), Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        Text(stringResource(if (model.selected?.isRegent == true) R.string.regent_name else R.string.chat_info),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
             .padding(horizontal = PresentationTokens.spacePage.dp, vertical = 10.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium)
         HorizontalDivider(thickness = PresentationTokens.borderWidthHeavy.dp, color = MaterialTheme.colorScheme.outline)
