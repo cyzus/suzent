@@ -27,15 +27,22 @@ _READONLY_ACTIONS: frozenset[str] = frozenset({"observe", "windows", "find"})
 _SESSIONS: dict[str, DesktopSession] = {}
 
 
+def _resolve_deps_permission_mode(deps: Any) -> PermissionMode:
+    raw = getattr(deps, "permission_mode", None)
+    if isinstance(raw, PermissionMode):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return PermissionMode(raw.strip())
+        except ValueError:
+            pass
+    return PermissionMode.DEFAULT
+
+
 def get_or_create_desktop_session(chat_id: str) -> DesktopSession:
     session = _SESSIONS.get(chat_id)
     if session is None:
-        # Tool-level approval is already enforced by Suzent's tool approval pipeline;
-        # keep Tier 0 hard blocks active inside DesktopSession via FULL_ACCESS mode.
-        session = DesktopSession(
-            chat_id,
-            permission_mode_resolver=lambda _cid: PermissionMode.FULL_ACCESS,
-        )
+        session = DesktopSession(chat_id)
         _SESSIONS[chat_id] = session
     return session
 
@@ -230,15 +237,36 @@ class DesktopTool(Tool):
 
             # action == "act"
             assert lines is not None
+            policy = getattr(ctx.deps, "tool_approval_policy", None) or {}
+            if (
+                policy.get(self.name) == "always_deny"
+                or policy.get(self.tool_name) == "always_deny"
+            ):
+                Tool.audit_operation(
+                    "desktop", "act", ToolErrorCode.PERMISSION_DENIED.value
+                )
+                return ToolResult.error_result(
+                    ToolErrorCode.PERMISSION_DENIED,
+                    "denied: Desktop tool is denied by tool approval policy.",
+                )
+
+            effective_mode = _resolve_deps_permission_mode(ctx.deps)
+            # DesktopTool has requires_approval=True, so non-readonly planner calls only reach
+            # forward() after PermissionEngine authorizes them (interactive user approval,
+            # saved allow rule, AutoPermissionClassifier, or FULL_ACCESS). Connect that
+            # authorization to DesktopSession while retaining Tier 0 and PLAN/STRICT_READONLY blocks.
             result_text = await session.execute_lines(
                 lines,
                 app=app,
                 allow_raw_coords=True,
+                approved_by_tool_gate=True,
+                mode_override=effective_mode,
                 observe_after=observe_after,
             )
             failed_prefixes = (
                 "invalid_argument:",
                 "denied:",
+                "confirmation_required:",
                 "not_found:",
                 "desktop_unavailable:",
                 "error:",
@@ -248,7 +276,7 @@ class DesktopTool(Tool):
                 code = ToolErrorCode.EXECUTION_FAILED
                 if "invalid_argument:" in first_line:
                     code = ToolErrorCode.INVALID_ARGUMENT
-                elif "denied:" in first_line:
+                elif "denied:" in first_line or "confirmation_required:" in first_line:
                     code = ToolErrorCode.PERMISSION_DENIED
                 elif "not_found:" in first_line:
                     code = ToolErrorCode.NOT_FOUND

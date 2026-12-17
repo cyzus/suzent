@@ -338,6 +338,11 @@ class ElementStore:
     def __init__(self) -> None:
         self.latest_frame: DesktopFrame | None = None
         self.latest_table: ElementTable | None = None
+        # Snapshot whose ``#N`` numbering was most recently returned to the caller.
+        # Internal mid-turn refreshes update ``latest_table`` without overwriting
+        # ``exposed_table`` so ``#N`` references remain bound to the snapshot the
+        # caller actually saw and are revalidated by element identity.
+        self.exposed_table: ElementTable | None = None
         self._tables_by_window: dict[tuple[int, int], ElementTable] = {}
         self.frame_seq: int = 0
 
@@ -355,10 +360,18 @@ class ElementStore:
             self.latest_frame = frame
         if table is not None:
             self.latest_table = table
+            if self.exposed_table is None:
+                self.exposed_table = table
             self._tables_by_window[(table.pid, table.window_id)] = table
             if len(self._tables_by_window) > 16:
                 oldest = next(iter(self._tables_by_window))
                 self._tables_by_window.pop(oldest, None)
+
+    def mark_exposed(self, table: ElementTable | None = None) -> None:
+        """Record ``table`` (or ``latest_table``) as the snapshot exposed to the caller."""
+        chosen = table if table is not None else self.latest_table
+        if chosen is not None:
+            self.exposed_table = chosen
 
     def table_for_window(self, pid: int, window_id: int) -> ElementTable | None:
         return self._tables_by_window.get((pid, window_id))
@@ -366,4 +379,5 @@ class ElementStore:
     def clear(self) -> None:
         self.latest_frame = None
         self.latest_table = None
+        self.exposed_table = None
         self._tables_by_window.clear()

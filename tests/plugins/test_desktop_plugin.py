@@ -314,3 +314,104 @@ async def test_desktop_tool_reports_missing_driver_cleanly() -> None:
     assert res.success is False
     assert res.error_code == ToolErrorCode.EXECUTION_FAILED
     assert "cua-driver missing" in res.message
+
+
+@pytest.mark.asyncio
+async def test_desktop_tool_connects_planner_approval_for_risky_labels_while_keeping_tier0() -> (
+    None
+):
+    class _RiskyDriver(_FakeDriver):
+        async def observe(self, store, **_kw):
+            region = CaptureRegion(100, 80, 1200, 800, 1200, 800, 2.0)
+            seq = store.next_seq()
+            el_send = TrackedElement(
+                num=1,
+                token="tok-send",
+                pid=4200,
+                window_id=9001,
+                snapshot_id="s-risky",
+                role="button",
+                label="Send Message",
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(400.0, 300.0, 120.0, 36.0),
+                norm_center=(383, 298),
+            )
+            table = ElementTable(
+                snapshot_id="s-risky",
+                frame_seq=seq,
+                pid=4200,
+                window_id=9001,
+                app_name="Mail",
+                window_title="Compose",
+                region=region,
+                elements={1: el_send},
+            )
+            frame = DesktopFrame(
+                seq=seq, jpeg=_make_jpeg_bytes(), region=region, captured_at=1.0
+            )
+            store.update(frame=frame, table=table)
+            return frame, table
+
+    async def _always_deny_decide(*_args, **_kwargs):
+        return None
+
+    fake_driver = _RiskyDriver()
+    tool_mod._SESSIONS["chat-risky"] = DesktopSession(
+        "chat-risky",
+        driver=fake_driver,
+        decide_fn=_always_deny_decide,
+    )
+    tool = DesktopTool()
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="chat-risky",
+            permission_mode="default",
+            tool_approval_policy={},
+        )
+    )
+
+    await tool.forward(ctx, action="observe", app="Mail")
+
+    # Planner tool execution reached after PermissionEngine approval must succeed for "Send Message"
+    # rather than dead-ending in voice-only confirmation_required!
+    ok_send = await tool.forward(
+        ctx,
+        action="act",
+        app="Mail",
+        lines=['click @"Send Message"'],
+        observe_after=False,
+    )
+    assert ok_send.success is True
+    assert fake_driver.clicked == [(1, 1)]
+
+    # Tier 0 hard blocks (secret text, shell launch) and read-only modes remain enforced!
+    secret_res = await tool.forward(
+        ctx,
+        action="act",
+        app="Mail",
+        lines=['type "sk-abcdefghijklmnopqrstuvwxyz123456"'],
+        observe_after=False,
+    )
+    assert secret_res.success is False
+    assert secret_res.error_code == ToolErrorCode.PERMISSION_DENIED
+
+    readonly_ctx = SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="chat-risky",
+            permission_mode="plan",
+            tool_approval_policy={},
+        )
+    )
+    plan_res = await tool.forward(
+        readonly_ctx,
+        action="act",
+        app="Mail",
+        lines=['click @"Send Message"'],
+        observe_after=False,
+    )
+    assert plan_res.success is False
+    assert plan_res.error_code == ToolErrorCode.PERMISSION_DENIED

@@ -1104,3 +1104,150 @@ async def test_exe_suffix_window_matching_tile_change_and_voice_post_act_refresh
     act_out = await tools["desktop_act"].function(lines=["press enter"])
     assert "[Updated window: cloudmusic.exe — Page-2" in act_out
     assert len(pushed_frames) == 2 and pushed_frames[-1].window_title == "Page-2"
+
+
+@pytest.mark.asyncio
+async def test_denied_secret_and_password_commands_never_leak_into_logs_or_overlay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.session as session_mod
+
+    logged_lines: list[str] = []
+    overlay_events: list[dict[str, object]] = []
+
+    def _capture_info(fmt: str, *args: object) -> None:
+        logged_lines.append(fmt.format(*args) if args else fmt)
+
+    async def _capture_overlay(action: str, **kwargs: object) -> None:
+        overlay_events.append({"action": action, **kwargs})
+
+    monkeypatch.setattr(session_mod.logger, "info", _capture_info)
+    monkeypatch.setattr(session_mod, "emit_desktop_overlay", _capture_overlay)
+
+    class _NoopDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+    sess = DesktopSession(
+        "secret-redaction-test",
+        driver=_NoopDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    secret_token = "sk-abcdefghijklmnopqrstuvwxyz123456"
+    pwd_value = "SuperSecretPassphrase99!"
+
+    out_secret = await sess.execute_lines([f'type "{secret_token}"'])
+    out_pwd = await sess.execute_lines([f'type @"登录密码" "{pwd_value}"'])
+
+    assert out_secret.startswith("denied:")
+    assert out_pwd.startswith("denied:")
+    combined_logs = "\n".join(logged_lines)
+    combined_overlay = repr(overlay_events)
+    assert secret_token not in combined_logs
+    assert secret_token not in combined_overlay
+    assert secret_token not in out_secret
+    assert pwd_value not in combined_logs
+    assert pwd_value not in combined_overlay
+    assert pwd_value not in out_pwd
+    assert "[REDACTED]" in combined_logs
+
+
+@pytest.mark.asyncio
+async def test_numbered_ref_revalidates_identity_or_rejects_stale_on_table_refresh() -> (
+    None
+):
+    import time
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    clicked_labels: list[str] = []
+    phase = "initial"
+
+    def _el(
+        num: int, label: str, y: float, *, role: str = "button", snap: str = "s1"
+    ) -> TrackedElement:
+        return TrackedElement(
+            num=num,
+            token=f"e{num}",
+            pid=100,
+            window_id=500,
+            snapshot_id=snap,
+            role=role,
+            label=label,
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(100.0, y, 160.0, 36.0),
+            norm_center=(180, round((y + 18.0) * 1000 / 800)),
+        )
+
+    class _ShiftingDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            if phase == "initial":
+                # Caller observes #1="Open Menu", #2="Settings", #3="Temporary Banner"
+                els = {
+                    1: _el(1, "Open Menu", 80.0, snap="s1"),
+                    2: _el(2, "Settings", 140.0, snap="s1"),
+                    3: _el(3, "Temporary Banner", 200.0, snap="s1"),
+                }
+                tbl = ElementTable("s1", seq, 100, 500, "app", "Main", region, els)
+            elif phase == "shifted":
+                # Popup inserted at #1! Now #2 is "Delete Account", while "Settings" moved to #3
+                # and "Temporary Banner" vanished completely!
+                els = {
+                    1: _el(1, "Popup Header", 40.0, snap="s2"),
+                    2: _el(2, "Delete Account", 90.0, snap="s2"),
+                    3: _el(3, "Settings", 180.0, snap="s2"),
+                }
+                tbl = ElementTable("s2", seq, 100, 500, "app", "Main", region, els)
+            else:
+                els = {}
+                tbl = ElementTable("s3", seq, 100, 500, "app", "Main", region, els)
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el, *, count=1, button="left"):
+            clicked_labels.append(el.label)
+            return f"ok: clicked #{el.num} ({el.describe()})"
+
+    sess = DesktopSession(
+        "ref-identity-test",
+        driver=_ShiftingDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. Expose initial snapshot (#2 = "Settings", #3 = "Temporary Banner")
+    await sess.observe_for_planner()
+    assert sess.store.exposed_table is not None
+    assert sess.store.exposed_table.snapshot_id == "s1"
+
+    # Simulate >2.2s elapsed AND UI insertion shifting indices in the live window
+    sess.store.latest_table.captured_at = time.monotonic() - 5.0
+    phase = "shifted"
+
+    # Clicking #2 (which was "Settings" in exposed s1, even though s2's #2 is "Delete Account")
+    # must revalidate identity onto s2's #3 ("Settings") and NEVER click "Delete Account"!
+    res_shifted = await sess.execute_lines(["click #2"])
+    assert "ok: clicked #3" in res_shifted
+    assert clicked_labels == ["Settings"]
+
+    # Clicking #3 (which was "Temporary Banner" in exposed s1, now gone in s2 while s2's #3 is "Settings")
+    # must reject the stale #3 reference rather than clicking "Settings"!
+    sess.store.latest_table.captured_at = time.monotonic() - 5.0
+    res_stale = await sess.execute_lines(["click #3"])
+    assert res_stale.startswith("not_found:")
+    assert "stale" in res_stale
+    assert clicked_labels == ["Settings"]

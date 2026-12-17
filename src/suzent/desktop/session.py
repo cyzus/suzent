@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import math
 import re
 import time
 from collections.abc import Callable
@@ -450,6 +452,103 @@ def _is_blocked_shell_app(app_query: str) -> bool:
     )
 
 
+_NUMBERED_REF_RE = re.compile(r"@?#(\d{1,4})")
+
+
+def redact_sensitive_text(value: str) -> str:
+    """Scrub secret-looking tokens or card numbers from arbitrary log/error text."""
+    if not value:
+        return value
+    return _SENSITIVE_TEXT_RE.sub("[REDACTED]", value)
+
+
+def redact_command_for_log(
+    cmd: DesktopCommand, *, force_redact_text: bool = False
+) -> str:
+    """Return a log/overlay/prompt-safe representation of ``cmd`` without secret payloads."""
+    should_mask_typed = cmd.verb == "type" and (
+        force_redact_text
+        or bool(cmd.text and _SENSITIVE_TEXT_RE.search(cmd.text))
+        or bool(cmd.target and _PASSWORD_LABEL_RE.search(cmd.target))
+    )
+    if should_mask_typed:
+        if cmd.target:
+            if _NUMBERED_REF_RE.fullmatch(cmd.target.strip()):
+                target_repr = cmd.target.strip()
+            else:
+                target_repr = f"@{json.dumps(redact_sensitive_text(cmd.target), ensure_ascii=False)}"
+            return f'type {target_repr} "[REDACTED]"'
+        if cmd.coords is not None:
+            return f'type @{cmd.coords[0]},{cmd.coords[1]} "[REDACTED]"'
+        return 'type "[REDACTED]"'
+    return redact_sensitive_text(cmd.raw)
+
+
+def _element_center(el: TrackedElement) -> tuple[float, float]:
+    rx, ry, rw, rh = el.phys_rect
+    return (rx + rw / 2.0, ry + rh / 2.0)
+
+
+def _revalidate_tracked_element(
+    orig: TrackedElement, live_table: ElementTable | None
+) -> TrackedElement | None:
+    """Re-bind an element from an older ``exposed_table`` onto a freshly captured ``live_table``.
+
+    Prevents stale ``#N`` numbers from silently hitting a different control after UI
+    insertions, removals, or reordering when ``ElementTable`` renumbers from 1.
+    """
+    if live_table is None or live_table.window_id != orig.window_id:
+        return None
+
+    orig_label = orig.label.strip().lower()
+    orig_cx, orig_cy = _element_center(orig)
+    orig_w, orig_h = orig.phys_rect[2], orig.phys_rect[3]
+
+    def _matches_identity(cand: TrackedElement) -> bool:
+        if cand.role != orig.role or cand.is_password != orig.is_password:
+            return False
+        cand_label = cand.label.strip().lower()
+        if orig_label:
+            return cand_label == orig_label
+        if cand_label:
+            return False
+        cx, cy = _element_center(cand)
+        cw, ch = cand.phys_rect[2], cand.phys_rect[3]
+        return (
+            math.hypot(cx - orig_cx, cy - orig_cy) <= 36.0
+            and abs(cw - orig_w) <= 28.0
+            and abs(ch - orig_h) <= 28.0
+        )
+
+    # Fast check: did the same #N index keep the exact same identity nearby?
+    same_slot = live_table.get(orig.num)
+    if same_slot is not None and _matches_identity(same_slot):
+        sx, sy = _element_center(same_slot)
+        if math.hypot(sx - orig_cx, sy - orig_cy) <= 160.0:
+            return same_slot
+
+    candidates: list[tuple[float, TrackedElement]] = []
+    for cand in live_table.elements.values():
+        if _matches_identity(cand):
+            cx, cy = _element_center(cand)
+            candidates.append((math.hypot(cx - orig_cx, cy - orig_cy), cand))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda pair: pair[0])
+    best_dist, best_el = candidates[0]
+    if len(candidates) == 1:
+        return best_el if best_dist <= 360.0 else None
+
+    # Multiple identical (role, label) controls exist (e.g. repeated "Delete" rows):
+    # only accept when the original position is tightly preserved and clearly distinct
+    # from the second-nearest duplicate.
+    second_dist = candidates[1][0]
+    if best_dist <= 40.0 and (second_dist - best_dist) >= 48.0:
+        return best_el
+    return None
+
+
 class DesktopSession:
     """Per-chat / per-voice-call desktop session combining CuaDriver, ElementStore, and Resolver."""
 
@@ -508,13 +607,15 @@ class DesktopSession:
         foreground window rather than pinning to an older ``_active_app_hint``.
         """
         async with self._lock:
-            return await self.driver.observe(
+            frame, table = await self.driver.observe(
                 self.store,
                 app=app,
                 full_desktop_frame=True,
                 include_screenshot=True,
                 exclude_suzent_when_unscoped=True,
             )
+            self.store.mark_exposed(table)
+            return frame, table
 
     async def capture_post_action_state(
         self, *, app: str | None = None, settle_s: float = 0.18, max_lines: int = 24
@@ -542,6 +643,7 @@ class DesktopSession:
                 )
             if table is None:
                 return frame, None, ""
+            self.store.mark_exposed(table)
             head = (
                 f"[Updated window: {table.app_name} — {table.window_title} "
                 f"({len(table)} controls)]"
@@ -568,6 +670,7 @@ class DesktopSession:
                 include_screenshot=include_screenshot,
                 exclude_suzent_when_unscoped=True,
             )
+            self.store.mark_exposed(table)
             return frame, table, self._format_observation_text(frame, table)
 
     def _format_observation_text(
@@ -594,11 +697,109 @@ class DesktopSession:
             lines.append("No accessible window elements captured.")
         return "\n".join(lines)
 
+    async def _resolve_numbered_ref(
+        self,
+        num: int,
+        *,
+        effective_app: str | None,
+    ) -> ResolvedTarget | None:
+        """Resolve ``#N`` against the snapshot exposed to the caller, revalidating identity if stale."""
+        t0 = time.perf_counter()
+        ref_table = self.store.exposed_table or self.store.latest_table
+        if ref_table is None:
+            return None
+        orig_el = ref_table.get(num)
+        if orig_el is None:
+            return None
+
+        live_table = self.store.latest_table
+        age = (
+            (time.monotonic() - live_table.captured_at)
+            if live_table is not None
+            else 999.0
+        )
+        window_mismatch = False
+        if effective_app and live_table is not None:
+            win = await self.driver.find_window(effective_app, include_minimized=True)
+            if win is not None and win.window_id != live_table.window_id:
+                window_mismatch = True
+
+        # Synthetic vision-grounded point (#N registered by find_target): valid only while
+        # the target window has not switched and the frame has not been invalidated by UI mutations.
+        if orig_el.role == "point":
+            if (
+                live_table is not None
+                and live_table.window_id == orig_el.window_id
+                and not window_mismatch
+                and live_table.captured_at > 0.0
+            ):
+                px, py = orig_el.click_phys_point()
+                return ResolvedTarget(
+                    phys_x=px,
+                    phys_y=py,
+                    label=orig_el.describe(),
+                    via="ref",
+                    elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                    element=orig_el,
+                    score=1.0,
+                )
+            return None
+
+        same_fresh_snapshot = (
+            live_table is not None
+            and live_table.snapshot_id == ref_table.snapshot_id
+            and age <= 2.2
+            and not window_mismatch
+        )
+        if same_fresh_snapshot:
+            px, py = orig_el.click_phys_point()
+            return ResolvedTarget(
+                phys_x=px,
+                phys_y=py,
+                label=orig_el.describe(),
+                via="ref",
+                elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                element=orig_el,
+                score=1.0,
+            )
+
+        # Snapshot is stale or a newer internal refresh already occurred: capture a fresh
+        # live table (without overwriting store.exposed_table) and revalidate element identity.
+        if live_table is None or age > 1.0 or window_mismatch:
+            await self.driver.observe(
+                self.store,
+                app=effective_app,
+                full_desktop_frame=not bool(effective_app),
+                include_screenshot=self.store.latest_frame is None,
+            )
+            live_table = self.store.latest_table
+
+        verified = _revalidate_tracked_element(orig_el, live_table)
+        if verified is None:
+            return None
+        px, py = verified.click_phys_point()
+        return ResolvedTarget(
+            phys_x=px,
+            phys_y=py,
+            label=verified.describe(),
+            via="ref",
+            elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+            element=verified,
+            score=1.0,
+        )
+
     async def _resolve_target_smart(
         self, target: str, *, app: str | None = None
     ) -> ResolvedTarget | None:
         """Fast L0/L1 check on fresh cache; refreshes observation BEFORE running L2/L3."""
         effective_app = app or self._active_app_hint
+        m_num = _NUMBERED_REF_RE.fullmatch((target or "").strip())
+        if m_num is not None:
+            return await self._resolve_numbered_ref(
+                int(m_num.group(1)),
+                effective_app=effective_app,
+            )
+
         table = self.store.latest_table
         age = (time.monotonic() - table.captured_at) if table is not None else 999.0
 
@@ -608,7 +809,7 @@ class DesktopSession:
             if win is not None and win.window_id != table.window_id:
                 window_mismatch = True
 
-        # 1. Try instant (<2ms) L0/L1 match if cached table is fresh (<= 2.2s) and same window.
+        # 1. Try instant (<2ms) L1 AX match if cached table is fresh (<= 2.2s) and same window.
         if table is not None and age <= 2.2 and not window_mismatch:
             fast = self.resolver.resolve_fast(target, table=table)
             if fast is not None:
@@ -641,7 +842,12 @@ class DesktopSession:
         table = self.store.latest_table
         if table is None:
             return None
-        next_num = max(table.elements.keys(), default=0) + 1
+        exposed = self.store.exposed_table
+        highest = max(
+            max(table.elements.keys(), default=0),
+            max(exposed.elements.keys(), default=0) if exposed is not None else 0,
+        )
+        next_num = highest + 1
         norm_pt = table.region.phys_to_norm1000(resolved.phys_x, resolved.phys_y) or (
             500,
             500,
@@ -668,6 +874,10 @@ class DesktopSession:
             norm_center=norm_pt,
         )
         table.elements[next_num] = synth
+        if exposed is not None and exposed.window_id == table.window_id:
+            exposed.elements[next_num] = synth
+        else:
+            self.store.mark_exposed(table)
         return f"#{next_num}", [norm_pt[0], norm_pt[1]]
 
     async def find_target(
@@ -702,6 +912,8 @@ class DesktopSession:
                 "ms": round(resolved.elapsed_ms, 1),
             }
             if resolved.element is not None:
+                if self.store.latest_table is not None:
+                    self.store.mark_exposed(self.store.latest_table)
                 out["ref"] = f"#{resolved.element.num}"
                 out["at"] = list(resolved.element.norm_center)
             else:
@@ -739,8 +951,9 @@ class DesktopSession:
         *,
         mode: PermissionMode,
         confirmed_by_user: bool,
+        approved_by_tool_gate: bool = False,
     ) -> GateVerdict:
-        # Tier 0: unconditional hard blocks (never bypassable, even with confirmed_by_user).
+        # Tier 0: unconditional hard blocks (never bypassable, even with confirmed_by_user or tool gate).
         el: TrackedElement | None = resolved.element if resolved else None
         if el is not None and (el.is_password or _PASSWORD_LABEL_RE.search(el.label)):
             return GateVerdict(
@@ -777,8 +990,20 @@ class DesktopSession:
                 f"Chat permission mode '{mode.value}' does not allow desktop mutations.",
             )
 
+        # Planner DesktopTool invocations have already cleared Suzent's PermissionEngine
+        # approval gate (interactive user approval, saved permission rule, auto classifier,
+        # or FULL_ACCESS). Honor that authorization while preserving Tier 0 and read-only blocks.
+        if approved_by_tool_gate:
+            return GateVerdict("allow", "1:tool_gate")
+
+        safe_raw = redact_command_for_log(cmd)
+        text_digest = (
+            hashlib.sha256(cmd.text.encode("utf-8")).hexdigest()[:16]
+            if cmd.text
+            else ""
+        )
         fingerprint = (
-            f"{cmd.verb}:{cmd.target or cmd.coords or cmd.combo or ''}:{cmd.text or ''}"
+            f"{cmd.verb}:{cmd.target or cmd.coords or cmd.combo or ''}:{text_digest}"
         )
         if confirmed_by_user:
             challenged_at = self._pending_confirmations.get(fingerprint)
@@ -791,11 +1016,13 @@ class DesktopSession:
             return GateVerdict(
                 "confirm",
                 f"mode:{mode.value}",
-                f"Chat is in '{mode.value}' mode; ask the user to confirm '{cmd.raw}'.",
+                f"Chat is in '{mode.value}' mode; ask the user to confirm '{safe_raw}'.",
             )
 
         # AUTO / FULL_APPROVAL / FULL_ACCESS: check Tier 1 fast allow, else Tier 2 Decision model.
-        label_check = f"{cmd.target or ''} {resolved.label if resolved else ''}".strip()
+        label_check = redact_sensitive_text(
+            f"{cmd.target or ''} {resolved.label if resolved else ''}".strip()
+        )
         is_risky_label = bool(_RISKY_TARGET_RE.search(label_check))
 
         if cmd.verb in {"focus", "scroll", "hover"} and not is_risky_label:
@@ -819,7 +1046,7 @@ class DesktopSession:
         # Tier 2: fast Decision-model risk evaluation (~250 ms)
         state_payload = json.dumps(
             {
-                "command": cmd.raw,
+                "command": safe_raw,
                 "verb": cmd.verb,
                 "target": label_check or None,
                 "combo": cmd.combo,
@@ -846,7 +1073,7 @@ class DesktopSession:
         return GateVerdict(
             "confirm",
             "2:decide_confirm",
-            f"Action '{cmd.raw}' on '{label_check or 'desktop'}' may have external or irreversible effects",
+            f"Action '{safe_raw}' on '{label_check or 'desktop'}' may have external or irreversible effects",
         )
 
     async def execute_lines(
@@ -856,6 +1083,8 @@ class DesktopSession:
         app: str | None = None,
         allow_raw_coords: bool = False,
         confirmed_by_user: bool = False,
+        approved_by_tool_gate: bool = False,
+        mode_override: PermissionMode | None = None,
         observe_after: bool = False,
     ) -> str:
         """Validate, ground, gate, and execute a batch of Freefall-style command lines."""
@@ -877,16 +1106,20 @@ class DesktopSession:
                     parse_command_line(raw_ln, allow_raw_coords=allow_raw_coords)
                 )
             except ValueError as exc:
-                return f"invalid_argument: {exc}"
+                return f"invalid_argument: {redact_sensitive_text(str(exc))}"
 
-        mode = self._permission_mode_resolver(self.chat_id)
+        mode = (
+            mode_override
+            if mode_override is not None
+            else self._permission_mode_resolver(self.chat_id)
+        )
         done_steps: list[str] = []
 
         async with self._lock, _GLOBAL_PHYSICAL_INPUT_LOCK:
             if app:
                 self._active_app_hint = app
 
-            batch_preview = " -> ".join(c.raw for c in parsed[:2])
+            batch_preview = " -> ".join(redact_command_for_log(c) for c in parsed[:2])
             if len(parsed) > 2:
                 batch_preview += f" (+{len(parsed) - 2})"
             await emit_desktop_overlay(
@@ -907,6 +1140,74 @@ class DesktopSession:
                 ui_mutated_since_observe = False
 
                 for cmd in parsed:
+                    # Pre-grounding Tier 0 / read-only check: reject blocked targets, secrets,
+                    # shells, shortcuts, and read-only modes BEFORE taking screenshots or
+                    # calling L2/L3 grounding models.
+                    if cmd.target and _PASSWORD_LABEL_RE.search(cmd.target):
+                        pre_verdict: GateVerdict | None = GateVerdict(
+                            "deny",
+                            "0:password",
+                            "Refusing to act on a password or secret field.",
+                        )
+                    elif (
+                        cmd.verb == "type"
+                        and cmd.text
+                        and _SENSITIVE_TEXT_RE.search(cmd.text)
+                    ):
+                        pre_verdict = GateVerdict(
+                            "deny",
+                            "0:secret_text",
+                            "Refusing to type secret-looking credentials.",
+                        )
+                    elif (
+                        cmd.verb == "open"
+                        and cmd.target
+                        and _is_blocked_shell_app(cmd.target)
+                    ):
+                        pre_verdict = GateVerdict(
+                            "deny",
+                            "0:shell",
+                            f"Launching terminal or command interpreter '{cmd.target}' is blocked.",
+                        )
+                    elif (
+                        cmd.verb == "press"
+                        and cmd.combo
+                        and _parse_normalized_combo(cmd.combo) in _TIER0_BLOCKED_COMBOS
+                    ):
+                        pre_verdict = GateVerdict(
+                            "deny",
+                            "0:shortcut",
+                            f"System shortcut '{cmd.combo}' is blocked.",
+                        )
+                    elif cmd.verb != "wait" and mode in {
+                        PermissionMode.PLAN,
+                        PermissionMode.STRICT_READONLY,
+                    }:
+                        pre_verdict = GateVerdict(
+                            "deny",
+                            f"mode:{mode.value}",
+                            f"Chat permission mode '{mode.value}' does not allow desktop mutations.",
+                        )
+                    else:
+                        pre_verdict = None
+
+                    if pre_verdict is not None:
+                        msg = f"denied: {pre_verdict.reason}"
+                        await emit_desktop_overlay(
+                            "key",
+                            combo="DENY",
+                            label=pre_verdict.reason[:64],
+                            duration_ms=2200,
+                            space="physical",
+                        )
+                        logger.info(
+                            "DesktopSession gate deny ({}): line={!r} -> {}",
+                            pre_verdict.tier,
+                            redact_command_for_log(cmd, force_redact_text=True),
+                            msg,
+                        )
+                        return self._summarize_partial(done_steps, msg)
+
                     resolved: ResolvedTarget | None = None
                     resolved_to: ResolvedTarget | None = None
                     reused_focus = False
@@ -932,17 +1233,39 @@ class DesktopSession:
                                 cmd.target, cmd.coords, app=app
                             )
                         if resolved is None:
-                            msg = f"not_found: Could not locate '{cmd.target or cmd.coords}' on screen."
+                            is_stale_num = bool(
+                                cmd.target
+                                and _NUMBERED_REF_RE.fullmatch(cmd.target.strip())
+                                and self.store.exposed_table is not None
+                                and self.store.exposed_table.get(
+                                    int(
+                                        _NUMBERED_REF_RE.fullmatch(
+                                            cmd.target.strip()
+                                        ).group(1)  # type: ignore[union-attr]
+                                    )
+                                )
+                                is not None
+                            )
+                            safe_target = redact_sensitive_text(
+                                str(cmd.target or cmd.coords)
+                            )
+                            if is_stale_num:
+                                msg = (
+                                    f"not_found: Element reference '{safe_target}' is stale "
+                                    "after a UI change; call observe first to refresh #N references."
+                                )
+                            else:
+                                msg = f"not_found: Could not locate '{safe_target}' on screen."
                             await emit_desktop_overlay(
                                 "key",
                                 combo="MISS",
-                                label=f"Not found: {str(cmd.target or cmd.coords)[:60]}",
+                                label=f"Not found: {safe_target[:60]}",
                                 duration_ms=2000,
                                 space="physical",
                             )
                             logger.info(
                                 "DesktopSession act stopped: line={!r} -> {}",
-                                cmd.raw,
+                                redact_command_for_log(cmd),
                                 msg,
                             )
                             return self._summarize_partial(done_steps, msg)
@@ -952,10 +1275,13 @@ class DesktopSession:
                             cmd.to_target, cmd.to_coords, app=app
                         )
                         if resolved_to is None:
-                            msg = f"not_found: Could not locate drag destination '{cmd.to_target or cmd.to_coords}'."
+                            safe_dest = redact_sensitive_text(
+                                str(cmd.to_target or cmd.to_coords)
+                            )
+                            msg = f"not_found: Could not locate drag destination '{safe_dest}'."
                             logger.info(
                                 "DesktopSession act stopped: line={!r} -> {}",
-                                cmd.raw,
+                                redact_command_for_log(cmd),
                                 msg,
                             )
                             return self._summarize_partial(done_steps, msg)
@@ -965,6 +1291,7 @@ class DesktopSession:
                         resolved,
                         mode=mode,
                         confirmed_by_user=confirmed_by_user,
+                        approved_by_tool_gate=approved_by_tool_gate,
                     )
                     if verdict.status == "deny":
                         msg = f"denied: {verdict.reason}"
@@ -978,11 +1305,12 @@ class DesktopSession:
                         logger.info(
                             "DesktopSession gate deny ({}): line={!r} -> {}",
                             verdict.tier,
-                            cmd.raw,
+                            redact_command_for_log(cmd, force_redact_text=True),
                             msg,
                         )
                         return self._summarize_partial(done_steps, msg)
                     if verdict.status == "confirm":
+                        safe_cmd_line = redact_command_for_log(cmd)
                         msg = (
                             f"confirmation_required: {verdict.reason}. "
                             "Ask the user out loud to confirm before calling again with confirmed_by_user=True."
@@ -990,14 +1318,14 @@ class DesktopSession:
                         await emit_desktop_overlay(
                             "key",
                             combo="ASK",
-                            label=f"Confirm: {cmd.raw[:60]}",
+                            label=f"Confirm: {safe_cmd_line[:60]}",
                             duration_ms=2600,
                             space="physical",
                         )
                         logger.info(
                             "DesktopSession gate confirm ({}): line={!r}",
                             verdict.tier,
-                            cmd.raw,
+                            safe_cmd_line,
                         )
                         return self._summarize_partial(done_steps, msg)
 
@@ -1042,17 +1370,22 @@ class DesktopSession:
                         include_screenshot=False,
                     )
                     if table is not None:
+                        self.store.mark_exposed(table)
                         tail = "\n" + self._format_observation_text(frame, table)
 
                 total_ms = (time.perf_counter() - t_batch) * 1000.0
                 summary = "; ".join(done_steps) + f" ({total_ms:.0f}ms)" + tail
-                logger.info("DesktopSession act ok: {}", summary[:220])
+                logger.info(
+                    "DesktopSession act ok: {}",
+                    redact_sensitive_text(summary[:220]),
+                )
                 return summary
             except DesktopUnavailableError as exc:
-                return f"desktop_unavailable: {exc}"
+                return f"desktop_unavailable: {redact_sensitive_text(str(exc))}"
             except Exception as exc:
-                logger.warning("DesktopSession execution error: {}", exc)
-                return self._summarize_partial(done_steps, f"error: {exc}")
+                safe_exc = redact_sensitive_text(str(exc))
+                logger.warning("DesktopSession execution error: {}", safe_exc)
+                return self._summarize_partial(done_steps, f"error: {safe_exc}")
 
     async def _resolve_cmd_endpoint(
         self,
