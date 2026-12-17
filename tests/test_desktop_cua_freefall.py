@@ -3980,9 +3980,8 @@ async def test_non_windows_scoped_press_enter_inspects_focus_and_runs_decision(
     import suzent.desktop.session as sess_mod
     from suzent.desktop.driver import FocusedControlInfo, WindowSummary
 
-    # Simulate Linux/macOS (`os.name == 'posix'`, `_is_win32_hwnd_foreground` always False)
+    # Simulate Linux/macOS (`os.name == 'posix'`, where `_is_win32_hwnd_foreground` returns False)
     monkeypatch.setattr(sess_mod.os, "name", "posix")
-    monkeypatch.setattr(sess_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
 
     inspect_calls = 0
     decide_targets: list[str] = []

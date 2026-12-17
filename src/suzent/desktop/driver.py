@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ctypes
+import importlib
 import io
 import json
 import os
@@ -726,10 +727,11 @@ def _inspect_linux_focused_control() -> FocusedControlInfo | None:
         return None
     try:
         from collections import deque
-        import gi  # type: ignore[import-not-found]
 
+        gi = importlib.import_module("gi")
         gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi  # type: ignore[import-not-found]
+        gi_repo = importlib.import_module("gi.repository")
+        Atspi = gi_repo.Atspi
 
         desktop = Atspi.get_desktop(0)
         active_windows: list[Any] = []

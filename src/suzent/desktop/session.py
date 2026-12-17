@@ -43,6 +43,7 @@ from suzent.permissions.models import PermissionMode
 from suzent.tools.desktop_overlay import emit_desktop_overlay
 
 logger = get_logger(__name__)
+_DEFAULT_WIN32_HWND_FOREGROUND = _is_win32_hwnd_foreground
 
 ACT_LINE_LIMIT = 12
 MAX_WAIT_MS = 5000
@@ -1528,13 +1529,16 @@ class DesktopSession:
         if win is None or getattr(win, "minimized", False):
             return False
         wid = getattr(win, "window_id", None)
-        if os.name == "nt":
+        if (
+            _is_win32_hwnd_foreground is not _DEFAULT_WIN32_HWND_FOREGROUND
+            or os.name == "nt"
+        ):
             return bool(wid and _is_win32_hwnd_foreground(wid))
         if hasattr(self.driver, "find_window"):
             fg = await self.driver.find_window(None, include_minimized=False)
             if fg is not None:
                 return getattr(fg, "window_id", None) == wid
-        return True
+        return False
 
     async def _check_focused_typing_destination(
         self, win: Any | None
