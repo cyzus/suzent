@@ -451,22 +451,23 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
   const dispatch = win.__suzentOverlayDispatch as (cmd: Record<string, unknown>) => void;
   assert.equal(typeof dispatch, 'function');
 
-  // 1. Start pinned voice session with spoken caption
+  // 1. Start pinned voice session in listening with spoken caption, wait 3.5s (100ms before rest)
   dispatch({
     seq: 1,
     type: 'action',
     kind: 'status',
-    phase: 'user_speaking',
+    phase: 'listening',
     sessionActive: true,
     watchingScreen: true,
-    hudTag: 'HEARING YOU',
+    hudTag: 'LISTENING',
     hudInset: { right: 20, bottom: 20 },
     speaker: 'user',
     transcript: '双击晴天',
   });
   assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), false);
+  advanceMs(3500);
 
-  // 2. Dispatch CUA click action with bounds (instant travelMs: 0)
+  // 2. Dispatch CUA click action with bounds -> must cancel inherited 100ms rest deadline!
   dispatch({
     seq: 2,
     type: 'action',
@@ -483,8 +484,9 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
   assert.equal(elements.get('cursor')!.classList.contains('visible'), true);
   assert.equal(elements.get('target-box')!.classList.contains('visible'), true);
 
-  // 3. 300ms later (well before 2.4s), assistant speaks & enters listening (`seq: 3` & `seq: 4`)
+  // 3. 300ms later (well past inherited 100ms deadline, well before 2.4s), card is still readable!
   advanceMs(300);
+  assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), false);
   dispatch({
     seq: 3,
     type: 'action',

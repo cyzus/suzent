@@ -611,6 +611,8 @@ export function buildOverlayHtml(): string {
     animRaf = 0;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = 0;
+    if (quietCardTimer) clearTimeout(quietCardTimer);
+    quietCardTimer = 0;
     if (transientClearTimer) clearTimeout(transientClearTimer);
     transientClearTimer = 0;
     if (notifyTimer) clearTimeout(notifyTimer);
@@ -630,7 +632,9 @@ export function buildOverlayHtml(): string {
         choreo.phase === 'listening' &&
         !choreo.locatingActive &&
         !choreo.working &&
-        !choreo.dragActive
+        !choreo.dragActive &&
+        !transientClearTimer &&
+        !animRaf
       ) {
         hudCard.classList.add('quiet-rest');
       }
