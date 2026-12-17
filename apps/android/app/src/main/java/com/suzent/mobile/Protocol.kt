@@ -116,6 +116,7 @@ data class ChatBoardRow(
     val lastActiveAt: String?,
     val openTasks: Int,
     val doneTasks: Int,
+    val projectId: String? = null,
 ) {
     enum class State { WAITING, RUNNING, IDLE, RESOLVED }
 
@@ -128,7 +129,8 @@ data class ChatBoardRow(
             val id = json.optString("chatId").ifEmpty { return null }
             return ChatBoardRow(id, json.optString("title"), json.opt("projectName") as? String, state,
                 json.opt("waitingKind") as? String, json.opt("waitingReason") as? String, json.opt("summary") as? String,
-                json.opt("lastActiveAt") as? String, json.optInt("openTasks"), json.optInt("doneTasks"))
+                json.opt("lastActiveAt") as? String, json.optInt("openTasks"), json.optInt("doneTasks"),
+                projectId = (json.opt("projectId") as? String)?.takeIf(String::isNotBlank))
         }
 
         fun parseList(json: JSONObject): List<ChatBoardRow> = json.optJSONArray("chats")?.let { rows ->

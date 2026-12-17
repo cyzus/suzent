@@ -2,6 +2,71 @@ package com.suzent.mobile
 
 const val MAX_SIDEBAR_VISUAL_DEPTH = 2
 
+enum class SidebarTreeRelation(val wireName: String) {
+    ROOT("root"),
+    FORK("fork"),
+    SUBAGENT("subagent"),
+}
+
+enum class SidebarTreeStatus(val priority: Int, val kind: String) {
+    RUNNING(1, "running"),
+    QUESTION(2, "question"),
+    APPROVAL(3, "approval"),
+}
+
+fun pickHigherSidebarStatus(a: SidebarTreeStatus?, b: SidebarTreeStatus?): SidebarTreeStatus? = when {
+    a == null -> b
+    b == null -> a
+    b.priority > a.priority -> b
+    else -> a
+}
+
+fun sidebarBoardStatuses(board: List<ChatBoardRow>): Map<String, SidebarTreeStatus> {
+    val result = mutableMapOf<String, SidebarTreeStatus>()
+    for (row in board) {
+        val status = when (row.state) {
+            ChatBoardRow.State.WAITING -> when (row.waitingKind) {
+                "approval" -> SidebarTreeStatus.APPROVAL
+                "question" -> SidebarTreeStatus.QUESTION
+                else -> null
+            }
+            ChatBoardRow.State.RUNNING -> SidebarTreeStatus.RUNNING
+            ChatBoardRow.State.IDLE, ChatBoardRow.State.RESOLVED -> null
+        }
+        val merged = pickHigherSidebarStatus(result[row.chatId], status)
+        if (merged != null) result[row.chatId] = merged
+    }
+    return result
+}
+
+fun sidebarProjectStatus(
+    projectId: String,
+    projectName: String,
+    projectRunning: Boolean,
+    loadedRows: List<SidebarChatEntry>,
+    board: List<ChatBoardRow>,
+): SidebarTreeStatus? {
+    var highest: SidebarTreeStatus? = if (projectRunning) SidebarTreeStatus.RUNNING else null
+    for (row in loadedRows) {
+        highest = pickHigherSidebarStatus(highest, row.status)
+    }
+    for (row in board) {
+        val matches = row.projectId == projectId || (row.projectId == null && row.projectName == projectName)
+        if (!matches) continue
+        val rowStatus = when (row.state) {
+            ChatBoardRow.State.WAITING -> when (row.waitingKind) {
+                "approval" -> SidebarTreeStatus.APPROVAL
+                "question" -> SidebarTreeStatus.QUESTION
+                else -> null
+            }
+            ChatBoardRow.State.RUNNING -> SidebarTreeStatus.RUNNING
+            ChatBoardRow.State.IDLE, ChatBoardRow.State.RESOLVED -> null
+        }
+        highest = pickHigherSidebarStatus(highest, rowStatus)
+    }
+    return highest
+}
+
 val Chat.isSubagent: Boolean get() = platform.equals("subagent", ignoreCase = true)
 val Chat.isScheduled: Boolean get() = platform.equals("cron", ignoreCase = true)
 val Chat.isFork: Boolean get() = !isSubagent && !forkedFromId.isNullOrBlank()
@@ -12,9 +77,17 @@ data class SidebarChatEntry(
     val childCount: Int,
     val root: Chat = chat,
     val isExpanded: Boolean = false,
+    val relation: SidebarTreeRelation = SidebarTreeRelation.ROOT,
+    val parentId: String? = null,
+    val parentTitle: String? = null,
+    val hasForkDescendant: Boolean = false,
+    val isLastSibling: Boolean = true,
+    val ancestorHasNext: List<Boolean> = emptyList(),
+    val status: SidebarTreeStatus? = null,
 ) {
     val visualDepth: Int get() = minOf(depth, MAX_SIDEBAR_VISUAL_DEPTH)
     val clamped: Boolean get() = depth > MAX_SIDEBAR_VISUAL_DEPTH
+    val hasChildren: Boolean get() = childCount > 0
 }
 
 fun scheduledChatIds(chats: List<Chat>): Set<String> {
@@ -31,22 +104,24 @@ fun scheduledChatIds(chats: List<Chat>): Set<String> {
     }.map { it.id }.toSet()
 }
 
-private fun resolveSidebarParents(chats: List<Chat>): Map<String, String> {
+private data class SidebarParentLink(val parentId: String, val relation: SidebarTreeRelation)
+
+private fun resolveSidebarParents(chats: List<Chat>): Map<String, SidebarParentLink> {
     val byId = chats.associateBy { it.id }
     val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
     val scheduledIds = scheduledChatIds(chats)
-    val parents = mutableMapOf<String, String>()
+    val parents = mutableMapOf<String, SidebarParentLink>()
     for (chat in chats) {
         val candidate = when {
-            chat.isSubagent -> byId[chat.parentChatId]
+            chat.isSubagent -> byId[chat.parentChatId]?.let { it to SidebarTreeRelation.SUBAGENT }
             chat.isFork -> byId[chat.forkedFromId]?.takeIf { parent ->
                 parent.id !in scheduledIds &&
                     (chat.projectId == null || parent.projectId == null || chat.projectId == parent.projectId)
-            }
+            }?.let { it to SidebarTreeRelation.FORK }
             else -> null
         }
-        if (candidate != null && candidate.id != chat.id) {
-            parents[chat.id] = candidate.id
+        if (candidate != null && candidate.first.id != chat.id) {
+            parents[chat.id] = SidebarParentLink(candidate.first.id, candidate.second)
         }
     }
     // Break any cycles deterministically by promoting the earliest chat in the cycle.
@@ -63,7 +138,7 @@ private fun resolveSidebarParents(chats: List<Chat>): Map<String, String> {
                 break
             }
             path.add(current)
-            current = parents[current]
+            current = parents[current]?.parentId
         }
         done.addAll(path)
     }
@@ -75,7 +150,7 @@ fun sidebarAncestorIds(chatId: String, chats: List<Chat>): Set<String> {
     val result = mutableSetOf<String>()
     var current: String? = chatId
     while (current != null) {
-        val parent = parents[current] ?: break
+        val parent = parents[current]?.parentId ?: break
         if (!result.add(parent)) break
         current = parent
     }
@@ -87,12 +162,14 @@ fun sidebarChats(
     search: String,
     expanded: Set<String>,
     collapsed: Set<String> = emptySet(),
+    boardStatuses: Map<String, SidebarTreeStatus> = emptyMap(),
 ): List<SidebarChatEntry> {
+    val byId = chats.associateBy { it.id }
     val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
     val parents = resolveSidebarParents(chats)
     val childrenByParent = mutableMapOf<String, MutableList<Chat>>()
     for (chat in chats) {
-        val parentId = parents[chat.id] ?: continue
+        val parentId = parents[chat.id]?.parentId ?: continue
         childrenByParent.getOrPut(parentId) { mutableListOf() }.add(chat)
     }
 
@@ -111,6 +188,33 @@ fun sidebarChats(
     }
     chats.forEach { countDescendants(it.id) }
 
+    val forkDescendantCache = mutableMapOf<String, Boolean>()
+    fun hasForkDescendants(id: String): Boolean = forkDescendantCache.getOrPut(id) {
+        childrenByParent[id].orEmpty().any { child ->
+            parents[child.id]?.relation == SidebarTreeRelation.FORK || hasForkDescendants(child.id)
+        }
+    }
+    chats.forEach { hasForkDescendants(it.id) }
+
+    fun ownStatus(chat: Chat): SidebarTreeStatus? = pickHigherSidebarStatus(
+        boardStatuses[chat.id],
+        if (chat.running) SidebarTreeStatus.RUNNING else null,
+    )
+
+    val descendantStatusCache = mutableMapOf<String, SidebarTreeStatus?>()
+    fun descendantStatus(id: String): SidebarTreeStatus? {
+        if (id in descendantStatusCache) return descendantStatusCache[id]
+        var highest: SidebarTreeStatus? = null
+        for (child in childrenByParent[id].orEmpty()) {
+            highest = pickHigherSidebarStatus(highest, ownStatus(child))
+            highest = pickHigherSidebarStatus(highest, descendantStatus(child.id))
+            if (highest == SidebarTreeStatus.APPROVAL) break
+        }
+        descendantStatusCache[id] = highest
+        return highest
+    }
+    chats.forEach { descendantStatus(it.id) }
+
     val query = search.trim()
     val subtreeMatches = mutableMapOf<String, Boolean>()
     fun hasMatch(chat: Chat): Boolean = subtreeMatches.getOrPut(chat.id) {
@@ -120,8 +224,19 @@ fun sidebarChats(
     }
     if (query.isNotEmpty()) chats.forEach { hasMatch(it) }
 
+    fun nonEmpty(text: String?): String? = text?.takeIf { it.isNotEmpty() }
+
     val result = mutableListOf<SidebarChatEntry>()
-    fun walk(chat: Chat, depth: Int, root: Chat) {
+    fun walk(
+        chat: Chat,
+        depth: Int,
+        root: Chat,
+        relation: SidebarTreeRelation,
+        parentId: String?,
+        parentTitle: String?,
+        isLastSibling: Boolean,
+        ancestorHasNext: List<Boolean>,
+    ) {
         if (query.isNotEmpty() && !hasMatch(chat)) return
         val kids = childrenByParent[chat.id].orEmpty()
         val matchingKids = if (query.isEmpty()) kids else kids.filter { hasMatch(it) }
@@ -132,14 +247,62 @@ fun sidebarChats(
             chat.id in collapsed -> false
             else -> defaultExpanded
         }
-        result.add(SidebarChatEntry(chat, depth, countDescendants(chat.id), root, isOpen && kids.isNotEmpty()))
+        val expandedFlag = isOpen && (if (query.isEmpty()) kids else matchingKids).isNotEmpty()
+        val rolledUp = if (kids.isNotEmpty() && !expandedFlag) descendantStatus(chat.id) else null
+        val effectiveStatus = pickHigherSidebarStatus(ownStatus(chat), rolledUp)
+        val resolvedParentTitle = when {
+            depth > 0 -> nonEmpty(parentTitle)
+            chat.isFork -> nonEmpty(byId[chat.forkedFromId]?.title) ?: nonEmpty(chat.forkedFromTitle)
+            chat.isSubagent -> nonEmpty(byId[chat.parentChatId]?.title)
+            else -> null
+        }
+
+        result.add(
+            SidebarChatEntry(
+                chat = chat,
+                depth = depth,
+                childCount = countDescendants(chat.id),
+                root = root,
+                isExpanded = expandedFlag,
+                relation = relation,
+                parentId = parentId,
+                parentTitle = resolvedParentTitle,
+                hasForkDescendant = hasForkDescendants(chat.id),
+                isLastSibling = isLastSibling,
+                ancestorHasNext = ancestorHasNext,
+                status = effectiveStatus,
+            )
+        )
         if (isOpen) {
-            matchingKids.forEach { child -> walk(child, depth + 1, root) }
+            matchingKids.forEachIndexed { idx, child ->
+                val childRelation = parents[child.id]?.relation ?: SidebarTreeRelation.SUBAGENT
+                val childIsLast = idx == matchingKids.lastIndex
+                val nextAncestors = if (depth == 0) emptyList() else ancestorHasNext + !isLastSibling
+                walk(
+                    chat = child,
+                    depth = depth + 1,
+                    root = root,
+                    relation = childRelation,
+                    parentId = chat.id,
+                    parentTitle = chat.title,
+                    isLastSibling = childIsLast,
+                    ancestorHasNext = nextAncestors,
+                )
+            }
         }
     }
 
     for (chat in chats.filter { it.id !in parents }.sortedBy { bestOrder(it.id) }) {
-        walk(chat, 0, chat)
+        walk(
+            chat = chat,
+            depth = 0,
+            root = chat,
+            relation = SidebarTreeRelation.ROOT,
+            parentId = null,
+            parentTitle = null,
+            isLastSibling = true,
+            ancestorHasNext = emptyList(),
+        )
     }
     return result
 }
@@ -186,12 +349,13 @@ fun scheduledSidebarGroups(
     search: String,
     expanded: Set<String>,
     collapsed: Set<String> = emptySet(),
+    boardStatuses: Map<String, SidebarTreeStatus> = emptyMap(),
 ): List<ScheduledSidebarGroup> {
     val ordered = orderedScheduledTasks(tasks)
     val ids = scheduledChatIds(chats)
     val source = chats.filter { it.id in ids }
-    val allRows = sidebarChats(source, "", expanded, collapsed)
-    val searched = sidebarChats(source, search, expanded, collapsed)
+    val allRows = sidebarChats(source, "", expanded, collapsed, boardStatuses)
+    val searched = sidebarChats(source, search, expanded, collapsed, boardStatuses)
     val result = mutableListOf<ScheduledSidebarGroup>()
     val taskChatIds = ordered.mapNotNull { it.chatId }.toSet()
     for (task in ordered) {
