@@ -2788,3 +2788,97 @@ async def test_focus_changing_minimized_observe_serializes_with_physical_input_b
         "A:type:safe",
         "B:focus_minimized",
     ]
+
+
+@pytest.mark.asyncio
+async def test_resolver_cancels_speculative_vision_when_resolve_cancelled() -> None:
+    vision_started = asyncio.Event()
+    vision_cancelled = asyncio.Event()
+
+    async def _slow_decide(*_args, **_kwargs):
+        await asyncio.sleep(5.0)
+        return None
+
+    async def _slow_vision(_target: str, _frame: DesktopFrame):
+        vision_started.set()
+        try:
+            await asyncio.sleep(5.0)
+            return (100, 100)
+        except asyncio.CancelledError:
+            vision_cancelled.set()
+            raise
+
+    resolver = DesktopResolver(
+        decide_fn=_slow_decide,
+        vision_grounder=_slow_vision,
+        vision_hedge_delay_s=0.0,
+    )
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    el = TrackedElement(
+        num=1,
+        token="t1",
+        pid=1,
+        window_id=1,
+        snapshot_id="s1",
+        role="button",
+        label="Unrelated Item",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=False,
+        enabled=True,
+        phys_rect=(10.0, 10.0, 50.0, 20.0),
+        norm_center=(43, 33),
+    )
+    table = ElementTable(
+        snapshot_id="s1",
+        frame_seq=1,
+        pid=1,
+        window_id=1,
+        app_name="app",
+        window_title="App",
+        region=region,
+        elements={1: el},
+    )
+    frame = DesktopFrame(seq=1, jpeg=b"jpeg", region=region, captured_at=1.0)
+
+    outer = asyncio.create_task(
+        resolver.resolve("ambiguous gear button", table=table, frame=frame)
+    )
+    await asyncio.wait_for(vision_started.wait(), timeout=1.0)
+    outer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await outer
+
+    assert vision_cancelled.is_set() is True
+
+
+def test_scan_linux_apps_preserves_quoted_and_escaped_executable_paths(
+    tmp_path,
+) -> None:
+    from suzent.desktop.driver import _scan_linux_apps
+
+    (tmp_path / "my-app.desktop").write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=My Spaced App\n"
+        'Exec="/opt/My App/my-app" %U\n'
+        "\n"
+        "[Desktop Action new-window]\n"
+        "Name=Open New Window\n"
+        'Exec="/opt/My App/wrong-action"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "env-wrapped.desktop").write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Env Wrapped Tool\n"
+        'Exec=env GDK_BACKEND=x11 "/opt/Other App/run-tool" --flag\n',
+        encoding="utf-8",
+    )
+
+    specs = {s.display_name: s for s in _scan_linux_apps([tmp_path])}
+    assert specs["My Spaced App"].path == "/opt/My App/my-app"
+    assert specs["My Spaced App"].process_stem == "my-app"
+    assert specs["Env Wrapped Tool"].path == "/opt/Other App/run-tool"
+    assert specs["Env Wrapped Tool"].process_stem == "run-tool"

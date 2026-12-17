@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -20,7 +21,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from suzent.desktop.elements import (
@@ -535,14 +536,49 @@ def _scan_macos_apps() -> list[InstalledAppSpec]:
     return items
 
 
-def _scan_linux_apps() -> list[InstalledAppSpec]:
+def _parse_linux_desktop_exec(exec_line: str) -> str | None:
+    """Extract the executable path/command from a freedesktop ``Exec=`` value."""
+    raw = exec_line.strip()
+    if not raw:
+        return None
+    try:
+        tokens = shlex.split(raw, posix=True)
+    except ValueError:
+        if raw.startswith('"') and '"' in raw[1:]:
+            tokens = [raw[1 : raw.index('"', 1)]]
+        elif raw.startswith("'") and "'" in raw[1:]:
+            tokens = [raw[1 : raw.index("'", 1)]]
+        else:
+            tokens = raw.split()
+    idx = 0
+    if idx < len(tokens) and PurePosixPath(tokens[idx]).name == "env":
+        idx += 1
+        while idx < len(tokens) and (
+            tokens[idx].startswith("-")
+            or ("=" in tokens[idx] and not tokens[idx].startswith("/"))
+        ):
+            idx += 1
+    while idx < len(tokens):
+        tok = tokens[idx].replace("%%", "%")
+        if tok.startswith("%") and len(tok) == 2:
+            idx += 1
+            continue
+        return tok or None
+    return None
+
+
+def _scan_linux_apps(folders: list[Path] | None = None) -> list[InstalledAppSpec]:
     items: list[InstalledAppSpec] = []
-    folders = [
-        Path("/usr/share/applications"),
-        Path("/usr/local/share/applications"),
-        Path.home() / ".local/share/applications",
-    ]
-    for folder in folders:
+    search_folders = (
+        folders
+        if folders is not None
+        else [
+            Path("/usr/share/applications"),
+            Path("/usr/local/share/applications"),
+            Path.home() / ".local/share/applications",
+        ]
+    )
+    for folder in search_folders:
         if not folder.is_dir():
             continue
         for desktop_file in folder.glob("*.desktop"):
@@ -550,13 +586,16 @@ def _scan_linux_apps() -> list[InstalledAppSpec]:
                 content = desktop_file.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            name_m = re.search(r"^Name=(.+)$", content, flags=re.MULTILINE)
-            exec_m = re.search(r"^Exec=([^\s%]+)", content, flags=re.MULTILINE)
+            entry_block = content.split("\n[Desktop Action", 1)[0]
+            name_m = re.search(r"^Name=(.+)$", entry_block, flags=re.MULTILINE)
+            exec_m = re.search(r"^Exec=(.+)$", entry_block, flags=re.MULTILINE)
             if not name_m or not exec_m:
                 continue
             disp = name_m.group(1).strip()
-            cmd_bin = exec_m.group(1).strip().strip('"')
-            stem = Path(cmd_bin).stem
+            cmd_bin = _parse_linux_desktop_exec(exec_m.group(1))
+            if not cmd_bin:
+                continue
+            stem = PurePosixPath(cmd_bin).stem
             items.append(InstalledAppSpec(disp, stem, path=cmd_bin))
     return items
 

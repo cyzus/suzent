@@ -778,42 +778,50 @@ class DesktopResolver:
             decision_task = asyncio.create_task(self._choose_via_decision(raw, table))
             vision_task = asyncio.create_task(_hedged_vision())
             try:
-                chosen = await decision_task
-            except Exception:
-                vision_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await vision_task
-                raise
+                try:
+                    chosen = await decision_task
+                except BaseException:
+                    vision_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await vision_task
+                    raise
 
-            if chosen is not None:
-                vision_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await vision_task
-                px, py = chosen.click_phys_point()
-                return ResolvedTarget(
-                    phys_x=px,
-                    phys_y=py,
-                    label=chosen.describe(),
-                    via="ax_choice",
-                    elapsed_ms=(time.perf_counter() - t0) * 1000.0,
-                    element=chosen,
-                    score=0.82,
-                )
+                if chosen is not None:
+                    vision_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await vision_task
+                    px, py = chosen.click_phys_point()
+                    return ResolvedTarget(
+                        phys_x=px,
+                        phys_y=py,
+                        label=chosen.describe(),
+                        via="ax_choice",
+                        elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                        element=chosen,
+                        score=0.82,
+                    )
 
-            start_vision_now.set()
-            pt = await vision_task
-            if pt is not None:
-                px, py = pt
-                return ResolvedTarget(
-                    phys_x=px,
-                    phys_y=py,
-                    label=raw,
-                    via="vision",
-                    elapsed_ms=(time.perf_counter() - t0) * 1000.0,
-                    element=None,
-                    score=0.78,
-                )
-            return None
+                start_vision_now.set()
+                pt = await vision_task
+                if pt is not None:
+                    px, py = pt
+                    return ResolvedTarget(
+                        phys_x=px,
+                        phys_y=py,
+                        label=raw,
+                        via="vision",
+                        elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+                        element=None,
+                        score=0.78,
+                    )
+                return None
+            finally:
+                for child in (decision_task, vision_task):
+                    if not child.done():
+                        child.cancel()
+                pending = [t for t in (decision_task, vision_task) if not t.done()]
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
 
         # Tier 2 alone (no screenshot frame available)
         if can_decide and table is not None:
