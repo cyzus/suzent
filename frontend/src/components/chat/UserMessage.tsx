@@ -510,21 +510,12 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                       <QuoteText
                         text={part.text}
                         renderText={(text) => (
-                          <ClickableContent
-                            content={text}
-                            onFileClick={onFileClick}
-                            fileChipTone="neutral"
-                          />
+                          <ClickableContent content={text} onFileClick={onFileClick} />
                         )}
                       />
                     </QuoteBlock>
                   ) : (
-                    <ClickableContent
-                      key={idx}
-                      content={part.text}
-                      onFileClick={onFileClick}
-                      fileChipTone="neutral"
-                    />
+                    <ClickableContent key={idx} content={part.text} onFileClick={onFileClick} />
                   )
                 )}
               </div>
