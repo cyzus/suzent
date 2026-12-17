@@ -717,6 +717,20 @@ async def _stream_prompt(
                     )
 
                     if is_done or is_failed:
+                        from suzent.core.git_pr_capture import (
+                            observe_acp_tool_pr_activity,
+                        )
+
+                        acp_chat_id = getattr(managed, "chat_id", None)
+                        acp_cwd = getattr(managed, "cwd", None)
+                        observe_acp_tool_pr_activity(
+                            acp_chat_id if isinstance(acp_chat_id, str) else None,
+                            last_tool_names.get(tool_call_id) or tool_name,
+                            last_tool_args.get(tool_call_id) or args_str,
+                            effective_out,
+                            failed=is_failed,
+                            cwd=acp_cwd if isinstance(acp_cwd, str) else None,
+                        )
                         result_payload = (
                             effective_out
                             if effective_out is not None

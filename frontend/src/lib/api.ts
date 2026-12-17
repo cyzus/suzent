@@ -2248,6 +2248,16 @@ export interface GitPullRequestStatus {
   state: 'OPEN' | 'MERGED' | 'CLOSED' | string;
   is_draft?: boolean;
   url: string;
+  head_branch?: string;
+  owner?: string;
+  repo?: string;
+  review_status?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | 'NONE' | string;
+  merge_state?: string;
+  ci_status?: 'PASSING' | 'FAILING' | 'PENDING' | 'NONE' | string;
+  ci_passed?: number;
+  ci_failed?: number;
+  ci_pending?: number;
+  ci_total?: number;
 }
 
 export interface GitRepositoryStatus {
@@ -2277,6 +2287,7 @@ export interface GitRepositoryStatus {
 
 export interface ChatGitStatusResponse {
   repositories: GitRepositoryStatus[];
+  pull_requests?: GitPullRequestStatus[];
 }
 
 export async function fetchChatGitStatus(
