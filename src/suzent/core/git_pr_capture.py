@@ -488,7 +488,7 @@ def extract_standalone_pr_url_lines(text: str) -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
     for match in _PR_URL_LINE_RE.finditer(text):
-        url = f"https://github.com/{match.group(1)}/{match.group(2)}/pull/{int(match.group(3))}"
+        url = f"https://github.com/{match.group(2)}/{match.group(3)}/pull/{int(match.group(4))}"
         key = url.lower()
         if key not in seen:
             seen.add(key)
