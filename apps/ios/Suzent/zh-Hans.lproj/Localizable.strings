@@ -193,6 +193,10 @@
 "Expand sub-agents: %lld" = "展开 %lld 个子智能体";
 "Collapse sub-agents: %lld" = "折叠 %lld 个子智能体";
 "%lld sub-agents" = "%lld 个子智能体";
+"Expand nested chats: %lld" = "展开 %lld 个子项";
+"Collapse nested chats: %lld" = "折叠 %lld 个子项";
+"%lld nested" = "%lld 个子项";
+"Branched from %@" = "分支自「%@」";
 
 "Connecting to Suzent" = "正在连接 Suzent";
 "Connection help" = "连接帮助";

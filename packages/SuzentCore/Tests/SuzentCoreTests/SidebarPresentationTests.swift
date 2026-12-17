@@ -107,3 +107,81 @@ import Testing
     let rows = sidebarChats(scheduled, search: "", expanded: [])
     #expect(rows.first { $0.id == "fork-of-sub" }?.depth == 0)
 }
+
+@Test func sharedSidebarTreeFixtures() throws {
+    struct ExpectedRow: Decodable {
+        let id: String
+        let depth: Int
+        let visualDepth: Int
+        let clamped: Bool
+        let relation: String
+        let parentId: String?
+        let parentTitle: String?
+        let childCount: Int
+        let hasForkDescendant: Bool
+        let isExpanded: Bool
+        let isLastSibling: Bool
+        let ancestorHasNext: [Bool]
+        let status: String?
+    }
+    struct Case: Decodable {
+        let name: String
+        let search: String
+        let expanded: [String]
+        let collapsed: [String]
+        let rows: [ExpectedRow]
+    }
+    struct Fixture: Decodable {
+        let chats: [Chat]
+        let board: [ChatBoardRow]
+        let cases: [Case]
+    }
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("mobile-contract/sidebar-tree-fixtures.json")
+    let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+    let boardStatuses = sidebarBoardStatuses(fixture.board)
+
+    for item in fixture.cases {
+        let actual = sidebarChats(
+            fixture.chats,
+            search: item.search,
+            expanded: Set(item.expanded),
+            collapsed: Set(item.collapsed),
+            boardStatuses: boardStatuses
+        )
+        #expect(actual.count == item.rows.count, "Case \(item.name): row count mismatch")
+        for (row, expected) in zip(actual, item.rows) {
+            #expect(row.id == expected.id, "Case \(item.name): id")
+            #expect(row.depth == expected.depth, "Case \(item.name): depth for \(expected.id)")
+            #expect(row.visualDepth == expected.visualDepth, "Case \(item.name): visualDepth for \(expected.id)")
+            #expect(row.clamped == expected.clamped, "Case \(item.name): clamped for \(expected.id)")
+            #expect(row.relation.rawValue == expected.relation, "Case \(item.name): relation for \(expected.id)")
+            #expect(row.parentId == expected.parentId, "Case \(item.name): parentId for \(expected.id)")
+            #expect(row.parentTitle == expected.parentTitle, "Case \(item.name): parentTitle for \(expected.id)")
+            #expect(row.childCount == expected.childCount, "Case \(item.name): childCount for \(expected.id)")
+            #expect(row.hasForkDescendant == expected.hasForkDescendant, "Case \(item.name): hasForkDescendant for \(expected.id)")
+            #expect(row.isExpanded == expected.isExpanded, "Case \(item.name): isExpanded for \(expected.id)")
+            #expect(row.isLastSibling == expected.isLastSibling, "Case \(item.name): isLastSibling for \(expected.id)")
+            #expect(row.ancestorHasNext == expected.ancestorHasNext, "Case \(item.name): ancestorHasNext for \(expected.id)")
+            #expect(row.status?.kind == expected.status, "Case \(item.name): status for \(expected.id)")
+        }
+    }
+
+    // Collapsed project status rolls up approval > question > running from board & project flag.
+    let projectStatus = sidebarProjectStatus(
+        projectID: "p1",
+        projectName: "Alpha",
+        projectRunning: false,
+        loadedRows: [],
+        board: fixture.board
+    )
+    #expect(projectStatus == .approval)
+    let fallbackProjectStatus = sidebarProjectStatus(
+        projectID: "p2",
+        projectName: "Beta",
+        projectRunning: true,
+        loadedRows: [],
+        board: fixture.board
+    )
+    #expect(fallbackProjectStatus == .running)
+}

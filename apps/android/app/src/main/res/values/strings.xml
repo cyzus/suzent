@@ -168,6 +168,7 @@
     <string name="camera_permission_attach">Allow camera access in Settings to take photos and videos.</string>
     <string name="subagent">Sub-agent</string>
     <string name="subagent_of">Sub-agent of %1$s</string>
+    <string name="branched_from">Branched from %1$s</string>
     <string name="scheduled_tasks">Scheduled tasks</string>
     <string name="scheduled_task">Scheduled task</string>
     <string name="task_running">Running</string>
@@ -183,6 +184,9 @@
     <string name="expand_subagents">Expand %1$d sub-agents</string>
     <string name="collapse_subagents">Collapse %1$d sub-agents</string>
     <string name="subagent_count">%1$d sub-agents</string>
+    <string name="expand_nested">Expand %1$d nested chats</string>
+    <string name="collapse_nested">Collapse %1$d nested chats</string>
+    <string name="nested_count">%1$d nested</string>
     <string name="connecting_suzent">Connecting to Suzent</string>
     <string name="connection_help">Connection help</string>
     <string name="connection_help_detail">Check that Suzent is running on your desktop and both devices are online.</string>

@@ -1996,6 +1996,7 @@ class ChatOperationsMixin:
                 ChatModel.id, ChatModel.config, ChatModel.updated_at
             ).where(ChatModel.id.in_(chat_ids))
             result: dict[str, dict[str, str | int | None]] = {}
+            missing_fork_sources: set[str] = set()
             for chat_id, config, updated_at in session.exec(statement).all():
                 cfg = config or {}
                 if updated_at is not None and updated_at.tzinfo is None:
@@ -2006,11 +2007,35 @@ class ChatOperationsMixin:
                     "unreadCount": int(cfg.get("unread_count") or 0),
                     "updatedAt": updated_at.isoformat() if updated_at else None,
                 }
+                if str(cfg.get("runtime", "native")).lower() == "acp":
+                    entry["runtime"] = "acp"
+                    if acp_name := cfg.get("acp_agent_name") or cfg.get("acp_agent_id"):
+                        entry["acpAgentName"] = str(acp_name)
                 if source := cfg.get("forked_from_chat_id"):
                     entry["forkedFromChatId"] = source
                     if source_title := cfg.get("forked_from_chat_title"):
                         entry["forkedFromChatTitle"] = source_title
+                    else:
+                        missing_fork_sources.add(source)
                 result[chat_id] = entry
+            if missing_fork_sources:
+                source_titles = {
+                    row[0]: row[1]
+                    for row in session.exec(
+                        select(ChatModel.id, ChatModel.title).where(
+                            ChatModel.id.in_(missing_fork_sources)
+                        )
+                    ).all()
+                    if row[1]
+                }
+                for entry in result.values():
+                    source = entry.get("forkedFromChatId")
+                    if (
+                        isinstance(source, str)
+                        and not entry.get("forkedFromChatTitle")
+                        and source in source_titles
+                    ):
+                        entry["forkedFromChatTitle"] = source_titles[source]
             return result
 
     def get_chat_summary(self, chat_id: str) -> Optional[ChatSummaryModel]:

@@ -85,6 +85,25 @@ def setup_client(tmp_path, monkeypatch, request):
                 "updatedAt": records[key].updated_at.isoformat(),
                 **(
                     {
+                        "runtime": "acp",
+                        **(
+                            {
+                                "acpAgentName": records[key].config.get(
+                                    "acp_agent_name"
+                                )
+                                or records[key].config.get("acp_agent_id")
+                            }
+                            if records[key].config.get("acp_agent_name")
+                            or records[key].config.get("acp_agent_id")
+                            else {}
+                        ),
+                    }
+                    if str(records[key].config.get("runtime", "native")).lower()
+                    == "acp"
+                    else {}
+                ),
+                **(
+                    {
                         "forkedFromChatId": records[key].config.get(
                             "forked_from_chat_id"
                         ),
@@ -2560,6 +2579,8 @@ def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     listed = client.get("/mobile/client/chats").json()["chats"]
     shared_row = next(row for row in listed if row["id"] == "shared")
     assert "forkedFromChatId" not in shared_row
+    assert shared_row["runtime"] == "acp"
+    assert shared_row["acpAgentName"] == "Codex"
 
     result = grant(store, chat_ids=["shared", "private"])
     client.headers["Authorization"] = f"Bearer {result['token']}"
@@ -2570,6 +2591,8 @@ def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     shared_row = next(row for row in listed if row["id"] == "shared")
     assert shared_row["forkedFromChatId"] == "private"
     assert shared_row["forkedFromChatTitle"] == "Secret plan"
+    assert shared_row["runtime"] == "acp"
+    assert shared_row["acpAgentName"] == "Codex"
 
 
 def test_chat_states_are_scoped_to_shared_chats(
