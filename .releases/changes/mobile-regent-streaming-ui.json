@@ -1,7 +1,7 @@
 {
   "products": {
     "desktop": "patch",
-    "mobile": "minor"
+    "mobile": "patch"
   },
-  "summary": "Stream Regent send_message bubbles live across desktop, iOS, and Android, fix desktop/mobile Regent thinking indicators and reconnect sync, align mobile Regent chat UI to desktop borderless prose with dispatch links and one-tap return navigation, and expand the mobile Regent console drawer with project filtering, inline resolve, heartbeat toggle, wake-up management, and unread inbox preview."
+  "summary": "Stream Regent send_message bubbles live across desktop, iOS, and Android, fix desktop/mobile Regent thinking indicators and reconnect sync, align mobile Regent chat UI to desktop borderless prose with attachment support, dispatch links, and one-tap return navigation, and streamline the mobile Regent sheet with project filtering, swipe-to-resolve, and conditional swipe-to-cancel wake-ups."
 }
