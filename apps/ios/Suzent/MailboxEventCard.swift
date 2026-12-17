@@ -2,13 +2,21 @@ import SwiftUI
 import SuzentCore
 
 /// Compact unread count shared by navigation and inbox filters.
+/// The one notification count style, shared with desktop: a small ink tile with a light numeral, inverted in dark mode.
+/// `ring` cuts the tile out of whatever it overlaps, such as an icon or the Regent mark, in that surface's colour.
 struct SuzentCountBadge: View {
     let count: Int
+    var minSize: CGFloat = 18
+    var ring: Color? = nil
 
     var body: some View {
-        Text(count > 99 ? "99+" : String(count)).font(.system(size: 10, weight: .bold))
-            .foregroundStyle(Color.black).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-            .background(Color.suzentYellow, in: Capsule()).fixedSize()
+        Text(verbatim: count > 99 ? "99+" : String(count))
+            .font(.system(size: 10, weight: .heavy).monospacedDigit()).foregroundStyle(Color.suzentCountBadgeInk)
+            .padding(.horizontal, 4).frame(minWidth: minSize, minHeight: minSize)
+            .background(Color.suzentCountBadge, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .padding(ring == nil ? 0 : 1.5)
+            .background(ring ?? .clear, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+            .fixedSize()
     }
 }
 

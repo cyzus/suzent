@@ -65,6 +65,7 @@ import { BrutalIconButton } from '../BrutalButton';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { BrutalSelect } from '../BrutalSelect';
 import { RefreshButton } from '../RefreshButton';
+import { CountBadge } from '../CountBadge';
 
 interface RuleInstructionsProps {
   value: string | null;
@@ -1465,9 +1466,7 @@ export function MailboxView({
                 >
                   {t(`mailboxView.filter.${id}`)}
                   {id === 'notifications' && unreadCount > 0 ? (
-                    <span className="bg-brutal-yellow px-1 font-bold tabular-nums text-brutal-black">
-                      {unreadCount}
-                    </span>
+                    <CountBadge count={unreadCount} inverted={category === id} />
                   ) : (
                     <span className="tabular-nums opacity-60">{categoryCounts[id]}</span>
                   )}
