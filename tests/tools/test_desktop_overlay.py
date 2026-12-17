@@ -440,15 +440,18 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
         async def find_window(self, query=None, **_kw):
             return None
 
-        async def observe(self, store, **_kw):
+        async def observe(self, store, *, include_screenshot: bool = True, **_kw):
             seq = store.next_seq()
+            tbl = ElementTable(
+                "s-v", seq, 10, 55, "music.exe", "CloudMusic", region, {1: btn}
+            )
+            if not include_screenshot:
+                store.update(frame=None, table=tbl)
+                return None, tbl
             cur_luma = (
                 self.luma_queue.pop(0)
                 if len(self.luma_queue) > 1
                 else self.luma_queue[0]
-            )
-            tbl = ElementTable(
-                "s-v", seq, 10, 55, "music.exe", "CloudMusic", region, {1: btn}
             )
             frm = DesktopFrame(
                 seq,
@@ -465,6 +468,9 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
 
         async def click_element(self, el: TrackedElement, **_kw) -> str:
             return f"ok: double-clicked {el.label}"
+
+        async def scroll(self, direction: str, amount: int, **_kw) -> str:
+            return f"ok: scrolled {direction} {amount}"
 
     drv = _VerifyDriver()
 
@@ -525,3 +531,29 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
     )
     await stopper
     assert "stopped:" in aborted_out
+
+    # 5. Planner `observe_after=True` on a canvas app (constant AX tree, changing pixels)
+    # captures visual luma before judging change -> must NOT emit [NO_CHANGE] or advance repeat guard,
+    # while still keeping `store.latest_frame is None`!
+    drv.luma_queue = [luma_a, luma_b]
+    await sess.observe_for_planner()
+    canvas_scroll = await sess.execute_lines(["scroll down 3"], observe_after=True)
+    assert "[NO_CHANGE:" not in canvas_scroll
+    assert "[Screen updated in region @" in canvas_scroll
+    assert sess.store.latest_frame is None
+
+    # 6. Dismissing the overlay while a voice desktop_act is running stays dismissed on completion callback
+    from suzent.voice.realtime import VoiceBridge
+
+    fake_ws = SimpleNamespace(
+        send_json=AsyncMock(), send_bytes=AsyncMock(), close=AsyncMock()
+    )
+    vb = VoiceBridge(
+        fake_ws, "c-dismiss", persist=lambda _e: None, desktop_enabled=lambda: True
+    )
+    await vb._send_desktop_action('double @"02 晴天"', is_start=True)
+    assert vb._overlay_dismissed is False
+    await vb.handle_overlay_control("close")
+    assert vb._overlay_dismissed is True
+    await vb._send_desktop_action("stopped: Stopped by user", is_start=False)
+    assert vb._overlay_dismissed is True

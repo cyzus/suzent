@@ -834,9 +834,10 @@ class DesktopSession:
         self._vision_ref_issued_at: dict[tuple[str, int], float] = {}
         self._active_app_hint: str | None = None
         self._active_window_id: int | None = None
-        self._abort_at: float = 0.0
+        self._abort_epoch: int = 0
         self._abort_reason: str = ""
         self._abort_event = asyncio.Event()
+        self._last_settled_frame: DesktopFrame | None = None
         self._last_pre_frame: DesktopFrame | None = None
         self._last_pre_sig: tuple[object, ...] | None = None
         self._last_batch_sig: tuple[str, ...] = ()
@@ -845,17 +846,18 @@ class DesktopSession:
         self._last_mutating_cmd: DesktopCommand | None = None
         self._last_opened_query: str | None = None
         self._last_action_finished_at: float = 0.0
+        self._last_action_abort_epoch: int = 0
         self._post_action_evaluated: bool = True
         _ACTIVE_DESKTOP_SESSIONS.add(self)
 
     def request_abort(self, reason: str = "Stopped by user") -> None:
         """Interrupt any running or queued command batch on this session."""
-        self._abort_at = time.monotonic()
+        self._abort_epoch += 1
         self._abort_reason = reason
         self._abort_event.set()
 
-    def _aborted_since(self, started_at: float) -> bool:
-        return self._abort_at >= started_at
+    def _aborted_since(self, start_epoch: int) -> bool:
+        return self._abort_epoch != start_epoch
 
     def denial_reason(
         self, *, action: str = "act", args: dict[str, Any] | None = None
@@ -955,19 +957,35 @@ class DesktopSession:
         )
         post_sig = element_table_signature(post_table)
         has_sig_pair = self._last_pre_sig is not None and post_sig is not None
-        if not has_luma_pair and not has_sig_pair:
-            return notices
-
-        vis_changed, vis_frac, vis_bbox = (
-            frame_change_region(self._last_pre_frame, post_frame)  # type: ignore[arg-type]
-            if has_luma_pair
-            else (False, 0.0, None)
-        )
         ax_changed = (self._last_pre_sig != post_sig) if has_sig_pair else False
-        if vis_changed or ax_changed:
+        if ax_changed:
             self._repeat_streak = 0
             self._prev_no_change_batch_sig = None
-            if vis_changed and vis_bbox is not None and 0.0 < vis_frac < 0.55:
+            if has_luma_pair:
+                vis_changed, vis_frac, vis_bbox = frame_change_region(
+                    self._last_pre_frame,
+                    post_frame,  # type: ignore[arg-type]
+                )
+                if vis_changed and vis_bbox is not None and 0.0 < vis_frac < 0.55:
+                    notices.append(
+                        f"[Screen updated in region @{vis_bbox[0]},{vis_bbox[1]}"
+                        f"..{vis_bbox[2]},{vis_bbox[3]} (~{max(1, round(vis_frac * 100))}% area)]"
+                    )
+            return notices
+
+        # Never declare [NO_CHANGE] or advance repeat-stuck solely from an unchanged AX tree
+        # without pixel comparison: canvas/WebGL/PDF apps often update pixels with a constant AX tree.
+        if not has_luma_pair:
+            return notices
+
+        vis_changed, vis_frac, vis_bbox = frame_change_region(
+            self._last_pre_frame,
+            post_frame,  # type: ignore[arg-type]
+        )
+        if vis_changed:
+            self._repeat_streak = 0
+            self._prev_no_change_batch_sig = None
+            if vis_bbox is not None and 0.0 < vis_frac < 0.55:
                 notices.append(
                     f"[Screen updated in region @{vis_bbox[0]},{vis_bbox[1]}"
                     f"..{vis_bbox[2]},{vis_bbox[3]} (~{max(1, round(vis_frac * 100))}% area)]"
@@ -1068,7 +1086,7 @@ class DesktopSession:
                 and frame is not None
                 and len(frame.thumb_luma) == expected_luma
                 and (time.perf_counter() - t0) < max_settle_s
-                and not self._aborted_since(self._last_action_finished_at)
+                and not self._aborted_since(self._last_action_abort_epoch)
             ):
                 vis_moved = frame_has_visual_change(self._last_pre_frame, frame)
                 ax_moved = (
@@ -1081,6 +1099,8 @@ class DesktopSession:
                 frame, table = await _capture_once()
 
             notices = await self._build_post_action_notices(frame, table)
+            if frame is not None and len(frame.thumb_luma) == expected_luma:
+                self._last_settled_frame = frame
             if table is None:
                 return frame, None, "\n".join(notices)
             self._active_window_id = table.window_id
@@ -1378,6 +1398,11 @@ class DesktopSession:
                 include_screenshot=include_screenshot,
                 exclude_suzent_when_unscoped=True,
             )
+            if (
+                frame is not None
+                and len(frame.thumb_luma) == THUMB_WIDTH * THUMB_HEIGHT
+            ):
+                self._last_settled_frame = frame
             if table is not None and (explicit_app or window_id is not None):
                 self._active_app_hint = table.app_name or self._active_app_hint
                 self._active_window_id = table.window_id
@@ -2352,11 +2377,11 @@ class DesktopSession:
             else self._permission_mode_resolver(self.chat_id)
         )
         done_steps: list[str] = []
-        batch_started_at = time.monotonic()
+        batch_abort_epoch = self._abort_epoch
 
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
         async with self._lock, acquire_physical_input_lock():
-            if self._aborted_since(batch_started_at):
+            if self._aborted_since(batch_abort_epoch):
                 return f"stopped: {self._abort_reason or 'Interrupted by user'}"
             self._abort_event.clear()
             self._post_action_evaluated = True
@@ -2408,6 +2433,13 @@ class DesktopSession:
                     )
 
                 pre_frame = self.store.latest_frame
+                if (
+                    pre_frame is None
+                    and self._last_settled_frame is not None
+                    and (time.monotonic() - self._last_settled_frame.captured_at)
+                    <= 15.0
+                ):
+                    pre_frame = self._last_settled_frame
                 pre_sig = element_table_signature(self.store.latest_table)
 
                 # Track last clicked target & UI transitions across steps in the same batch:
@@ -2427,7 +2459,7 @@ class DesktopSession:
                     self.store.latest_frame = None
 
                 for cmd in parsed:
-                    if self._aborted_since(batch_started_at):
+                    if self._aborted_since(batch_abort_epoch):
                         return self._summarize_partial(
                             done_steps,
                             f"stopped: {self._abort_reason or 'Interrupted by user'}",
@@ -2667,7 +2699,7 @@ class DesktopSession:
                         )
                         return self._summarize_partial(done_steps, msg)
 
-                    if self._aborted_since(batch_started_at):
+                    if self._aborted_since(batch_abort_epoch):
                         return self._summarize_partial(
                             done_steps,
                             f"stopped: {self._abort_reason or 'Interrupted by user'}",
@@ -2766,6 +2798,7 @@ class DesktopSession:
                     None,
                 )
                 self._last_action_finished_at = time.monotonic()
+                self._last_action_abort_epoch = self._abort_epoch
                 self._post_action_evaluated = False
 
                 tail = ""
@@ -2780,7 +2813,58 @@ class DesktopSession:
                         ),
                         include_screenshot=False,
                     )
-                    notices = await self._build_post_action_notices(frame, table)
+                    verify_frame = frame
+                    expected_luma = THUMB_WIDTH * THUMB_HEIGHT
+                    # If AX signature did not change and we have a real pre-action luma baseline,
+                    # sample post-action pixels (with bounded settle) before declaring [NO_CHANGE],
+                    # while keeping `self.store.latest_frame = None` so subsequent Vision calls recapture.
+                    if (
+                        self._last_mutating_cmd is not None
+                        and self._last_mutating_cmd.verb
+                        not in {"hover", "open", "focus"}
+                        and pre_frame is not None
+                        and len(pre_frame.thumb_luma) == expected_luma
+                        and (
+                            pre_sig is None or element_table_signature(table) == pre_sig
+                        )
+                    ):
+                        t_vis0 = time.perf_counter()
+                        await asyncio.sleep(0.14)
+                        while not self._aborted_since(batch_abort_epoch):
+                            vis_f, vis_t = await self.driver.observe(
+                                self.store,
+                                app=None
+                                if post_wid is not None
+                                else self._active_app_hint,
+                                window_id=post_wid,
+                                full_desktop_frame=not bool(
+                                    post_wid is not None or self._active_app_hint
+                                ),
+                                include_screenshot=True,
+                            )
+                            verify_frame = vis_f
+                            if vis_t is not None:
+                                table = vis_t
+                            if (
+                                vis_f is None
+                                or len(vis_f.thumb_luma) != expected_luma
+                                or frame_has_visual_change(pre_frame, vis_f)
+                                or (
+                                    pre_sig is not None
+                                    and element_table_signature(table) != pre_sig
+                                )
+                                or (time.perf_counter() - t_vis0) >= 0.60
+                            ):
+                                break
+                            await asyncio.sleep(0.20)
+                        if (
+                            verify_frame is not None
+                            and len(verify_frame.thumb_luma) == expected_luma
+                        ):
+                            self._last_settled_frame = verify_frame
+                        self.store.latest_frame = None
+
+                    notices = await self._build_post_action_notices(verify_frame, table)
                     parts_tail: list[str] = list(notices)
                     if table is not None:
                         self.store.mark_exposed(table, limit=120)

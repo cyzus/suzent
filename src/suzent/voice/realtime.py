@@ -458,7 +458,10 @@ def build_front_desk_agent(
             )
             if on_desktop_action is not None:
                 short_status = redact_sensitive_text(out.splitlines()[0][:72])
-                res_cb2 = on_desktop_action(short_status)
+                try:
+                    res_cb2 = on_desktop_action(short_status, is_start=False)  # type: ignore[call-arg]
+                except TypeError:
+                    res_cb2 = on_desktop_action(short_status)
                 if hasattr(res_cb2, "__await__"):
                     await res_cb2
             # Push a fresh post-action screenshot & updated window summary immediately so the
@@ -914,12 +917,15 @@ class VoiceBridge:
 
     # -- session -----------------------------------------------------------------
 
-    async def _send_desktop_action(self, summary: str) -> None:
+    async def _send_desktop_action(
+        self, summary: str, *, is_start: bool = True
+    ) -> None:
         now = time.monotonic()
         self.desktop_acted = True
         self._last_desktop_act_at = now
         self._last_activity_at = now
-        self._overlay_dismissed = False
+        if is_start:
+            self._overlay_dismissed = False
         self._emit_voice_overlay(phase="acting", step=summary)
         try:
             await self._send_json({"type": "desktop_action", "summary": summary})
