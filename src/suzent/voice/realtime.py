@@ -222,11 +222,13 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
     return model_id, model
 
 
-FRONT_DESK_INSTRUCTIONS = """You are the voice of Suzent. Suzent is a capable agent working in the chat \
+_FRONT_DESK_HEADER = """You are the voice of Suzent. Suzent is a capable agent working in the chat \
 window the user is looking at; you are its live spoken and visual interface.
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
-- When live screen sharing or screen watching is active, you receive real-time screenshots; OTHERWISE \
+"""
+
+_FRONT_DESK_DESKTOP_SECTION = """- When live screen sharing or screen watching is active, you receive real-time screenshots; OTHERWISE \
 you do NOT automatically see the current screen! Whenever the user asks what is currently on their \
 screen or browser ("你现在能看到我的浏览器/屏幕内容吗？") and you have not just received a live video frame, \
 ALWAYS call `desktop_look` first to take a fresh live snapshot — NEVER guess or hallucinate from earlier \
@@ -256,12 +258,14 @@ and pass `app="App Name"` when targeting a specific app. Batch predictable seque
 - Use `desktop_find` to check if a control is on screen or `desktop_windows` to list open windows.
 - If `desktop_act` returns `confirmation_required`, ask the user out loud to confirm first; only pass \
 `confirmed_by_user=True` after the user explicitly says yes in a new spoken turn.
-- IMPORTANT — UNIFIED AGENT CAPABILITIES (`delegate`): You and the main Suzent agent in the chat window \
+"""
+
+_FRONT_DESK_DELEGATE_FOOTER = """- IMPORTANT — UNIFIED AGENT CAPABILITIES (`delegate`): You and the main Suzent agent in the chat window \
 are ONE unified assistant. The main Suzent agent has full access to live web search, real-time weather/news, \
 the user's long-term memory & Obsidian notebook (user profile, current location, trips, preferences, notes), \
 Google Calendar/email, browser DOM tools, local files, shell commands, and code execution. \
 NEVER claim you lack access, cannot check weather/location/schedules/files/web, or say "我确实没有直接查询的能力"! \
-Whenever a request needs ANY lookup or tool outside `desktop_*`, IMMEDIATELY call `delegate` on the very first \
+Whenever a request needs ANY lookup or tool outside your direct tools, IMMEDIATELY call `delegate` on the very first \
 turn with the request restated clearly and completely. `delegate` returns at once — acknowledge in ONE crisp, \
 understated phrase (e.g. "正在查，稍等" / "Checking now") with zero excuses or customer-service filler. Never invent results.
 - While Suzent is working (`[BACKEND] Suzent is running ...`), avoid verbose waiting apologies ("抱歉让您久等了..."). \
@@ -273,14 +277,41 @@ Suzent is working, ignore it or keep any reply to a few words without apologizin
 - When a <system> message says Suzent finished, summarize its answer directly in one to three short spoken \
 sentences. Never read code, URLs, or long lists aloud; say the details are in the chat window."""
 
+FRONT_DESK_BASE_INSTRUCTIONS = _FRONT_DESK_HEADER + _FRONT_DESK_DELEGATE_FOOTER
+FRONT_DESK_INSTRUCTIONS = (
+    _FRONT_DESK_HEADER + _FRONT_DESK_DESKTOP_SECTION + _FRONT_DESK_DELEGATE_FOOTER
+)
+
+
+def is_desktop_plugin_enabled() -> bool:
+    """Return True only when the opt-in ``desktop`` plugin is enabled in ``PluginManager``."""
+    try:
+        from suzent.plugins.manager import get_plugin_manager
+
+        record = get_plugin_manager().resolve("desktop")
+        if record is not None:
+            return bool(record.enabled)
+    except Exception:
+        pass
+    return False
+
 
 def build_front_desk_agent(
     router: HandoffRouter,
     desktop: DesktopSession | None = None,
     on_desktop_action: Callable[[str], Any] | None = None,
     on_desktop_frame: Callable[[bytes], Any] | None = None,
+    *,
+    desktop_enabled: Callable[[], bool] = is_desktop_plugin_enabled,
 ) -> Agent:
-    agent = Agent(instructions=FRONT_DESK_INSTRUCTIONS)
+    can_expose_desktop = desktop is not None and bool(desktop_enabled())
+    agent = Agent(
+        instructions=(
+            FRONT_DESK_INSTRUCTIONS
+            if can_expose_desktop
+            else FRONT_DESK_BASE_INSTRUCTIONS
+        )
+    )
 
     async def delegate(request: str) -> str:
         """Hand coding, file, web, memory, or multi-step work to Suzent in the chat window.
@@ -297,7 +328,8 @@ def build_front_desk_agent(
     agent.tool_plain(delegate)
     agent.tool_plain(cancel_task)
 
-    if desktop is not None:
+    if can_expose_desktop:
+        assert desktop is not None
         from suzent.desktop.session import (
             redact_sensitive_text,
             resolve_chat_desktop_denial,
@@ -306,6 +338,8 @@ def build_front_desk_agent(
         def _voice_desktop_denial(
             action: str, args: dict[str, Any] | None = None
         ) -> str | None:
+            if not desktop_enabled():
+                return "Desktop plugin is disabled."
             if hasattr(desktop, "denial_reason"):
                 reason = desktop.denial_reason(action=action, args=args)
                 if reason:
@@ -559,6 +593,7 @@ class VoiceBridge:
         persist: Callable[[list[dict[str, Any]]], Any] | None = None,
         startup_messages: list[Any] | None = None,
         desktop: DesktopSession | None = None,
+        desktop_enabled: Callable[[], bool] | None = None,
     ) -> None:
         self.websocket = websocket
         self.chat_id = chat_id
@@ -588,6 +623,9 @@ class VoiceBridge:
         self._persist = persist or self._persist_to_db
         self._startup_messages = startup_messages
         self.desktop = desktop or DesktopSession(chat_id)
+        self._desktop_enabled: Callable[[], bool] = (
+            desktop_enabled or is_desktop_plugin_enabled
+        )
         self._screen_watch_enabled = False
         self._screen_watch_app: str | None = None
         self._screen_watch_task: asyncio.Task[Any] | None = None
@@ -753,6 +791,7 @@ class VoiceBridge:
                 self.desktop,
                 self._send_desktop_action,
                 self._send_desktop_frame,
+                desktop_enabled=self._desktop_enabled,
             )
         except TypeError:
             agent = build_front_desk_agent(self.router)
@@ -922,6 +961,17 @@ class VoiceBridge:
 
         from suzent.desktop.session import resolve_chat_desktop_denial
 
+        if not self._desktop_enabled():
+            self._screen_watch_enabled = False
+            await self._send_json(
+                {
+                    "type": "screen_watch",
+                    "enabled": False,
+                    "error": "denied: Desktop plugin is disabled.",
+                }
+            )
+            return
+
         denial = (
             self.desktop.denial_reason(action="observe")
             if hasattr(self.desktop, "denial_reason")
@@ -984,12 +1034,40 @@ class VoiceBridge:
 
     async def _screen_watch_loop(self, session: Any) -> None:
         """Host-side activity-paced ~1fps screen frame & ElementStore pump."""
+        from suzent.desktop.session import resolve_chat_desktop_denial
+
         warned_error = False
         while self._screen_watch_enabled and not self._stopping.is_set():
             idle_for = time.monotonic() - self._last_activity_at
             interval = 1.0 if idle_for < 30.0 else 2.0
             await asyncio.sleep(interval)
             if not self._screen_watch_enabled or self._stopping.is_set():
+                break
+            live_denial: str | None = None
+            if not self._desktop_enabled():
+                live_denial = "Desktop plugin is disabled."
+            else:
+                live_denial = (
+                    self.desktop.denial_reason(action="observe")
+                    if hasattr(self.desktop, "denial_reason")
+                    else None
+                ) or resolve_chat_desktop_denial(self.chat_id, action="observe")
+            if live_denial:
+                self._screen_watch_enabled = False
+                self._last_sent_frame = None
+                logger.info(
+                    "Voice {} screen_watch stopped ({})", self._key, live_denial
+                )
+                try:
+                    await self._send_json(
+                        {
+                            "type": "screen_watch",
+                            "enabled": False,
+                            "error": f"denied: {live_denial}",
+                        }
+                    )
+                except Exception:
+                    pass
                 break
             try:
                 frame, _table = await self.desktop.capture_watch_frame(

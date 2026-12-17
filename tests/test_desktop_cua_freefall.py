@@ -594,6 +594,7 @@ async def test_voice_bridge_screen_watch_streams_host_frames() -> None:
         startup_messages=[],
         persist=lambda _entries: None,
         desktop=fake_desktop,
+        desktop_enabled=lambda: True,
     )
     await bridge.run()
 
@@ -1097,6 +1098,7 @@ async def test_exe_suffix_window_matching_tile_change_and_voice_post_act_refresh
         StubRouter(),  # type: ignore[arg-type]
         desktop=sess,
         on_desktop_frame=lambda fr: pushed_frames.append(fr),
+        desktop_enabled=lambda: True,
     )
     tools = ag._function_toolset.tools
     look_out = await tools["desktop_look"].function()
@@ -1303,7 +1305,11 @@ async def test_voice_enforces_chat_desktop_denial_policy(
 
     for cid in ("chat-deny-cls", "chat-deny-alias"):
         sess = DesktopSession(cid, driver=_RecordingDriver())
-        ag = build_front_desk_agent(_StubRouter(), desktop=sess)  # type: ignore[arg-type]
+        ag = build_front_desk_agent(
+            _StubRouter(),
+            desktop=sess,
+            desktop_enabled=lambda: True,
+        )  # type: ignore[arg-type]
         tools = ag._function_toolset.tools
         act_res = await tools["desktop_act"].function(lines=["press enter"])
         look_res = await tools["desktop_look"].function()
@@ -3010,3 +3016,217 @@ def test_ordinal_role_queries_do_not_hijack_numbered_playlist_rows() -> None:
 
     res_song_cn = resolver.resolve_fast("第二首歌", table=table)
     assert res_song_cn is not None and res_song_cn.element == elements[6]
+
+
+@pytest.mark.asyncio
+async def test_voice_gates_desktop_tools_and_live_screen_watch_on_plugin_enablement(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+    import suzent.plugins.manager as pm_mod
+    from suzent.plugins.manager import PluginManager
+    from suzent.voice.realtime import (
+        VoiceBridge,
+        build_front_desk_agent,
+        is_desktop_plugin_enabled,
+    )
+
+    repo_plugins = Path(__file__).resolve().parents[1] / "plugins"
+    pm = PluginManager(
+        plugin_dirs=[],
+        state_file=tmp_path / "plugins.json",
+        builtin_dirs=[repo_plugins],
+    )
+    monkeypatch.setattr(pm_mod, "get_plugin_manager", lambda: pm)
+
+    # 1. Default state (`default_enabled: false`): desktop plugin is OFF
+    assert is_desktop_plugin_enabled() is False
+
+    executed: list[str] = []
+
+    class _GuardedDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            executed.append(f"press:{combo}")
+            return "ok"
+
+        async def list_windows(self, **_kw):
+            executed.append("list_windows")
+            return []
+
+    class _StubRouter:
+        chat_id = "chat-plugin-gate"
+
+        async def delegate(self, req: str) -> str:
+            return req
+
+        async def cancel_task(self) -> str:
+            return "cancelled"
+
+    sess = DesktopSession(
+        "chat-plugin-gate",
+        driver=_GuardedDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # When disabled, build_front_desk_agent must NOT expose any `desktop_*` tools!
+    ag_disabled = build_front_desk_agent(_StubRouter(), desktop=sess)  # type: ignore[arg-type]
+    assert set(ag_disabled._function_toolset.tools.keys()) == {
+        "delegate",
+        "cancel_task",
+    }
+
+    # And VoiceBridge._set_screen_watch must reject screen watching immediately when disabled.
+    sent_disabled: list[dict[str, object]] = []
+    captures = 0
+
+    class _WatchStub:
+        def note_user_utterance(self) -> None:
+            pass
+
+        async def capture_watch_frame(self, *, app: str | None = None):
+            nonlocal captures
+            captures += 1
+            reg = CaptureRegion(0, 0, 1920, 1080, 1280, 720)
+            return (
+                DesktopFrame(
+                    seq=captures,
+                    jpeg=b"\xff\xd8\xff\xe0fake\xff\xd9",
+                    region=reg,
+                    captured_at=1.0,
+                    thumb_luma=_thumb_bytes(60 + captures),
+                ),
+                None,
+            )
+
+        async def close(self) -> None:
+            pass
+
+    class _DisabledWS:
+        def __init__(self) -> None:
+            self._q = [
+                {
+                    "type": "websocket.receive",
+                    "text": '{"type":"screen_watch","enabled":true}',
+                },
+                {"type": "websocket.receive", "text": '{"type":"stop"}'},
+            ]
+
+        async def receive(self):
+            if self._q:
+                return self._q.pop(0)
+            await asyncio.sleep(0.02)
+            return {"type": "websocket.disconnect"}
+
+        async def send_json(self, msg):
+            sent_disabled.append(msg)
+
+        async def send_bytes(self, _b):
+            pass
+
+        async def close(self):
+            pass
+
+    class _FakeSession:
+        audio_input_sample_rate = 24000
+        audio_output_sample_rate = 24000
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return None
+
+        async def send(self, *_a, **_kw):
+            pass
+
+        async def send_audio(self, _b):
+            pass
+
+        async def stream_audio(self):
+            if False:
+                yield b""
+            await asyncio.sleep(0.03)
+
+        async def events(self):
+            if False:
+                yield None
+            await asyncio.sleep(0.03)
+
+    await VoiceBridge(
+        _DisabledWS(),  # type: ignore[arg-type]
+        "chat-plugin-gate",
+        session_factory=lambda: _FakeSession(),
+        startup_messages=[],
+        persist=lambda _e: None,
+        desktop=_WatchStub(),  # type: ignore[arg-type]
+    ).run()
+
+    watch_msgs = [m for m in sent_disabled if m.get("type") == "screen_watch"]
+    assert len(watch_msgs) == 1
+    assert watch_msgs[0]["enabled"] is False
+    assert "disabled" in str(watch_msgs[0].get("error", "")).lower()
+    assert captures == 0
+
+    # 2. Enable plugin -> tools are registered; then disable mid-call -> tools deny & watch loop stops!
+    pm.set_enabled("desktop", True)
+    assert is_desktop_plugin_enabled() is True
+
+    ag_enabled = build_front_desk_agent(_StubRouter(), desktop=sess)  # type: ignore[arg-type]
+    tools = ag_enabled._function_toolset.tools
+    assert {"desktop_act", "desktop_look", "desktop_windows", "desktop_find"}.issubset(
+        tools.keys()
+    )
+
+    # Toggle plugin OFF mid-call after tools were already registered!
+    pm.set_enabled("desktop", False)
+    assert is_desktop_plugin_enabled() is False
+
+    assert (await tools["desktop_act"].function(lines=["press enter"])).startswith(
+        "denied:"
+    )
+    assert (await tools["desktop_look"].function()).startswith("denied:")
+    assert (await tools["desktop_windows"].function()).startswith("denied:")
+    assert '"denied":true' in (await tools["desktop_find"].function(target="Search"))
+    assert executed == []
+
+    # Verify an active `_screen_watch_loop` also halts automatically when plugin is disabled mid-call!
+    pm.set_enabled("desktop", True)
+    sent_midcall: list[dict[str, object]] = []
+
+    class _MidCallWS:
+        async def receive(self):
+            await asyncio.sleep(5.0)
+            return {"type": "websocket.disconnect"}
+
+        async def send_json(self, msg):
+            sent_midcall.append(msg)
+
+        async def send_bytes(self, _b):
+            pass
+
+        async def close(self):
+            pass
+
+    bridge_live = VoiceBridge(
+        _MidCallWS(),  # type: ignore[arg-type]
+        "chat-plugin-gate",
+        session_factory=lambda: _FakeSession(),
+        startup_messages=[],
+        persist=lambda _e: None,
+        desktop=_WatchStub(),  # type: ignore[arg-type]
+    )
+    fake_rt_sess = _FakeSession()
+    await bridge_live._set_screen_watch(fake_rt_sess, enabled=True)
+    assert bridge_live._screen_watch_enabled is True
+    assert bridge_live._screen_watch_task is not None
+
+    pm.set_enabled("desktop", False)
+    await asyncio.wait_for(bridge_live._screen_watch_task, timeout=2.5)
+    assert bridge_live._screen_watch_enabled is False
+    assert sent_midcall[-1]["type"] == "screen_watch"
+    assert sent_midcall[-1]["enabled"] is False
+    assert "disabled" in str(sent_midcall[-1].get("error", "")).lower()
