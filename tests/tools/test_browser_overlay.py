@@ -46,6 +46,25 @@ def test_sensitive_fields_are_masked_in_action_events() -> None:
     assert "hunter2" not in secret_ev["summary"]
     assert secret_ev["step"] == "2/3"
 
+    press_char_ev = build_action_event(
+        "press",
+        ref="@g1e2",
+        item={"tag": "input", "type": "password", "label": "Password"},
+        value="7",
+    )
+    assert press_char_ev["sensitive"] is True
+    assert press_char_ev["value"] == "••••••"
+    assert "7" not in press_char_ev["summary"]
+
+    press_enter_ev = build_action_event(
+        "press",
+        ref="@g1e2",
+        item={"tag": "input", "type": "password", "label": "Password"},
+        value="Enter",
+    )
+    assert press_enter_ev["sensitive"] is False
+    assert press_enter_ev["value"] == "Enter"
+
     normal_ev = build_action_event(
         "fill",
         ref="@g1e1",

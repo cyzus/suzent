@@ -111,6 +111,48 @@ def format_target_label(
     return ""
 
 
+_NON_PRINTABLE_KEYS = frozenset(
+    {
+        "enter",
+        "return",
+        "tab",
+        "escape",
+        "esc",
+        "backspace",
+        "delete",
+        "arrowup",
+        "arrowdown",
+        "arrowleft",
+        "arrowright",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+    }
+)
+
+
+def _is_printable_keypress(value: str | None) -> bool:
+    if not value:
+        return False
+    key = value.strip()
+    if len(key) == 1:
+        return True
+    low = key.lower()
+    if low in _NON_PRINTABLE_KEYS or (low.startswith("f") and low[1:].isdigit()):
+        return False
+    # Shift+X produces a printable character, whereas Ctrl/Alt/Meta chords are shortcuts.
+    parts = [p.strip().lower() for p in key.split("+") if p.strip()]
+    if any(
+        mod in {"control", "ctrl", "alt", "meta", "command", "cmd"}
+        for mod in parts[:-1]
+    ):
+        return False
+    if parts and parts[-1] not in _NON_PRINTABLE_KEYS and len(parts[-1]) == 1:
+        return True
+    return low == "space"
+
+
 def build_action_event(
     command: str,
     *,
@@ -128,7 +170,10 @@ def build_action_event(
 ) -> dict[str, Any]:
     """Build a normalized action payload for both in-page HUD and WebSocket UI."""
     tag = ACTION_TAGS.get(command, command.upper())
-    sensitive = command in {"fill", "type"} and is_sensitive_field(item)
+    sensitive = is_sensitive_field(item) and (
+        command in {"fill", "type"}
+        or (command == "press" and _is_printable_keypress(value))
+    )
     target = format_target_label(command, ref=ref, item=item, url=url, x=x, y=y)
 
     shown_value: str | None = None
@@ -140,7 +185,7 @@ def build_action_event(
         else:
             shown_value = f'"{_compact(value, 28)}"'
     elif command == "press" and value:
-        shown_value = _compact(value, 24)
+        shown_value = "••••••" if sensitive else _compact(value, 24)
     elif command == "scroll":
         delta_y = dy or 0
         delta_x = dx or 0
@@ -1133,7 +1178,24 @@ OVERLAY_SHOW_SCRIPT = r"""
   state.clearTimers();
   state.agentWindowUntil = Date.now() + 550;
 
-  if ((cmd === 'fill' || cmd === 'type') && isDomSensitive(el) && !info.sensitive) {
+  const isPrintableKey = (val) => {
+    if (!val) return false;
+    const k = String(val).trim();
+    if (k.length === 1) return true;
+    const low = k.toLowerCase();
+    if (low === 'space') return true;
+    const parts = low.split('+').map((s) => s.trim()).filter(Boolean);
+    if (parts.slice(0, -1).some((m) => m === 'control' || m === 'ctrl' || m === 'alt' || m === 'meta' || m === 'command' || m === 'cmd')) {
+      return false;
+    }
+    return parts.length > 1 && parts[parts.length - 1].length === 1;
+  };
+
+  if (
+    (cmd === 'fill' || cmd === 'type' || (cmd === 'press' && isPrintableKey(info.value))) &&
+    isDomSensitive(el) &&
+    !info.sensitive
+  ) {
     info.sensitive = true;
     info.value = '••••••';
     const parts = [info.tag || cmd.toUpperCase()];
