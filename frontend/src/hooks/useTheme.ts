@@ -12,7 +12,12 @@ import {
   readAppearancePreferences,
 } from '../lib/appearancePreferences';
 import { desktopWindow, hasNativeWindowsControls } from '../lib/desktop';
-import { compositeOverHex, isDarkHexColor, useTitleBarShadeLayers } from '../lib/titleBarShade';
+import {
+  compositeOverHex,
+  isDarkHexColor,
+  TRANSPARENT_TITLE_BAR,
+  useTitleBarShadeLayers,
+} from '../lib/titleBarShade';
 
 export type Theme = 'light' | 'dark';
 /**
@@ -126,9 +131,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     const headerColor = getTitleBarOverlayColor(theme, scheme);
-    const overlayColor = compositeOverHex(headerColor, titleBarShade);
+    const shaded = titleBarShade.length > 0;
+    // No solid color matches a blurred backdrop, so the buttons go see-through
+    // over one; the composite only picks a readable symbol color.
+    const dark = theme === 'dark' || isDarkHexColor(compositeOverHex(headerColor, titleBarShade));
     void desktopWindow
-      .setTitleBarTheme(theme === 'dark' || isDarkHexColor(overlayColor), overlayColor, mode)
+      .setTitleBarTheme(dark, shaded ? TRANSPARENT_TITLE_BAR : headerColor, mode)
       .then(() => {
         if (!cancelled && mode === 'system') {
           setSystemDark(prefersDark());
