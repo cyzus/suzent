@@ -30,6 +30,7 @@ def test_sensitive_fields_are_masked_in_action_events() -> None:
     assert is_sensitive_field({"type": "password", "label": "Account"})
     assert is_sensitive_field({"type": "text", "name": "totp_code", "label": "Code"})
     assert is_sensitive_field({"type": "text", "autocomplete": "cc-number"})
+    assert is_sensitive_field({"type": "text", "label": "API Key"})
     assert is_sensitive_field({"type": "text", "label": "登录密码"})
     assert not is_sensitive_field({"type": "text", "name": "q", "label": "Search"})
 

@@ -23,9 +23,9 @@ CURSOR_GLIDE_DELAY = 0.14
 BATCH_STEP_DELAY = 0.14
 
 _SENSITIVE_PATTERN = re.compile(
-    r"(password|passwd|pwd|secret|token|api[-_]?key|otp|totp|2fa|mfa|pin\b|"
-    r"passcode|cvv|cvc|csc|cc[-_]|card[-_ ]?number|verification[-_ ]?code|"
-    r"one[-_ ]?time[-_ ]?code|security[-_ ]?code|密码|口令|验证码|安全码|卡号)",
+    r"(password|passwd|pwd|secret|token|api[-_ ]?key|otp|totp|2fa|mfa|pin\b|"
+    r"passcode|cvv|cvc|csc|cc[-_ ]|card[-_ ]?number|verification[-_ ]?code|"
+    r"one[-_ ]?time[-_ ]?code|security[-_ ]?code|密码|口令|验证码|安全码|卡号|密钥)",
     re.IGNORECASE,
 )
 
@@ -234,7 +234,7 @@ OVERLAY_SHOW_SCRIPT = r"""
   const root = document.documentElement;
   if (!root) return false;
 
-  const SENSITIVE_RE = /password|passwd|pwd|secret|token|otp|totp|2fa|mfa|passcode|cvv|cvc|csc|cc-|card.?number|one-time-code|verification.?code|security.?code|密码|口令|验证码|安全码|卡号/i;
+  const SENSITIVE_RE = /password|passwd|pwd|secret|token|api[-_ ]?key|\bpin\b|otp|totp|2fa|mfa|passcode|cvv|cvc|csc|cc[-_ ]|card.?number|one[-_ ]?time[-_ ]?code|verification.?code|security.?code|密码|口令|验证码|安全码|卡号|密钥/i;
 
   const isDomSensitive = (node) => {
     if (!node || node.nodeType !== 1) return false;
