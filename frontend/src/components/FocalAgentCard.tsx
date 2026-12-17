@@ -242,6 +242,7 @@ export function FocalAgentCardView({
         {waiting > 0 && (
           <CountBadge
             count={waiting}
+            tone="attention"
             aria-hidden={!collapsed}
             className={`pointer-events-none absolute right-[32px] top-1/2 -translate-y-1/2 transition-all duration-200 ${
               collapsed ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
@@ -334,7 +335,7 @@ export function FocalCollapsedStickyBar({
         <span className="truncate font-mono text-xs font-extrabold tracking-tight text-brutal-black dark:text-white">
           {t('chatList.focal.name')}
         </span>
-        {waiting > 0 && <CountBadge count={waiting} className="ml-auto" />}
+        {waiting > 0 && <CountBadge count={waiting} tone="attention" className="ml-auto" />}
       </button>
     </div>
   );

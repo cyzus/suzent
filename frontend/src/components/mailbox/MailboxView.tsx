@@ -1466,7 +1466,7 @@ export function MailboxView({
                 >
                   {t(`mailboxView.filter.${id}`)}
                   {id === 'notifications' && unreadCount > 0 ? (
-                    <CountBadge count={unreadCount} inverted={category === id} />
+                    <CountBadge count={unreadCount} tone={category === id ? 'inverted' : 'ink'} />
                   ) : (
                     <span className="tabular-nums opacity-60">{categoryCounts[id]}</span>
                   )}
