@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Track PRs created in chat shell commands (including manual git worktrees) and show PR state, CI checks, and review status in the right sidebar."
+}
