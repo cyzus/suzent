@@ -2882,3 +2882,131 @@ def test_scan_linux_apps_preserves_quoted_and_escaped_executable_paths(
     assert specs["My Spaced App"].process_stem == "my-app"
     assert specs["Env Wrapped Tool"].path == "/opt/Other App/run-tool"
     assert specs["Env Wrapped Tool"].process_stem == "run-tool"
+
+
+def test_ordinal_role_queries_do_not_hijack_numbered_playlist_rows() -> None:
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800, 1.0)
+    elements = {
+        1: TrackedElement(
+            num=1,
+            token="b1",
+            pid=1,
+            window_id=1,
+            snapshot_id="s-ord",
+            role="button",
+            label="Back",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(20.0, 20.0, 60.0, 30.0),
+            norm_center=(50, 43),
+        ),
+        2: TrackedElement(
+            num=2,
+            token="b2",
+            pid=1,
+            window_id=1,
+            snapshot_id="s-ord",
+            role="button",
+            label="Refresh",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(90.0, 20.0, 60.0, 30.0),
+            norm_center=(120, 43),
+        ),
+        3: TrackedElement(
+            num=3,
+            token="t1",
+            pid=1,
+            window_id=1,
+            snapshot_id="s-ord",
+            role="tab",
+            label="Discover",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(200.0, 20.0, 100.0, 30.0),
+            norm_center=(250, 43),
+        ),
+        4: TrackedElement(
+            num=4,
+            token="t2",
+            pid=1,
+            window_id=1,
+            snapshot_id="s-ord",
+            role="tab",
+            label="Playlist",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(310.0, 20.0, 100.0, 30.0),
+            norm_center=(360, 43),
+        ),
+        5: TrackedElement(
+            num=5,
+            token="r1",
+            pid=1,
+            window_id=1,
+            snapshot_id="s-ord",
+            role="row",
+            label="1 Song A",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(40.0, 160.0, 620.0, 42.0),
+            norm_center=(350, 226),
+        ),
+        6: TrackedElement(
+            num=6,
+            token="r2",
+            pid=1,
+            window_id=1,
+            snapshot_id="s-ord",
+            role="row",
+            label="2 Song B",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(40.0, 210.0, 620.0, 42.0),
+            norm_center=(350, 288),
+        ),
+    }
+    table = ElementTable(
+        snapshot_id="s-ord",
+        frame_seq=1,
+        pid=1,
+        window_id=1,
+        app_name="player.exe",
+        window_title="Player",
+        region=region,
+        elements=elements,
+    )
+    resolver = DesktopResolver()
+
+    res_tab_en = resolver.resolve_fast("second tab", table=table)
+    assert res_tab_en is not None and res_tab_en.element == elements[4]
+
+    res_tab_cn = resolver.resolve_fast("第二个标签页", table=table)
+    assert res_tab_cn is not None and res_tab_cn.element == elements[4]
+
+    res_btn = resolver.resolve_fast("second button", table=table)
+    assert res_btn is not None and res_btn.element == elements[2]
+
+    res_song = resolver.resolve_fast("second song", table=table)
+    assert res_song is not None and res_song.element == elements[6]
+
+    res_song_cn = resolver.resolve_fast("第二首歌", table=table)
+    assert res_song_cn is not None and res_song_cn.element == elements[6]

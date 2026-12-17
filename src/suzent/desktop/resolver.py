@@ -287,6 +287,7 @@ def _extract_query_features(
     ordinal: int | None = None
 
     roles: set[str] = set()
+    fallback_item_roles: set[str] = set()
     if any(
         k in raw
         for k in ("最后一首歌", "最后一首", "最后一个", "最后一条", "最后一项", "最后")
@@ -295,7 +296,7 @@ def _extract_query_features(
         if any(k in raw for k in ("首", "歌", "曲")):
             roles.update(_ROLE_HINTS["歌"])
         else:
-            roles.update(_ROLE_HINTS["项"])
+            fallback_item_roles.update(_ROLE_HINTS["项"])
         raw = re.sub(r"最后(?:一首歌|一首|一个|一条|一项)?", " ", raw, count=1)
     else:
         m_cn = _CN_ORDINAL_RE.search(raw)
@@ -306,8 +307,10 @@ def _extract_query_features(
                 matched_ord = m_cn.group(0)
                 if any(k in matched_ord for k in ("首", "歌", "曲")):
                     roles.update(_ROLE_HINTS["歌"])
-                elif any(k in matched_ord for k in ("个", "条", "行", "项")):
-                    roles.update(_ROLE_HINTS["项"])
+                elif "行" in matched_ord:
+                    roles.update(_ROLE_HINTS["行"])
+                elif any(k in matched_ord for k in ("个", "条", "项")):
+                    fallback_item_roles.update(_ROLE_HINTS["项"])
                 raw = raw[: m_cn.start()] + " " + raw[m_cn.end() :]
         else:
             m_en = _EN_ORDINAL_RE.search(raw)
@@ -349,11 +352,12 @@ def _extract_query_features(
             else:
                 cleaned_tokens.append(stripped)
 
+    final_roles = roles or fallback_item_roles
     content_phrase = " ".join(cleaned_tokens).strip()
     return (
         content_phrase,
         cleaned_tokens,
-        frozenset(roles) if roles else None,
+        frozenset(final_roles) if final_roles else None,
         ordinal,
     )
 
@@ -453,7 +457,14 @@ def _score_element(
             token_score = max(token_score, 0.78)
         score = max(score, token_score)
     elif score == 0.0 and not content_tokens and desired_roles:
-        score = 0.65 if el.role in desired_roles else 0.0
+        if el.role in desired_roles:
+            score = 0.65
+            # When the caller explicitly asked for a tab without label tokens (e.g. "second tab"),
+            # prefer native `tab` controls over generic `button` fallbacks in the same window.
+            if desired_roles == _ROLE_HINTS["tab"] and el.role == "tab":
+                score += 0.20
+        else:
+            score = 0.0
 
     if score <= 0.0:
         return 0.0
@@ -507,8 +518,13 @@ def match_element_table(
     )
 
     # Pure ordinal row/song request (e.g. "第二首歌", "第三首", "first song", "play the 2nd track"):
-    # select directly from visible numbered/wide track rows in reading order!
-    if ordinal is not None and not content_tokens:
+    # select directly from visible numbered/wide track rows in reading order only when no
+    # conflicting control role (such as tab, button, input, or link) was requested.
+    if (
+        ordinal is not None
+        and not content_tokens
+        and (desired_roles is None or bool(desired_roles & {"group", "row"}))
+    ):
         numbered_rows = [
             el
             for el in ordered
