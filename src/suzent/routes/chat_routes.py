@@ -68,11 +68,10 @@ def _resolve_chat_runtime(chat_id: str | None, config: dict) -> str:
     config.  Consolidates the detection that ``chat()``, ``chat_send()``,
     and the steer routes all need.
     """
-    persisted = get_database().get_chat(chat_id) if chat_id else None
+    # Config only: a full chat load here folded the whole log on every send.
+    persisted = get_database().get_chat_config(chat_id) if chat_id else None
     return str(
-        config.get("runtime")
-        or ((persisted.config or {}).get("runtime") if persisted else "")
-        or "native"
+        config.get("runtime") or (persisted or {}).get("runtime") or "native"
     ).lower()
 
 
@@ -368,8 +367,8 @@ async def chat(request: Request) -> StreamingResponse:
                 # Kept with the row so the person can open what the model was
                 # shown alongside it, without it standing in for their words.
                 row_metadata["context"] = "\n\n".join(prompt_context)
-            message, prewritten = prewrite_prompt(
-                chat_id, message, files_list, metadata=row_metadata
+            message, prewritten = await asyncio.to_thread(
+                prewrite_prompt, chat_id, message, files_list, metadata=row_metadata
             )
 
         def _make_generator(replay: Any | None = None) -> AsyncGenerator[str, None]:
@@ -507,8 +506,12 @@ async def chat_send(request: Request) -> JSONResponse:
     # stopped turn left behind.
     prewritten: bool | None = False
     if not resume_approvals and not message.startswith("/"):
-        message, prewritten = prewrite_prompt(
-            chat_id, message, files_list, client_message_id=client_message_id
+        message, prewritten = await asyncio.to_thread(
+            prewrite_prompt,
+            chat_id,
+            message,
+            files_list,
+            client_message_id=client_message_id,
         )
         if prewritten is None:
             return JSONResponse(

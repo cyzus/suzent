@@ -364,7 +364,7 @@ async def chat_status(request: Request) -> JSONResponse:
 async def mark_read(request: Request) -> JSONResponse:
     chat_id = request.path_params["chat_id"]
     authorize(request, chat_id)
-    get_database().mark_chat_read(chat_id)
+    await asyncio.to_thread(get_database().mark_chat_read, chat_id)
     return reply({"ok": True})
 
 
@@ -915,6 +915,10 @@ async def mailbox_unread(request: Request) -> JSONResponse:
 
 async def scheduled_tasks(request: Request) -> JSONResponse:
     grant = authorize(request)
+    return reply({"tasks": await asyncio.to_thread(_scheduled_task_rows, grant)})
+
+
+def _scheduled_task_rows(grant: Principal) -> list[dict[str, object]]:
     db = get_database()
     from suzent.core.stream_registry import is_background_streaming
     from suzent.routes.cron_routes import _task_chat_id
@@ -929,7 +933,7 @@ async def scheduled_tasks(request: Request) -> JSONResponse:
         chat_id = _task_chat_id(job)
         if not grant.permissions.permits_chat(chat_id):
             continue
-        stored_chat = db.get_chat(chat_id)
+        stored_chat = db.get_chat_row_metadata(chat_id)
         # Same source as the desktop automation list: the newest run's finish time lets a
         # client tell an unresolved failure from one already answered in the chat.
         latest_runs = db.list_cron_runs(job.id, limit=1)
@@ -956,7 +960,7 @@ async def scheduled_tasks(request: Request) -> JSONResponse:
                 "hasError": bool(job.last_error),
             }
         )
-    return reply({"tasks": tasks})
+    return tasks
 
 
 def allowed_projects(grant: Principal) -> list[dict[str, str]]:

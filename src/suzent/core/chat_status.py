@@ -260,7 +260,7 @@ def _session_judge_context(chat_id: str, origin: str) -> tuple[str, str]:
     bound_lines: list[str] = []
     try:
         db = get_database()
-        chat = db.get_chat(chat_id)
+        chat = db.get_chat_row_metadata(chat_id)
         if chat is not None:
             config = chat.config or {}
             if effective_origin == "background_trigger" and (
@@ -326,11 +326,15 @@ async def schedule_judgement(
     background turn has none.
     """
     typed = user_message if typed_message is None else typed_message
-    if not is_tracked_chat(get_database().get_chat(chat_id)):
+    db = get_database()
+    if not is_tracked_chat(await asyncio.to_thread(db.get_chat_row_metadata, chat_id)):
         return
     if words := _clip(typed, USER_WORDS_MAX_CHARS):
-        get_database().update_chat_status(
-            chat_id, user_words=words, user_words_at=datetime.now(timezone.utc)
+        await asyncio.to_thread(
+            db.update_chat_status,
+            chat_id,
+            user_words=words,
+            user_words_at=datetime.now(timezone.utc),
         )
     if not reply.strip():
         return
@@ -372,7 +376,9 @@ async def judge_turn(
         return
 
     raw_origin, clean_input = _clean_judge_input(user_message, typed_message)
-    origin, turn_context = _session_judge_context(chat_id, raw_origin)
+    origin, turn_context = await asyncio.to_thread(
+        _session_judge_context, chat_id, raw_origin
+    )
     input_label = (
         "USER'S LAST MESSAGE" if origin == "user_chat" else "DISPATCH / TRIGGER MESSAGE"
     )
@@ -446,7 +452,10 @@ async def judge_turn(
         # The wait is over, so the next one is news to Regent even if it
         # names the same reason.
         fields["regent_told"] = None
-    if get_database().update_chat_status(chat_id, **fields) is None:
+    if (
+        await asyncio.to_thread(get_database().update_chat_status, chat_id, **fields)
+        is None
+    ):
         return
     notify_chat_status_changed(chat_id)
     _tell_regent(
