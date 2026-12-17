@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -26,10 +26,33 @@ _NONE_TTL_SECONDS = 30.0
 _TERMINAL_TTL_SECONDS = 300.0
 _GH_TIMEOUT_SECONDS = 6.0
 _HTTP_TIMEOUT_SECONDS = 5.0
+_MAX_ETAG_ENTRIES = 256
+
+_GH_PR_JSON_FIELDS = (
+    "number,title,state,isDraft,url,headRefName,headRefOid,"
+    "mergeStateStatus,reviewDecision,statusCheckRollup"
+)
 
 _GITHUB_REMOTE_RE = re.compile(
     r"^(?:https?://github\.com/|ssh://git@github\.com/|git@github\.com:)"
     r"([^/]+)/([^/]+?)(?:\.git)?/?$"
+)
+_GITHUB_PR_URL_RE = re.compile(r"^https?://github\.com/([^/]+)/([^/]+)/pull/(\d+)")
+
+_PASSING_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+_FAILING_CONCLUSIONS = frozenset(
+    {
+        "FAILURE",
+        "TIMED_OUT",
+        "ACTION_REQUIRED",
+        "CANCELLED",
+        "STALE",
+        "STARTUP_FAILURE",
+        "ERROR",
+    }
+)
+_PENDING_STATES = frozenset(
+    {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "EXPECTED", "REQUESTED"}
 )
 
 
@@ -51,6 +74,7 @@ _cache_lock = threading.Lock()
 _pr_cache: dict[tuple[str, str], CachedPRStatus] = {}
 _in_flight: set[tuple[str, str]] = set()
 _pending_notify: dict[tuple[str, str], set[str]] = {}
+_etag_cache: dict[str, tuple[str, Any]] = {}
 _gh_path_checked = False
 _gh_path_cached: str | None = None
 
@@ -62,8 +86,79 @@ def clear_pr_status_cache() -> None:
         _pr_cache.clear()
         _in_flight.clear()
         _pending_notify.clear()
+        _etag_cache.clear()
     _gh_path_checked = False
     _gh_path_cached = None
+
+
+def _number_cache_key(owner: str, repo: str, number: int) -> tuple[str, str]:
+    return (f"github:{owner.strip().lower()}/{repo.strip().lower()}", f"#{int(number)}")
+
+
+def invalidate_pr_cache(
+    *,
+    owner: str | None = None,
+    repo: str | None = None,
+    number: int | None = None,
+) -> None:
+    """Mark matching cached PR entries stale without erasing their last known state."""
+    target_repo = (
+        f"github:{owner.strip().lower()}/{repo.strip().lower()}"
+        if owner and repo
+        else None
+    )
+    target_num = f"#{int(number)}" if isinstance(number, int) and number > 0 else None
+    with _cache_lock:
+        for key, entry in list(_pr_cache.items()):
+            if target_repo and target_num:
+                if key == (target_repo, target_num) or (
+                    entry.pr
+                    and str(entry.pr.get("owner") or "").lower()
+                    == (owner or "").lower()
+                    and str(entry.pr.get("repo") or "").lower() == (repo or "").lower()
+                    and entry.pr.get("number") == number
+                ):
+                    _pr_cache[key] = replace(entry, ttl=0.0)
+            elif target_repo:
+                if key[0] == target_repo or (
+                    entry.pr
+                    and str(entry.pr.get("owner") or "").lower()
+                    == (owner or "").lower()
+                    and str(entry.pr.get("repo") or "").lower() == (repo or "").lower()
+                ):
+                    _pr_cache[key] = replace(entry, ttl=0.0)
+            else:
+                # Broad mutation (e.g. `git push` without explicit PR number):
+                # expire open/empty entries so the next read re-fetches immediately.
+                if entry.pr is None or entry.pr.get("state") == "OPEN":
+                    _pr_cache[key] = replace(entry, ttl=0.0)
+
+
+def peek_pr_status_cache(
+    owner: str,
+    repo: str,
+    number: int,
+) -> dict[str, Any] | None:
+    """Return cached PR status by number without triggering any network or subprocess I/O."""
+    if not owner or not repo or number <= 0:
+        return None
+    key = _number_cache_key(owner, repo, number)
+    with _cache_lock:
+        cached = _pr_cache.get(key)
+        if cached and cached.pr:
+            return cached.pr
+        owner_l = owner.strip().lower()
+        repo_l = repo.strip().lower()
+        for entry in _pr_cache.values():
+            pr = entry.pr
+            if (
+                pr
+                and pr.get("number") == number
+                and str(pr.get("owner") or "").lower() == owner_l
+                and str(pr.get("repo") or "").lower() == repo_l
+            ):
+                return pr
+    return None
 
 
 def _get_gh_executable() -> str | None:
@@ -92,13 +187,13 @@ def _should_skip_branch(branch: str, detached: bool = False) -> bool:
 
 
 def _run_subprocess(
-    cmd: list[str], *, cwd: Path, timeout: float
+    cmd: list[str], *, cwd: Path | None, timeout: float
 ) -> subprocess.CompletedProcess[str] | None:
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     try:
         return subprocess.run(
             cmd,
-            cwd=str(cwd),
+            cwd=str(cwd) if cwd is not None else None,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -121,6 +216,15 @@ def _parse_github_owner_repo(remote_url: str | None) -> tuple[str, str] | None:
     return match.group(1), match.group(2)
 
 
+def _parse_pr_url_owner_repo(url: str | None) -> tuple[str, str] | None:
+    if not url:
+        return None
+    match = _GITHUB_PR_URL_RE.match(url.strip())
+    if not match:
+        return None
+    return match.group(1), match.group(2)
+
+
 def _get_origin_remote_url(repo_root: Path) -> str | None:
     completed = _run_subprocess(
         ["git", "--no-optional-locks", "remote", "get-url", "origin"],
@@ -132,7 +236,99 @@ def _get_origin_remote_url(repo_root: Path) -> str | None:
     return completed.stdout.strip() or None
 
 
-def _normalize_pr_entry(raw: dict[str, Any]) -> dict[str, Any] | None:
+def _summarize_check_rollup(raw_rollup: Any) -> dict[str, Any]:
+    """Aggregate GitHub GraphQL/CLI statusCheckRollup or REST check_runs into counts."""
+    if not isinstance(raw_rollup, list) or not raw_rollup:
+        return {
+            "ci_status": "NONE",
+            "ci_passed": 0,
+            "ci_failed": 0,
+            "ci_pending": 0,
+            "ci_total": 0,
+        }
+
+    passed = 0
+    failed = 0
+    pending = 0
+    for item in raw_rollup:
+        if not isinstance(item, dict):
+            continue
+        # CheckRun has `status` + `conclusion`; StatusContext has `state`.
+        conclusion = str(item.get("conclusion") or "").upper()
+        status = str(item.get("status") or "").upper()
+        state = str(item.get("state") or "").upper()
+
+        if conclusion:
+            if conclusion in _PASSING_CONCLUSIONS:
+                passed += 1
+            elif conclusion in _FAILING_CONCLUSIONS:
+                failed += 1
+            else:
+                pending += 1
+        elif status:
+            if status == "COMPLETED":
+                passed += 1
+            elif status in _PENDING_STATES:
+                pending += 1
+            else:
+                pending += 1
+        elif state:
+            if state in _PASSING_CONCLUSIONS:
+                passed += 1
+            elif state in _FAILING_CONCLUSIONS:
+                failed += 1
+            elif state in _PENDING_STATES:
+                pending += 1
+            else:
+                pending += 1
+
+    total = passed + failed + pending
+    if total == 0:
+        ci_status = "NONE"
+    elif failed > 0:
+        ci_status = "FAILING"
+    elif pending > 0:
+        ci_status = "PENDING"
+    else:
+        ci_status = "PASSING"
+
+    return {
+        "ci_status": ci_status,
+        "ci_passed": passed,
+        "ci_failed": failed,
+        "ci_pending": pending,
+        "ci_total": total,
+    }
+
+
+def _derive_review_status_from_rest(reviews: Any) -> str:
+    if not isinstance(reviews, list) or not reviews:
+        return "NONE"
+    latest_by_user: dict[str, str] = {}
+    for review in reviews:
+        if not isinstance(review, dict):
+            continue
+        state = str(review.get("state") or "").upper()
+        if state not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            continue
+        user = (review.get("user") or {}).get("login")
+        if not user:
+            continue
+        latest_by_user[str(user).lower()] = state
+    states = set(latest_by_user.values())
+    if "CHANGES_REQUESTED" in states:
+        return "CHANGES_REQUESTED"
+    if "APPROVED" in states:
+        return "APPROVED"
+    return "NONE"
+
+
+def _normalize_pr_entry(
+    raw: dict[str, Any],
+    *,
+    owner: str | None = None,
+    repo: str | None = None,
+) -> dict[str, Any] | None:
     number = raw.get("number")
     url = raw.get("url") or raw.get("html_url")
     state = str(raw.get("state") or "").upper()
@@ -146,6 +342,32 @@ def _normalize_pr_entry(raw: dict[str, Any]) -> dict[str, Any] | None:
         or raw.get("head_sha")
         or ""
     )
+    head_branch = (
+        raw.get("headRefName")
+        or (raw.get("head") or {}).get("ref")
+        or raw.get("head_branch")
+        or ""
+    )
+    parsed_url = _parse_pr_url_owner_repo(str(url))
+    resolved_owner = owner or (parsed_url[0] if parsed_url else "")
+    resolved_repo = repo or (parsed_url[1] if parsed_url else "")
+
+    raw_review = str(
+        raw.get("reviewDecision") or raw.get("review_status") or ""
+    ).upper()
+    review_status = (
+        raw_review
+        if raw_review in {"APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"}
+        else "NONE"
+    )
+    merge_state = str(
+        raw.get("mergeStateStatus")
+        or raw.get("mergeable_state")
+        or raw.get("merge_state")
+        or ""
+    ).upper()
+    checks = _summarize_check_rollup(raw.get("statusCheckRollup"))
+
     return {
         "number": int(number),
         "title": str(raw.get("title") or ""),
@@ -153,6 +375,12 @@ def _normalize_pr_entry(raw: dict[str, Any]) -> dict[str, Any] | None:
         "is_draft": bool(raw.get("isDraft") or raw.get("draft") or False),
         "url": str(url),
         "head_sha": str(head_sha),
+        "head_branch": str(head_branch),
+        "owner": str(resolved_owner),
+        "repo": str(resolved_repo),
+        "review_status": review_status,
+        "merge_state": merge_state,
+        **checks,
     }
 
 
@@ -173,7 +401,7 @@ def _probe_via_gh(repo_root: Path, branch: str) -> tuple[bool, dict[str, Any] | 
             "--limit",
             "5",
             "--json",
-            "number,title,state,isDraft,url,headRefOid",
+            _GH_PR_JSON_FIELDS,
         ],
         cwd=repo_root,
         timeout=_GH_TIMEOUT_SECONDS,
@@ -201,6 +429,110 @@ def _probe_via_gh(repo_root: Path, branch: str) -> tuple[bool, dict[str, Any] | 
     return True, normalized[0]
 
 
+def _probe_by_number_via_gh(
+    owner: str,
+    repo: str,
+    number: int,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Query a specific PR by number via local `gh` CLI."""
+    gh = _get_gh_executable()
+    if not gh:
+        return False, None
+    completed = _run_subprocess(
+        [
+            gh,
+            "pr",
+            "view",
+            str(number),
+            "--repo",
+            f"{owner}/{repo}",
+            "--json",
+            _GH_PR_JSON_FIELDS,
+        ],
+        cwd=None,
+        timeout=_GH_TIMEOUT_SECONDS,
+    )
+    if completed is None or completed.returncode != 0:
+        return False, None
+    try:
+        raw = json.loads(completed.stdout or "{}")
+    except json.JSONDecodeError:
+        return False, None
+    if not isinstance(raw, dict):
+        return False, None
+    return True, _normalize_pr_entry(raw, owner=owner, repo=repo)
+
+
+def _github_rest_get_json(
+    client: httpx.Client,
+    url: str,
+    token: str,
+) -> Any | None:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    with _cache_lock:
+        cached = _etag_cache.get(url)
+    if cached is not None:
+        headers["If-None-Match"] = cached[0]
+
+    resp = client.get(url, headers=headers)
+    if resp.status_code == 304 and cached is not None:
+        return cached[1]
+    if resp.status_code != 200:
+        return None
+    data = resp.json()
+    etag = resp.headers.get("etag")
+    if etag:
+        with _cache_lock:
+            if len(_etag_cache) >= _MAX_ETAG_ENTRIES:
+                _etag_cache.pop(next(iter(_etag_cache)))
+            _etag_cache[url] = (etag, data)
+    return data
+
+
+def _enrich_rest_pr(
+    client: httpx.Client,
+    github_api: str,
+    token: str,
+    owner: str,
+    repo: str,
+    pr: dict[str, Any],
+) -> dict[str, Any]:
+    """Best-effort REST enrichment for check runs and reviews when `gh` CLI is unavailable."""
+    enriched = dict(pr)
+    head_sha = enriched.get("head_sha") or ""
+    if head_sha:
+        try:
+            checks_payload = _github_rest_get_json(
+                client,
+                f"{github_api}/repos/{owner}/{repo}/commits/{head_sha}/check-runs?per_page=100",
+                token,
+            )
+            if isinstance(checks_payload, dict) and isinstance(
+                checks_payload.get("check_runs"), list
+            ):
+                enriched.update(_summarize_check_rollup(checks_payload["check_runs"]))
+        except Exception:
+            pass
+    if enriched.get("state") == "OPEN":
+        try:
+            reviews_payload = _github_rest_get_json(
+                client,
+                f"{github_api}/repos/{owner}/{repo}/pulls/{enriched['number']}/reviews?per_page=50",
+                token,
+            )
+            if reviews_payload is not None:
+                enriched["review_status"] = _derive_review_status_from_rest(
+                    reviews_payload
+                )
+        except Exception:
+            pass
+    return enriched
+
+
 def _probe_via_github_api(
     repo_root: Path, branch: str, owner: str, repo: str
 ) -> dict[str, Any] | None:
@@ -216,35 +548,70 @@ def _probe_via_github_api(
 
     head_param = quote(f"{owner}:{branch}", safe=":")
     url = f"{GITHUB_API}/repos/{owner}/{repo}/pulls?head={head_param}&state=all&per_page=5"
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "Authorization": f"Bearer {token}",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
     try:
         with httpx.Client(timeout=_HTTP_TIMEOUT_SECONDS) as client:
-            resp = client.get(url, headers=headers)
-        if resp.status_code != 200:
-            return None
-        items = resp.json()
+            items = _github_rest_get_json(client, url, token)
+            if not isinstance(items, list) or not items:
+                return None
+            normalized = [
+                item
+                for item in (
+                    _normalize_pr_entry(entry, owner=owner, repo=repo)
+                    for entry in items
+                )
+                if item
+            ]
+            if not normalized:
+                return None
+            chosen = next(
+                (i for i in normalized if i["state"] == "OPEN"),
+                next(
+                    (i for i in normalized if i["state"] == "MERGED"),
+                    normalized[0],
+                ),
+            )
+            return _enrich_rest_pr(client, GITHUB_API, token, owner, repo, chosen)
     except Exception as exc:
         logger.debug(f"GitHub REST PR probe failed for {owner}/{repo}:{branch}: {exc}")
         return None
 
-    if not isinstance(items, list) or not items:
+
+def _probe_by_number_via_github_api(
+    owner: str,
+    repo: str,
+    number: int,
+) -> dict[str, Any] | None:
+    """Fallback PR-by-number lookup using Suzent's stored GitHub token."""
+    try:
+        from suzent.sync.github_api import GITHUB_API, resolve_github_token
+
+        token = resolve_github_token()
+    except Exception:
         return None
-    normalized = [
-        item for item in (_normalize_pr_entry(entry) for entry in items) if item
-    ]
-    if not normalized:
+    if not token:
         return None
-    for item in normalized:
-        if item["state"] == "OPEN":
-            return item
-    for item in normalized:
-        if item["state"] == "MERGED":
-            return item
-    return normalized[0]
+
+    url = f"{GITHUB_API}/repos/{owner}/{repo}/pulls/{number}"
+    try:
+        with httpx.Client(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+            raw = _github_rest_get_json(client, url, token)
+            if not isinstance(raw, dict):
+                return None
+            normalized = _normalize_pr_entry(raw, owner=owner, repo=repo)
+            if normalized is None:
+                return None
+            return _enrich_rest_pr(client, GITHUB_API, token, owner, repo, normalized)
+    except Exception as exc:
+        logger.debug(f"GitHub REST PR probe failed for {owner}/{repo}#{number}: {exc}")
+        return None
+
+
+def _ttl_for_pr(pr: dict[str, Any] | None) -> float:
+    if pr and pr.get("state") in {"MERGED", "CLOSED"}:
+        return _TERMINAL_TTL_SECONDS
+    if pr:
+        return _OPEN_TTL_SECONDS
+    return _NONE_TTL_SECONDS
 
 
 def fetch_pr_status_sync(
@@ -269,18 +636,36 @@ def fetch_pr_status_sync(
         else:
             pr = None
 
-    ttl = (
-        _TERMINAL_TTL_SECONDS
-        if pr and pr.get("state") in {"MERGED", "CLOSED"}
-        else _OPEN_TTL_SECONDS
-        if pr
-        else _NONE_TTL_SECONDS
-    )
+    ttl = _ttl_for_pr(pr)
+    now = time.monotonic()
     key = (_canonical_repo_key(repo_root), branch)
+    entry = CachedPRStatus(pr=pr, head_sha=head_sha, fetched_at=now, ttl=ttl)
+    with _cache_lock:
+        _pr_cache[key] = entry
+        if pr and pr.get("owner") and pr.get("repo") and pr.get("number"):
+            num_key = _number_cache_key(pr["owner"], pr["repo"], int(pr["number"]))
+            _pr_cache[num_key] = entry
+    return pr
+
+
+def fetch_pr_by_number_sync(
+    owner: str,
+    repo: str,
+    number: int,
+) -> dict[str, Any] | None:
+    """Synchronously fetch and cache PR status by repository and PR number."""
+    if not owner or not repo or number <= 0:
+        return None
+    gh_ok, pr = _probe_by_number_via_gh(owner, repo, number)
+    if not gh_ok:
+        pr = _probe_by_number_via_github_api(owner, repo, number)
+
+    ttl = _ttl_for_pr(pr)
+    key = _number_cache_key(owner, repo, number)
     with _cache_lock:
         _pr_cache[key] = CachedPRStatus(
             pr=pr,
-            head_sha=head_sha,
+            head_sha=str(pr.get("head_sha") or "") if pr else "",
             fetched_at=time.monotonic(),
             ttl=ttl,
         )
@@ -364,6 +749,59 @@ def get_pr_status_nonblocking(
     thread = threading.Thread(
         target=_worker,
         name=f"pr-probe-{branch[:24]}",
+        daemon=True,
+    )
+    thread.start()
+    return cached_pr
+
+
+def get_pr_by_number_nonblocking(
+    owner: str,
+    repo: str,
+    number: int,
+    *,
+    chat_id: str | None = None,
+    force_refresh: bool = False,
+) -> dict[str, Any] | None:
+    """Return cached PR status by number immediately and refresh stale entries in background."""
+    if not owner or not repo or number <= 0:
+        return None
+
+    key = _number_cache_key(owner, repo, number)
+    now = time.monotonic()
+
+    with _cache_lock:
+        cached = _pr_cache.get(key)
+        cached_pr = cached.pr if cached is not None else None
+        needs_refresh = force_refresh or cached is None or not cached.is_fresh("", now)
+        if not needs_refresh:
+            return cached_pr
+        if chat_id:
+            _pending_notify.setdefault(key, set()).add(chat_id)
+        if key in _in_flight:
+            return cached_pr
+        _in_flight.add(key)
+
+    previous_pr = cached_pr
+    repo_tag = f"{owner}/{repo}#{number}"
+
+    def _worker() -> None:
+        try:
+            fresh_pr = fetch_pr_by_number_sync(owner, repo, number)
+            with _cache_lock:
+                waiting_chats = _pending_notify.pop(key, set())
+            if fresh_pr != previous_pr and waiting_chats:
+                _emit_git_status_updated(waiting_chats, repo_tag)
+        except Exception as exc:
+            logger.debug(f"Background PR refresh failed for {repo_tag}: {exc}")
+        finally:
+            with _cache_lock:
+                _in_flight.discard(key)
+                _pending_notify.pop(key, None)
+
+    thread = threading.Thread(
+        target=_worker,
+        name=f"pr-probe-{number}",
         daemon=True,
     )
     thread.start()

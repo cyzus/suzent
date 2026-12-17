@@ -33,8 +33,9 @@ export const GIT_STATUS_SWITCH_DEBOUNCE_MS = 180;
 function prStateText(
   t: ReturnType<typeof useI18n>['t'],
   pr: GitPullRequestStatus
-): { label: string; className: string } {
-  const upper = pr.state.toUpperCase();
+): { label: string; className: string } | null {
+  const upper = (pr.state || '').toUpperCase();
+  if (!upper) return null;
   if (upper === 'MERGED') {
     return { label: t('status.gitPrMerged'), className: 'text-emerald-700 dark:text-emerald-400' };
   }
@@ -45,6 +46,133 @@ function prStateText(
     return { label: t('status.gitPrDraft'), className: 'text-neutral-400 dark:text-neutral-500' };
   }
   return { label: t('status.gitPrOpen'), className: 'text-neutral-500 dark:text-neutral-400' };
+}
+
+function prIdentityKey(pr: GitPullRequestStatus): string {
+  const owner = (pr.owner || '').trim().toLowerCase();
+  const repo = (pr.repo || '').trim().toLowerCase();
+  if (owner && repo) return `${owner}/${repo}#${pr.number}`;
+  return `${(pr.url || '').trim().toLowerCase()}#${pr.number}`;
+}
+
+function prCiBadge(
+  t: ReturnType<typeof useI18n>['t'],
+  pr: GitPullRequestStatus
+): { label: string; className: string } | null {
+  const total = pr.ci_total ?? 0;
+  const status = (pr.ci_status || '').toUpperCase();
+  if (total <= 0 || !status || status === 'NONE') return null;
+  const passed = pr.ci_passed ?? 0;
+  const failed = pr.ci_failed ?? 0;
+  if (status === 'FAILING') {
+    return {
+      label: t('status.gitPrCiFailing', { failed: String(failed || 1), total: String(total) }),
+      className: 'text-rose-700 dark:text-rose-400',
+    };
+  }
+  if (status === 'PENDING') {
+    return {
+      label: t('status.gitPrCiPending', { passed: String(passed), total: String(total) }),
+      className: 'text-amber-700 dark:text-amber-300',
+    };
+  }
+  return {
+    label: t('status.gitPrCiPassing', { passed: String(passed), total: String(total) }),
+    className: 'text-emerald-700 dark:text-emerald-400',
+  };
+}
+
+function prReviewBadge(
+  t: ReturnType<typeof useI18n>['t'],
+  pr: GitPullRequestStatus
+): { label: string; className: string } | null {
+  const status = (pr.review_status || '').toUpperCase();
+  if (!status || status === 'NONE') return null;
+  if (status === 'APPROVED') {
+    return {
+      label: t('status.gitPrApproved'),
+      className: 'text-emerald-700 dark:text-emerald-400',
+    };
+  }
+  if (status === 'CHANGES_REQUESTED') {
+    return {
+      label: t('status.gitPrChangesRequested'),
+      className: 'text-rose-700 dark:text-rose-400',
+    };
+  }
+  if (status === 'REVIEW_REQUIRED' && (pr.state || '').toUpperCase() === 'OPEN') {
+    return {
+      label: t('status.gitPrReviewRequired'),
+      className: 'text-neutral-500 dark:text-neutral-400',
+    };
+  }
+  return null;
+}
+
+function prMergeBadge(
+  t: ReturnType<typeof useI18n>['t'],
+  pr: GitPullRequestStatus
+): { label: string; className: string } | null {
+  if ((pr.state || '').toUpperCase() !== 'OPEN') return null;
+  const mergeState = (pr.merge_state || '').toUpperCase();
+  if (mergeState === 'DIRTY') {
+    return { label: t('status.gitPrConflict'), className: 'text-rose-700 dark:text-rose-400' };
+  }
+  if (mergeState === 'BLOCKED') {
+    return { label: t('status.gitPrBlocked'), className: 'text-amber-700 dark:text-amber-300' };
+  }
+  return null;
+}
+
+function PrStatusContent({
+  pr,
+  showBranch = false,
+}: {
+  pr: GitPullRequestStatus;
+  showBranch?: boolean;
+}): JSX.Element {
+  const { t } = useI18n();
+  const prDisplay = prStateText(t, pr);
+  const ciBadge = prCiBadge(t, pr);
+  const reviewBadge = prReviewBadge(t, pr);
+  const mergeBadge = prMergeBadge(t, pr);
+  const branchLabel = showBranch && pr.head_branch ? pr.head_branch : null;
+  const metaBadges = [ciBadge, reviewBadge, mergeBadge].filter(
+    (entry): entry is { label: string; className: string } => entry !== null
+  );
+
+  return (
+    <div className="space-y-0.5">
+      <div className="flex items-center justify-between gap-3 text-[11px]">
+        <button
+          type="button"
+          onClick={() => void openUrl(pr.url)}
+          title={pr.title || `#${pr.number}`}
+          className="flex min-w-0 items-center gap-1.5 text-left text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"
+        >
+          <span className="shrink-0 font-mono">#{pr.number}</span>
+          {pr.title && <span className="truncate">{pr.title}</span>}
+        </button>
+        {prDisplay && (
+          <span className={`shrink-0 text-[10px] ${prDisplay.className}`}>{prDisplay.label}</span>
+        )}
+      </div>
+      {(branchLabel || metaBadges.length > 0) && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
+          {branchLabel && (
+            <span className="truncate max-w-[160px]" title={branchLabel}>
+              {branchLabel}
+            </span>
+          )}
+          {metaBadges.map((badge) => (
+            <span key={badge.label} className={`shrink-0 ${badge.className}`}>
+              {badge.label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function folderName(path: string): string {
@@ -113,8 +241,9 @@ export function startDebouncedGitStatusWatch(options: {
   fetchStatus: (
     chatId: string,
     opts?: { refresh?: boolean; signal?: AbortSignal }
-  ) => Promise<{ repositories?: GitRepositoryStatus[] }>;
+  ) => Promise<{ repositories?: GitRepositoryStatus[]; pull_requests?: GitPullRequestStatus[] }>;
   onRepositories: (repositories: GitRepositoryStatus[]) => void;
+  onPullRequests?: (pullRequests: GitPullRequestStatus[]) => void;
   subscribeBus?: (handler: (msg: any) => void) => () => void;
   poll?: (fn: () => void, intervalMs: number) => () => void;
 }): () => void {
@@ -124,6 +253,7 @@ export function startDebouncedGitStatusWatch(options: {
     pollMs = GIT_STATUS_POLL_MS,
     fetchStatus,
     onRepositories,
+    onPullRequests,
     subscribeBus = subscribeToBusPayloads,
     poll = pollWhileVisible,
   } = options;
@@ -141,9 +271,11 @@ export function startDebouncedGitStatusWatch(options: {
       });
       if (!active || controller.signal.aborted) return;
       onRepositories(res.repositories || []);
+      onPullRequests?.(res.pull_requests || []);
     } catch {
       if (!active || controller.signal.aborted) return;
       onRepositories([]);
+      onPullRequests?.([]);
     } finally {
       if (currentController === controller) {
         currentController = null;
@@ -158,7 +290,7 @@ export function startDebouncedGitStatusWatch(options: {
   const unsubscribeBus = subscribeBus((msg) => {
     if (!active || !msg || msg.chat_id !== chatId) return;
     if (msg.event === 'git_status_updated') {
-      void refresh(false);
+      void refresh(Boolean(msg.force_refresh));
     } else if (msg.event === 'stream_ended') {
       void refresh(true);
     }
@@ -187,10 +319,14 @@ export function startDebouncedGitStatusWatch(options: {
   };
 }
 
-export function useChatGitRepositories(enabled = true): GitRepositoryStatus[] {
+export function useChatGitStatus(enabled = true): {
+  repositories: GitRepositoryStatus[];
+  pullRequests: GitPullRequestStatus[];
+} {
   const { currentChatId, config } = useChatCoreStore();
   const project = useCurrentProject();
   const [repositories, setRepositories] = useState<GitRepositoryStatus[]>([]);
+  const [pullRequests, setPullRequests] = useState<GitPullRequestStatus[]>([]);
   const volumesKey = (config?.sandbox_volumes ?? []).join('|');
   const worktreeKey = config?.worktree_path ?? '';
   const projectFoldersKey = [
@@ -201,6 +337,7 @@ export function useChatGitRepositories(enabled = true): GitRepositoryStatus[] {
   useEffect(() => {
     if (!enabled || !currentChatId || currentChatId === FOCAL_CHAT_ID) {
       setRepositories([]);
+      setPullRequests([]);
       return;
     }
 
@@ -208,10 +345,15 @@ export function useChatGitRepositories(enabled = true): GitRepositoryStatus[] {
       chatId: currentChatId,
       fetchStatus: fetchChatGitStatus,
       onRepositories: setRepositories,
+      onPullRequests: setPullRequests,
     });
   }, [enabled, currentChatId, volumesKey, worktreeKey, projectFoldersKey]);
 
-  return repositories;
+  return { repositories, pullRequests };
+}
+
+export function useChatGitRepositories(enabled = true): GitRepositoryStatus[] {
+  return useChatGitStatus(enabled).repositories;
 }
 
 /** Where the chat's tools run: this computer, or the one the app is showing. */
@@ -259,7 +401,7 @@ export function EnvironmentGitPreviewLine({
       )}
       {primaryRepo.pr && (
         <span
-          className={`shrink-0 text-[10px] ${prStateText(t, primaryRepo.pr).className}`}
+          className={`shrink-0 text-[10px] ${prStateText(t, primaryRepo.pr)?.className ?? 'text-neutral-500 dark:text-neutral-400'}`}
           title={primaryRepo.pr.title}
         >
           #{primaryRepo.pr.number}
@@ -359,7 +501,6 @@ export function EnvironmentGitCard({
 }): JSX.Element {
   const { t } = useI18n();
   const [filesOpen, setFilesOpen] = useState(!collapsibleFiles);
-  const prDisplay = repo.pr ? prStateText(t, repo.pr) : null;
   const hasFileList = repo.files.length > 0;
 
   return (
@@ -406,18 +547,9 @@ export function EnvironmentGitCard({
         )}
       </div>
 
-      {repo.pr && prDisplay && (
-        <div className="mt-1 flex items-center justify-between gap-3 text-[11px]">
-          <button
-            type="button"
-            onClick={() => void openUrl(repo.pr!.url)}
-            title={repo.pr.title || `#${repo.pr.number}`}
-            className="flex min-w-0 items-center gap-1.5 text-left text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"
-          >
-            <span className="shrink-0 font-mono">#{repo.pr.number}</span>
-            {repo.pr.title && <span className="truncate">{repo.pr.title}</span>}
-          </button>
-          <span className={`shrink-0 text-[10px] ${prDisplay.className}`}>{prDisplay.label}</span>
+      {repo.pr && (
+        <div className="mt-1">
+          <PrStatusContent pr={repo.pr} />
         </div>
       )}
 
@@ -496,13 +628,32 @@ export function EnvironmentGitCard({
   );
 }
 
+/** Compact standalone card for session-linked PRs not attached to a currently checked-out repo branch. */
+export function PullRequestCard({ pr }: { pr: GitPullRequestStatus }): JSX.Element {
+  return (
+    <div className="rounded-sm border border-neutral-200 bg-neutral-50/70 p-2 text-xs dark:border-zinc-700/80 dark:bg-zinc-800/50">
+      <PrStatusContent pr={pr} showBranch />
+    </div>
+  );
+}
+
 /** Standalone Git status block rendered at the bottom of a normal chat's Overview. */
 export function GitStatusSection({
   repositories,
+  pullRequests = [],
 }: {
   repositories: GitRepositoryStatus[];
+  pullRequests?: GitPullRequestStatus[];
 }): JSX.Element | null {
-  if (repositories.length === 0) return null;
+  const shownPrKeys = new Set(
+    repositories
+      .map((repo) => repo.pr)
+      .filter((pr): pr is GitPullRequestStatus => !!pr)
+      .map(prIdentityKey)
+  );
+  const standalonePrs = pullRequests.filter((pr) => !shownPrKeys.has(prIdentityKey(pr)));
+
+  if (repositories.length === 0 && standalonePrs.length === 0) return null;
   return (
     <div className="space-y-1.5">
       {repositories.map((repo) => (
@@ -513,21 +664,28 @@ export function GitStatusSection({
           collapsibleFiles
         />
       ))}
+      {standalonePrs.map((pr) => (
+        <PullRequestCard key={prIdentityKey(pr)} pr={pr} />
+      ))}
     </div>
   );
 }
 
 export function EnvironmentSummary({
   repositories: externalRepositories,
+  pullRequests: externalPullRequests,
   onOpenFiles,
 }: {
   repositories?: GitRepositoryStatus[];
+  pullRequests?: GitPullRequestStatus[];
   onOpenFiles?: () => void;
 } = {}): JSX.Element {
   const { t } = useI18n();
   const env = useEnvironment();
-  const fetchedRepositories = useChatGitRepositories(externalRepositories === undefined);
-  const repositories = externalRepositories ?? fetchedRepositories;
+  const shouldFetch = externalRepositories === undefined && externalPullRequests === undefined;
+  const fetched = useChatGitStatus(shouldFetch);
+  const repositories = externalRepositories ?? fetched.repositories;
+  const pullRequests = externalPullRequests ?? fetched.pullRequests;
   const { updateProjectSettings } = useProjects();
   const project = useCurrentProject();
   const heartbeat = useHeartbeatToggle();
@@ -535,6 +693,8 @@ export function EnvironmentSummary({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const workingDirectory = project?.workingDirectory;
   const primaryRepo = repositories.find((repo) => repo.primary);
+  const primaryPr = primaryRepo?.pr ?? pullRequests[0] ?? null;
+  const primaryPrDisplay = primaryPr ? prStateText(t, primaryPr) : null;
   const displayDirectoryPath = resolveEnvironmentDirectoryPath(workingDirectory, primaryRepo);
   const splitDir = displayDirectoryPath ? splitDisplayPath(displayDirectoryPath) : null;
   const folders = [...new Set([...(project?.extraFolders ?? []), ...env.volumes])].filter(
@@ -627,16 +787,35 @@ export function EnvironmentSummary({
             <GitBranchIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
             <span className="truncate">{primaryRepo.branch}</span>
           </span>
-          {primaryRepo.is_worktree && (
-            <span
-              className={`shrink-0 text-[11px] ${
-                primaryRepo.merged
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-neutral-400 dark:text-neutral-500'
-              }`}
-              title={primaryRepo.path}
-            >
-              {t(primaryRepo.merged ? 'status.gitWorktreeMerged' : 'status.gitWorktree')}
+          {(primaryRepo.is_worktree || primaryPr) && (
+            <span className="flex shrink-0 items-center gap-2">
+              {primaryPr && (
+                <button
+                  type="button"
+                  onClick={() => void openUrl(primaryPr.url)}
+                  title={primaryPr.title || `#${primaryPr.number}`}
+                  className={`inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px] hover:underline ${
+                    primaryPrDisplay?.className ?? 'text-neutral-500 dark:text-neutral-400'
+                  }`}
+                >
+                  <span>#{primaryPr.number}</span>
+                  {primaryPrDisplay && (
+                    <span className="font-sans text-[10px]">{primaryPrDisplay.label}</span>
+                  )}
+                </button>
+              )}
+              {primaryRepo.is_worktree && (
+                <span
+                  className={`shrink-0 text-[11px] ${
+                    primaryRepo.merged
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-neutral-400 dark:text-neutral-500'
+                  }`}
+                  title={primaryRepo.path}
+                >
+                  {t(primaryRepo.merged ? 'status.gitWorktreeMerged' : 'status.gitWorktree')}
+                </span>
+              )}
             </span>
           )}
         </div>

@@ -41,6 +41,8 @@ class BackgroundCommand(BaseModel):
     offset: int = Field(default=0, exclude=True)
     consumed: bool = Field(default=False, exclude=True)
     notified: bool = Field(default=False, exclude=True)
+    command: str = Field(default="", exclude=True)
+    cwd: str | None = Field(default=None, exclude=True)
 
 
 def _elapsed(task: BackgroundCommand) -> str:
@@ -68,6 +70,9 @@ class BackgroundCommands:
         description: str,
         mode: Literal["host", "sandbox"],
         manager: SandboxManager | None = None,
+        *,
+        command: str = "",
+        cwd: str | None = None,
     ) -> None:
         task = BackgroundCommand(
             task_id=f"shell_{command_id}",
@@ -75,6 +80,8 @@ class BackgroundCommands:
             parent_chat_id=chat_id,
             description=description,
             mode=mode,
+            command=command,
+            cwd=cwd,
         )
         with self._lock:
             self._commands[task.task_id] = task
@@ -110,6 +117,7 @@ class BackgroundCommands:
         *,
         consumed: bool = False,
     ) -> None:
+        finished_snapshot: tuple[str, str, int | None, str | None] | None = None
         with self._lock:
             task = self._commands.get(f"shell_{command_id}")
             if task is None or task.parent_chat_id != chat_id:
@@ -136,6 +144,21 @@ class BackgroundCommands:
                     else None
                 )
                 task.finished_at = datetime.now(UTC).isoformat()
+                if task.command:
+                    finished_snapshot = (
+                        task.command,
+                        task.result_summary,
+                        task.exit_code,
+                        task.cwd,
+                    )
+
+        if finished_snapshot is not None:
+            from suzent.core.git_pr_capture import observe_shell_pr_activity
+
+            cmd_text, out_text, exit_code, cwd = finished_snapshot
+            observe_shell_pr_activity(
+                chat_id, cmd_text, out_text, exit_code=exit_code, cwd=cwd
+            )
 
     def suppress_wakeup(self, task_id: str) -> bool:
         with self._lock:

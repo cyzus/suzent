@@ -249,3 +249,109 @@ def test_ignores_untracked_nested_git_repo_like_vscode(tmp_path: Path) -> None:
     assert dirty["untracked"] == 1
     assert dirty["total_changed"] == 1
     assert dirty["files"] == [{"path": "notes/draft.md", "status": "?"}]
+
+
+def test_chat_git_status_surfaces_linked_prs_and_manual_worktree_on_main(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    from suzent.core.repository_context import RepositoryContextRoots
+
+    repo = tmp_path / "suzent"
+    _init_git_repo(repo, branch="main")
+    (repo / "README.md").write_text("main\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "README.md"], cwd=repo, check=True, capture_output=True
+    )
+    subprocess.run(
+        ["git", "commit", "-m", "initial"], cwd=repo, check=True, capture_output=True
+    )
+
+    manual_wt = tmp_path / "suzent-slab-snap"
+    subprocess.run(
+        ["git", "worktree", "add", "-b", "feat/assembly-slab-snap", str(manual_wt)],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    project_dir = tmp_path / "sandbox_project"
+    project_dir.mkdir()
+    fake_roots = RepositoryContextRoots(
+        project_dir=project_dir,
+        working_dir=repo,
+        repository_root=repo,
+        home_dir=tmp_path,
+        asset_directories=(repo,),
+    )
+    monkeypatch.setattr(
+        "suzent.core.git_status.resolve_repository_context",
+        lambda chat_id, cwd=None, custom_volumes=None: fake_roots,
+    )
+
+    chat_cfg = {
+        "linked_worktrees": [str(manual_wt)],
+        "linked_prs": [
+            {
+                "owner": "cyzus",
+                "repo": "suzent",
+                "number": 1100,
+                "url": "https://github.com/cyzus/suzent/pull/1100",
+            }
+        ],
+    }
+
+    class FakeDB:
+        def get_chat(self, chat_id: str, **_kwargs):
+            return SimpleNamespace(id=chat_id, config=chat_cfg)
+
+    monkeypatch.setattr("suzent.database.get_database", lambda: FakeDB())
+    monkeypatch.setattr(
+        "suzent.core.git_pr_status.get_pr_status_nonblocking",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "suzent.core.git_pr_status.get_pr_by_number_nonblocking",
+        lambda owner, repo_name, number, **kwargs: {
+            "number": number,
+            "title": "Upgrade assembly animation",
+            "state": "OPEN",
+            "is_draft": False,
+            "url": f"https://github.com/{owner}/{repo_name}/pull/{number}",
+            "head_branch": "feat/assembly-slab-snap",
+            "owner": owner,
+            "repo": repo_name,
+            "review_status": "APPROVED",
+            "merge_state": "CLEAN",
+            "ci_status": "PASSING",
+            "ci_passed": 12,
+            "ci_failed": 0,
+            "ci_pending": 0,
+            "ci_total": 12,
+        },
+    )
+
+    status = get_chat_git_status("chat-main-with-manual-wt")
+    assert len(status["repositories"]) == 2
+    assert status["repositories"][0]["branch"] == "main"
+    assert status["repositories"][0]["primary"] is True
+    assert status["repositories"][1]["branch"] == "feat/assembly-slab-snap"
+    assert status["repositories"][1]["is_worktree"] is True
+    assert status["repositories"][1]["pr"]["number"] == 1100
+    assert len(status["pull_requests"]) == 1
+    assert status["pull_requests"][0]["ci_passed"] == 12
+    assert status["pull_requests"][0]["review_status"] == "APPROVED"
+
+    # Once manual worktree is removed, main repo remains clean and PR #1100 stays listed.
+    subprocess.run(
+        ["git", "worktree", "remove", "--force", str(manual_wt)],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    after = get_chat_git_status("chat-main-with-manual-wt")
+    assert len(after["repositories"]) == 1
+    assert after["repositories"][0]["branch"] == "main"
+    assert len(after["pull_requests"]) == 1
+    assert after["pull_requests"][0]["number"] == 1100

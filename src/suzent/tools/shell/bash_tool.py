@@ -655,7 +655,17 @@ class ShellCommandBackend(Tool):
                             background=False,
                         )
                     returncode = result.get("exit_code")
-                    output = "".join(output_parts).strip() or "(no output)"
+                    raw_output = "".join(output_parts)
+                    from suzent.core.git_pr_capture import observe_shell_pr_activity
+
+                    observe_shell_pr_activity(
+                        self.chat_id,
+                        content,
+                        raw_output,
+                        exit_code=returncode,
+                        cwd=str(working_dir) if working_dir is not None else None,
+                    )
+                    output = raw_output.strip() or "(no output)"
                     if returncode not in (None, 0):
                         output += f"\n[exit code: {returncode}]"
                         if mode == "sandbox":
@@ -703,6 +713,8 @@ class ShellCommandBackend(Tool):
                 description or "Shell command",
                 mode,
                 manager=self.manager if mode == "sandbox" else None,
+                command=content,
+                cwd=str(working_dir) if working_dir is not None else None,
             )
             output = "".join(output_parts).strip()
             message = (
@@ -762,6 +774,7 @@ class ShellCommandBackend(Tool):
                 description or "Shell command",
                 "sandbox",
                 manager=self.manager,
+                command=content,
             )
             self._audit_execution(
                 "background",
@@ -807,6 +820,14 @@ class ShellCommandBackend(Tool):
             )
 
             if result.success:
+                from suzent.core.git_pr_capture import observe_shell_pr_activity
+
+                observe_shell_pr_activity(
+                    self.chat_id,
+                    content,
+                    result.output or "",
+                    exit_code=0,
+                )
                 output = result.output if result.output else "(no output)"
                 logger.info(f"Sandbox execution successful for chat {self.chat_id}")
                 self._audit_execution(
@@ -936,7 +957,12 @@ class ShellCommandBackend(Tool):
             from suzent.core.background_commands import get_background_commands
 
             get_background_commands().register(
-                self.chat_id, process_id, description or "Shell command", "host"
+                self.chat_id,
+                process_id,
+                description or "Shell command",
+                "host",
+                command=content,
+                cwd=str(working_dir),
             )
             self._audit_execution(
                 "background",
@@ -1053,6 +1079,16 @@ class ShellCommandBackend(Tool):
             stderr = self._read_output_file(stderr_path)
 
             returncode = process.returncode or 0
+
+            from suzent.core.git_pr_capture import observe_shell_pr_activity
+
+            observe_shell_pr_activity(
+                self.chat_id,
+                content,
+                f"{stdout}\n{stderr}" if stderr else stdout,
+                exit_code=returncode,
+                cwd=str(working_dir),
+            )
 
             parts = []
             if stdout.strip():

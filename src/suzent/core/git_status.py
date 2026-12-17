@@ -63,12 +63,13 @@ def discover_chat_git_repositories(
     *,
     cwd: str | None = None,
     custom_volumes: list[str] | None = None,
+    linked_worktrees: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return unique Git repositories accessible to the chat, primary first.
 
-    Only considers explicit session directories (``working_dir`` and mounted
-    ``asset_directories``) and ignores Suzent's internal ``.suzent`` /
-    ``project_dir`` sandbox directories (including ``scratch/``).
+    Only considers explicit session directories (``working_dir``, mounted
+    ``asset_directories``, and still-existing ``linked_worktrees``) and ignores
+    Suzent's internal ``.suzent`` / ``project_dir`` sandbox directories.
     """
     roots: RepositoryContextRoots = resolve_repository_context(
         chat_id,
@@ -85,6 +86,15 @@ def discover_chat_git_repositories(
         resolved_asset = asset_dir.resolve()
         if not _is_internal_suzent_path(resolved_asset, project_dir):
             candidates.append((resolved_asset, resolved_asset == primary_working))
+    for raw_wt in linked_worktrees or []:
+        if not isinstance(raw_wt, str) or not raw_wt.strip():
+            continue
+        wt_path = Path(raw_wt).expanduser()
+        if not wt_path.is_dir():
+            continue
+        resolved_wt = wt_path.resolve()
+        if not _is_internal_suzent_path(resolved_wt, project_dir):
+            candidates.append((resolved_wt, resolved_wt == primary_working))
 
     seen_roots: dict[Path, dict[str, Any]] = {}
     for directory, is_primary in candidates:
@@ -140,6 +150,35 @@ def _parse_shortstat(output: str | None) -> tuple[int, int]:
     additions = int(ins_match.group(1)) if ins_match else 0
     deletions = int(del_match.group(1)) if del_match else 0
     return additions, deletions
+
+
+def _public_pr_dict(pr_info: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "number": int(pr_info["number"]),
+        "title": str(pr_info.get("title") or ""),
+        "state": str(pr_info.get("state") or ""),
+        "is_draft": bool(pr_info.get("is_draft", False)),
+        "url": str(pr_info["url"]),
+        "head_branch": str(pr_info.get("head_branch") or ""),
+        "owner": str(pr_info.get("owner") or ""),
+        "repo": str(pr_info.get("repo") or ""),
+        "review_status": str(pr_info.get("review_status") or "NONE"),
+        "merge_state": str(pr_info.get("merge_state") or ""),
+        "ci_status": str(pr_info.get("ci_status") or "NONE"),
+        "ci_passed": int(pr_info.get("ci_passed") or 0),
+        "ci_failed": int(pr_info.get("ci_failed") or 0),
+        "ci_pending": int(pr_info.get("ci_pending") or 0),
+        "ci_total": int(pr_info.get("ci_total") or 0),
+    }
+
+
+def _pr_identity_key(pr: dict[str, Any]) -> tuple[str, int]:
+    owner = str(pr.get("owner") or "").strip().lower()
+    repo = str(pr.get("repo") or "").strip().lower()
+    number = int(pr.get("number") or 0)
+    if owner and repo:
+        return (f"{owner}/{repo}", number)
+    return (str(pr.get("url") or "").strip().lower(), number)
 
 
 def inspect_git_repository(
@@ -299,17 +338,7 @@ def inspect_git_repository(
                 base_commit=worktree_base_commit,
             )
 
-    public_pr = (
-        {
-            "number": pr_info["number"],
-            "title": pr_info["title"],
-            "state": pr_info["state"],
-            "is_draft": pr_info.get("is_draft", False),
-            "url": pr_info["url"],
-        }
-        if pr_info
-        else None
-    )
+    public_pr = _public_pr_dict(pr_info) if pr_info else None
 
     return {
         "name": display_name,
@@ -344,8 +373,15 @@ def get_chat_git_status(
     custom_volumes: list[str] | None = None,
     force_pr_refresh: bool = False,
 ) -> dict[str, Any]:
-    """Return multi-repository Git status for a chat session."""
+    """Return multi-repository Git status and linked PRs for a chat session."""
+    from suzent.core.git_pr_status import (
+        _should_skip_branch,
+        get_pr_by_number_nonblocking,
+    )
+
     worktree_base_commit: str | None = None
+    linked_prs_cfg: list[Any] = []
+    linked_worktrees_cfg: list[str] = []
     if chat_id:
         try:
             from suzent.database import get_database
@@ -355,6 +391,14 @@ def get_chat_git_status(
             )
             if chat and isinstance(chat.config, dict):
                 worktree_base_commit = chat.config.get("worktree_base_commit")
+                if isinstance(chat.config.get("linked_prs"), list):
+                    linked_prs_cfg = list(chat.config["linked_prs"])
+                if isinstance(chat.config.get("linked_worktrees"), list):
+                    linked_worktrees_cfg = [
+                        p
+                        for p in chat.config["linked_worktrees"]
+                        if isinstance(p, str) and p.strip()
+                    ]
         except Exception:
             pass
 
@@ -362,6 +406,7 @@ def get_chat_git_status(
         chat_id,
         cwd=cwd,
         custom_volumes=custom_volumes,
+        linked_worktrees=linked_worktrees_cfg,
     )
     repositories: list[dict[str, Any]] = []
     for item in discovered:
@@ -376,4 +421,71 @@ def get_chat_git_status(
         if inspected is not None:
             repositories.append(inspected)
 
-    return {"repositories": repositories}
+    pull_requests_by_key: dict[tuple[str, int], dict[str, Any]] = {}
+    pull_request_order: list[tuple[str, int]] = []
+
+    def _register_pr(pr: dict[str, Any]) -> None:
+        key = _pr_identity_key(pr)
+        existing = pull_requests_by_key.get(key)
+        if existing is None:
+            pull_requests_by_key[key] = pr
+            pull_request_order.append(key)
+        elif not existing.get("state") and pr.get("state"):
+            pull_requests_by_key[key] = pr
+
+    for repo_info in repositories:
+        repo_pr = repo_info.get("pr")
+        if isinstance(repo_pr, dict) and repo_pr.get("number"):
+            _register_pr(repo_pr)
+
+    for entry in linked_prs_cfg:
+        if not isinstance(entry, dict):
+            continue
+        owner = str(entry.get("owner") or "").strip()
+        repo_name = str(entry.get("repo") or "").strip()
+        number = entry.get("number")
+        if not owner or not repo_name or not isinstance(number, int) or number <= 0:
+            continue
+        url = str(
+            entry.get("url") or f"https://github.com/{owner}/{repo_name}/pull/{number}"
+        )
+        hydrated = get_pr_by_number_nonblocking(
+            owner,
+            repo_name,
+            number,
+            chat_id=chat_id,
+            force_refresh=force_pr_refresh,
+        )
+        if hydrated is not None:
+            public_linked = _public_pr_dict(hydrated)
+        else:
+            public_linked = _public_pr_dict(
+                {
+                    "number": number,
+                    "title": "",
+                    "state": "",
+                    "is_draft": False,
+                    "url": url,
+                    "owner": owner,
+                    "repo": repo_name,
+                    "head_branch": str(entry.get("branch") or ""),
+                }
+            )
+        _register_pr(public_linked)
+
+    pull_requests = [pull_requests_by_key[key] for key in pull_request_order]
+
+    # If a repository checkout is on a feature branch matching a hydrated linked PR
+    # (for instance right after `gh pr create`), reflect it on the repo card too.
+    for repo_info in repositories:
+        if repo_info.get("pr") is not None:
+            continue
+        branch = str(repo_info.get("branch") or "")
+        if _should_skip_branch(branch, detached=bool(repo_info.get("detached"))):
+            continue
+        for pr in pull_requests:
+            if pr.get("head_branch") and pr["head_branch"] == branch:
+                repo_info["pr"] = pr
+                break
+
+    return {"repositories": repositories, "pull_requests": pull_requests}

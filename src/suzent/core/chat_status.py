@@ -617,27 +617,59 @@ def list_chat_states(
         ):
             continue
         project = projects[chat["project_id"]]
-        rows.append(
-            {
-                "chatId": row_id,
-                "title": chat["title"],
-                "projectId": project.id,
-                "projectName": project.name,
-                "state": state,
-                "waitingKind": waiting_kind,
-                "waitingReason": waiting_reason,
-                "summary": (status.summary if status else None)
-                or _clip(config.get(SUMMARY_LAST_MESSAGE_KEY), SUMMARY_MAX_CHARS),
-                "lastActiveAt": updated.isoformat() if updated else None,
-                "resolvedAt": status.resolved_at.isoformat()
-                if status and status.resolved_at
-                else None,
-                "openTasks": sum(
-                    1 for task in tasks if task.status not in ("completed", "cancelled")
-                ),
-                "doneTasks": sum(1 for task in tasks if task.status == "completed"),
-            }
-        )
+        linked_pr_payload: Optional[dict[str, Any]] = None
+        linked_prs = config.get("linked_prs")
+        if isinstance(linked_prs, list) and linked_prs:
+            first_pr = linked_prs[0]
+            if isinstance(first_pr, dict):
+                owner = str(first_pr.get("owner") or "").strip()
+                repo_name = str(first_pr.get("repo") or "").strip()
+                number = first_pr.get("number")
+                if owner and repo_name and isinstance(number, int) and number > 0:
+                    from suzent.core.git_pr_status import peek_pr_status_cache
+
+                    cached_pr = peek_pr_status_cache(owner, repo_name, number)
+                    if cached_pr is not None:
+                        linked_pr_payload = {
+                            "number": cached_pr["number"],
+                            "title": cached_pr.get("title") or "",
+                            "state": cached_pr.get("state") or "",
+                            "isDraft": bool(cached_pr.get("is_draft", False)),
+                            "url": cached_pr.get("url")
+                            or first_pr.get("url")
+                            or f"https://github.com/{owner}/{repo_name}/pull/{number}",
+                        }
+                    else:
+                        linked_pr_payload = {
+                            "number": number,
+                            "state": "",
+                            "url": str(
+                                first_pr.get("url")
+                                or f"https://github.com/{owner}/{repo_name}/pull/{number}"
+                            ),
+                        }
+        row_payload: dict[str, Any] = {
+            "chatId": row_id,
+            "title": chat["title"],
+            "projectId": project.id,
+            "projectName": project.name,
+            "state": state,
+            "waitingKind": waiting_kind,
+            "waitingReason": waiting_reason,
+            "summary": (status.summary if status else None)
+            or _clip(config.get(SUMMARY_LAST_MESSAGE_KEY), SUMMARY_MAX_CHARS),
+            "lastActiveAt": updated.isoformat() if updated else None,
+            "resolvedAt": status.resolved_at.isoformat()
+            if status and status.resolved_at
+            else None,
+            "openTasks": sum(
+                1 for task in tasks if task.status not in ("completed", "cancelled")
+            ),
+            "doneTasks": sum(1 for task in tasks if task.status == "completed"),
+        }
+        if linked_pr_payload is not None:
+            row_payload["pr"] = linked_pr_payload
+        rows.append(row_payload)
     rows.sort(key=lambda row: row["lastActiveAt"] or "", reverse=True)
     return rows
 

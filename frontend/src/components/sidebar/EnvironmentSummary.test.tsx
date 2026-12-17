@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { tForLocale } from '../../i18n';
-import type { GitRepositoryStatus } from '../../lib/api';
+import type { GitPullRequestStatus, GitRepositoryStatus } from '../../lib/api';
 import {
   EnvironmentGitCard,
   EnvironmentGitPreviewLine,
   GIT_STATUS_SWITCH_DEBOUNCE_MS,
+  GitStatusSection,
   resolveEnvironmentDirectoryPath,
   splitDisplayPath,
   startDebouncedGitStatusWatch,
@@ -228,5 +229,124 @@ describe('EnvironmentSummary git-status switch debounce & cancellation', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('passes pull_requests to onPullRequests and forces refresh on git_status_updated with force_refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      const busHandlers: Array<(msg: Record<string, unknown>) => void> = [];
+      const linkedPr: GitPullRequestStatus = {
+        number: 1100,
+        title: 'Upgrade assembly animation',
+        state: 'OPEN',
+        url: 'https://github.com/cyzus/suzent/pull/1100',
+        head_branch: 'feat/assembly-slab-snap',
+        ci_status: 'PASSING',
+        ci_passed: 12,
+        ci_total: 12,
+        review_status: 'APPROVED',
+      };
+      const fetchStatus = vi.fn().mockResolvedValue({
+        repositories: [baseRepo],
+        pull_requests: [linkedPr],
+      });
+      const onRepositories = vi.fn();
+      const onPullRequests = vi.fn();
+
+      const stop = startDebouncedGitStatusWatch({
+        chatId: 'chat-pr',
+        fetchStatus,
+        onRepositories,
+        onPullRequests,
+        subscribeBus: (handler) => {
+          busHandlers.push(handler);
+          return () => {
+            const idx = busHandlers.indexOf(handler);
+            if (idx >= 0) busHandlers.splice(idx, 1);
+          };
+        },
+        poll: () => () => {},
+      });
+
+      await vi.advanceTimersByTimeAsync(GIT_STATUS_SWITCH_DEBOUNCE_MS);
+      expect(onPullRequests).toHaveBeenCalledWith([linkedPr]);
+
+      busHandlers.forEach((fn) =>
+        fn({ event: 'git_status_updated', chat_id: 'chat-pr', force_refresh: true })
+      );
+      await Promise.resolve();
+      expect(fetchStatus).toHaveBeenLastCalledWith(
+        'chat-pr',
+        expect.objectContaining({ refresh: true })
+      );
+
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('GitStatusSection linked PRs and CI/Review badges', () => {
+  it('renders CI checks, review state, and standalone linked PRs when main repo stays on main', () => {
+    const mainRepo: GitRepositoryStatus = {
+      ...baseRepo,
+      branch: 'main',
+      is_worktree: false,
+      worktree_slug: null,
+      clean: true,
+      modified: 0,
+      untracked: 0,
+      total_changed: 0,
+      files: [],
+      pr: null,
+    };
+    const linkedPr: GitPullRequestStatus = {
+      number: 1100,
+      title: 'Upgrade assembly animation',
+      state: 'OPEN',
+      url: 'https://github.com/cyzus/suzent/pull/1100',
+      owner: 'cyzus',
+      repo: 'suzent',
+      head_branch: 'feat/assembly-slab-snap',
+      ci_status: 'PASSING',
+      ci_passed: 12,
+      ci_total: 12,
+      review_status: 'APPROVED',
+      merge_state: 'CLEAN',
+    };
+    const html = renderToStaticMarkup(
+      <GitStatusSection repositories={[mainRepo]} pullRequests={[linkedPr]} />
+    );
+    expect(html).toContain('main');
+    expect(html).toContain('#1100');
+    expect(html).toContain('Upgrade assembly animation');
+    expect(html).toContain('feat/assembly-slab-snap');
+    expect(html).toContain('CI 12/12');
+    expect(html).toContain('Approved');
+  });
+
+  it('deduplicates PRs already shown on a repository card and renders failing CI / conflicts', () => {
+    const repoWithPr: GitRepositoryStatus = {
+      ...baseRepo,
+      pr: {
+        ...baseRepo.pr!,
+        owner: 'cyzus',
+        repo: 'suzent',
+        ci_status: 'FAILING',
+        ci_passed: 10,
+        ci_failed: 2,
+        ci_total: 12,
+        review_status: 'CHANGES_REQUESTED',
+        merge_state: 'DIRTY',
+      },
+    };
+    const html = renderToStaticMarkup(
+      <GitStatusSection repositories={[repoWithPr]} pullRequests={[repoWithPr.pr!]} />
+    );
+    expect(html.match(/#1019/g)?.length).toBe(1);
+    expect(html).toContain('CI 2 failed');
+    expect(html).toContain('Changes requested');
+    expect(html).toContain('Conflicts');
   });
 });
