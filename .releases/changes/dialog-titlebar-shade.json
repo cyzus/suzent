@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white."}
