@@ -40,7 +40,7 @@ from suzent.permissions.audit import record_permission_audit
 from suzent.core.context_injection import build_agent_deps
 from suzent.core.heartbeat import is_quiet_reply
 from suzent.core.prompt_cache import record_turn_config
-from suzent.core.agent_serializer import serialize_state, deserialize_state
+from suzent.core.agent_serializer import deserialize_state, dump_state
 from suzent.streaming import (
     MODEL_STALLED_CODE,
     remove_pending_approvals,
@@ -809,7 +809,10 @@ class ChatProcessor:
 
                 def _restore_history():
                     db = get_database()
-                    chat = db.get_chat(chat_id)
+                    # The state comes back as the log's JSON values, not bytes,
+                    # and the restored messages become the base the turn's saves
+                    # dump only their new tail against.
+                    chat = db.get_chat(chat_id, dumped_state=True)
                     if not chat:
                         return None, [], [], None, False
                     agent_state_before = chat.agent_state
@@ -818,7 +821,7 @@ class ChatProcessor:
                     restored_history = None
                     synthesized_used = False
                     if chat.agent_state:
-                        state = deserialize_state(chat.agent_state)
+                        state = deserialize_state(chat.agent_state, chat_id=chat_id)
                         if state and state.get("message_history"):
                             restored_history = _drop_unanswered_scheduled_triggers(
                                 state["message_history"]
@@ -1513,10 +1516,11 @@ class ChatProcessor:
                     db.update_chat(
                         chat_id,
                         messages=display_messages,
-                        agent_state=serialize_state(
+                        agent_state=dump_state(
                             history,
                             model_id=getattr(agent, "_model_id", None),
                             tool_names=getattr(agent, "_tool_names", []),
+                            chat_id=chat_id,
                         )
                         if cancelled
                         else None,
@@ -2598,15 +2602,22 @@ class ChatProcessor:
                 # can resurrect it after the next run's reset. Keep agent_state empty so each
                 # run starts clean (display messages are still rebuilt below for inspection).
                 stateless = self._is_system_chat(chat_id)
+                # The turn's last save dumps every message rather than reusing
+                # earlier dumps, so a message a history processor changed in
+                # place after it was checkpointed is recorded too.
                 agent_state = (
                     b""
                     if stateless
-                    else serialize_state(
-                        messages, model_id=model_id, tool_names=tool_names
+                    else dump_state(
+                        messages,
+                        model_id=model_id,
+                        tool_names=tool_names,
+                        chat_id=chat_id,
+                        reuse=False,
                     )
                 )
 
-                current_chat = db.get_chat(chat_id)
+                current_chat = db.get_chat(chat_id, include_agent_state=False)
                 chat_messages = current_chat.messages if current_chat else []
 
                 if skip_messages:
@@ -2720,8 +2731,8 @@ class ChatProcessor:
 
         def _sync() -> Optional[int]:
             db = get_database()
-            agent_state = serialize_state(
-                messages, model_id=model_id, tool_names=tool_names
+            agent_state = dump_state(
+                messages, model_id=model_id, tool_names=tool_names, chat_id=chat_id
             )
             revision = db.commit_snapshot_state(
                 chat_id,

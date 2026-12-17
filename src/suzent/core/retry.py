@@ -15,6 +15,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Optional
 
+from suzent.database.chat_log import DumpedState
 from suzent.logger import get_logger
 
 logger = get_logger(__name__)
@@ -22,7 +23,7 @@ logger = get_logger(__name__)
 
 def save_retry_checkpoint(
     chat_id: str,
-    agent_state_before: Optional[bytes],
+    agent_state_before: Optional[bytes | DumpedState],
     messages_before: list,
     user_message: str,
     user_files: list,
