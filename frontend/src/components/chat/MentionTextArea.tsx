@@ -1,5 +1,13 @@
 import React from 'react';
 import { isImeComposing } from '../../lib/ime';
+import {
+  MENTION_CHIP_CLASS,
+  MENTION_ICON_CLASS,
+  MENTION_ICON_PATHS,
+  MENTION_ICON_STROKE,
+  mentionKind,
+  type MentionKind,
+} from './mentionChip';
 
 /**
  * A contenteditable input that renders `@[path]` file mentions as atomic,
@@ -65,7 +73,7 @@ function defaultChipLabel(path: string): string {
   if (path.startsWith('chat://')) {
     try {
       const title = decodeURIComponent(path.split('/').slice(3).join('/'));
-      return `💬 ${title.length > CHIP_LABEL_MAX ? `${title.slice(0, CHIP_LABEL_MAX)}…` : title}`;
+      return `${title.length > CHIP_LABEL_MAX ? `${title.slice(0, CHIP_LABEL_MAX)}…` : title}`;
     } catch {
       return path;
     }
@@ -74,29 +82,18 @@ function defaultChipLabel(path: string): string {
   return name.length > CHIP_LABEL_MAX ? `…${name.slice(name.length - CHIP_LABEL_MAX + 1)}` : name;
 }
 
-const ICON_PATHS = {
-  file: 'M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z',
-  folder:
-    'M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z',
-};
-
-/** A path with no extension is most likely a folder; the chip only uses this to pick an icon. */
-function looksLikeFolder(path: string): boolean {
-  return path.endsWith('/') || !basename(path.replace(/\\/g, '/')).includes('.');
-}
-
-function chipIcon(kind: keyof typeof ICON_PATHS): SVGSVGElement {
+function chipIcon(kind: MentionKind): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-width', MENTION_ICON_STROKE);
   svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'h-[1em] w-[1em] shrink-0 text-neutral-500 dark:text-zinc-400');
+  svg.setAttribute('class', MENTION_ICON_CLASS[kind]);
   const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   shape.setAttribute('stroke-linecap', 'round');
   shape.setAttribute('stroke-linejoin', 'round');
-  shape.setAttribute('d', ICON_PATHS[kind]);
+  shape.setAttribute('d', MENTION_ICON_PATHS[kind]);
   svg.appendChild(shape);
   return svg;
 }
@@ -152,19 +149,11 @@ function makeChip(
   chip.setAttribute('contenteditable', 'false');
   // Full path on hover, since the label is only the name.
   chip.setAttribute('title', path);
-  chip.className =
-    'inline-flex items-center gap-1 align-[-0.15em] rounded-[3px] border-2 border-brutal-black dark:border-zinc-400 ' +
-    'bg-white dark:bg-zinc-900 text-brutal-black dark:text-zinc-100 font-semibold px-1.5 mx-px leading-snug ' +
-    'whitespace-nowrap select-none cursor-default text-[0.88em]';
-  const label = renderChipLabel(path);
-  if (path.startsWith('chat://')) {
-    chip.textContent = label;
-  } else {
-    chip.append(
-      chipIcon(looksLikeFolder(path) ? 'folder' : 'file'),
-      document.createTextNode(label)
-    );
-  }
+  chip.className = `${MENTION_CHIP_CLASS} select-none cursor-default`;
+  const text = document.createElement('span');
+  text.className = 'truncate';
+  text.textContent = renderChipLabel(path);
+  chip.append(chipIcon(mentionKind(path)), text);
   return chip;
 }
 

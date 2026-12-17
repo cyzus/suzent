@@ -1,15 +1,35 @@
 import React, { useMemo } from 'react';
-import { DocumentTextIcon, FolderIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../i18n';
+import {
+  MENTION_CHIP_CLASS,
+  MENTION_CHIP_INTERACTIVE_CLASS,
+  MENTION_ICON_CLASS,
+  MENTION_ICON_PATHS,
+  MENTION_ICON_STROKE,
+  mentionKind,
+  type MentionKind,
+} from './chat/mentionChip';
 
 interface ClickableContentProps {
   content: string;
   onFileClick?: (filePath: string, fileName: string, shiftKey?: boolean) => void;
-  fileChipTone?: 'accent' | 'neutral';
 }
 
 type ContentSegment =
   { type: 'text'; value: string; path: string } | { type: 'path'; value: string; path: string };
+
+const MentionIcon: React.FC<{ kind: MentionKind }> = ({ kind }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={MENTION_ICON_STROKE}
+    aria-hidden="true"
+    className={MENTION_ICON_CLASS[kind]}
+  >
+    <path strokeLinecap="round" strokeLinejoin="round" d={MENTION_ICON_PATHS[kind]} />
+  </svg>
+);
 
 function basename(path: string): string {
   const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -21,11 +41,7 @@ function basename(path: string): string {
  * Only detects absolute paths with extensions (e.g., /workspace/file.txt).
  * Agent messages should use markdown links with file:// protocol instead.
  */
-export const ClickableContent: React.FC<ClickableContentProps> = ({
-  content,
-  onFileClick,
-  fileChipTone = 'accent',
-}) => {
+export const ClickableContent: React.FC<ClickableContentProps> = ({ content, onFileClick }) => {
   const { t } = useI18n();
   const segments = useMemo(() => {
     if (!content || (!onFileClick && !content.includes('@[chat://'))) return [];
@@ -92,10 +108,11 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({
             return (
               <span
                 key={idx}
-                className="inline-flex items-center gap-1 border-2 border-brutal-black bg-brutal-yellow px-2 py-1 text-xs font-bold"
+                className={`${MENTION_CHIP_CLASS} cursor-default`}
                 title={segment.path}
               >
-                💬 {title}
+                <MentionIcon kind="chat" />
+                <span className="truncate">{title}</span>
               </span>
             );
           }
@@ -110,18 +127,10 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({
                 e.stopPropagation();
                 onFileClick?.(segment.path, fileName, e.shiftKey);
               }}
-              className={`mx-px inline-flex max-w-full items-center gap-1 rounded-[3px] border-2 border-brutal-black px-1.5 align-[-0.2em] text-[0.88em] font-semibold leading-snug cursor-pointer transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 ${
-                fileChipTone === 'neutral'
-                  ? 'bg-white text-brutal-black hover:bg-neutral-100 dark:border-zinc-400 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-700'
-                  : 'bg-brutal-yellow text-brutal-black'
-              }`}
+              className={`${MENTION_CHIP_CLASS} ${MENTION_CHIP_INTERACTIVE_CLASS}`}
               title={t('fileLink.clickToView', { path: segment.path })}
             >
-              {/\.[^/]+$/.test(fileName) ? (
-                <DocumentTextIcon className="h-[1em] w-[1em] shrink-0 stroke-2 text-neutral-500" />
-              ) : (
-                <FolderIcon className="h-[1em] w-[1em] shrink-0 stroke-2 text-neutral-500" />
-              )}
+              <MentionIcon kind={mentionKind(segment.path)} />
               <span className="truncate">{fileName || segment.path}</span>
             </button>
           );
