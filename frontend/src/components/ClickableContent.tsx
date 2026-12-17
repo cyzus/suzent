@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useI18n } from '../i18n';
 import {
   MENTION_CHIP_CLASS,
+  MENTION_LABEL_CLASS,
   MENTION_CHIP_INTERACTIVE_CLASS,
   MENTION_ICON_CLASS,
   MENTION_ICON_PATHS,
@@ -112,7 +113,7 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({ content, onF
                 title={segment.path}
               >
                 <MentionIcon kind="chat" />
-                <span className="truncate">{title}</span>
+                <span className={MENTION_LABEL_CLASS}>{title}</span>
               </span>
             );
           }
@@ -131,7 +132,7 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({ content, onF
               title={t('fileLink.clickToView', { path: segment.path })}
             >
               <MentionIcon kind={mentionKind(segment.path)} />
-              <span className="truncate">{fileName || segment.path}</span>
+              <span className={MENTION_LABEL_CLASS}>{fileName || segment.path}</span>
             </button>
           );
         }

@@ -21,13 +21,16 @@ export function mentionKind(path: string): MentionKind {
 }
 
 export const MENTION_CHIP_CLASS =
-  'mention-chip inline-flex max-w-[min(24em,100%)] items-center gap-[0.3em] mx-[0.15em] py-px pl-[0.35em] pr-[0.5em] ' +
-  'align-[-0.2em] rounded-[5px] border border-neutral-300 bg-white text-[0.9em] font-medium leading-[1.4] ' +
-  'text-neutral-800 whitespace-nowrap dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100';
+  'mention-chip inline-flex max-w-[min(24em,100%)] items-center gap-[0.25em] mx-[0.1em] align-[-0.2em] text-[0.9em] ' +
+  'font-medium leading-[1.4] text-neutral-900 whitespace-nowrap dark:text-zinc-100';
+
+export const MENTION_LABEL_CLASS =
+  'min-w-0 overflow-x-clip text-ellipsis underline decoration-neutral-400 decoration-[1.5px] ' +
+  'underline-offset-[3px] transition-colors dark:decoration-zinc-500 ' +
+  'group-hover/mention:decoration-neutral-800 dark:group-hover/mention:decoration-zinc-200';
 
 export const MENTION_CHIP_INTERACTIVE_CLASS =
-  'cursor-pointer transition-colors hover:border-neutral-500 hover:bg-neutral-50 ' +
-  'dark:hover:border-zinc-400 dark:hover:bg-zinc-800 focus-visible:outline-hidden ' +
+  'group/mention cursor-pointer rounded-[2px] focus-visible:outline-hidden ' +
   'focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-1';
 
 export const MENTION_ICON_CLASS: Record<MentionKind, string> = {

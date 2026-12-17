@@ -2,6 +2,7 @@ import React from 'react';
 import { isImeComposing } from '../../lib/ime';
 import {
   MENTION_CHIP_CLASS,
+  MENTION_LABEL_CLASS,
   MENTION_ICON_CLASS,
   MENTION_ICON_PATHS,
   MENTION_ICON_STROKE,
@@ -151,7 +152,7 @@ function makeChip(
   chip.setAttribute('title', path);
   chip.className = `${MENTION_CHIP_CLASS} select-none cursor-default`;
   const text = document.createElement('span');
-  text.className = 'truncate';
+  text.className = MENTION_LABEL_CLASS;
   text.textContent = renderChipLabel(path);
   chip.append(chipIcon(mentionKind(path)), text);
   return chip;
