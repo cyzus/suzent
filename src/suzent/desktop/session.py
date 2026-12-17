@@ -686,31 +686,46 @@ class DesktopSession:
             return frame, table
 
     async def capture_post_action_state(
-        self, *, app: str | None = None, settle_s: float = 0.18, max_lines: int = 24
+        self,
+        *,
+        app: str | None = None,
+        window_id: int | None = None,
+        settle_s: float = 0.18,
+        max_lines: int = 24,
     ) -> tuple[DesktopFrame | None, ElementTable | None, str]:
-        """Re-observe the target/foreground window after a mutating action so live models see UI updates immediately."""
+        """Re-observe the final active/foreground window after a mutating action so live models see UI updates immediately."""
         if settle_s > 0:
             await asyncio.sleep(settle_s)
+        explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
         async with self._lock:
-            effective_app = app or self._active_app_hint
+            target_wid = (
+                window_id
+                if window_id is not None
+                else (None if explicit_app else self._active_window_id)
+            )
+            effective_app = explicit_app or self._active_app_hint
             frame, table = await self.driver.observe(
                 self.store,
-                app=effective_app,
-                full_desktop_frame=not bool(effective_app),
+                app=None if target_wid is not None else effective_app,
+                window_id=target_wid,
+                full_desktop_frame=not bool(target_wid is not None or effective_app),
                 include_screenshot=True,
                 exclude_suzent_when_unscoped=True,
             )
-            if table is None and effective_app:
-                # Target app may have spawned/switched to another foreground window; fall back to unscoped foreground.
+            if table is None and (target_wid is not None or effective_app):
+                # Target window may have closed or spawned another foreground window; fall back to unscoped foreground.
                 frame, table = await self.driver.observe(
                     self.store,
                     app=None,
+                    window_id=None,
                     full_desktop_frame=False,
                     include_screenshot=True,
                     exclude_suzent_when_unscoped=True,
                 )
             if table is None:
                 return frame, None, ""
+            self._active_window_id = table.window_id
+            self._active_app_hint = table.app_name or self._active_app_hint
             self.store.mark_exposed(table)
             head = (
                 f"[Updated window: {table.app_name} — {table.window_title} "

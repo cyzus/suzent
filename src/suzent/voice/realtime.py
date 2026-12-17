@@ -398,7 +398,7 @@ def build_front_desk_agent(
                         post_frame,
                         _post_table,
                         post_summary,
-                    ) = await desktop.capture_post_action_state(app=app)
+                    ) = await desktop.capture_post_action_state()
                     if (
                         post_frame is not None
                         and post_frame.jpeg

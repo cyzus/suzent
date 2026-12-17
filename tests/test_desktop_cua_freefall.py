@@ -3395,3 +3395,192 @@ async def test_targetless_type_rejects_focused_password_after_tab_and_unverified
     out_ok = await sess.execute_lines(['click @"Username"', 'type "alice"'])
     assert "ok: typed alice" in out_ok
     assert typed == ["alice"]
+
+
+def test_linux_atspi_focus_traversal_descends_through_non_active_panels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    from types import ModuleType, SimpleNamespace
+    import suzent.desktop.driver as drv_mod
+
+    monkeypatch.setattr(drv_mod.sys, "platform", "linux")
+
+    class _FakeStateSet:
+        def __init__(self, states: set[str]) -> None:
+            self._states = states
+
+        def contains(self, st: str) -> bool:
+            return st in self._states
+
+    class _FakeNode:
+        def __init__(
+            self,
+            role: str,
+            name: str = "",
+            desc: str = "",
+            states: set[str] | None = None,
+            children: list["_FakeNode"] | None = None,
+        ) -> None:
+            self._role = role
+            self._name = name
+            self._desc = desc
+            self._state_set = _FakeStateSet(states or set())
+            self._children = children or []
+
+        def get_child_count(self) -> int:
+            return len(self._children)
+
+        def get_child_at_index(self, idx: int):
+            return self._children[idx]
+
+        def get_state_set(self):
+            return self._state_set
+
+        def get_role_name(self) -> str:
+            return self._role
+
+        def get_name(self) -> str:
+            return self._name
+
+        def get_description(self) -> str:
+            return self._desc
+
+    focused_entry = _FakeNode(
+        "entry",
+        name="Search query",
+        states={"FOCUSED"},
+    )
+    non_active_panel = _FakeNode("panel", states=set(), children=[focused_entry])
+    active_window = _FakeNode(
+        "frame", name="Main", states={"ACTIVE"}, children=[non_active_panel]
+    )
+    app_node = _FakeNode("application", name="App", children=[active_window])
+    desktop_root = _FakeNode("desktop frame", children=[app_node])
+
+    fake_atspi = SimpleNamespace(
+        StateType=SimpleNamespace(ACTIVE="ACTIVE", FOCUSED="FOCUSED"),
+        get_desktop=lambda _idx: desktop_root,
+    )
+    fake_gi = ModuleType("gi")
+    fake_gi.require_version = lambda *_a: None  # type: ignore[attr-defined]
+    fake_gi_repo = ModuleType("gi.repository")
+    fake_gi_repo.Atspi = fake_atspi  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "gi", fake_gi)
+    monkeypatch.setitem(sys.modules, "gi.repository", fake_gi_repo)
+
+    ctrl = drv_mod._inspect_linux_focused_control()
+    assert ctrl is not None
+    assert ctrl.label == "Search query"
+    assert ctrl.is_password is False
+
+    focused_entry._role = "password text"
+    ctrl_pw = drv_mod._inspect_linux_focused_control()
+    assert ctrl_pw is not None
+    assert ctrl_pw.is_password is True
+    assert ctrl_pw.role == "securetextfield"
+
+
+@pytest.mark.asyncio
+async def test_voice_desktop_act_post_action_state_captures_final_opened_window() -> (
+    None
+):
+    from suzent.desktop.driver import WindowSummary
+    from suzent.voice.realtime import build_front_desk_agent
+
+    pushed_frames: list[DesktopFrame] = []
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    wins = {
+        111: WindowSummary(10, 111, "notepad.exe", "Notepad", 0, 0, 800, 600),
+        888: WindowSummary(20, 888, "firefox.exe", "Mozilla Firefox", 0, 0, 800, 600),
+    }
+
+    class _SwitchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            if window_id is not None:
+                return wins.get(window_id)
+            if query and "notepad" in query.lower():
+                return wins[111]
+            if query and "firefox" in query.lower():
+                return wins[888]
+            return wins[888]
+
+        async def launch_or_focus(self, app_query: str) -> WindowSummary:
+            return wins[888]
+
+        async def observe(self, store, *, app=None, window_id=None, **_kw):
+            if window_id is not None:
+                w = wins[window_id]
+            elif app and "notepad" in app.lower():
+                w = wins[111]
+            else:
+                w = wins[888]
+            seq = store.next_seq()
+            el = TrackedElement(
+                num=1,
+                token=f"t-{w.window_id}",
+                pid=w.pid,
+                window_id=w.window_id,
+                snapshot_id=f"s-{w.window_id}-{seq}",
+                role="textfield",
+                label="Address Bar" if w.window_id == 888 else "Notepad Body",
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=False,
+                enabled=True,
+                phys_rect=(50.0, 50.0, 200.0, 30.0),
+                norm_center=(187, 108),
+            )
+            tbl = ElementTable(
+                f"s-{w.window_id}-{seq}",
+                seq,
+                w.pid,
+                w.window_id,
+                w.app_name,
+                w.title,
+                region,
+                {1: el},
+            )
+            frm = DesktopFrame(
+                seq,
+                b"jpg",
+                region,
+                1e9,
+                window_id=w.window_id,
+                app_name=w.app_name,
+                window_title=w.title,
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+    class _StubRouter:
+        chat_id = "voice-switch-scope"
+
+        async def delegate(self, req: str) -> str:
+            return req
+
+        async def cancel_task(self) -> str:
+            return "cancelled"
+
+    sess = DesktopSession(
+        "voice-switch-scope",
+        driver=_SwitchDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+    ag = build_front_desk_agent(
+        _StubRouter(),  # type: ignore[arg-type]
+        desktop=sess,
+        on_desktop_frame=lambda fr: pushed_frames.append(fr),
+        desktop_enabled=lambda: True,
+    )
+    out = await ag._function_toolset.tools["desktop_act"].function(
+        lines=['open "Firefox"'],
+        app="Notepad",
+    )
+    assert "[Updated window: firefox.exe — Mozilla Firefox" in out
+    assert pushed_frames and pushed_frames[-1].window_id == 888

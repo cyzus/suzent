@@ -473,20 +473,34 @@ def _inspect_linux_focused_control() -> FocusedControlInfo | None:
     if not sys.platform.startswith("linux"):
         return None
     try:
+        from collections import deque
         import gi  # type: ignore[import-not-found]
 
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi  # type: ignore[import-not-found]
 
         desktop = Atspi.get_desktop(0)
+        active_windows: list[Any] = []
         for i in range(desktop.get_child_count()):
             app = desktop.get_child_at_index(i)
             if app is None:
                 continue
-            stack = [app]
+            for wi in range(app.get_child_count()):
+                win_node = app.get_child_at_index(wi)
+                if win_node is None:
+                    continue
+                w_state = win_node.get_state_set()
+                if w_state and (
+                    w_state.contains(Atspi.StateType.ACTIVE)
+                    or w_state.contains(Atspi.StateType.FOCUSED)
+                ):
+                    active_windows.append(win_node)
+
+        for root in active_windows:
+            queue: deque[Any] = deque([root])
             visited = 0
-            while stack and visited < 400:
-                node = stack.pop()
+            while queue and visited < 2000:
+                node = queue.popleft()
                 visited += 1
                 state = node.get_state_set()
                 if state and state.contains(Atspi.StateType.FOCUSED):
@@ -499,16 +513,10 @@ def _inspect_linux_focused_control() -> FocusedControlInfo | None:
                         label=" ".join(p for p in (name, desc) if p),
                         is_password=is_pw,
                     )
-                if state and state.contains(Atspi.StateType.ACTIVE):
-                    for ci in range(node.get_child_count()):
-                        ch = node.get_child_at_index(ci)
-                        if ch is not None:
-                            stack.append(ch)
-                elif node == app:
-                    for ci in range(node.get_child_count()):
-                        ch = node.get_child_at_index(ci)
-                        if ch is not None:
-                            stack.append(ch)
+                for ci in range(node.get_child_count()):
+                    ch = node.get_child_at_index(ci)
+                    if ch is not None:
+                        queue.append(ch)
     except Exception:
         return None
     return None
