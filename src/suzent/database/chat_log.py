@@ -20,6 +20,14 @@ therefore an index that can be rebuilt from the logs at any time.
 Strings of 64 KiB or more (pasted images, large tool output) are stored once
 under ``<root>/.media/<sha256>`` and referenced as ``{"$media": "<sha256>"}``,
 which keeps the logs small enough to read and grep.
+
+A long chat's log grows with every rewrite of its agent history, so it ends up
+many times larger than the conversation it holds. Once enough has been written
+since the last one, a ``base`` event is appended: the whole projection at that
+point. Readers start from the latest readable base and fold only what follows
+it, so opening a chat costs about what its current state costs. Earlier lines
+are never rewritten; a base changes nothing in the projection, and a reader
+that ignores bases folds the same result from the start.
 """
 
 from __future__ import annotations
@@ -97,6 +105,15 @@ _NON_MESSAGE_TYPE_MARKERS = (
     b'"type":"checkpoint.update"',
     b'"type": "checkpoint.update"',
 )
+# The opening of a base line, as :meth:`ChatEventLog._event` writes it. The
+# event type comes before ``data``, so no content can produce a false match.
+_BASE_HEAD = re.compile(rb'\{"v": 1, "seq": (\d+), "ts": "[^"\n]*", "type": "base", ')
+_BASE_LINE_START = re.compile(rb"\n" + _BASE_HEAD.pattern)
+# Base data keys, small ones first so readers of meta or messages can stop
+# before the agent history.
+_BASE_KEYS = ("meta", "run_ends", "messages", "checkpoint", "state")
+_BASE_SCAN_BLOCK = 4 * 1024 * 1024
+_JSON_DECODER = json.JSONDecoder()
 _MESSAGE_CACHE_HEAD_BYTES = 64
 _MESSAGE_DISK_CACHE_VERSION = 1
 
@@ -149,6 +166,72 @@ def _meta_event_lines(data: bytes) -> Iterator[bytes]:
             return
         previous = start
         yield data[start:end]
+
+
+def _skip_space(text: str, index: int) -> int:
+    while text[index] in " \t\r\n":
+        index += 1
+    return index
+
+
+def _base_fields(line: bytes, wanted: frozenset[str]) -> dict[str, Any]:
+    """Decode the *wanted* keys of a base line's data, stopping once all are read.
+
+    Keys are written in :data:`_BASE_KEYS` order, so reading meta or messages
+    never decodes the agent history that follows them.
+    """
+    head = _BASE_HEAD.match(line)
+    if head is None:
+        raise ChatLogError("not a base line")
+    text = line.decode("utf-8")
+    index = _skip_space(text, head.end())
+    if not text.startswith('"data"', index):
+        raise ChatLogError("base line has no data")
+    index = _skip_space(text, index + len('"data"'))
+    if text[index] != ":":
+        raise ChatLogError("base line has no data")
+    index = _skip_space(text, index + 1)
+    if text[index] != "{":
+        raise ChatLogError("base data is not an object")
+    index += 1
+    found: dict[str, Any] = {}
+    while not wanted <= found.keys():
+        index = _skip_space(text, index)
+        if text[index] == "}":
+            break
+        key, index = _JSON_DECODER.raw_decode(text, index)
+        index = _skip_space(text, index)
+        if text[index] != ":":
+            raise ChatLogError("base data is malformed")
+        value, index = _JSON_DECODER.raw_decode(text, _skip_space(text, index + 1))
+        if key in wanted:
+            found[key] = value
+        index = _skip_space(text, index)
+        if text[index] == ",":
+            index += 1
+    missing = wanted - found.keys()
+    if missing:
+        raise ChatLogError(f"base data lacks {sorted(missing)}")
+    return found
+
+
+def base_projection(data: dict[str, Any]) -> Projection:
+    """The projection a base event's data records."""
+    meta = data["meta"]
+    projection = {key: meta[key] for key in (*META_FIELDS, "config")}
+    state = data["state"]
+    if not (
+        isinstance(projection["config"], dict)
+        and isinstance(data["messages"], list)
+        and isinstance(state, dict)
+        and isinstance(state.get("history"), list)
+        and all(key in state for key in ("kind", "meta", "raw"))
+    ):
+        raise ChatLogError("base data is malformed")
+    projection["messages"] = data["messages"]
+    projection["state"] = state
+    projection["checkpoint"] = data["checkpoint"]
+    return projection
 
 
 def _timestamp(value: Optional[datetime]) -> Optional[str]:
@@ -378,6 +461,8 @@ def apply_event(projection: Optional[Projection], event: Event) -> Optional[Proj
         return None
     if projection is None:
         raise ChatLogError(f"{kind} event before the chat was created")
+    if kind == "base":
+        return base_projection(copy.deepcopy(data))
 
     match kind:
         case "meta.set":
@@ -503,6 +588,12 @@ class ChatEventLog:
     CACHE_SIZE = 64
     PERSIST_CACHE_MIN_BYTES = 1024 * 1024
     PERSIST_CACHE_REFRESH_BYTES = 512 * 1024
+    # A base is due once the bytes written since the last one reach this many
+    # times the last base's size, and at least BASE_MIN_BYTES. Bases then add
+    # about 1/BASE_GROWTH_FACTOR to the log's growth, and a cold read folds at
+    # most that many projections' worth of events after the base.
+    BASE_MIN_BYTES = 4 * 1024 * 1024
+    BASE_GROWTH_FACTOR = 4
 
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
@@ -528,6 +619,9 @@ class ChatEventLog:
         # so incremental refresh thresholds measure cumulative growth since the
         # disk snapshot was written rather than just the latest read.
         self._persisted_offsets: dict[str, int] = {}
+        # Per chat: where its latest base ends in the file and how many bytes
+        # that base took (an estimate of the next one when no base was written).
+        self._bases: dict[str, tuple[int, int]] = {}
         self._cache_lock = threading.Lock()
         self._chat_locks: dict[str, threading.Lock] = {}
 
@@ -606,8 +700,32 @@ class ChatEventLog:
 
     # Reading ---------------------------------------------------------------
 
-    def events(self, chat_id: str, *, resolve_media: bool = True) -> Iterator[Event]:
-        """Yield the log's events, ignoring a torn final line from a crash."""
+    def _parse_event(self, path: Path, where: int | str, line: bytes) -> Event:
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ChatLogError(f"{path}:{where}: {exc}") from exc
+        if not (
+            isinstance(event, dict)
+            and isinstance(event.get("seq"), int)
+            and isinstance(event.get("type"), str)
+            and "data" in event
+        ):
+            raise ChatLogError(f"{path}:{where}: not a chat log event")
+        return event
+
+    def events(
+        self,
+        chat_id: str,
+        *,
+        resolve_media: bool = True,
+        include_bases: bool = False,
+    ) -> Iterator[Event]:
+        """Yield the log's events, ignoring a torn final line from a crash.
+
+        Base events repeat what the events before them add up to, so they are
+        skipped without being parsed unless *include_bases* is set.
+        """
         path = self.path(chat_id)
         if not path.exists():
             return
@@ -616,33 +734,84 @@ class ChatEventLog:
         for number, line in enumerate(lines[:-1], start=1):
             if not line.strip():
                 continue
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise ChatLogError(f"{path}:{number}: {exc}") from exc
-            if not (
-                isinstance(event, dict)
-                and isinstance(event.get("seq"), int)
-                and isinstance(event.get("type"), str)
-                and "data" in event
-            ):
-                raise ChatLogError(f"{path}:{number}: not a chat log event")
+            if not include_bases and _BASE_HEAD.match(line):
+                continue
+            event = self._parse_event(path, number, line)
             if resolve_media:
                 event["data"] = self._resolve(event["data"])
             yield event
 
-    def fold(
-        self, chat_id: str, until_seq: Optional[int] = None
-    ) -> tuple[Optional[Projection], int]:
-        """Replay a chat's log, optionally stopping after event *until_seq*.
+    def _base_starts(self, path: Path) -> Iterator[tuple[int, int]]:
+        """Yield the (byte offset, seq) of each base line, latest first.
 
-        Returns the projection and the last sequence number applied.
+        Reads the file backwards, so finding the latest base costs about the
+        bytes written after it, which a fold from it reads anyway.
         """
-        projection: Optional[Projection] = None
-        seq = 0
-        for event in self.events(chat_id):
+        try:
+            handle = path.open("rb")
+        except FileNotFoundError:
+            return
+        with handle:
+            end = handle.seek(0, os.SEEK_END)
+            later = b""
+            while end > 0:
+                start = max(0, end - _BASE_SCAN_BLOCK)
+                handle.seek(start)
+                block = handle.read(end - start)
+                # A base head cut by the block boundary is completed by the
+                # start of the block after it.
+                window = block + later[:256]
+                found = [
+                    match
+                    for match in _BASE_LINE_START.finditer(window)
+                    if match.start() < len(block)
+                ]
+                for match in reversed(found):
+                    yield start + match.start() + 1, int(match[1])
+                later = block
+                end = start
+
+    def _read_base(self, path: Path, offset: int, seq: int) -> tuple[bytes, int]:
+        """The complete base line at *offset* and the offset just after it."""
+        with path.open("rb") as handle:
+            handle.seek(offset)
+            line = handle.readline()
+        if not line.endswith(b"\n"):
+            raise ChatLogError(f"{path}: base at byte {offset} is torn")
+        head = _BASE_HEAD.match(line)
+        if head is None or int(head[1]) != seq:
+            raise ChatLogError(f"{path}: no base at byte {offset}")
+        return line[:-1], offset + len(line)
+
+    def _fold_lines(
+        self,
+        chat_id: str,
+        path: Path,
+        data: bytes,
+        offset: int,
+        projection: Optional[Projection],
+        seq: int,
+        until_seq: Optional[int],
+    ) -> tuple[Optional[Projection], int]:
+        """Fold the complete lines of *data*, which starts at byte *offset*."""
+        lines = data.split(b"\n")
+        for line in lines[:-1]:
+            line_end = offset + len(line) + 1
+            if not line.strip():
+                offset = line_end
+                continue
+            head = _BASE_HEAD.match(line)
+            if head is not None:
+                # Folding from an earlier point already has what a base holds.
+                if until_seq is not None and int(head[1]) > until_seq:
+                    break
+                seq = int(head[1])
+                offset = line_end
+                continue
+            event = self._parse_event(path, f"byte {offset}", line)
             if until_seq is not None and event["seq"] > until_seq:
                 break
+            event["data"] = self._resolve(event["data"])
             try:
                 projection = apply_event(projection, event)
             except (KeyError, TypeError, AttributeError) as exc:
@@ -650,7 +819,49 @@ class ChatEventLog:
                     f"{chat_id} event {event['seq']} is malformed: {exc!r}"
                 ) from exc
             seq = event["seq"]
+            offset = line_end
         return projection, seq
+
+    def fold(
+        self, chat_id: str, until_seq: Optional[int] = None
+    ) -> tuple[Optional[Projection], int]:
+        """Replay a chat's log, optionally stopping after event *until_seq*.
+
+        Starts from the latest readable base at or before *until_seq*, and from
+        the first line when there is none. Returns the projection and the last
+        sequence number applied.
+        """
+        path = self.path(chat_id)
+        if not path.exists():
+            return None, 0
+        for offset, base_seq in self._base_starts(path):
+            if until_seq is not None and base_seq > until_seq:
+                continue
+            try:
+                line, end = self._read_base(path, offset, base_seq)
+                event = self._parse_event(path, f"byte {offset}", line)
+                projection = base_projection(self._resolve(event["data"]))
+            except (
+                ChatLogError,
+                OSError,
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+            ) as exc:
+                logger.warning("Skipping unreadable base in {}: {}", path, exc)
+                continue
+            if until_seq is None:
+                self._bases[chat_id] = (end, len(line) + 1)
+            with path.open("rb") as handle:
+                handle.seek(end)
+                tail = handle.read()
+            return self._fold_lines(
+                chat_id, path, tail, end, projection, base_seq, until_seq
+            )
+        if until_seq is None:
+            self._bases[chat_id] = (0, 0)
+        return self._fold_lines(chat_id, path, path.read_bytes(), 0, None, 0, until_seq)
 
     def logged(self, chat_id: str) -> tuple[Optional[Projection], int]:
         """The chat's current projection and sequence number, from the cache.
@@ -721,7 +932,7 @@ class ChatEventLog:
         messages: Optional[list[dict[str, Any]]],
         run_ends: dict[str, str],
     ) -> Optional[list[dict[str, Any]]]:
-        if not line.strip():
+        if not line.strip() or _BASE_HEAD.match(line):
             return messages
         head = line[:200]
         if any(marker in head for marker in _NON_MESSAGE_TYPE_MARKERS):
@@ -872,6 +1083,22 @@ class ChatEventLog:
         except OSError:
             return False
 
+    def _base_messages(
+        self, path: Path
+    ) -> Optional[tuple[list[dict[str, Any]], dict[str, str], int]]:
+        """Unresolved messages and run ends of the latest readable base, and its end."""
+        for offset, seq in self._base_starts(path):
+            try:
+                line, end = self._read_base(path, offset, seq)
+                fields = _base_fields(line, frozenset(("messages", "run_ends")))
+            except (ChatLogError, OSError, ValueError, IndexError) as exc:
+                logger.warning("Skipping unreadable base in {}: {}", path, exc)
+                continue
+            messages, run_ends = fields["messages"], fields["run_ends"]
+            if isinstance(messages, list) and isinstance(run_ends, dict):
+                return messages, run_ends, end
+        return None
+
     def logged_messages(
         self, chat_id: str
     ) -> tuple[Optional[list[dict[str, Any]]], dict[str, str]]:
@@ -926,7 +1153,10 @@ class ChatEventLog:
                         handle.seek(start_offset)
                     else:
                         persisted_offset = None
-                        handle.seek(0)
+                        from_base = self._base_messages(path)
+                        if from_base is not None:
+                            messages, run_ends, start_offset = from_base
+                        handle.seek(start_offset)
                 complete_offset = start_offset
                 for line in handle:
                     if not line.endswith(b"\n"):
@@ -969,6 +1199,7 @@ class ChatEventLog:
 
     def forget(self, chat_id: str) -> None:
         with self._cache_lock:
+            self._bases.pop(chat_id, None)
             self._cache.pop(chat_id, None)
             self._messages_cache.pop(chat_id, None)
             self._persisted_offsets.pop(chat_id, None)
@@ -993,8 +1224,26 @@ class ChatEventLog:
         if seq is None:
             return None
         projection: Optional[Projection] = None
+        start = 0
+        for offset, base_seq in self._base_starts(path):
+            try:
+                line, end = self._read_base(path, offset, base_seq)
+                meta = self._resolve(_base_fields(line, frozenset(("meta",)))["meta"])
+                projection = {
+                    **{key: meta[key] for key in (*META_FIELDS, "config")},
+                    "messages": [],
+                    "state": project_state(None),
+                    "checkpoint": None,
+                }
+            except (ChatLogError, OSError, ValueError, IndexError, KeyError, TypeError):
+                continue
+            start = end
+            break
         try:
-            for line in _meta_event_lines(path.read_bytes()):
+            with path.open("rb") as handle:
+                handle.seek(start)
+                data = handle.read()
+            for line in _meta_event_lines(data):
                 event = json.loads(line)
                 if not (
                     isinstance(event.get("seq"), int)
@@ -1025,9 +1274,20 @@ class ChatEventLog:
         if not path.exists():
             return
         with path.open("rb+") as handle:
-            data = handle.read()
-            if data and not data.endswith(b"\n"):
-                handle.truncate(data.rfind(b"\n") + 1)
+            end = handle.seek(0, os.SEEK_END)
+            # Only the bytes after the last newline matter, and a torn line is
+            # rarely longer than one block, so most logs read one byte here.
+            start = end
+            while start > 0:
+                start = max(0, start - (1 if start == end else 1 << 16))
+                handle.seek(start)
+                newline = handle.read(end - start).rfind(b"\n")
+                if newline >= 0:
+                    if start + newline + 1 < end:
+                        handle.truncate(start + newline + 1)
+                    return
+            if end:
+                handle.truncate(0)
 
     def _last_seq(self, path: Path, block: int = 1 << 16) -> Optional[int]:
         """The seq of a live log's last complete event, read from its tail.
@@ -1042,16 +1302,21 @@ class ChatEventLog:
             return None
         with handle:
             end = handle.seek(0, os.SEEK_END)
-            tail = b""
-            while end > 0 and tail.count(b"\n") < 2:
+            blocks: list[bytes] = []
+            newlines = 0
+            while end > 0 and newlines < 2:
                 start = max(0, end - block)
                 handle.seek(start)
-                tail = handle.read(end - start) + tail
+                blocks.append(handle.read(end - start))
+                newlines += blocks[-1].count(b"\n")
                 end = start
+            tail = b"".join(reversed(blocks))
             complete = tail.rfind(b"\n") + 1
             if complete < len(tail):
                 handle.truncate(end + complete)
             lines = tail[:complete].split(b"\n")
+        if len(lines) >= 2 and (head := _BASE_HEAD.match(lines[-2])):
+            return int(head[1])
         try:
             event = json.loads(lines[-2]) if len(lines) >= 2 else None
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -1162,6 +1427,80 @@ class ChatEventLog:
         append.partial = True
         return append
 
+    def base_due(self, chat_id: str) -> bool:
+        """Whether enough was written since the chat's last base to add one.
+
+        Only compares sizes, so it is cheap enough to ask after every write.
+        """
+        file_stat = self.stat(chat_id)
+        if file_stat is None:
+            return False
+        end, size = self._bases.get(chat_id, (0, 0))
+        written = file_stat[0] - end
+        return written >= max(self.BASE_MIN_BYTES, self.BASE_GROWTH_FACTOR * size)
+
+    def write_base(
+        self, chat_id: str
+    ) -> Optional[tuple[tuple[int, int], int, int, int]]:
+        """Append a base when one is due. The caller holds :meth:`lock`.
+
+        Returns the log's (size, mtime_ns) before the base, and the base's seq
+        with the log's new size and mtime_ns, or None when nothing was written.
+        """
+        if not self.base_due(chat_id):
+            return None
+        # Folding learns where the latest base is, which may make one not due.
+        projection, seq = self.logged(chat_id)
+        if projection is None or seq == 0 or not self.base_due(chat_id):
+            return None
+        # Legacy replies without run timings get their end from the time their
+        # first append was logged, which only the events before the base know.
+        untimed = {
+            message["_streaming_run_id"]
+            for message in projection["messages"]
+            if isinstance(message, dict)
+            and message.get("_streaming_run_id")
+            and not message.get("run_finished_at")
+            and not message.get("run_timings")
+        }
+        run_ends: dict[str, str] = {}
+        if untimed:
+            _, logged_ends = self.logged_messages(chat_id)
+            run_ends = {run: end for run, end in logged_ends.items() if run in untimed}
+        data = {
+            "meta": {key: projection[key] for key in (*META_FIELDS, "config")},
+            "run_ends": run_ends,
+            "messages": projection["messages"],
+            "checkpoint": projection.get("checkpoint"),
+            "state": projection["state"],
+        }
+        event = self._event(seq + 1, "base", self._externalize(data))
+        payload = (json.dumps(event, ensure_ascii=False, default=str) + "\n").encode(
+            "utf-8"
+        )
+        path = self.path(chat_id)
+        before = self.stat(chat_id)
+        if before is None:
+            return None
+        end, _ = self._bases.get(chat_id, (0, 0))
+        if before[0] - end < self.BASE_GROWTH_FACTOR * len(payload):
+            # Far larger than the events since the last base: wait until a
+            # base saves more than it costs.
+            self._bases[chat_id] = (end, len(payload))
+            return None
+        try:
+            with path.open("ab") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+        except BaseException:
+            self._truncate(path, before[0])
+            raise
+        after = self.stat(chat_id) or (0, 0)
+        self._bases[chat_id] = (after[0], len(payload))
+        self._remember(chat_id, projection, seq + 1, after)
+        return before, seq + 1, after[0], after[1]
+
     def _write(
         self, chat_id: str, events: list[Event], current: Optional[Projection]
     ) -> PendingAppend:
@@ -1218,6 +1557,7 @@ class ChatEventLog:
         if path.exists():
             self._move_aside(path, ".trash")
         self._drop_messages_disk_cache(chat_id)
+        self._bases.pop(chat_id, None)
         self._remember(chat_id, None, 0, None)
         with self._cache_lock:
             self._messages_cache.pop(chat_id, None)
