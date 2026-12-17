@@ -1,5 +1,5 @@
 import React from 'react';
-import { XMarkIcon } from '@heroicons/react/24/outline';
+import { ComputerDesktopIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { latestLines, type VoiceSession } from '../../hooks/useVoiceSession';
 import { VoiceCubeStage } from './VoiceCubeStage';
@@ -9,7 +9,12 @@ interface VoiceBarProps {
     VoiceSession,
     'status' | 'transcripts' | 'working' | 'liveCaptions' | 'errorKey' | 'stop' | 'interrupt'
   > &
-    Partial<Pick<VoiceSession, 'micLevel'>>;
+    Partial<
+      Pick<
+        VoiceSession,
+        'micLevel' | 'watchingScreen' | 'toggleScreenWatch' | 'desktopAction' | 'workingStep'
+      >
+    >;
 }
 
 const WAVE_WEIGHTS = [0.32, 0.58, 0.85, 1.0, 1.0, 0.85, 0.58, 0.32];
@@ -80,18 +85,22 @@ export const VoiceBar: React.FC<VoiceBarProps> = ({ voice }) => {
   return (
     <section
       aria-label={t('voice.micButton')}
-      className="-mx-1.5 -mt-1.5 mb-1 border-b-2 border-brutal-black bg-neutral-50/40 text-xs text-brutal-black dark:border-zinc-600 dark:bg-zinc-900/60 dark:text-white"
+      className="-mx-1.5 -mt-1.5 mb-1 border-b border-neutral-200 bg-neutral-50/40 text-xs text-brutal-black dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-100"
     >
-      <header className="flex items-center gap-2 px-3 pt-2 pb-0.5">
+      <header className="flex items-center gap-2 px-3 pt-2 pb-1">
         <span
           aria-hidden
           className={`h-2 w-2 shrink-0 ${
             failed
-              ? 'border border-brutal-black bg-transparent dark:border-white'
-              : `bg-brutal-black dark:bg-white ${live ? 'animate-pulse' : ''}`
+              ? 'border border-neutral-400 bg-transparent dark:border-zinc-500'
+              : `bg-brutal-black dark:bg-zinc-200 ${live ? 'animate-pulse' : ''}`
           }`}
         />
-        <strong className="tracking-wider uppercase" role="status" aria-live="polite">
+        <strong
+          className="shrink-0 whitespace-nowrap tracking-wider uppercase"
+          role="status"
+          aria-live="polite"
+        >
           {failed
             ? t(voice.errorKey ?? 'voice.errors.session_error')
             : t(`voice.states.${voice.status}`)}
@@ -99,34 +108,85 @@ export const VoiceBar: React.FC<VoiceBarProps> = ({ voice }) => {
         {!failed && voice.status !== 'connecting' && voice.micLevel && (
           <MicMeter level={voice.micLevel} />
         )}
-        {voice.working && !failed && (
-          <span className="border border-brutal-black px-1.5 py-px font-bold dark:border-white">
-            {t('voice.working')}
-          </span>
-        )}
         <div className="min-w-0 flex-1" />
-        {voice.status === 'speaking' && (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!failed && voice.status !== 'connecting' && voice.toggleScreenWatch && (
+            <button
+              type="button"
+              onClick={voice.toggleScreenWatch}
+              aria-pressed={!!voice.watchingScreen}
+              aria-label={
+                voice.watchingScreen ? t('voice.stopWatchingScreen') : t('voice.watchScreen')
+              }
+              title={voice.watchingScreen ? t('voice.stopWatchingScreen') : t('voice.watchScreen')}
+              className={`flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-[2px] border whitespace-nowrap transition-colors ${
+                voice.watchingScreen
+                  ? 'border-brutal-black bg-brutal-black px-2 text-[10px] font-bold tracking-wider uppercase text-white dark:border-zinc-600 dark:bg-zinc-700/90 dark:text-zinc-100 dark:hover:bg-zinc-700'
+                  : 'w-6 border-neutral-300 bg-white text-neutral-700 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 dark:hover:text-white'
+              }`}
+            >
+              {voice.watchingScreen && (
+                <span aria-hidden className="h-1.5 w-1.5 shrink-0 animate-pulse bg-current" />
+              )}
+              <ComputerDesktopIcon className="h-3.5 w-3.5 shrink-0" />
+              {voice.watchingScreen && <span>{t('voice.screenBadge')}</span>}
+            </button>
+          )}
+          {voice.status === 'speaking' && (
+            <button
+              type="button"
+              className="flex h-6 shrink-0 items-center rounded-[2px] border border-neutral-300 bg-white px-2 text-[11px] leading-none font-bold whitespace-nowrap uppercase text-brutal-black transition-colors hover:border-brutal-black hover:bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 dark:hover:text-white"
+              onClick={voice.interrupt}
+            >
+              {t('voice.stopSpeaking')}
+            </button>
+          )}
           <button
             type="button"
-            className="border border-brutal-black bg-white px-2 py-0.5 font-bold uppercase hover:bg-brutal-black hover:text-white dark:border-white dark:bg-zinc-800 dark:hover:bg-white dark:hover:text-brutal-black"
-            onClick={voice.interrupt}
+            onClick={voice.stop}
+            aria-label={t('voice.end')}
+            title={t('voice.end')}
+            className="flex h-6 w-6 shrink-0 items-center justify-center text-neutral-500 transition-colors hover:text-brutal-black dark:text-zinc-400 dark:hover:text-zinc-100"
           >
-            {t('voice.stopSpeaking')}
+            <XMarkIcon className="h-4 w-4" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={voice.stop}
-          aria-label={t('voice.end')}
-          title={t('voice.end')}
-          className="flex h-5 w-5 items-center justify-center hover:opacity-60"
-        >
-          <XMarkIcon className="h-4 w-4" />
-        </button>
+        </div>
       </header>
       <VoiceCubeStage status={voice.status} working={voice.working} micLevel={voice.micLevel} />
+      {!failed && (voice.desktopAction || voice.working) && (
+        <div
+          aria-hidden="true"
+          data-testid="voice-activity-strip"
+          className="flex items-center gap-2 border-t border-neutral-200/80 bg-neutral-100/70 px-3 py-1 font-mono text-[11px] text-brutal-black dark:border-zinc-800 dark:bg-zinc-800/50 dark:text-zinc-200"
+        >
+          {voice.desktopAction ? (
+            <>
+              <span className="shrink-0 rounded-[2px] bg-neutral-900 px-1.5 py-px text-[10px] font-bold tracking-wider uppercase text-white dark:bg-zinc-700 dark:text-zinc-100">
+                CUA
+              </span>
+              <span className="min-w-0 flex-1 truncate font-medium">{voice.desktopAction}</span>
+            </>
+          ) : (
+            <>
+              <span className="shrink-0 rounded-[2px] bg-neutral-900 px-1.5 py-px text-[10px] font-bold tracking-wider uppercase text-white dark:bg-zinc-700 dark:text-zinc-100">
+                AGENT
+              </span>
+              <span className="h-1.5 w-1.5 shrink-0 animate-pulse bg-brutal-black dark:bg-zinc-300" />
+              <span className="shrink-0 font-sans font-semibold">{t('voice.working')}</span>
+              {voice.workingStep && (
+                <span className="min-w-0 flex-1 truncate text-neutral-500 dark:text-zinc-400">
+                  · {voice.workingStep}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {!failed && (user || assistant || waitingForWords) && (
-        <dl className="space-y-0.5 border-t border-brutal-black/15 px-3 py-1.5 dark:border-white/15">
+        <dl
+          aria-hidden="true"
+          className="space-y-0.5 border-t border-neutral-200/80 px-3 py-1.5 dark:border-zinc-800"
+        >
           {(user || waitingForWords) && (
             <div className="flex gap-2">
               <dt className="w-12 shrink-0 font-bold uppercase">{t('voice.transcript.you')}</dt>

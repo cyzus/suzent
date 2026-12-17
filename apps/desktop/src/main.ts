@@ -29,6 +29,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AgentBrowser } from './agentBrowser';
 import { AgentBrowserLink } from './agentBrowserLink';
 import { Backend, StartupFailure, type StartupError } from './backend';
+import { DesktopOverlay } from './desktopOverlay';
+import { buildOverlayHtml, OVERLAY_CSP } from './desktopOverlayPage';
 import {
   decideClose,
   loadCloseAction,
@@ -95,6 +97,7 @@ let mainWindow: BrowserWindow | null = null;
 let embedded: EmbeddedPages | null = null;
 let agentBrowser: AgentBrowser | null = null;
 let agentLink: AgentBrowserLink | null = null;
+let desktopOverlay: DesktopOverlay | null = null;
 let tray: SuzentTray | null = null;
 let backend: Backend | null = null;
 let startup: Promise<void> | null = null;
@@ -158,6 +161,8 @@ function quit(): void {
 
 /** Takes the window and tray away at once, so a quit waiting on the backend looks finished. */
 function disappear(): void {
+  desktopOverlay?.destroy();
+  desktopOverlay = null;
   tray?.destroy();
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.hide();
@@ -594,6 +599,15 @@ function serveFrontend(): void {
   const root = frontendDir();
   protocol.handle(SCHEME, async (request) => {
     const url = new URL(request.url);
+    if (url.host === 'overlay') {
+      return new Response(buildOverlayHtml(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': OVERLAY_CSP,
+        },
+      });
+    }
     if (url.host !== 'app') return new Response('Not found', { status: 404 });
     const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     let file = path.resolve(root, relative || 'index.html');
@@ -688,6 +702,8 @@ function createWindow(): BrowserWindow {
     agentLink?.stop();
     agentLink = null;
     agentBrowser = null;
+    desktopOverlay?.destroy();
+    desktopOverlay = null;
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (safeExternal(url)) void shell.openExternal(url);
@@ -739,10 +755,12 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = createWindow();
     embedded = new EmbeddedPages(mainWindow);
     agentBrowser = new AgentBrowser(mainWindow, reveal);
+    desktopOverlay = new DesktopOverlay();
     agentLink = new AgentBrowserLink({
       dataDir: layout.dataDir,
       port: () => backend?.port ?? null,
       host: agentBrowser,
+      onOverlay: (event) => desktopOverlay?.handle(event),
       log: (message) => console.log(message),
     });
     const link = agentLink;
@@ -793,6 +811,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
+    desktopOverlay?.destroy();
+    desktopOverlay = null;
     tray?.destroy();
   });
 

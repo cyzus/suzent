@@ -1062,7 +1062,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             that box with `absolute inset-0` and would paint over the bar. */}
         {(voice.active || !isAcpRuntime) && <VoiceBar voice={voice} />}
         <div className="relative">
-          {!input && !ghost && configReady && streamingForCurrentChat && (
+          {!input && !ghost && configReady && streamingForCurrentChat && !voice.active && (
             <div
               className={
                 'pointer-events-none absolute inset-0 px-2 py-1.5 text-neutral-400 dark:text-neutral-500 ' +
@@ -1129,11 +1129,13 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                 ? ''
                 : !configReady
                   ? t('chatInput.placeholderLoading').toUpperCase()
-                  : streamingForCurrentChat
-                    ? ''
-                    : !isAcpRuntime && voice.supported && wakeListening && handsFree?.phrase
-                      ? t('chatInput.placeholderWake', { phrase: handsFree.phrase })
-                      : t('chatInput.placeholderReady')
+                  : voice.active
+                    ? t('voice.composerPlaceholder')
+                    : streamingForCurrentChat
+                      ? ''
+                      : !isAcpRuntime && voice.supported && wakeListening && handsFree?.phrase
+                        ? t('chatInput.placeholderWake', { phrase: handsFree.phrase })
+                        : t('chatInput.placeholderReady')
             }
             onCompositionStart={() => {
               isComposingRef.current = true;

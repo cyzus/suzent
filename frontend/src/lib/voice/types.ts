@@ -22,6 +22,11 @@ export interface VoiceWorkingMessage {
   type: 'working';
   active: boolean;
 }
+/** Live tool/stage step while Suzent is working on a delegated voice request. */
+export interface VoiceWorkingStepMessage {
+  type: 'working_step';
+  step: string | null;
+}
 export interface VoiceTranscriptMessage {
   type: 'transcript';
   /** Unique per session and line; live and final updates of a line share it. */
@@ -41,17 +46,32 @@ export interface VoiceErrorMessage {
 export interface VoiceClosedMessage {
   type: 'closed';
 }
+export interface VoiceScreenWatchMessage {
+  type: 'screen_watch';
+  enabled: boolean;
+  error?: string;
+}
+export interface VoiceDesktopActionMessage {
+  type: 'desktop_action';
+  summary: string;
+}
 export type VoiceServerMessage =
   | VoiceReadyMessage
   | VoiceStateMessage
   | VoiceWorkingMessage
+  | VoiceWorkingStepMessage
   | VoiceTranscriptMessage
   | VoiceInterruptedMessage
   | VoiceErrorMessage
-  | VoiceClosedMessage;
+  | VoiceClosedMessage
+  | VoiceScreenWatchMessage
+  | VoiceDesktopActionMessage;
 
 export type VoiceClientMessage =
-  { type: 'interrupt'; played_ms: number } | { type: 'stop' } | { type: 'text'; text: string };
+  | { type: 'interrupt'; played_ms: number }
+  | { type: 'stop' }
+  | { type: 'text'; text: string }
+  | { type: 'screen_watch'; enabled: boolean; app?: string };
 
 export function parseVoiceServerMessage(value: string): VoiceServerMessage | null {
   try {
