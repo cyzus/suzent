@@ -596,6 +596,7 @@
     ".releases/changes/turn-config-lookups.json",
     ".releases/changes/turn-ends-at-snapshot.json",
     ".releases/changes/ui-shadow-calm-pass.json",
+    ".releases/changes/unified-count-badges.json",
     ".releases/changes/unified-mailbox.json",
     ".releases/changes/unified-plugins-page.json",
     ".releases/changes/unified-refresh-button.json",
