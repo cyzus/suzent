@@ -121,13 +121,16 @@ private func inboxItem(_ id: Int, status: String = "routed", read: Bool = true, 
 }
 
 @MainActor @Test func demoInboxHasSampleThreadsAndKeepsReadState() async throws {
-    let client = try DemoClient(language: "en")
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+    let now = try #require(mailboxDate("2026-12-11T15:30:00Z"))
+    let client = try DemoClient(language: "en", now: now, calendar: calendar)
     let session = try await client.clientSession()
     #expect(session.mailbox == 1 && session.supportsMailboxUnread)
     let page = try await client.mailboxPage(category: "all", offset: 0)
     let threads = mailboxThreads(page.items)
     #expect(threads.count >= 6)
-    #expect(Set(mailboxSections(threads).map(\.day)) == [.today, .yesterday, .earlier])
+    #expect(Set(mailboxSections(threads, now: now, calendar: calendar).map(\.day)) == [.today, .yesterday, .earlier])
     #expect(page.unread == 2)
     let unread = threads.flatMap(\.unreadIds)
     try await client.readMailbox(ids: [unread[0]], all: false)
@@ -136,4 +139,20 @@ private func inboxItem(_ id: Int, status: String = "routed", read: Bool = true, 
     #expect(try await client.mailboxPage(category: "notifications", offset: 0).unread == 2)
     try await client.readMailbox(ids: nil, all: true)
     #expect(try await client.mailboxPage(category: "agent", offset: 0).unread == 0)
+}
+
+@MainActor @Test(arguments: [
+    ("Asia/Shanghai", "2026-12-11T00:05:00+08:00"),
+    ("America/Los_Angeles", "2026-12-11T00:00:30-08:00"),
+    ("America/Los_Angeles", "2026-12-11T23:59:30-08:00"),
+])
+func demoInboxKeepsEveryDayAroundMidnight(zone: String, at stamp: String) async throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: zone))
+    let now = try #require(mailboxDate(stamp))
+    let client = try DemoClient(language: "en", now: now, calendar: calendar)
+    let items = try await client.mailboxPage(category: "all", offset: 0).items
+    let sections = mailboxSections(mailboxThreads(items), now: now, calendar: calendar)
+    #expect(sections.map(\.day) == [.today, .yesterday, .earlier])
+    #expect(items.allSatisfy { mailboxDate($0.createdAt).map { $0 <= now } == true })
 }
