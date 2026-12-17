@@ -326,15 +326,14 @@ async def schedule_judgement(
     background turn has none.
     """
     typed = user_message if typed_message is None else typed_message
+    # Synchronous, so the next turn cannot start between this turn ending and
+    # its words being stored. The row read leaves out messages and state.
     db = get_database()
-    if not is_tracked_chat(await asyncio.to_thread(db.get_chat_row_metadata, chat_id)):
+    if not is_tracked_chat(db.get_chat_row_metadata(chat_id)):
         return
     if words := _clip(typed, USER_WORDS_MAX_CHARS):
-        await asyncio.to_thread(
-            db.update_chat_status,
-            chat_id,
-            user_words=words,
-            user_words_at=datetime.now(timezone.utc),
+        db.update_chat_status(
+            chat_id, user_words=words, user_words_at=datetime.now(timezone.utc)
         )
     if not reply.strip():
         return
@@ -452,10 +451,9 @@ async def judge_turn(
         # The wait is over, so the next one is news to Regent even if it
         # names the same reason.
         fields["regent_told"] = None
-    if (
-        await asyncio.to_thread(get_database().update_chat_status, chat_id, **fields)
-        is None
-    ):
+    # No await between the freshness check above and this write: a turn that
+    # starts in between would otherwise get the previous turn's judgement.
+    if get_database().update_chat_status(chat_id, **fields) is None:
         return
     notify_chat_status_changed(chat_id)
     _tell_regent(

@@ -367,8 +367,8 @@ async def chat(request: Request) -> StreamingResponse:
                 # Kept with the row so the person can open what the model was
                 # shown alongside it, without it standing in for their words.
                 row_metadata["context"] = "\n\n".join(prompt_context)
-            message, prewritten = await asyncio.to_thread(
-                prewrite_prompt, chat_id, message, files_list, metadata=row_metadata
+            message, prewritten = prewrite_prompt(
+                chat_id, message, files_list, metadata=row_metadata
             )
 
         def _make_generator(replay: Any | None = None) -> AsyncGenerator[str, None]:
@@ -506,12 +506,8 @@ async def chat_send(request: Request) -> JSONResponse:
     # stopped turn left behind.
     prewritten: bool | None = False
     if not resume_approvals and not message.startswith("/"):
-        message, prewritten = await asyncio.to_thread(
-            prewrite_prompt,
-            chat_id,
-            message,
-            files_list,
-            client_message_id=client_message_id,
+        message, prewritten = prewrite_prompt(
+            chat_id, message, files_list, client_message_id=client_message_id
         )
         if prewritten is None:
             return JSONResponse(
