@@ -62,9 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import java.io.File
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private enum class FileFilter(val label: Int, val empty: Int) {
     ALL(R.string.files_filter_all, R.string.files_empty_title),
@@ -114,13 +112,13 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
                     item(span = { GridItemSpan(2) }) { FilesEmptyState(filter, supported || !model.filesLoaded) }
                 }
                 items(shown, key = { it.id }) { item ->
-                    FileCard(item, loader = { model.artifactFile(it) }) { previewing = item }
+                    FileCard(item, thumbnailLoader = { model.artifactThumbnail(it, 480) }) { previewing = item }
                 }
             }
         }
     }
     previewing?.let { item ->
-        val chat = item.chatId?.let { model.fileChats[it] }
+        val chat = item.chatId?.let { id -> model.fileChats[id] ?: Chat(id, item.chatTitle.orEmpty(), false, emptyList()) }
         val openConversation = chat?.let { { previewing = null; openChat(it) } }
         if (item.isImage) ImagePreview(item, model, openConversation) { previewing = null }
         else DocumentPreview(item, model, openConversation) { previewing = null }
@@ -142,7 +140,7 @@ private fun FilesEmptyState(filter: FileFilter, supported: Boolean) {
 
 /** One file: a thumbnail or type cover above its name, size and the chat that made it. */
 @Composable
-private fun FileCard(item: Artifact, loader: suspend (Artifact) -> File?, open: () -> Unit) {
+private fun FileCard(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bitmap?, open: () -> Unit) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(PresentationTokens.radiusControl.dp)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, shape)
@@ -150,7 +148,7 @@ private fun FileCard(item: Artifact, loader: suspend (Artifact) -> File?, open: 
         .clickable(onClickLabel = stringResource(R.string.media_open, item.name), onClick = open)
         .semantics { contentDescription = item.name }) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.2f), contentAlignment = Alignment.Center) {
-            if (item.isImage) ImageThumbnail(item, loader) else DocumentCover(item)
+            if (item.isImage) ImageThumbnail(item, thumbnailLoader) else DocumentCover(item)
         }
         HorizontalDivider(thickness = 1.dp, color = suzentLine)
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -164,9 +162,9 @@ private fun FileCard(item: Artifact, loader: suspend (Artifact) -> File?, open: 
 }
 
 @Composable
-private fun ImageThumbnail(item: Artifact, loader: suspend (Artifact) -> File?) {
+private fun ImageThumbnail(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bitmap?) {
     val preview by produceState<Bitmap?>(null, item.id) {
-        value = loader(item)?.let { file -> withContext(Dispatchers.IO) { decodeImage(file, 480) } }
+        value = thumbnailLoader(item)
     }
     val image = preview
     if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -68,6 +68,10 @@ fun MailboxView(model: MobileModel, openChat: (Chat) -> Unit) {
     var showTasks by rememberSaveable { mutableStateOf(false) }
     var openThread by rememberSaveable(model.device?.id) { mutableStateOf<String?>(null) }
     val reduceMotion = remember { !ValueAnimator.areAnimatorsEnabled() }
+    DisposableEffect(Unit) {
+        model.mailboxVisible = true
+        onDispose { model.mailboxVisible = false }
+    }
     LaunchedEffect(model.device?.id) { model.refreshMailbox().join() }
     BackHandler(enabled = openThread != null || showTasks) { if (openThread != null) openThread = null else showTasks = false }
     openThread?.let { key ->
@@ -124,7 +128,7 @@ private fun InboxHeader(model: MobileModel, showTasks: Boolean, toggleTasks: () 
                     }
                     SuzentMenuDivider()
                     SuzentMenuItem(stringResource(R.string.mailbox_read_all), R.drawable.ic_mail_open,
-                        enabled = model.mailbox.unread > 0 && !model.mailboxBusy) { menu = false; model.readMailbox() }
+                        enabled = model.mailboxUnreadCount > 0 && !model.mailboxBusy) { menu = false; model.readMailbox() }
                     SuzentMenuItem(stringResource(R.string.refresh), R.drawable.ic_message_retry) { menu = false; model.refresh() }
                     SuzentMenuDivider()
                 }

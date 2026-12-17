@@ -93,4 +93,35 @@ class MailboxTest {
         assertNull(mailboxSnippet(inboxItem(3, summary = "Title 3")))
         assertEquals("Deploy ran", mailboxSnippet(inboxItem(4, summary = "Deploy ran")))
     }
+
+    @Test fun mergeMailboxPageAppendsUnseenItemsAndParsesPayloadFlagsAndInlineChats() {
+        val raw = JSONObject("""
+            {
+              "items": [
+                {
+                  "id": 10, "source": "github", "eventType": "push", "summary": "Big",
+                  "payload": "preview", "hasPayload": true, "payloadTruncated": true,
+                  "status": "notified", "chatId": "c1", "createdAt": "2026-12-11T09:00:00Z", "readAt": null
+                }
+              ],
+              "unread": 2,
+              "hasMore": true,
+              "chats": [{"id": "c1", "title": "Alerts", "isRunning": false, "messages": []}]
+            }
+        """.trimIndent())
+        val page1 = MailboxPage.parse(raw)
+        assertEquals(1, page1.items.size)
+        assertTrue(page1.items[0].hasRawPayload)
+        assertTrue(page1.items[0].needsPayloadFetch)
+        assertEquals(listOf("c1"), page1.chats?.map { it.id })
+
+        val overlap = page1.items[0]
+        val older = inboxItem(9, summary = "Older")
+        val page2 = MailboxPage(listOf(overlap, older), unread = 1, hasMore = false, chats = listOf(Chat("c2", "Two", false, emptyList())))
+        val merged = mergeMailboxPage(page1, page2)
+        assertEquals(listOf(10, 9), merged.items.map { it.id })
+        assertEquals(1, merged.unread)
+        assertFalse(merged.hasMore)
+        assertEquals(setOf("c1", "c2"), merged.chats?.map { it.id }?.toSet())
+    }
 }

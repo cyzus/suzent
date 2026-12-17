@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch", "mobile": "patch"}, "summary": "Speed up mobile Files and Inbox loading with cached O(1) artifact lookup, ETag/304, server-side image thumbnails, slimmed mailbox pages with on-demand raw payloads, inlined chat statuses, composite SQLite indexes, and lighter background polling."}
