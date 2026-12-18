@@ -77,6 +77,7 @@ def probe_volume_metadata(
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
             cwd=host_path,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,

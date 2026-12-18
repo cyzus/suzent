@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -121,18 +120,15 @@ def discover_chat_git_repositories(
 
 def _run_git(repo_root: Path, args: list[str], timeout: float = 3.0) -> str | None:
     """Run a read-only git command without taking index locks."""
+    from suzent.core.subprocess_utils import run_non_interactive
+
     cmd = ["git", "--no-optional-locks", "-C", str(repo_root), *args]
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
-        completed = subprocess.run(
+        completed = run_non_interactive(
             cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            env=env,
             timeout=timeout,
-            check=False,
-            creationflags=creationflags,
         )
     except Exception as exc:
         logger.debug(f"git command failed in {repo_root}: {exc}")

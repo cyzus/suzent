@@ -401,6 +401,7 @@ class GrepTool(Tool):
         try:
             completed = subprocess.run(
                 args,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 check=False,
                 encoding="utf-8",
