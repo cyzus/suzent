@@ -142,10 +142,15 @@ export class DesktopOverlay {
     if (event.sender !== this.window.webContents) return;
     if (!rawState || typeof rawState !== 'object') return;
     const state = rawState as Record<string, unknown>;
-    const companionAllowed = this.isCompanionVisible();
-    this.interactiveHitRect = companionAllowed ? sanitizeClientRect(state.hitRect) : null;
+    const suppressedInAppVoice =
+      this.sessionPinned && this.appForeground && Date.now() >= this.activeCuaUntil;
+    this.interactiveHitRect = suppressedInAppVoice ? null : sanitizeClientRect(state.hitRect);
     this.captionCardRect = sanitizeClientRect(state.cardRect);
-    this.rendererDragging = companionAllowed && state.dragging === true;
+    this.rendererDragging = !suppressedInAppVoice && state.dragging === true;
+    if (this.rendererDragging && !this.interactiveActive && Date.now() >= this.cuaInjectingUntil) {
+      this.interactiveActive = true;
+      this.window.setIgnoreMouseEvents(false);
+    }
   };
 
   constructor(options: DesktopOverlayOptions | string = {}) {
@@ -443,13 +448,17 @@ export class DesktopOverlay {
       this.pending.push(payload);
       return;
     }
-    if (!this.interactiveActive || !this.isCompanionVisible()) {
+    const suppressedInAppVoice =
+      this.sessionPinned && this.appForeground && Date.now() >= this.activeCuaUntil;
+    if ((!this.interactiveActive && !this.rendererDragging) || suppressedInAppVoice) {
       this.interactiveActive = false;
       applyClickThrough(win);
     }
-    win.setAlwaysOnTop(true, 'screen-saver', 1);
     if (!win.isVisible()) {
+      win.setAlwaysOnTop(true, 'screen-saver', 1);
       win.showInactive();
+    } else if (!this.interactiveActive && !this.rendererDragging) {
+      win.setAlwaysOnTop(true, 'screen-saver', 1);
     }
     this.registerEmergencyShortcut();
     this.startDodgeMonitor();
@@ -662,15 +671,16 @@ export class DesktopOverlay {
           y: cursor.y - this.currentBounds.y,
         };
         const injecting = Date.now() < this.cuaInjectingUntil;
-        const companionShown = this.isCompanionVisible();
-        const hitBox = companionShown
+        const hudInteractiveAllowed =
+          this.isCompanionVisible() || !this.sessionPinned || Date.now() < this.activeCuaUntil;
+        const hitBox = hudInteractiveAllowed
           ? (this.interactiveHitRect ?? this.fallbackInteractiveRect(this.currentBounds))
           : null;
         const overInteractive =
-          companionShown &&
+          hudInteractiveAllowed &&
           !injecting &&
-          hitBox !== null &&
-          (this.rendererDragging || pointInExpandedRect(local, hitBox, 6));
+          (this.rendererDragging ||
+            (hitBox !== null && pointInExpandedRect(local, hitBox, 14)));
 
         if (forceSync || overInteractive !== this.interactiveActive) {
           this.interactiveActive = overInteractive;
@@ -688,9 +698,10 @@ export class DesktopOverlay {
         }
 
         // Caption card remains click-through and dodges to 20% opacity when hovered
-        // (unless the user is hovering/interacting with the 3D voxel companion itself).
+        // (unless the user is hovering/interacting with the interactive handle/controls).
         const overCard =
           !overInteractive &&
+          this.isCompanionVisible() &&
           (this.captionCardRect !== null
             ? pointInExpandedRect(local, this.captionCardRect, 8)
             : isPointInsideHudRegion(local, this.currentBounds, this.latestHudInset));
@@ -707,7 +718,7 @@ export class DesktopOverlay {
     };
     syncPointer(true);
     if (this.dodgeTimer) return;
-    this.dodgeTimer = setInterval(() => syncPointer(false), 80);
+    this.dodgeTimer = setInterval(() => syncPointer(false), 24);
   }
 
   private stopDodgeMonitor(): void {
