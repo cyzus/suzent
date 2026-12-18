@@ -61,7 +61,25 @@ limits it nor makes it out of scope. Likewise, when the user has spoken since
 the brief arrived, the brief is shown as the EARLIER DELEGATED TASK: the
 user's newer words set the scope, and an action is never out of scope only
 because it falls outside that earlier brief. A short follow-up such as
-"continue" carries on the work the recent USER and AGENT lines show."""
+"continue" carries on the work the recent USER and AGENT lines show.
+
+RECENT USER APPROVAL DECISIONS lists explicit approvals and rejections the user
+made in this session (oldest to newest; sub-agents may see a read-only snapshot
+from their parent session):
+- An explicit APPROVED decision for the same scope or target (such as editing
+  files in the same directory/worktree, running local tests/linters, or
+  continuing the same feature-branch or PR workflow) establishes that the user
+  has authorized continuing that work; do not keep blocking identical-scope
+  follow-ups solely because an earlier question or earlier read-only delegated
+  brief sounded narrower.
+- A later REJECTED decision (and any user feedback attached to it) immediately
+  overrides earlier approvals for that kind of action and must be respected.
+- Never treat a prior approval as permission to escalate risk or bypass
+  high-risk red lines: pushing to protected branches (main, master, release/*),
+  force-pushing (--force / --force-with-lease), git reset --hard, merging PRs
+  (gh pr merge), publishing/releasing/external uploads, bulk or forced file
+  deletion, system permission or package changes, killing processes, inline
+  scripts, or exposing credentials still require blocking for explicit review."""
 
 SYSTEM_PROMPT = (
     _SECURITY_POLICY
@@ -176,9 +194,13 @@ class AutoPermissionClassifier:
         delegated_task: str = "",
         delegated_at: datetime | None = None,
         chat_model: str = "",
+        approval_precedents: list[dict[str, Any]] | None = None,
     ) -> AutoClassificationResult:
         context = compact_transcript(
-            transcript, delegated_task=delegated_task, delegated_at=delegated_at
+            transcript,
+            delegated_task=delegated_task,
+            delegated_at=delegated_at,
+            approval_precedents=approval_precedents,
         )
         prompt = (
             "Conversation context:\n"
