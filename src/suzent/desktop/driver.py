@@ -2660,25 +2660,24 @@ class CuaDesktopDriver:
         *,
         window_target: tuple[int, int] | None = None,
     ) -> tuple[int, int, float, float] | None:
-        """Map physical ``(px, py)`` to ``(pid, window_id, win_local_x, win_local_y)`` if inside a known window."""
-        candidates: list[
-            tuple[tuple[int, int], tuple[float, float, float, float, int, int]]
-        ] = []
-        if window_target is not None and window_target in self._cua_window_spaces:
-            candidates.append((window_target, self._cua_window_spaces[window_target]))
-        for key, space in reversed(list(self._cua_window_spaces.items())):
-            if key != window_target:
-                candidates.append((key, space))
-        for (pid, wid), (wx, wy, ww, wh, iw, ih) in candidates:
-            if wx <= px <= wx + ww and wy <= py <= wy + wh and ww > 0 and wh > 0:
-                lx = (float(px) - wx) * (float(iw) / ww)
-                ly = (float(py) - wy) * (float(ih) / wh)
-                return (
-                    pid,
-                    wid,
-                    max(1.0, min(float(iw) - 1.0, lx)),
-                    max(1.0, min(float(ih) - 1.0, ly)),
-                )
+        """Map physical ``(px, py)`` to ``(pid, window_id, win_local_x, win_local_y)`` for an explicit ``window_target``.
+
+        Unscoped desktop coordinates (``window_target is None``) intentionally return ``None`` so
+        desktop hit-testing respects live window Z-order rather than clicking an occluded cached window.
+        """
+        if window_target is None or window_target not in self._cua_window_spaces:
+            return None
+        pid, wid = window_target
+        wx, wy, ww, wh, iw, ih = self._cua_window_spaces[window_target]
+        if wx <= px <= wx + ww and wy <= py <= wy + wh and ww > 0 and wh > 0:
+            lx = (float(px) - wx) * (float(iw) / ww)
+            ly = (float(py) - wy) * (float(ih) / wh)
+            return (
+                pid,
+                wid,
+                max(1.0, min(float(iw) - 1.0, lx)),
+                max(1.0, min(float(ih) - 1.0, ly)),
+            )
         return None
 
     def _snapshot_real_cursor(

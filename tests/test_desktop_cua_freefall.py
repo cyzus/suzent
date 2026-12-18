@@ -5245,6 +5245,19 @@ async def test_background_first_click_and_scroll_preserve_real_mouse_and_escalat
     assert "ok: hovered" in out_hover
     assert move_calls[-1] == (40.0, 1060.0, ("desktop", "primary"), None)
 
+    # 5b. Unscoped desktop coordinate click (`window_target=None`) uses desktop hit-testing
+    #     (respecting live Z-order) rather than background-clicking a potentially occluded cached window!
+    click_calls.clear()
+    user_moved_mid_click = False
+    real_os_cursor[:] = [120, 140]
+    restored_positions.clear()
+    out_unscoped = await drv.click_phys_point(900, 500)
+    assert "ok: clicked (900,500)" in out_unscoped
+    assert click_calls == [
+        (("desktop", "primary"), ("coords", 900.0, 500.0), "foreground")
+    ]
+    assert restored_positions == [(120, 140)]
+
     # 6. Batch `click #7 -> type "hello"` where step 1 succeeded in BACKGROUND (`_last_click_foregrounded=False`)
     #    must NOT skip foregrounding before targetless `type "hello"`!
     refuse_bg_on_wid = 0
