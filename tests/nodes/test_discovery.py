@@ -96,7 +96,7 @@ _TS_STATUS = {
 
 class TestTailscaleParsing:
     def test_parses_online_peers_only(self, monkeypatch):
-        def fake_run(cmd, capture_output, text, timeout):
+        def fake_run(cmd, **_kwargs):
             class R:
                 stdout = json.dumps(_TS_STATUS)
 

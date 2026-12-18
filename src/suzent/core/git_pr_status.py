@@ -192,18 +192,15 @@ def _should_skip_branch(branch: str, detached: bool = False) -> bool:
 def _run_subprocess(
     cmd: list[str], *, cwd: Path | None, timeout: float
 ) -> subprocess.CompletedProcess[str] | None:
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    from suzent.core.subprocess_utils import run_non_interactive
+
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
-        return subprocess.run(
+        return run_non_interactive(
             cmd,
-            cwd=str(cwd) if cwd is not None else None,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            cwd=cwd,
+            env=env,
             timeout=timeout,
-            check=False,
-            creationflags=creationflags,
         )
     except Exception as exc:
         logger.debug(f"PR probe command failed ({cmd[0]}): {exc}")

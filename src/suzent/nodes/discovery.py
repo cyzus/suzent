@@ -256,7 +256,11 @@ def _tailscale_peers_blocking(port: int) -> list[dict]:
         return []
     try:
         res = subprocess.run(
-            [exe, "status", "--json"], capture_output=True, text=True, timeout=3
+            [exe, "status", "--json"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=3,
         )
         data = json.loads(res.stdout or "{}")
     except Exception as e:
