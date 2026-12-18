@@ -2982,8 +2982,11 @@ class DesktopSession:
                     done_steps.append(step_out)
 
                     if cmd.verb == "click":
-                        # Only editable text inputs preserve same-target typing focus (`click @"Field" -> type @"Field"`);
-                        # clicking buttons/links/tabs can navigate or open dialogs with new autofocus!
+                        # Only foreground clicks establish OS keyboard focus; background UIA/PostMessage
+                        # clicks leave the user's active window untouched until typing explicitly needs focus.
+                        click_foregrounded = bool(
+                            getattr(self.driver, "_last_click_foregrounded", True)
+                        )
                         is_editable_target = bool(
                             resolved is not None
                             and resolved.element is not None
@@ -2993,13 +2996,15 @@ class DesktopSession:
                         focused_target = (
                             (cmd.target, resolved)
                             if (
-                                cmd.target
+                                click_foregrounded
+                                and cmd.target
                                 and is_editable_target
                                 and resolved is not None
                             )
                             else None
                         )
-                        window_focused_in_batch = True
+                        if click_foregrounded:
+                            window_focused_in_batch = True
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()
                     elif cmd.verb in {"open", "focus"}:
@@ -3010,9 +3015,19 @@ class DesktopSession:
                         ui_mutated_since_observe = (
                             False  # open/focus already re-observed
                         )
-                    elif cmd.verb in {"double", "right", "hover", "drag", "scroll"}:
+                    elif cmd.verb in {"double", "right"}:
+                        focused_target = None
+                        if bool(getattr(self.driver, "_last_click_foregrounded", True)):
+                            window_focused_in_batch = True
+                        ui_mutated_since_observe = True
+                        _invalidate_observation_cache()
+                    elif cmd.verb == "drag":
                         focused_target = None
                         window_focused_in_batch = True
+                        ui_mutated_since_observe = True
+                        _invalidate_observation_cache()
+                    elif cmd.verb in {"hover", "scroll"}:
+                        focused_target = None
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()
                     elif cmd.verb == "type":
@@ -3370,6 +3385,19 @@ class DesktopSession:
 
         if cmd.verb == "type":
             assert cmd.text is not None
+            scoped_win = await self._resolve_active_scope_window(
+                explicit_app, explicit_window_id
+            )
+            if (
+                already_focused
+                and scoped_win is not None
+                and (
+                    scoped_win.minimized
+                    or not await self._is_window_foreground(scoped_win)
+                )
+            ):
+                already_focused = False
+
             if resolved is not None and resolved.element is not None:
                 if resolved.element.is_password:
                     raise PermissionError(

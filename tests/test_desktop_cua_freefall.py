@@ -5238,3 +5238,84 @@ async def test_background_first_click_and_scroll_preserve_real_mouse_and_escalat
     assert "ok: scrolled down" in out_scroll
     assert focused_windows == []
     assert scroll_calls == [(600.0, 400.0, ("window", 42, 500), None, "background")]
+
+    # 5. Explicit hover on an uncached taskbar/desktop coordinate delivers real mouseover movement!
+    move_calls.clear()
+    out_hover = await drv.hover_phys_point(40, 1060)
+    assert "ok: hovered" in out_hover
+    assert move_calls[-1] == (40.0, 1060.0, ("desktop", "primary"), None)
+
+    # 6. Batch `click #7 -> type "hello"` where step 1 succeeded in BACKGROUND (`_last_click_foregrounded=False`)
+    #    must NOT skip foregrounding before targetless `type "hello"`!
+    refuse_bg_on_wid = 0
+    brought_front: list[int] = []
+
+    class _BgBatchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawIndepDriver())
+            self._screen_size_cache = (1920.0, 1080.0, 1.0)
+            self._cua_window_spaces[(42, 500)] = (
+                100.0,
+                100.0,
+                1200.0,
+                800.0,
+                1200,
+                800,
+            )
+
+        def _load_cua_module(self):
+            return _FakeIndepCD
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            if window_id == 500 or query in ("Notepad", "notepad.exe"):
+                return win_summary
+            return None
+
+        async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+            brought_front.append(win.window_id)
+            return win
+
+        async def inspect_focused_control(self, *_a, **_kw):
+            return SimpleNamespace(role="document", label="Editor", is_password=False)
+
+        async def type_text(self, text: str, **_kw) -> str:
+            return f"ok: typed {text}"
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            reg = CaptureRegion(100, 100, 1200, 800, 1200, 800)
+            tbl = ElementTable(
+                "s1",
+                seq,
+                42,
+                500,
+                "notepad.exe",
+                "Notepad",
+                reg,
+                {7: native_btn},
+            )
+            frm = DesktopFrame(seq, b"jpg", reg, 1.0)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+    import suzent.desktop.session as sess_mod
+
+    monkeypatch.setattr(
+        sess_mod,
+        "_is_win32_hwnd_foreground",
+        lambda wid: wid in brought_front,
+    )
+    bg_sess = DesktopSession(
+        "bg-batch-type",
+        driver=_BgBatchDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await bg_sess.observe_for_planner(app="Notepad")
+    batch_out = await bg_sess.execute_lines(
+        ["click #7", 'type "hello"'],
+        app="Notepad",
+        observe_after=False,
+    )
+    assert "ok: clicked #7" in batch_out
+    assert "ok: typed hello" in batch_out
+    assert brought_front == [500]

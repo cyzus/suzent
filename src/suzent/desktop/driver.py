@@ -1622,6 +1622,7 @@ class CuaDesktopDriver:
         ] = {}
         self._cursor_initialized = False
         self._virtual_cursor_pos: tuple[float, float] | None = None
+        self._last_click_foregrounded: bool = True
         self._launch_window_timeout_s = 8.0
 
     def _load_cua_module(self) -> Any:
@@ -2764,13 +2765,25 @@ class CuaDesktopDriver:
     ) -> str:
         """Click/double-click/right-click ``el`` preferring independent background delivery."""
         px, py = el.click_phys_point()
+        needs_caret = for_typing or (
+            el.role
+            in {
+                "textfield",
+                "searchfield",
+                "searchbox",
+                "textarea",
+                "combobox",
+                "edit",
+                "document",
+            }
+        )
         token = (
             el.token
             if (
                 el.token
                 and button == "left"
                 and count == 1
-                and not for_typing
+                and not needs_caret
                 and not el.in_web_content
             )
             else None
@@ -2784,7 +2797,7 @@ class CuaDesktopDriver:
             bounds=el.bounds_dict(),
             window_target=(el.pid, el.window_id),
             element_token=token,
-            force_foreground=for_typing,
+            force_foreground=needs_caret,
         )
 
     async def click_phys_point(
@@ -2874,9 +2887,11 @@ class CuaDesktopDriver:
                     raise RuntimeError(err_txt)
                 res = bg_res
                 delivered_in_bg = True
+                self._last_click_foregrounded = False
                 break
 
         if not delivered_in_bg:
+            self._last_click_foregrounded = True
             saved_cursor = self._snapshot_real_cursor()
             try:
                 if win_local is not None:
@@ -3000,6 +3015,30 @@ class CuaDesktopDriver:
             duration_ms=260,
             space="physical",
         )
+        # Explicit hover commands are issued specifically to trigger mouseover
+        # tooltips and :hover menus, which require real pointer delivery even
+        # when no cached window rectangle owns the point.
+        try:
+            drv = await self.ensure_driver()
+            cd = self._load_cua_module()
+            if hasattr(drv, "move_cursor"):
+                move_target = cd.ActionTarget.DESKTOP("primary") if on_primary else None
+                move_scope = (
+                    None
+                    if on_primary
+                    else getattr(getattr(cd, "DesktopScope", None), "DESKTOP", None)
+                )
+                await drv.move_cursor(
+                    cd.MoveCursorInput(
+                        x=float(clamped_x),
+                        y=float(clamped_y),
+                        target=move_target,
+                        scope=move_scope,
+                        session=self._session_name,
+                    )
+                )
+        except Exception:
+            pass
         shown = label or f"({clamped_x},{clamped_y})"
         return f"ok: hovered {shown}"
 
