@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -94,6 +95,32 @@ def test_extract_pr_mutation_detects_push_and_pr_actions_but_skips_dry_run() -> 
         "repo": "suzent",
         "number": 1100,
     }
+
+
+def test_long_git_config_values_are_scanned_in_linear_time() -> None:
+    """A ``git -c`` value once took the push search exponentially long.
+
+    ``git -c user.email=<16 chars> commit`` took 15 s and every two more
+    characters four times that, holding the GIL and freezing the server.
+    """
+    value = "user.email=" + "a" * 4000
+    commands = [
+        f"git -c {value} commit -m x && echo push",
+        f"git -c {value} worktree list && echo push",
+        f"git --git-dir={'b' * 4000} status && echo push",
+        f'git -c "{value}" -c {value} commit -m push',
+    ]
+    started = time.perf_counter()
+    for command in commands:
+        assert cap.extract_pr_mutation(command) is None
+        assert cap.extract_created_worktrees(command, cwd=".") == []
+    assert time.perf_counter() - started < 1.0
+    assert cap.extract_pr_mutation(f"git -c {value} push origin HEAD") == {
+        "kind": "git_push"
+    }
+    assert cap.extract_pr_mutation(
+        "git -c 'user.name=A B' -c core.hooksPath=/dev/null push"
+    ) == {"kind": "git_push"}
 
 
 def test_extract_created_worktrees_handles_flags_and_relative_paths(
