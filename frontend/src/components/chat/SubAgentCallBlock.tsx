@@ -20,7 +20,7 @@ import {
   subAgentStatusLabel,
 } from './subAgentStatus';
 import { DisclosureChevron } from '../DisclosureChevron';
-import { SubAgentSteerBox } from './SubAgentSteerBox';
+import { SubAgentSentSteers } from './SubAgentSentSteers';
 import { SubAgentActivityFeed } from './SubAgentActivityFeed';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { hoverText } from '../../lib/hoverText';
@@ -281,13 +281,12 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
             </div>
 
             {/* What it is doing right now — blocking calls only, and only
-                while the run is live. The sidebar keeps the full log. */}
+                while the run is live. The child's chat keeps the full log. */}
             {isBlocking && isRunning && <SubAgentActivityFeed activity={activity} />}
 
-            {/* Redirect this child in place. Steering the composer still goes
-                to the parent (which cancels a blocking child), so the target
-                has to be the card to be unambiguous when several run at once. */}
-            {isBlocking && taskId && <SubAgentSteerBox taskId={taskId} canSend={isRunning} />}
+            {/* Redirects are typed in the child's own chat; the card keeps
+                what was sent readable. */}
+            {isBlocking && taskId && <SubAgentSentSteers taskId={taskId} />}
 
             {/* How the run ended: a result, or why it stopped. Only a genuine
                 failure is painted red — a stop is not an error. */}

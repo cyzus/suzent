@@ -45,6 +45,7 @@ describe('QueuedMessages', () => {
           onRemove={vi.fn()}
           onClear={vi.fn()}
           onMove={vi.fn()}
+          onEdit={vi.fn()}
         />
       </I18nProvider>
     );
@@ -54,5 +55,10 @@ describe('QueuedMessages', () => {
     const markup = render([item('a'), item('b')]);
     expect(markup.match(/draggable="true"/g)).toHaveLength(2);
     expect(markup).toContain('Reorder message 2 of 2');
+  });
+
+  it('offers an edit action on every queued message', () => {
+    const markup = render([item('a'), item('b')]);
+    expect(markup.match(/aria-label="Edit this message"/g)).toHaveLength(2);
   });
 });

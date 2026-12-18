@@ -153,7 +153,7 @@ interface AssistantMessageProps {
     string,
     { status: SubAgentStatus; resultSummary?: string; error?: string }
   >;
-  /** Open the SubAgentView sidebar for the given task_id */
+  /** Open the given sub-agent's chat beside this one */
   onOpenSubAgentSidebar?: (taskId: string) => void;
   /** Stop a running sub-agent */
   onStopSubAgent?: (taskId: string) => void;
