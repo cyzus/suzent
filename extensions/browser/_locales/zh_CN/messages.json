@@ -15,13 +15,40 @@
     "message": "重新连接"
   },
   "disconnect": {
-    "message": "断开连接"
+    "message": "断开并取消配对"
+  },
+  "release": {
+    "message": "释放当前标签页"
+  },
+  "releaseHint": {
+    "message": "停止操控此标签页，但保留与 Suzent 的配对状态。"
+  },
+  "showTab": {
+    "message": "定位标签页"
+  },
+  "controlledTabLabel": {
+    "message": "当前受控标签页"
+  },
+  "noControlledTab": {
+    "message": "当前未附着任何标签页（空闲中）"
+  },
+  "badgeIdle": {
+    "message": "空闲"
+  },
+  "badgeActive": {
+    "message": "操控中"
+  },
+  "badgeOffline": {
+    "message": "未连接"
   },
   "help": {
-    "message": "安装此扩展后，在 Suzent 设置 → 浏览器中选择配对浏览器。断开连接会移除已保存的配对。"
+    "message": "在 Suzent 设置 → 浏览器中选择配对浏览器。“释放当前标签页”仅退出当前页面调试；“断开并取消配对”会移除保存的配对凭证。"
   },
   "connected": {
     "message": "已连接 Suzent"
+  },
+  "controllingStatus": {
+    "message": "正在操控标签页"
   },
   "disconnected": {
     "message": "未连接"

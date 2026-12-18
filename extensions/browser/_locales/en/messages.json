@@ -15,13 +15,40 @@
     "message": "Reconnect"
   },
   "disconnect": {
-    "message": "Disconnect"
+    "message": "Disconnect & unpair"
+  },
+  "release": {
+    "message": "Release current tab"
+  },
+  "releaseHint": {
+    "message": "Stops agent control on this tab while keeping Suzent paired."
+  },
+  "showTab": {
+    "message": "Jump to tab"
+  },
+  "controlledTabLabel": {
+    "message": "Controlled tab"
+  },
+  "noControlledTab": {
+    "message": "No tab attached — Suzent is idle."
+  },
+  "badgeIdle": {
+    "message": "IDLE"
+  },
+  "badgeActive": {
+    "message": "LIVE"
+  },
+  "badgeOffline": {
+    "message": "OFFLINE"
   },
   "help": {
-    "message": "Install this extension, then choose Pair browser in Suzent Settings → Browser. Disconnect removes the saved pairing."
+    "message": "Install this extension, then choose Pair browser in Suzent Settings → Browser. Release tab detaches the current page; Disconnect removes the saved pairing."
   },
   "connected": {
     "message": "Connected to Suzent"
+  },
+  "controllingStatus": {
+    "message": "Controlling active tab"
   },
   "disconnected": {
     "message": "Disconnected"

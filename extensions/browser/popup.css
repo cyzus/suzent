@@ -1,14 +1,304 @@
-body {
-  font: 14px system-ui;
-  width: 280px;
-  padding: 12px;
-  color: #222;
-  background: #fafafa;
+:root {
+  --sz-bg: #ffffff;
+  --sz-surface: #fafafa;
+  --sz-ink: #141417;
+  --sz-text: #18181b;
+  --sz-muted: #71717a;
+  --sz-rule: rgba(0, 0, 0, 0.10);
+  --sz-rule-strong: rgba(0, 0, 0, 0.18);
+  --sz-step-bg: rgba(0, 0, 0, 0.035);
+  --sz-danger: #dc2626;
+  --sz-danger-bg: rgba(220, 38, 38, 0.06);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, Menlo, Monaco, monospace;
 }
-button {
-  padding: 8px;
-  margin-right: 8px;
-  border: 2px solid #222;
-  background: white;
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sz-bg: #141417;
+    --sz-surface: #1c1c21;
+    --sz-ink: #f4f4f5;
+    --sz-text: #f4f4f5;
+    --sz-muted: #a1a1aa;
+    --sz-rule: rgba(255, 255, 255, 0.12);
+    --sz-rule-strong: rgba(255, 255, 255, 0.22);
+    --sz-step-bg: rgba(255, 255, 255, 0.05);
+    --sz-danger: #f87171;
+    --sz-danger-bg: rgba(248, 113, 113, 0.10);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 316px;
+  padding: 14px;
+  font: 12.5px/1.45 var(--font-sans);
+  color: var(--sz-text);
+  background: var(--sz-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 11px;
+  border-bottom: 1px solid var(--sz-rule);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--sz-text);
+}
+
+.brand-mark {
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+h1 {
+  margin: 0;
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--sz-rule);
+  background: var(--sz-surface);
+  color: var(--sz-muted);
+  font: 600 9.5px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.badge-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  flex-shrink: 0;
+  background: var(--sz-muted);
+  opacity: 0.55;
+}
+
+.badge-idle {
+  color: var(--sz-text);
+}
+
+.badge-idle .badge-dot {
+  background: var(--sz-text);
+  opacity: 0.45;
+}
+
+.badge-active {
+  border-color: var(--sz-rule-strong);
+  color: var(--sz-text);
+  background: var(--sz-step-bg);
+}
+
+.badge-active .badge-dot {
+  background: var(--sz-ink);
+  opacity: 1;
+}
+
+/* Whisper-quiet 1px Hermes Slate card aligned with desktopOverlayPage.ts #hud-card */
+.card {
+  background: var(--sz-surface);
+  border: 1px solid var(--sz-rule);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 11px;
+}
+
+.status-icon {
+  flex-shrink: 0;
+  color: var(--sz-muted);
+}
+
+.card-controlling .status-icon {
+  color: var(--sz-text);
+}
+
+.status-text {
+  margin: 0;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.tab-section {
+  padding: 8px 11px 10px;
+  border-top: 1px solid var(--sz-rule);
+  background: var(--sz-step-bg);
+}
+
+.tab-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.section-label {
+  font: 600 9.5px/1.2 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sz-muted);
+}
+
+.tab-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sz-text);
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tab-title-muted {
+  font-weight: 400;
+  color: var(--sz-muted);
+}
+
+.tab-host {
+  margin: 3px 0 0;
+  font: 500 10.5px/1.3 var(--font-mono);
+  color: var(--sz-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 19px;
+  border-radius: 4px;
+  border: 1px solid var(--sz-rule);
+  background: var(--sz-bg);
+  color: var(--sz-text);
+  padding: 0 6px;
+  font: 500 9.5px/1 var(--font-mono);
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.btn-inline[hidden] {
+  display: none;
+}
+
+.btn-inline:hover {
+  background: var(--sz-step-bg);
+  border-color: var(--sz-rule-strong);
+}
+
+.release-box {
+  margin-bottom: 10px;
+}
+
+.release-hint {
+  margin: 5px 1px 0;
+  font-size: 11px;
+  color: var(--sz-muted);
+}
+
+.actions {
+  display: flex;
+  gap: 7px;
+}
+
+.btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--sz-rule-strong);
+  background: var(--sz-bg);
+  color: var(--sz-text);
+  font: 600 10.5px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--sz-step-bg);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.btn-release {
+  width: 100%;
+  background: var(--sz-ink);
+  color: var(--sz-bg);
+  border-color: var(--sz-ink);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.10);
+}
+
+.btn-release:hover:not(:disabled) {
+  background: var(--sz-ink);
+  opacity: 0.91;
+}
+
+.btn-primary:not(:disabled) {
+  background: var(--sz-ink);
+  color: var(--sz-bg);
+  border-color: var(--sz-ink);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--sz-ink);
+  opacity: 0.91;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--sz-danger-bg);
+  color: var(--sz-danger);
+  border-color: rgba(220, 38, 38, 0.32);
+}
+
+.help {
+  margin: 10px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--sz-rule);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--sz-muted);
 }
