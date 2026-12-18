@@ -121,29 +121,36 @@ export function useDictation(onText: (text: string) => void) {
       );
       return;
     }
-    const context = new AudioContext();
-    releaseRef.current = () => {
-      stream.getTracks().forEach((track) => track.stop());
-      if (context.state !== 'closed') void context.close();
-    };
+    // A recording cancelled while the prompt was open releases only its own
+    // stream: a newer recording may already own the shared cleanup.
+    const stopStream = () => stream.getTracks().forEach((track) => track.stop());
     if (cancelled()) {
-      release();
+      stopStream();
       return;
     }
+    const context = new AudioContext();
+    const releaseOwn = () => {
+      stopStream();
+      if (context.state !== 'closed') void context.close();
+    };
     try {
       await context.audioWorklet.addModule(
         new URL('voice-capture-worklet.js', document.baseURI).href
       );
     } catch {
+      releaseOwn();
       if (!cancelled()) {
-        release();
         setStatus('idle');
         setStartedAt(null);
         setErrorKey('voice.dictation.errors.micUnavailable');
       }
       return;
     }
-    if (cancelled()) return;
+    if (cancelled()) {
+      releaseOwn();
+      return;
+    }
+    releaseRef.current = releaseOwn;
     const source = context.createMediaStreamSource(stream);
     const worklet = new AudioWorkletNode(context, 'voice-capture');
     const resampler = new StreamingLinearResampler(context.sampleRate, SAMPLE_RATE);

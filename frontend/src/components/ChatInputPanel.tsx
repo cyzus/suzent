@@ -758,6 +758,9 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   React.useEffect(() => {
     if (voice.active) cancelDictation();
   }, [voice.active, cancelDictation]);
+  // The composer outlives chat switches; words spoken for one chat must not
+  // land in the next chat's draft.
+  React.useEffect(() => cancelDictation, [currentChatId, cancelDictation]);
 
   React.useEffect(() => setQuotes([]), [currentChatId]);
 
