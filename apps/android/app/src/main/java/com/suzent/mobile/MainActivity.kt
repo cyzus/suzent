@@ -1149,27 +1149,26 @@ private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
         AppearancePreference.LIGHT -> R.string.appearance_light
         AppearancePreference.DARK -> R.string.appearance_dark
     })
+    val context = LocalContext.current
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
-        model.demoIdentity?.takeIf { model.isDemo }?.let { sample ->
-            SettingsSection(stringResource(R.string.identity), divider = false)
-            Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                IdentityCard(sample.roster, sample.phoneKey?.let { sample.roster.device(it) }, onClick = { open(SettingsSubpage.DESKTOPS) })
-            }
-            HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        val profile = if (model.isDemo) model.demoIdentity?.let { it.roster to it.phoneKey?.let { key -> it.roster.device(key) } }
+            else model.identity?.let { it to model.identityPhone }
+        profile?.let { (identity, phone) ->
+            IdentityProfileHeader(identity, phone, onClick = { open(SettingsSubpage.DESKTOPS) })
         }
         if (!model.isDemo) {
-            model.identity?.let { identity ->
-                SettingsSection(stringResource(R.string.identity), divider = false)
-                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                    IdentityCard(identity, model.identityPhone, onClick = { open(SettingsSubpage.DESKTOPS) })
-                }
-            }
             model.desktops.active?.takeIf { model.identityStatus == "pending" }?.let { desktop ->
                 IdentityPendingNotice(desktop.name, Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp))
             }
-            if (model.identity == null) SettingsSection(stringResource(R.string.connection_section), divider = false)
+        }
+        SettingsSection(stringResource(R.string.connection_section), divider = profile != null)
+        if (model.isDemo) {
+            SettingsDirectoryRow(R.drawable.ic_tool_play, stringResource(R.string.demo_section), onClick = { open(SettingsSubpage.DEMO) })
+        } else {
             model.desktops.active?.takeIf { model.identity == null }?.let { desktop ->
-                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
+                // Without an identity, the saved desktops have no other entry, so the switcher card stays here.
+                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceSmall.dp)) {
                     DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = { open(SettingsSubpage.DESKTOPS) },
                         onClickLabel = stringResource(R.string.desktops), connected = model.connected, origin = model.origin) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1182,43 +1181,60 @@ private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
                     }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = suzentLine)
-        }
-        if (model.isDemo) {
-            SettingsDirectoryRow(R.drawable.ic_tool_play, stringResource(R.string.demo_section), onClick = { open(SettingsSubpage.DEMO) })
-        } else {
-            val activeDesktop = model.desktops.active
-            SettingsDirectoryRow(R.drawable.ic_desktop, stringResource(R.string.this_desktop),
-                supporting = activeDesktop?.let { desktop -> { DesktopStatusLine(desktop.name, model.connected) } },
+            val desktopName = model.desktops.active?.name
+            SettingsDirectoryRow(R.drawable.ic_desktop, desktopName ?: stringResource(R.string.this_desktop),
+                clickLabel = stringResource(R.string.this_desktop),
+                supporting = desktopName?.let { { DesktopStateLine(model.connected) } },
                 onClick = { open(SettingsSubpage.DESKTOP) })
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsSection(stringResource(R.string.app_section))
         SettingsDirectoryRow(R.drawable.ic_settings, stringResource(R.string.preferences), value = appearanceLabel,
             onClick = { open(SettingsSubpage.PREFERENCES) })
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SettingsDirectoryRow(R.drawable.ic_info, stringResource(R.string.about), onClick = { open(SettingsSubpage.ABOUT) })
-        HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        SettingsRowDivider()
+        SettingsDirectoryRow(R.drawable.ic_info, stringResource(R.string.about), value = version,
+            onClick = { open(SettingsSubpage.ABOUT) })
     }
 }
 
+/** A green square and "Connected", or a grey one and "Not connected". */
 @Composable
-private fun SettingsDirectoryRow(icon: Int, label: String, value: String? = null, supporting: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
-    ListItem(
-        leadingContent = {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurface)
-        },
-        headlineContent = { Text(label, fontWeight = FontWeight.SemiBold) },
-        supportingContent = supporting,
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (value != null) Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        modifier = Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-    )
+private fun DesktopStateLine(connected: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(7.dp).background(if (connected) Color(PresentationTokens.green) else MaterialTheme.colorScheme.outlineVariant)
+            .border(1.dp, Color.Black))
+        Text(stringResource(if (connected) R.string.desktop_state_connected else R.string.desktop_state_offline),
+            fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+private const val SETTINGS_ICON_SIZE = 20
+private const val SETTINGS_ICON_GAP = 14
+
+/** A hairline between rows of one group, starting under the row titles. */
+@Composable
+private fun SettingsRowDivider() {
+    HorizontalDivider(Modifier.padding(start = (PresentationTokens.spacePage + SETTINGS_ICON_SIZE + SETTINGS_ICON_GAP).dp),
+        thickness = 1.dp, color = suzentLine)
+}
+
+@Composable
+private fun SettingsDirectoryRow(icon: Int, label: String, value: String? = null, clickLabel: String = label,
+                                 supporting: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
+        .padding(horizontal = PresentationTokens.spacePage.dp, vertical = PresentationTokens.spaceRow.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SETTINGS_ICON_GAP.dp)) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(SETTINGS_ICON_SIZE.dp),
+            tint = MaterialTheme.colorScheme.onSurface)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            supporting?.invoke()
+        }
+        if (value != null) Text(value, fontSize = PresentationTokens.typeCaption.sp, color = muted, maxLines = 1)
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(16.dp), tint = muted)
+    }
 }
 
 @Composable
