@@ -2069,8 +2069,22 @@ export function buildOverlayHtml(): string {
       hudIcon.innerHTML = ACTION_SVGS.status;
       hudTag.textContent = cmd.hudTag || 'LISTENING';
 
-      const hasNewTranscript = typeof cmd.transcript === 'string' && cmd.transcript.length > 0;
-      if (hasNewTranscript) {
+      const hasAccumulatedTranscript =
+        (typeof cmd.userTranscript === 'string' && cmd.userTranscript.length > 0) ||
+        (typeof cmd.assistantTranscript === 'string' && cmd.assistantTranscript.length > 0);
+      if (typeof cmd.userTranscript === 'string' && cmd.userTranscript.length > 0) {
+        renderRichRedacted(trUserText, cmd.userTranscript);
+        trUserRow.classList.add('visible');
+      }
+      if (typeof cmd.assistantTranscript === 'string' && cmd.assistantTranscript.length > 0) {
+        renderRichRedacted(trAgentText, cmd.assistantTranscript);
+        trAgentRow.classList.add('visible');
+      }
+
+      const hasNewTranscript =
+        hasAccumulatedTranscript ||
+        (typeof cmd.transcript === 'string' && cmd.transcript.length > 0);
+      if (typeof cmd.transcript === 'string' && cmd.transcript.length > 0) {
         if (cmd.speaker === 'user') {
           renderRichRedacted(trUserText, cmd.transcript);
           trUserRow.classList.add('visible');

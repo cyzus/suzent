@@ -107,6 +107,9 @@ export class DesktopOverlay {
   private sessionPinned = false;
   private appForeground = false;
   private lastPinnedStatus: ResolvedOverlayCommand | null = null;
+  private pinnedUserTranscript: string | undefined = undefined;
+  private pinnedAssistantTranscript: string | undefined = undefined;
+  private pinnedStep: string | undefined = undefined;
   private activeCuaUntil = 0;
   private sessionLeaseTimer: ReturnType<typeof setTimeout> | null = null;
   private dodgeTimer: ReturnType<typeof setInterval> | null = null;
@@ -183,6 +186,9 @@ export class DesktopOverlay {
     const next = Boolean(foreground);
     if (next === this.appForeground) return;
     this.appForeground = next;
+    if (this.pending.length > 0) {
+      this.pending = this.pending.map((item) => ({ ...item, appForeground: next }));
+    }
 
     if (next) {
       this.interactiveHitRect = null;
@@ -198,6 +204,10 @@ export class DesktopOverlay {
         });
       }
       if (this.sessionPinned && Date.now() >= this.activeCuaUntil) {
+        this.pending = this.pending.filter(
+          (item) =>
+            item.kind !== 'status' || item.phase === 'observing' || item.phase === 'locating'
+        );
         this.hideWindow();
       }
       return;
@@ -205,10 +215,13 @@ export class DesktopOverlay {
 
     // User switched out of Suzent while a voice session is active: surface companion immediately.
     if (this.sessionPinned && this.lastPinnedStatus) {
-      const status = {
+      const status: ResolvedOverlayCommand = {
         ...this.lastPinnedStatus,
         seq: ++this.lastDispatchSeq,
         appForeground: false,
+        userTranscript: this.pinnedUserTranscript,
+        assistantTranscript: this.pinnedAssistantTranscript,
+        step: this.lastPinnedStatus.step ?? this.pinnedStep,
       };
       this.lastPinnedStatus = status;
       this.presentCommand(status, true);
@@ -262,6 +275,9 @@ export class DesktopOverlay {
     this.pending = [];
     this.sessionPinned = false;
     this.lastPinnedStatus = null;
+    this.pinnedUserTranscript = undefined;
+    this.pinnedAssistantTranscript = undefined;
+    this.pinnedStep = undefined;
     this.activeCuaUntil = 0;
     this.currentDisplayId = null;
     this.clearSessionLease();
@@ -281,6 +297,9 @@ export class DesktopOverlay {
     this.pending = [];
     this.sessionPinned = false;
     this.lastPinnedStatus = null;
+    this.pinnedUserTranscript = undefined;
+    this.pinnedAssistantTranscript = undefined;
+    this.pinnedStep = undefined;
     this.activeCuaUntil = 0;
     this.currentDisplayId = null;
     this.clearSessionLease();
@@ -325,6 +344,9 @@ export class DesktopOverlay {
     } else if (command.sessionActive === false) {
       this.sessionPinned = false;
       this.lastPinnedStatus = null;
+      this.pinnedUserTranscript = undefined;
+      this.pinnedAssistantTranscript = undefined;
+      this.pinnedStep = undefined;
       this.clearSessionLease();
     } else if (this.sessionPinned) {
       this.armSessionLease(45_000);
@@ -355,8 +377,27 @@ export class DesktopOverlay {
       appForeground: this.appForeground,
     };
 
-    if (this.sessionPinned && command.kind === 'status' && !isCuaStatus) {
-      this.lastPinnedStatus = payload;
+    if (this.sessionPinned && command.kind === 'status') {
+      if (typeof command.transcript === 'string' && command.transcript.length > 0) {
+        if (command.speaker === 'user') {
+          this.pinnedUserTranscript = command.transcript;
+        } else if (command.speaker === 'assistant') {
+          this.pinnedAssistantTranscript = command.transcript;
+        }
+      }
+      if (typeof command.step === 'string') {
+        this.pinnedStep = command.step.length > 0 ? command.step : undefined;
+      } else if (!isCuaStatus && !command.working && command.phase === 'listening') {
+        this.pinnedStep = undefined;
+      }
+      if (!isCuaStatus) {
+        this.lastPinnedStatus = {
+          ...payload,
+          userTranscript: this.pinnedUserTranscript,
+          assistantTranscript: this.pinnedAssistantTranscript,
+          step: payload.step ?? this.pinnedStep,
+        };
+      }
     }
 
     // While Suzent itself is in the foreground, keep voice session state cached
@@ -485,17 +526,27 @@ export class DesktopOverlay {
     win.webContents.on('did-finish-load', () => {
       if (this.window !== win || win.isDestroyed()) return;
       this.loaded = true;
-      const queued = this.pending.splice(0);
+      this.refreshAppForeground();
+      const queued = this.pending.splice(0).map((item) => ({
+        ...item,
+        appForeground: this.appForeground,
+      }));
       if (queued.length > 0) {
+        const suppressVoiceHud =
+          this.sessionPinned && this.appForeground && Date.now() >= this.activeCuaUntil;
         applyClickThrough(win);
         win.setAlwaysOnTop(true, 'screen-saver', 1);
-        if (!win.isVisible()) {
-          win.showInactive();
-        }
-        this.registerEmergencyShortcut();
-        this.startDodgeMonitor();
         for (const item of queued) {
           win.webContents.send('suzent:overlay-command', item);
+        }
+        if (suppressVoiceHud) {
+          this.hideWindow();
+        } else {
+          if (!win.isVisible()) {
+            win.showInactive();
+          }
+          this.registerEmergencyShortcut();
+          this.startDodgeMonitor();
         }
       }
     });

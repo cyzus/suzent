@@ -109,6 +109,8 @@ export interface ResolvedOverlayCommand {
   working?: boolean;
   speaker?: 'user' | 'assistant';
   transcript?: string;
+  userTranscript?: string;
+  assistantTranscript?: string;
   transcriptFinal?: boolean;
   step?: string;
 }

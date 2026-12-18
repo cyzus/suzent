@@ -664,10 +664,23 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
   assert.equal(elements.get('hud')!.classList.contains('visible'), false);
   assert.equal(elements.get('hud')!.classList.contains('no-companion'), true);
 
-  // User switches out of Suzent window -> 3D voxel companion & HUD appear immediately
-  dispatch({ type: 'foreground', active: false });
+  // User switches out of Suzent window -> 3D voxel companion & accumulated dual-speaker HUD appear immediately
+  dispatch({
+    seq: 9,
+    type: 'action',
+    kind: 'status',
+    phase: 'listening',
+    sessionActive: true,
+    appForeground: false,
+    hudTag: 'LISTENING',
+    hudInset: { right: 20, bottom: 20 },
+    userTranscript: '帮我查一下后台日志',
+    assistantTranscript: '正在为你查看日志',
+  });
   assert.equal(elements.get('hud')!.classList.contains('visible'), true);
   assert.equal(elements.get('hud')!.classList.contains('no-companion'), false);
+  assert.equal(elements.get('tr-user-text')!.textContent, '帮我查一下后台日志');
+  assert.equal(elements.get('tr-agent-text')!.textContent, '正在为你查看日志');
 
   // User focuses Suzent window again -> 3D voxel companion & voice HUD hide immediately
   dispatch({ type: 'foreground', active: true });
