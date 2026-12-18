@@ -8,6 +8,7 @@ Provides unified interface for:
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from collections.abc import AsyncIterator
 from typing import List, Dict, Any, Optional, Type, TypeVar
 import asyncio
 import json
@@ -702,6 +703,41 @@ class LLMClient:
                 f"(litellm_model={litellm_model!r}): {retry_error}"
             )
             raise retry_error
+
+    async def stream_text(
+        self,
+        prompt: str,
+        system: Optional[str] = None,
+        max_tokens: int = 1000,
+    ) -> AsyncIterator[str]:
+        """Stream a plain-text completion, one text fragment at a time."""
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        model, auth_kwargs = _litellm_model_and_kwargs(self.model)
+        stream = await _litellm().acompletion(
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,
+            stream=True,
+            stream_options={"include_usage": True},
+            **auth_kwargs,
+            **_chat_template_kwargs(self.model),
+        )
+        async for chunk in stream:
+            if _usage_field(chunk, "usage") is not None:
+                await _record_litellm_usage(
+                    chunk, model=self.model, role=self.role, chat_id=self.chat_id
+                )
+            choices = getattr(chunk, "choices", None) or []
+            text = (
+                getattr(getattr(choices[0], "delta", None), "content", None)
+                if choices
+                else None
+            )
+            if text:
+                yield text
 
     async def extract_with_schema(
         self,

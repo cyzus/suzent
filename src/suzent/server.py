@@ -110,6 +110,7 @@ from suzent.routes.project_routes import (
 from suzent.routes.permission_routes import (
     create_permission_rule,
     delete_permission_rule,
+    get_chat_permission_explanations,
     get_chat_permission_state,
     get_permissions,
 )
@@ -1550,6 +1551,11 @@ app = Starlette(
         Route(
             "/chats/{chat_id}/permission-state",
             get_chat_permission_state,
+            methods=["GET"],
+        ),
+        Route(
+            "/chats/{chat_id}/permission-explanations",
+            get_chat_permission_explanations,
             methods=["GET"],
         ),
         Route("/chats/{chat_id}/project", move_chat_to_project, methods=["POST"]),

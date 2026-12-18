@@ -1003,6 +1003,9 @@ public enum ResourceRequests {
     public static func permissionState(chatId: String) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/permission-state", ["chat_id": chatId]), legacyPath: nil, method: "GET", body: nil, readOnly: true)
     }
+    public static func permissionExplanations(chatId: String) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/chats/{chat_id}/permission-explanations", ["chat_id": chatId]), legacyPath: nil, method: "GET", body: nil, readOnly: true)
+    }
     public static func chatGitStatus(chatId: String) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/git-status", ["chat_id": chatId]), legacyPath: nil, method: "GET", body: nil, readOnly: true)
     }
@@ -1149,6 +1152,9 @@ public struct ResourceClient: Sendable {
     }
     public func permissionState(chatId: String) async throws -> WireHostFieldsRequest {
         try JSONDecoder().decode(WireHostFieldsRequest.self, from: await transport(ResourceRequests.permissionState(chatId: chatId)))
+    }
+    public func permissionExplanations(chatId: String) async throws -> WireHostFieldsRequest {
+        try JSONDecoder().decode(WireHostFieldsRequest.self, from: await transport(ResourceRequests.permissionExplanations(chatId: chatId)))
     }
     public func chatGitStatus(chatId: String) async throws -> WireHostFieldsRequest {
         try JSONDecoder().decode(WireHostFieldsRequest.self, from: await transport(ResourceRequests.chatGitStatus(chatId: chatId)))

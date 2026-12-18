@@ -410,6 +410,15 @@ OPERATIONS = (
         host_only=True,
     ),
     Operation(
+        "permissionExplanations",
+        "GET",
+        "/chats/{chat_id}/permission-explanations",
+        "permission_routes.get_chat_permission_explanations",
+        response=c.HostFieldsRequest,
+        chat="path",
+        host_only=True,
+    ),
+    Operation(
         "chatGitStatus",
         "GET",
         "/chats/{chat_id}/git-status",
