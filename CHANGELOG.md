@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long chats no longer freeze the app at the end of a turn: opening a chat no longer holds up other chats' saves, and turn-end bookkeeping no longer runs on the server's main loop.
 - Fix OpenGL/DirectX window screenshot fallback, skip redundant titlebar-only decision calls, and batch multi-target vision grounding.
 - In-process cua-driver desktop computer use with Freefall-style 4-tier parallel grounding, click-through Electron cursor/target overlay, and refined realtime voice screen-watch UX.
+- Prefer independent window-scoped background CUA input without moving the real OS mouse cursor, escalating to foreground only when required and immediately restoring the user's cursor position.
 - Add Freefall-style post-action CUA verification (adaptive UI settle, [NO_CHANGE] & changed-region diagnostics, repeated-step stuck guard, and desktop_check / action='check' verifier) plus draggable 3D voxel overlay micro-controls (Stop, Captions toggle, Dismiss, selective hit-testing, and Ctrl+Shift+. emergency stop).
 - Add an action-choreographed 24^3 WebGL2 Bayer-8 voxel companion and whisper-quiet live transcript & status HUD to the click-through desktop CUA overlay, with OS capture exclusion (setContentProtection) and automatic cursor/target dodge.
 - The desktop app now waits for and connects to a Suzent backend that is still starting (for example one launched with suzent serve) instead of failing with "Another Suzent backend is already using".
