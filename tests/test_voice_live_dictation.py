@@ -42,8 +42,13 @@ class FakeSession:
                 await self.queue.put(message)
         if audio_stream_end:
             self.ended = True
-            for message in self.script.get("end", []):
-                await self.queue.put(message)
+            asyncio.get_running_loop().call_later(
+                self.script.get("end_delay", 0), self._finish
+            )
+
+    def _finish(self):
+        for message in self.script.get("end", []):
+            self.queue.put_nowait(message)
 
     async def receive(self):
         while True:
@@ -85,6 +90,7 @@ def fake_genai(monkeypatch):
     }
     monkeypatch.setattr(genai, "Client", FakeClient)
     monkeypatch.setattr(live_dictation, "_SETTLE_S", 0.05)
+    monkeypatch.setattr(live_dictation, "_FIRST_ANSWER_S", 0.2)
     return FakeClient
 
 
@@ -135,6 +141,30 @@ async def test_stream_keeps_the_guess_when_no_final_comes(fake_genai):
     assert text == "half a"
 
 
+async def test_stream_waits_for_a_late_first_answer(fake_genai):
+    # A whole clip sent at once: nothing comes back until after the stop.
+    fake_genai.script = {
+        "end": [_content(final="Late but complete.")],
+        "end_delay": 0.15,
+    }
+
+    async def audio():
+        yield b"\x00\x00" * 1600
+
+    text = await live_dictation.stream_transcript(
+        "gemini/gemini-transcribe-live-1", "k", audio()
+    )
+    assert text == "Late but complete."
+
+
+def test_streamed_chinese_loses_the_spaces_between_pieces():
+    transcript = live_dictation.Transcript()
+    transcript.set_interim("今天下午 3 点我们在会议室 讨论")
+    assert transcript.text == "今天下午3点我们在会议室讨论"
+    transcript.add_final("Meet at 3 pm. ")
+    assert transcript.text == "Meet at 3 pm."
+
+
 async def test_recorded_clip_goes_through_live_model(monkeypatch, fake_genai):
     monkeypatch.setattr(dictation, "resolve_model", lambda: "gemini/x-transcribe-live")
     monkeypatch.setattr(
@@ -183,3 +213,11 @@ def test_socket_refuses_without_a_live_model_or_key(monkeypatch, fake_genai):
     client = _client(monkeypatch, "gemini/gemini-transcribe-live-1", key=None)
     with client.websocket_connect("/ws/dictate") as ws:
         assert ws.receive_json() == {"type": "error", "code": "no_api_key"}
+
+
+def test_dictation_socket_needs_full_access_and_takes_a_query_token():
+    from suzent import auth_boundary
+
+    assert auth_boundary.websocket_needs_full_access("/ws/dictate")
+    assert "/ws/dictate" in auth_boundary.QUERY_TOKEN_PATHS
+    assert not auth_boundary._own_computer_stream("/computers/abc/ws/dictate")

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBase, getWebSocketUrl } from '../lib/api';
+import { withAuthQuery } from '../lib/authToken';
 import { float32ToInt16, StreamingLinearResampler } from '../lib/voice/pcm';
 import { encodeWav } from '../lib/voice/wav';
 import { frameLevel, voiceSupported } from './useVoiceSession';
@@ -29,7 +30,7 @@ export class LiveDictation {
   private closed = false;
 
   constructor(onText: (text: string) => void) {
-    this.socket = new WebSocket(getWebSocketUrl('/ws/dictate'));
+    this.socket = new WebSocket(withAuthQuery(getWebSocketUrl('/ws/dictate').toString()));
     this.socket.binaryType = 'arraybuffer';
     this.socket.onmessage = (event: MessageEvent<string>) => {
       let message: LiveMessage;

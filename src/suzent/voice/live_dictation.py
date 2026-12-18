@@ -21,8 +21,14 @@ SAMPLE_RATE = 16000
 _MIME = f"audio/pcm;rate={SAMPLE_RATE}"
 # After the mic stops, the model still finalizes the last utterance.
 _FINAL_WAIT_S = 8.0
+# Silence that counts as "nothing more is coming" once the last words are final.
 _SETTLE_S = 0.4
-_CJK = re.compile(r"[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]")
+# A clip sent faster than real time can take this long to get any answer.
+_FIRST_ANSWER_S = 3.0
+_CJK_CLASS = r"\u3000-\u9fff\uac00-\ud7af\uff00-\uffef"
+_CJK = re.compile(f"[{_CJK_CLASS}]")
+# Streaming text arrives in pieces joined by spaces, even inside Chinese.
+_SPACE_BY_CJK = re.compile(f"(?<=[{_CJK_CLASS}])\\s+|\\s+(?=[{_CJK_CLASS}])")
 
 
 def is_live_transcription(model: str) -> bool:
@@ -30,6 +36,10 @@ def is_live_transcription(model: str) -> bool:
     provider, _, name = model.partition("/")
     name = name.lower()
     return provider == "gemini" and "transcribe" in name and "live" in name
+
+
+def tidy(text: str) -> str:
+    return _SPACE_BY_CJK.sub("", text.strip())
 
 
 def join_text(left: str, right: str) -> str:
@@ -48,15 +58,17 @@ class Transcript:
 
     final: str = ""
     interim: str = ""
+    finals: int = 0
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
     def add_final(self, text: str) -> None:
-        self.final = join_text(self.final, text)
+        self.final = join_text(self.final, tidy(text))
         self.interim = ""
+        self.finals += 1
         self.changed.set()
 
     def set_interim(self, text: str) -> None:
-        self.interim = text.strip()
+        self.interim = tidy(text)
         self.changed.set()
 
     @property
@@ -138,9 +150,16 @@ async def stream_transcript(
 
 
 async def _settle(transcript: Transcript, receiver: asyncio.Task) -> None:
-    """Wait for the last utterance to be finalized, or give up and keep the guess."""
+    """Wait for the last utterance to be finalized, or give up and keep the guess.
+
+    Done once everything heard is final and the model has gone quiet, but
+    only after a final arrived since the audio ended or, when none does, the
+    model had time to answer a clip that was sent all at once.
+    """
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + _FINAL_WAIT_S
+    stopped_at = loop.time()
+    deadline = stopped_at + _FINAL_WAIT_S
+    finals_at_stop = transcript.finals
     while loop.time() < deadline and not receiver.done():
         transcript.changed.clear()
         try:
@@ -149,7 +168,9 @@ async def _settle(transcript: Transcript, receiver: asyncio.Task) -> None:
                 timeout=min(_SETTLE_S, deadline - loop.time()),
             )
         except TimeoutError:
-            if not transcript.interim:
+            answered = transcript.finals > finals_at_stop
+            waited = loop.time() - stopped_at >= _FIRST_ANSWER_S
+            if not transcript.interim and (answered or waited):
                 return
     if receiver.done() and not receiver.cancelled():
         receiver.result()
