@@ -2353,9 +2353,14 @@ if __name__ == "__main__":
                                     "CSV",
                                     "/NH",
                                 ],
+                                stdin=subprocess.DEVNULL,
                                 capture_output=True,
                                 text=True,
+                                timeout=5,
                                 check=False,
+                                creationflags=getattr(
+                                    subprocess, "CREATE_NO_WINDOW", 0
+                                ),
                             )
                             exists = str(pid) in result.stdout
                         else:
@@ -2372,7 +2377,13 @@ if __name__ == "__main__":
                         os._exit(0)
                     time.sleep(1)
 
-            threading.Thread(target=monitor_stdin, daemon=True).start()
+            # On Windows, monitor_stdin already ignores EOF (relying on
+            # SUZENT_PARENT_PID instead). Leaving a thread blocked in
+            # sys.stdin.read(1) holds the kernel pipe lock in npfs.sys and
+            # deadlocks child processes (such as Git for Windows) that inherit
+            # stdin.
+            if sys.platform != "win32":
+                threading.Thread(target=monitor_stdin, daemon=True).start()
 
             parent_pid_raw = os.getenv("SUZENT_PARENT_PID", "").strip()
             parent_pid = int(parent_pid_raw) if parent_pid_raw.isdigit() else None
@@ -2385,7 +2396,7 @@ if __name__ == "__main__":
                 ).start()
             else:
                 logger.info(
-                    "Parent PID monitor disabled on Windows; relying on stdin pipe."
+                    "Parent PID monitor disabled on Windows (SUZENT_PARENT_PID not set)."
                 )
 
         # Use port=0 in config so uvicorn doesn't try to bind (we pass the socket).

@@ -119,18 +119,15 @@ def build_worktree_path(git_root: Path, slug: str) -> Path:
 def _run_git_sync(
     args: list[str], *, cwd: Path | str, timeout: float = 15.0
 ) -> subprocess.CompletedProcess[str] | None:
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    from suzent.core.subprocess_utils import run_non_interactive
+
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
-        return subprocess.run(
+        return run_non_interactive(
             ["git", *args],
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            cwd=cwd,
+            env=env,
             timeout=timeout,
-            check=False,
-            creationflags=creationflags,
         )
     except Exception as exc:
         logger.debug(f"git {' '.join(args)} failed in {cwd}: {exc}")
