@@ -720,3 +720,80 @@ async def test_auto_classifier_includes_precedents_in_decision_prompt(
     assert 'APPROVED edit_file target="D:/workspace/wt/src/app.py' in captured["state"]
     assert "RECENT USER APPROVAL DECISIONS" in captured["instructions"]
     assert "gh pr merge" in captured["instructions"]
+
+
+def test_legacy_cli_approval_recovers_metadata_from_pending_and_history(
+    temp_db, monkeypatch
+) -> None:
+    from pydantic_ai.messages import ToolCallPart
+
+    from suzent.core.chat_processor import (
+        _enrich_approvals_for_precedents,
+        _resolve_resume_approval_actions,
+    )
+
+    chat_id = "chat-cli-legacy"
+    temp_db.create_chat(
+        "CLI Chat",
+        {
+            "_pending_approvals": [
+                {
+                    "approvalId": "call-cli-1",
+                    "toolCallId": "call-cli-1",
+                    "toolName": "edit_file",
+                    "args": {"file_path": "D:/workspace/wt/src/cli.py"},
+                    "decision": {
+                        "behavior": "ask",
+                        "reason": "Needs review",
+                        "reasonCode": "auto_classifier_high_risk",
+                        "risk": "high",
+                        "actions": [],
+                    },
+                }
+            ]
+        },
+        chat_id=chat_id,
+    )
+    monkeypatch.setattr("suzent.core.chat_processor.get_database", lambda: temp_db)
+
+    # Legacy CLI payload sends only request_id, tool_call_id, approved (no action_id/tool_name/args)
+    resolved = _resolve_resume_approval_actions(
+        chat_id,
+        [
+            {
+                "request_id": "call-cli-1",
+                "tool_call_id": "call-cli-1",
+                "approved": True,
+            }
+        ],
+    )
+    assert len(resolved) == 1
+    assert resolved[0]["tool_name"] == "edit_file"
+    assert resolved[0]["args"] == {"file_path": "D:/workspace/wt/src/cli.py"}
+    assert resolved[0]["_decision"]["reasonCode"] == "auto_classifier_high_risk"
+
+    precedent = build_approval_precedent(resolved[0])
+    assert precedent is not None
+    assert precedent["tool"] == "edit_file"
+    assert precedent["decision"] == "approved"
+    assert precedent["blocked_reason_code"] == "auto_classifier_high_risk"
+
+    # Also verify fallback to ToolCallPart history when _pending_approvals has no entry
+    tc = ToolCallPart(
+        tool_name="run_command",
+        tool_call_id="call-cli-2",
+        args={"content": "gh pr checks 1121"},
+    )
+    enriched = _enrich_approvals_for_precedents(
+        [{"request_id": "call-cli-2", "tool_call_id": "call-cli-2", "approved": False}],
+        {"call-cli-2": False},
+        {"call-cli-2": tc},
+    )
+    assert len(enriched) == 1
+    assert enriched[0]["tool_name"] == "run_command"
+    assert enriched[0]["args"] == {"content": "gh pr checks 1121"}
+    hist_prec = build_approval_precedent(enriched[0])
+    assert hist_prec is not None
+    assert hist_prec["tool"] == "run_command"
+    assert hist_prec["decision"] == "rejected"
+    assert "gh pr checks 1121" in hist_prec["target_summary"]
