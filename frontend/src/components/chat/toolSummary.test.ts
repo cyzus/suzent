@@ -148,6 +148,39 @@ describe('getToolSummary', () => {
     );
     expect(line('some_new_tool', { irrelevant: 1 })).toBe('Call some new tool');
   });
+
+  it('shows browser_action targets and step chains without leaking typed secrets', () => {
+    expect(
+      line('browser_action', { command: 'open', arguments: ['https://www.example.com/app'] })
+    ).toBe('Browser open · example.com/app');
+    expect(line('browser_action', { command: 'click', arguments: ['@g2e4'] })).toBe(
+      'Browser click · @g2e4'
+    );
+    expect(line('browser_action', { command: 'fill', arguments: ['@g2e1', 'top-secret-pw'] })).toBe(
+      'Browser fill · @g2e1'
+    );
+    expect(line('browser_action', { command: 'press', arguments: ['@g2e1', 'Enter'] })).toBe(
+      'Browser press · @g2e1 Enter'
+    );
+    expect(line('browser_action', { command: 'press', arguments: ['@g2e1', '7'] })).toBe(
+      'Browser press · @g2e1'
+    );
+    expect(line('browser_action', { command: 'press', arguments: ['@g2e1', 'Shift+A'] })).toBe(
+      'Browser press · @g2e1'
+    );
+    expect(line('browser_action', { command: 'click_coords', arguments: ['320', '480'] })).toBe(
+      'Browser click_coords · (320, 480)'
+    );
+    expect(line('browser_action', { command: 'scroll', arguments: ['0', '-300'] })).toBe(
+      'Browser scroll · ↑ 300px'
+    );
+    expect(
+      line('browser_action', {
+        command: 'batch',
+        arguments: ['fill @g1e1 Ada', 'fill @g1e2 pw', 'click @g1e3', 'press @g1e3 Enter'],
+      })
+    ).toBe('Browser batch · 4 · fill → fill → click …');
+  });
 });
 
 describe('tense', () => {

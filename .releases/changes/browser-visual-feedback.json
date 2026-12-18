@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "minor",
+    "browser": "minor"
+  },
+  "summary": "Show live visual feedback when the agent browses — animated cursor trajectory, click ripples, target highlight boxes, masked action HUDs, a status bar in the built-in browser and preview pane, and a Release current tab button in the browser extension popup."
+}
