@@ -652,6 +652,11 @@ Cheap or Primary model when that model can hear audio (Gemini can), or a
 speech model you starred; it never guesses one for you.
 The language is detected from what you say, and Chinese and English can mix.
 
+With a live transcription model, such as Gemini's `transcribe-live` models,
+your words show in the bar while you speak, and the finished text goes into
+the box when you click **Insert text**. Other models show the text only after
+you stop.
+
 ### Voice mode
 
 When the message box is empty, the send button shows a waveform. Click it to
