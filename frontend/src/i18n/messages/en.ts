@@ -1250,8 +1250,6 @@ export const en = {
     activity: 'Working on',
     thinking: 'Thinking…',
     responding: 'Writing its answer…',
-    steerPlaceholder: 'Redirect this sub-agent…',
-    steer: 'Redirect',
     steerFailed: 'Could not reach this sub-agent — it may have just finished.',
     steerQueued: 'Queued',
     steerQueuedHint: 'applies after the current step',

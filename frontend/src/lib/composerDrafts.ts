@@ -60,5 +60,3 @@ function isEmpty(draft: ComposerDraft<unknown>): boolean {
   return draft.input.trim() === '' && draft.mentions.length === 0 && draft.files.length === 0;
 }
 
-/** Text typed into a sub-agent's redirect box, kept per task. */
-export const subAgentSteerDrafts = new Map<string, string>();

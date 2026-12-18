@@ -29,7 +29,7 @@ describe('SubAgentChatFooter', () => {
     expect(html).toBe('');
   });
 
-  it('shows only the active badge while running or queued; typing lives in the composer', () => {
+  it('renders no status badge while running or queued: the chat itself shows the run', () => {
     for (const status of ['queued', 'running'] as const) {
       const html = renderToStaticMarkup(
         <SubAgentChatFooter
@@ -39,9 +39,7 @@ describe('SubAgentChatFooter', () => {
         />
       );
 
-      expect(html).toContain(`subAgents.status.${status}`);
-      expect(html).not.toContain('subAgents.stop');
-      expect(html).not.toContain('subAgents.steerPlaceholder');
+      expect(html).toBe('');
     }
   });
 
@@ -94,7 +92,7 @@ describe('SubAgentChatFooter', () => {
           streamingForCurrentChat={false}
         />
       );
-      expect(withError).toContain(`subAgents.status.${status}`);
+      expect(withError).not.toContain(`subAgents.status.${status}`);
       expect(withError).toContain('Stopped by user');
       expect(withError).not.toContain('subAgents.stop');
 
