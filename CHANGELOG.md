@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Deduplicate and slim CUA prompts across realtime voice, DesktopTool schema/guidance, and vision/choice grounders.
+- A phone that was removed from your devices can join again: it asks with a new key, and the computer says why an approval failed instead of pointing at the connection.
 
 ## [v0.33.0] - 2026-12-18
 
