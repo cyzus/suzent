@@ -174,6 +174,7 @@
     ".releases/changes/development-workspace-update-button.json",
     ".releases/changes/device-identity-key.json",
     ".releases/changes/dialog-titlebar-shade.json",
+    ".releases/changes/dictation-mode.json",
     ".releases/changes/doc-convert-parity.json",
     ".releases/changes/dream-regent-send.json",
     ".releases/changes/dream-scan-off-event-loop.json",

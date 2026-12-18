@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The desktop app now waits for and connects to a Suzent backend that is still starting (for example one launched with suzent serve) instead of failing with "Another Suzent backend is already using".
 - Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed.
 - On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
+- Dictate messages: a microphone button turns speech into text in the message box to edit before sending, next to a separate voice mode button for live conversation.
 - Fixed several-second freezes at the start of a turn in long chats and during voice calls.
 - Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback.
 - Show the desktop 3D voxel companion only while live voice is active and the Suzent window is not in the foreground.
