@@ -100,13 +100,16 @@ Each helper also has its own chat. In the chat list, a chat that started
 helpers shows a button such as **2 subagents**; click it to show their chats.
 
 Click a helper, in the chat or in **Background tasks**, to open its chat beside
-yours, where you can follow each step as it happens. Below it, while the helper
-runs, you can:
+yours, where you can follow each step as it happens. Its chat has the same
+message box as any other chat, and while the helper runs you can:
 
-- **Redirect it.** Type in **Redirect this sub-agent…** and click
-  **Redirect**. The message is **Queued** and applies after its current step,
-  then shows **Picked up**.
-- **Stop it** with the **Stop** button.
+- **Redirect it.** Type a message and press Enter. The message is **Queued**
+  and applies after its current step, then shows **Picked up**. A blocking
+  helper's block in the parent chat and its entry in **Background tasks** have
+  a smaller box that does the same.
+- **Stop it** with the red stop button in the message box.
+
+Once the helper finishes, the same box sends a normal follow-up message.
 
 ## Other conversations and agents
 

@@ -1069,7 +1069,10 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                 INPUT_TEXT_METRIC_CLASS
               }
             >
-              {t('chatInput.placeholderRedirect', { queueKey })
+              {(queue
+                ? t('chatInput.placeholderRedirect', { queueKey })
+                : t('chatInput.placeholderRedirectOnly')
+              )
                 .split(/(Ctrl\+Enter|⌘\+Enter|Enter)/)
                 .map((part, index) =>
                   part.endsWith('Enter') ? (

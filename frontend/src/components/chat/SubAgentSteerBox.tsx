@@ -12,6 +12,7 @@
  * each redirect shows as queued until the run reports having taken it.
  */
 import React, { useCallback, useState } from 'react';
+import { ArrowUturnRightIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { sendSubAgentSteer, useSentSteers } from '../../hooks/useSubAgentSteer';
 import { isImeComposing } from '../../lib/ime';
@@ -72,7 +73,7 @@ export const SubAgentSteerBox: React.FC<SubAgentSteerBoxProps> = ({ taskId, canS
   return (
     <div className="min-w-0">
       {canSend && (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 bg-white dark:bg-zinc-800 border-2 border-brutal-black p-1">
           <input
             type="text"
             value={text}
@@ -85,15 +86,19 @@ export const SubAgentSteerBox: React.FC<SubAgentSteerBoxProps> = ({ taskId, canS
               }
             }}
             placeholder={t('subAgents.steerPlaceholder')}
+            aria-label={t('subAgents.steerPlaceholder')}
             disabled={busy}
-            className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-neutral-200 dark:border-zinc-600 rounded-xs focus:outline-hidden focus:border-brutal-black dark:focus:border-white disabled:opacity-50"
+            className="flex-1 min-w-0 px-1.5 py-1 font-sans text-sm font-medium bg-transparent text-brutal-black dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-500 border-none focus:outline-hidden disabled:opacity-50"
           />
           <button
+            type="button"
             onClick={() => void send()}
             disabled={busy || !text.trim()}
-            className="shrink-0 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-xs hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-40"
+            title={t('subAgents.steer')}
+            aria-label={t('subAgents.steer')}
+            className="w-7 h-7 shrink-0 inline-flex items-center justify-center border-2 border-brutal-black bg-brutal-yellow text-brutal-black hover:brightness-95 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
           >
-            {t('subAgents.steer')}
+            <ArrowUturnRightIcon className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
           </button>
         </div>
       )}

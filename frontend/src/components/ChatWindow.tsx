@@ -103,6 +103,7 @@ import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { SubAgentChatFooter } from './chat/SubAgentChatFooter';
 import { isSubAgentTerminal } from './chat/subAgentStatus';
+import { sendSubAgentSteer } from '../hooks/useSubAgentSteer';
 import { useSubAgentActivity } from '../hooks/useSubAgentActivity';
 import { useSubAgentStatus, watchSubAgentTask } from '../hooks/useSubAgentStatus';
 import {
@@ -2758,6 +2759,33 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   }, []);
 
+  // While a sub-agent runs, its chat keeps the regular composer: Enter injects
+  // a redirect into the live run and the stop button stops the run, the same
+  // gestures a running turn of your own takes.
+  const subAgentLive = !!childTaskId && !isSubAgentTerminal(childTask?.status);
+  const [subAgentSteerError, setSubAgentSteerError] = useState<string | null>(null);
+  const [stoppingSubAgentId, setStoppingSubAgentId] = useState<string | null>(null);
+  useEffect(() => setSubAgentSteerError(null), [childTaskId]);
+  const steerSubAgentFromComposer = async () => {
+    const message = input.trim();
+    if (!childTaskId || !message || sendInFlightRef.current) return;
+    sendInFlightRef.current = true;
+    setSubAgentSteerError(null);
+    try {
+      if (await sendSubAgentSteer(childTaskId, message)) setInput('');
+      else setSubAgentSteerError(t('subAgents.steerFailed'));
+    } catch {
+      setSubAgentSteerError(t('subAgents.steerFailed'));
+    } finally {
+      sendInFlightRef.current = false;
+    }
+  };
+  const stopSubAgentFromComposer = async () => {
+    if (!childTaskId) return;
+    setStoppingSubAgentId(childTaskId);
+    await handleStopSubAgent(childTaskId);
+  };
+
   // Auto-scroll
   // Depend on the message count, not the array identity: `safeMessages` is a
   // fresh array on every streaming chunk, which would fire a scroll per token.
@@ -4724,12 +4752,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       taskId={childTaskId}
                       task={childTask}
                       streamingForCurrentChat={streamingForCurrentChat}
-                      onStop={(taskId) => void handleStopSubAgent(taskId)}
+                      steerError={subAgentLive ? subAgentSteerError : null}
                     />
                   )}
-                  {(childTaskId
-                    ? isSubAgentTerminal(childTask?.status)
-                    : safeMessages.length > 0 || showTransientAssistant) && (
+                  {(childTaskId || safeMessages.length > 0 || showTransientAssistant) && (
                     <div
                       className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
                     >
@@ -4766,17 +4792,21 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           uploadProgress={uploadProgress}
                           isUploading={isUploading}
                           fileError={fileError}
-                          send={send}
-                          queue={queueMessage}
+                          send={subAgentLive ? () => void steerSubAgentFromComposer() : send}
+                          queue={subAgentLive ? undefined : queueMessage}
                           config={safeConfig}
                           setConfig={setConfig}
                           backendConfig={safeBackendConfig}
                           fileInputRef={fileInputRef}
                           textareaRef={textareaRef}
                           configReady={configReady}
-                          streamingForCurrentChat={streamingForCurrentChat}
-                          stopStreaming={stopStreaming}
-                          stopInFlight={isStopping}
+                          streamingForCurrentChat={subAgentLive || streamingForCurrentChat}
+                          stopStreaming={
+                            subAgentLive ? () => void stopSubAgentFromComposer() : stopStreaming
+                          }
+                          stopInFlight={
+                            subAgentLive ? stoppingSubAgentId === childTaskId : isStopping
+                          }
                           modelSelectDropUp={true}
                           modelValue={safeConfig.model}
                           onModelChange={handleInputModelChange}
