@@ -1,0 +1,4 @@
+{
+  "desktop": "patch",
+  "summary": "Show the desktop 3D voxel companion only while live voice is active and the Suzent window is not in the foreground."
+}

@@ -15,6 +15,7 @@ import path from 'node:path';
 
 import {
   isPointInsideHudRegion,
+  isVoxelCompanionAllowed,
   parseOverlayEvent,
   resolveOverlayCommand,
   shouldAcceptIdle,
@@ -30,6 +31,7 @@ export const OVERLAY_EMERGENCY_STOP_SHORTCUT = 'CommandOrControl+Shift+.';
 export interface DesktopOverlayOptions {
   url?: string;
   onControl?: (action: 'stop' | 'close') => void;
+  isAppForeground?: () => boolean;
 }
 
 function toDisplayMetrics(display: Display): DisplayMetrics {
@@ -93,6 +95,7 @@ function applyClickThrough(window: BrowserWindow): void {
 export class DesktopOverlay {
   private readonly url: string;
   private readonly onControl?: (action: 'stop' | 'close') => void;
+  private readonly isAppForegroundFn?: () => boolean;
   private window: BrowserWindow | null = null;
   private loaded = false;
   private destroyed = false;
@@ -102,6 +105,9 @@ export class DesktopOverlay {
   private lastDispatchSeq = 0;
   private fallbackHideTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionPinned = false;
+  private appForeground = false;
+  private lastPinnedStatus: ResolvedOverlayCommand | null = null;
+  private activeCuaUntil = 0;
   private sessionLeaseTimer: ReturnType<typeof setTimeout> | null = null;
   private dodgeTimer: ReturnType<typeof setInterval> | null = null;
   private cursorDodged = false;
@@ -133,9 +139,10 @@ export class DesktopOverlay {
     if (event.sender !== this.window.webContents) return;
     if (!rawState || typeof rawState !== 'object') return;
     const state = rawState as Record<string, unknown>;
-    this.interactiveHitRect = sanitizeClientRect(state.hitRect);
+    const companionAllowed = this.isCompanionVisible();
+    this.interactiveHitRect = companionAllowed ? sanitizeClientRect(state.hitRect) : null;
     this.captionCardRect = sanitizeClientRect(state.cardRect);
-    this.rendererDragging = state.dragging === true;
+    this.rendererDragging = companionAllowed && state.dragging === true;
   };
 
   constructor(options: DesktopOverlayOptions | string = {}) {
@@ -144,10 +151,73 @@ export class DesktopOverlay {
     } else {
       this.url = options.url ?? `${OVERLAY_ORIGIN}/index.html`;
       this.onControl = options.onControl;
+      this.isAppForegroundFn = options.isAppForeground;
     }
+    this.refreshAppForeground();
     ipcMain.on('suzent:overlay-idle', this.onIdle);
     ipcMain.on('suzent:overlay-control', this.onControlIpc);
     ipcMain.on('suzent:overlay-interactive', this.onInteractiveIpc);
+  }
+
+  public isCompanionVisible(): boolean {
+    return isVoxelCompanionAllowed(this.sessionPinned, this.appForeground);
+  }
+
+  private refreshAppForeground(): boolean {
+    if (typeof this.isAppForegroundFn === 'function') {
+      try {
+        this.appForeground = Boolean(this.isAppForegroundFn());
+      } catch {
+        // Keep previous foreground state on transient window inspection errors.
+      }
+    }
+    return this.appForeground;
+  }
+
+  /**
+   * Notifies the overlay whenever the Suzent desktop window enters or leaves
+   * the foreground (focus, blur, minimize, restore, hide, show).
+   */
+  public setAppForeground(foreground: boolean): void {
+    if (this.destroyed) return;
+    const next = Boolean(foreground);
+    if (next === this.appForeground) return;
+    this.appForeground = next;
+
+    if (next) {
+      this.interactiveHitRect = null;
+      this.rendererDragging = false;
+      if (this.interactiveActive && this.window && !this.window.isDestroyed()) {
+        this.interactiveActive = false;
+        applyClickThrough(this.window);
+      }
+      if (this.loaded && this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('suzent:overlay-command', {
+          type: 'foreground',
+          active: true,
+        });
+      }
+      if (this.sessionPinned && Date.now() >= this.activeCuaUntil) {
+        this.hideWindow();
+      }
+      return;
+    }
+
+    // User switched out of Suzent while a voice session is active: surface companion immediately.
+    if (this.sessionPinned && this.lastPinnedStatus) {
+      const status = {
+        ...this.lastPinnedStatus,
+        seq: ++this.lastDispatchSeq,
+        appForeground: false,
+      };
+      this.lastPinnedStatus = status;
+      this.presentCommand(status, true);
+    } else if (this.loaded && this.window && !this.window.isDestroyed()) {
+      this.window.webContents.send('suzent:overlay-command', {
+        type: 'foreground',
+        active: false,
+      });
+    }
   }
 
   /** Handles one raw overlay message from the backend bridge. Never throws. */
@@ -191,6 +261,8 @@ export class DesktopOverlay {
     const seq = ++this.lastDispatchSeq;
     this.pending = [];
     this.sessionPinned = false;
+    this.lastPinnedStatus = null;
+    this.activeCuaUntil = 0;
     this.currentDisplayId = null;
     this.clearSessionLease();
     this.clearFallbackTimer();
@@ -208,6 +280,8 @@ export class DesktopOverlay {
     this.destroyed = true;
     this.pending = [];
     this.sessionPinned = false;
+    this.lastPinnedStatus = null;
+    this.activeCuaUntil = 0;
     this.currentDisplayId = null;
     this.clearSessionLease();
     this.clearFallbackTimer();
@@ -243,14 +317,25 @@ export class DesktopOverlay {
       this.reset();
       return;
     }
+    this.refreshAppForeground();
+
     if (command.sessionActive === true) {
       this.sessionPinned = true;
       this.armSessionLease(45_000);
     } else if (command.sessionActive === false) {
       this.sessionPinned = false;
+      this.lastPinnedStatus = null;
       this.clearSessionLease();
     } else if (this.sessionPinned) {
       this.armSessionLease(45_000);
+    }
+
+    const isCuaStatus =
+      command.kind === 'status' &&
+      (command.phase === 'observing' || command.phase === 'locating');
+    const isPhysicalCua = command.kind !== 'status' || isCuaStatus;
+    if (isPhysicalCua) {
+      this.activeCuaUntil = Date.now() + Math.max(0, command.durationMs ?? 380) + 2600;
     }
 
     // Force click-through during physical CUA pointer injection so the agent
@@ -263,24 +348,50 @@ export class DesktopOverlay {
       }
     }
 
-    this.currentDisplayId = command.displayId ?? null;
-    this.latestHudInset = command.hudInset;
-    const win = this.ensureWindow(command.viewport);
-    if (!sameRect(this.currentBounds, command.viewport)) {
-      win.setBounds(command.viewport, false);
-      this.currentBounds = { ...command.viewport };
+    const seq = ++this.lastDispatchSeq;
+    const payload: ResolvedOverlayCommand = {
+      ...command,
+      seq,
+      appForeground: this.appForeground,
+    };
+
+    if (this.sessionPinned && command.kind === 'status' && !isCuaStatus) {
+      this.lastPinnedStatus = payload;
     }
 
-    const seq = ++this.lastDispatchSeq;
-    const payload: ResolvedOverlayCommand = { ...command, seq };
+    // While Suzent itself is in the foreground, keep voice session state cached
+    // for instant reveal on Alt-Tab without floating a duplicate voice companion/HUD.
+    if (
+      this.sessionPinned &&
+      this.appForeground &&
+      !isPhysicalCua &&
+      Date.now() >= this.activeCuaUntil
+    ) {
+      this.clearFallbackTimer();
+      if (this.loaded && this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('suzent:overlay-command', payload);
+      }
+      this.hideWindow();
+      return;
+    }
+
     if (this.sessionPinned) {
       this.clearFallbackTimer();
     } else {
-      const isLocatingPhase =
-        command.kind === 'status' &&
-        (command.phase === 'observing' || command.phase === 'locating');
-      const fallbackMs = isLocatingPhase ? 12_000 : (command.durationMs ?? 380) + 3200;
+      const fallbackMs = isCuaStatus ? 12_000 : (command.durationMs ?? 380) + 3200;
       this.scheduleFallbackHide(seq, fallbackMs);
+    }
+
+    this.presentCommand(payload, false);
+  }
+
+  private presentCommand(payload: ResolvedOverlayCommand, sendForegroundWake: boolean): void {
+    this.currentDisplayId = payload.displayId ?? null;
+    this.latestHudInset = payload.hudInset;
+    const win = this.ensureWindow(payload.viewport);
+    if (!sameRect(this.currentBounds, payload.viewport)) {
+      win.setBounds(payload.viewport, false);
+      this.currentBounds = { ...payload.viewport };
     }
 
     if (!this.loaded) {
@@ -291,7 +402,8 @@ export class DesktopOverlay {
       this.pending.push(payload);
       return;
     }
-    if (!this.interactiveActive) {
+    if (!this.interactiveActive || !this.isCompanionVisible()) {
+      this.interactiveActive = false;
       applyClickThrough(win);
     }
     win.setAlwaysOnTop(true, 'screen-saver', 1);
@@ -301,6 +413,12 @@ export class DesktopOverlay {
     this.registerEmergencyShortcut();
     this.startDodgeMonitor();
     win.webContents.send('suzent:overlay-command', payload);
+    if (sendForegroundWake) {
+      win.webContents.send('suzent:overlay-command', {
+        type: 'foreground',
+        active: this.appForeground,
+      });
+    }
   }
 
   private ensureWindow(viewport: OverlayRect): BrowserWindow {
@@ -493,9 +611,15 @@ export class DesktopOverlay {
           y: cursor.y - this.currentBounds.y,
         };
         const injecting = Date.now() < this.cuaInjectingUntil;
-        const hitBox = this.interactiveHitRect ?? this.fallbackInteractiveRect(this.currentBounds);
+        const companionShown = this.isCompanionVisible();
+        const hitBox = companionShown
+          ? (this.interactiveHitRect ?? this.fallbackInteractiveRect(this.currentBounds))
+          : null;
         const overInteractive =
-          !injecting && (this.rendererDragging || pointInExpandedRect(local, hitBox, 6));
+          companionShown &&
+          !injecting &&
+          hitBox !== null &&
+          (this.rendererDragging || pointInExpandedRect(local, hitBox, 6));
 
         if (forceSync || overInteractive !== this.interactiveActive) {
           this.interactiveActive = overInteractive;

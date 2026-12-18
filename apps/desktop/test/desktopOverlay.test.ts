@@ -8,6 +8,7 @@ import { AgentBrowserLink, tokenFile } from '../src/agentBrowserLink';
 import {
   formatHudSummary,
   isPointInsideHudRegion,
+  isVoxelCompanionAllowed,
   parseOverlayEvent,
   pointToDip,
   rectToDip,
@@ -617,6 +618,61 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
   elements.get('btn-close')!.emit('click');
   assert.deepEqual(controlsSent, ['stop', 'close']);
   assert.equal(elements.get('hud')!.classList.contains('visible'), false);
+
+  // 8. Standalone CUA action without voice hides 3D voxel companion while keeping cursor, target box, and HUD summary
+  dispatch({
+    seq: 7,
+    type: 'action',
+    kind: 'click',
+    sessionActive: false,
+    appForeground: true,
+    point: { x: 520, y: 340 },
+    bounds: { x: 480, y: 320, width: 80, height: 40 },
+    durationMs: 0,
+    badge: 'CLICK',
+    hudTag: 'CLICK',
+    hudSummary: '@e4 Submit',
+    hudInset: { right: 20, bottom: 20 },
+    pulseCount: 1,
+  });
+  assert.equal(elements.get('hud')!.classList.contains('no-companion'), true);
+  assert.equal(elements.get('hud')!.classList.contains('visible'), true);
+  assert.equal(elements.get('cursor')!.classList.contains('visible'), true);
+  assert.equal(elements.get('target-box')!.classList.contains('visible'), true);
+  advanceMs(2500);
+  assert.equal(elements.get('hud')!.classList.contains('visible'), false);
+
+  // 9. Voice active WHILE Suzent window is in foreground suppresses duplicate floating voice companion/HUD,
+  //    then immediately surfaces 3D voxel companion on Alt-Tab out (foreground: false) and hides on return!
+  assert.equal(isVoxelCompanionAllowed(false, false), false);
+  assert.equal(isVoxelCompanionAllowed(false, true), false);
+  assert.equal(isVoxelCompanionAllowed(true, true), false);
+  assert.equal(isVoxelCompanionAllowed(true, false), true);
+
+  dispatch({
+    seq: 8,
+    type: 'action',
+    kind: 'status',
+    phase: 'listening',
+    sessionActive: true,
+    appForeground: true,
+    hudTag: 'LISTENING',
+    hudInset: { right: 20, bottom: 20 },
+    speaker: 'user',
+    transcript: '在应用内说话不重复浮窗',
+  });
+  assert.equal(elements.get('hud')!.classList.contains('visible'), false);
+  assert.equal(elements.get('hud')!.classList.contains('no-companion'), true);
+
+  // User switches out of Suzent window -> 3D voxel companion & HUD appear immediately
+  dispatch({ type: 'foreground', active: false });
+  assert.equal(elements.get('hud')!.classList.contains('visible'), true);
+  assert.equal(elements.get('hud')!.classList.contains('no-companion'), false);
+
+  // User focuses Suzent window again -> 3D voxel companion & voice HUD hide immediately
+  dispatch({ type: 'foreground', active: true });
+  assert.equal(elements.get('hud')!.classList.contains('visible'), false);
+  assert.equal(elements.get('hud')!.classList.contains('no-companion'), true);
 });
 
 test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {
