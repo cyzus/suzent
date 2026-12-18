@@ -2436,13 +2436,16 @@ sandbox_volumes:
 ## Search
 
 ```yaml
+vector_memory_enabled: false     # Search by meaning with embeddings; off = word matching only
 embedding_model: gemini/gemini-embedding-001
 embedding_dimension: 3072        # Must match the model; 0 = detect from it
 embedding_timeout: 30            # Seconds before a slow provider is given up on
 lancedb_uri: <data-dir>/memory
 ```
 
-Pick the **Embedding** model in **Settings → Model Roles** — the list is
+Vector search is off until you turn on **Vector search** in **Settings → Memory System**.
+It takes effect right away. Turning it on, or changing the Embedding model while it is on,
+rebuilds the search index once, which embeds your whole memory. Then pick the **Embedding** model in **Settings → Model Roles** — the list is
 filtered to what your configured providers actually offer, so it stays correct
 as you add or remove keys.
 
@@ -2921,6 +2924,11 @@ Choose where your memory vault lives in **Settings → Memory System**. Its mode
 **Settings → Model Roles**: the organizer uses the **Memory organizer** role, picking out facts
 uses **Memory Extraction**, and memory search uses **Embedding** (see
 [Model roles](https://suzent.com/docs/models/model-roles)).
+
+**Vector search** in **Settings → Memory System** is off by default. Off, memory works as
+usual: facts are remembered, the notebook is kept tidy, and search matches words. Turn it on
+to also search by meaning with the **Embedding** model. That costs an embedding call each
+time your memory changes.
 
 How often the organizer runs, where the notebook lives, and other tuning are in
 [Advanced memory settings](https://suzent.com/docs/features/memory/configuration).
@@ -6953,7 +6961,7 @@ small, cheap model while your conversations use the best one you have.
 | **Goal Judge**, **Permission Review** | Override Decision for just one of those calls. Found under **Advanced decision roles**. | Decision |
 | **Memory organizer** | Background [memory consolidation](https://suzent.com/docs/features/memory#how-memory-is-tidied) and notebook checks. | Primary |
 | **Vision** | Reading images and video when the chat's own model can't. A chat model that can see them reads them itself. | Primary, if it can see images |
-| **Embedding** | Memory search. | Nothing; assign one to use memory search |
+| **Embedding** | Searching memory by meaning, when **Vector search** is on in **Settings → Memory System**. | Nothing; assign one to use vector search |
 | **Image Generation**, **Image Editing**, **Video generation**, **TTS** | The [creative tools](https://suzent.com/docs/features/tools/media). Clicking **TTS** opens **Settings → Voice & audio**. | Nothing; assign one to use the tool |
 | **Transcription** | Turning your speech into text when you [dictate](https://suzent.com/docs/using/conversations#dictate-a-message). | Your Cheap or Primary model if it can hear audio (such as Gemini), else a speech model you starred; otherwise dictation asks you to pick one |
 | **Decision model** | Optional. A [decision model](#decision-models) that routes new kinds of [Mailbox](https://suzent.com/docs/features/mailbox) events. | Decision does it |
@@ -7632,7 +7640,8 @@ Leave **Cheap** empty, and it will use the same model; or pull a smaller one
 for background jobs and assign it to **Cheap**. See
 [Model roles](https://suzent.com/docs/models/model-roles).
 
-Memory search needs an embedding model. To keep that local too, pull one:
+Vector search over memory is off by default. If you turn it on in
+**Settings → Memory System**, it needs an embedding model. To keep that local too, pull one:
 
 ```bash
 ollama pull nomic-embed-text
@@ -7640,8 +7649,9 @@ ollama pull nomic-embed-text
 
 On the Ollama card's **Models** tab, click **Fetch** (or type
 `ollama/nomic-embed-text` into **Add model ID…** and click **+**), then assign
-it to **Embedding** in **Settings → Model Roles**. If you leave **Embedding**
-empty, Suzent still remembers facts about you, but memory search is turned off.
+it to **Embedding** in **Settings → Model Roles**. With vector search off or
+**Embedding** empty, Suzent still remembers facts about you and searches memory by
+matching words.
 
 ## 4. Mind the tools that reach the internet
 
@@ -8122,7 +8132,8 @@ See [Memory](https://suzent.com/docs/features/memory). More tuning is on
 |---|---|---|---|
 | `memory_enabled` | `true` | Turn long-term memory on or off. | |
 | `markdown_memory_enabled` | `true` | Write remembered facts to Markdown files. | |
-| `embedding_model` | | The model used for memory search. | **Settings → Model Roles** |
+| `vector_memory_enabled` | `false` | Search memory by meaning with an embedding model, on top of word matching. Kept in `local.yaml`. | **Settings → Memory System** |
+| `embedding_model` | | The model used for vector search. | **Settings → Model Roles** |
 | `extraction_model` | | The model that picks out facts to remember. | **Settings → Model Roles** |
 | `notebook_dir` | `~/.suzent/notebook` | Where the notebook vault is kept. | |
 | `memory_consolidation_enabled` | `true` | Let Suzent tidy memory into the notebook in the background. | |
@@ -8430,7 +8441,7 @@ footer (beside the account and computer switcher). Pages are grouped into
 | **Providers** | Add API keys, sign in to providers, and choose which models are available. | [Models & Providers](https://suzent.com/docs/models) |
 | **Model Roles** | Pick which model handles each kind of work (with backups), toggle **Show input suggestions**, and turn on **Code mode**. | [Model roles](https://suzent.com/docs/models/model-roles) |
 | **Voice & audio** | Choose how the agent's speech sounds and plays, and the model and voice for voice mode. | [Speech](https://suzent.com/docs/features/tools/media#speech), [Voice mode](https://suzent.com/docs/using/conversations#talk-instead-of-typing) |
-| **Memory System** | Choose the memory vault folder location, check sync status and devices sharing the vault, open the vault in Obsidian, and set up Git remote sync. | [Memory](https://suzent.com/docs/features/memory) |
+| **Memory System** | Choose the memory vault folder location, check sync status and devices sharing the vault, open the vault in Obsidian, set up Git remote sync, and turn vector search on or off. | [Memory](https://suzent.com/docs/features/memory) |
 | **Automation** | Create and manage scheduled tasks, toggle **Continue After Restart**, and choose **Heartbeat Tool Approvals** (tools heartbeats may run without review). | [Automation](https://suzent.com/docs/features/automation) |
 | **Social Channels** | Connect Telegram, Slack, Discord, Feishu, or WeChat, and control who may chat. | [Chat apps](https://suzent.com/docs/chat-apps) |
 | **Services** | Connect Google Calendar, Notion, Linear, GitHub, Cloudflare, Stripe, and your mailboxes, and add your own MCP servers. | [Services](https://suzent.com/docs/features/tools/services), [Email](https://suzent.com/docs/features/tools/email), [MCP servers](https://suzent.com/docs/features/tools/mcp) |
@@ -11936,6 +11947,8 @@ Index granularity differs by source:
 The indexer persists mtimes in `runtime/memory/.index_state.json`. If a file has the same mtime as the saved state, it is skipped. `clear_and_full_reindex()` deletes user rows and rebuilds from core files, notebook pages, and post-watermark archive logs.
 
 The indexer embeds all new rows before deleting stale rows for a file. This keeps transient embedding failures from erasing working search rows or writing unusable placeholder vectors.
+
+With vector search off (`vector_memory_enabled: false`, the default) the indexer still runs and writes rows with zero placeholder vectors of the table's width, so FTS-only search covers new memories. The state file records which embedding model wrote the rows (`embedding_model`, `null` for placeholders). When the model in use is a real one and differs from the recorded one, the indexer deletes the user's rows and re-indexes every file before vectors are searched. Turning vectors off keeps the rows, since FTS reads them as they are. State saved before the field existed is taken to match the current model. `lifecycle.apply_embedding_settings()` swaps the manager's model at runtime and starts an index pass right away.
 
 ## LanceDBMemoryStore
 
