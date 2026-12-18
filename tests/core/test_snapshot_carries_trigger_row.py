@@ -55,8 +55,8 @@ def db(monkeypatch):
     fake = _FakeDB()
     monkeypatch.setattr("suzent.core.chat_processor.get_database", lambda: fake)
     monkeypatch.setattr(
-        "suzent.core.chat_processor.serialize_state",
-        lambda messages, model_id=None, tool_names=None: b"state",
+        "suzent.core.chat_processor.dump_state",
+        lambda messages, model_id=None, tool_names=None, **_: b"state",
     )
     return fake
 

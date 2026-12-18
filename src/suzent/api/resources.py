@@ -7,11 +7,14 @@ import contextlib
 import hashlib
 import json
 import mimetypes
+import os
 import socket
+import threading
 import traceback
 from collections.abc import AsyncIterator
 from pathlib import Path, PurePath
 
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import (
@@ -22,15 +25,19 @@ from starlette.responses import (
 from starlette.websockets import WebSocket
 
 from suzent.auth_boundary import extract_token
+from suzent.config import CONFIG
+from suzent.core import artifact_index as _artifact_index_mod
 from suzent.core.model_catalog_cache import get_model_catalog, invalidate_model_catalog
 from suzent.api.access import Principal, authorize, forwarded, parse, is_host
 from suzent.api.contracts import (
+    ArtifactFileQuery,
     MailboxPageRequest,
     MailboxReadRequest,
     MailboxUnreadRequest,
     CreateRequest,
     ChatRequest,
     ChatDetailQuery,
+    ToolDetailQuery,
     SendRequest,
     SteerRequest,
     ManageRequest,
@@ -40,14 +47,31 @@ from suzent.api.contracts import (
     ChatPageRequest,
     ChatStatusRequest,
     StarModelRequest,
+    RegentHeartbeatRequest,
+    RegentWakeupCancelRequest,
 )
 from suzent.core.artifact_index import (
+    ARTIFACT_INDEX_TTL_S,
     ArtifactEntry,
     ArtifactIndex,
+    artifact_entry_id,
     build_artifact_index,
+    load_artifact_index,
+    lookup_artifact_entry,
 )
-from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_TITLE, focal_status
-from suzent.core.mailbox_payload import inspect_mailbox_payload
+from suzent.core.focal_agent import (
+    FOCAL_CHAT_ID,
+    FOCAL_TITLE,
+    cancel_focal_wakeup,
+    focal_status,
+    focal_wakeups,
+    get_or_create_focal_chat,
+)
+from suzent.core.mailbox_payload import (
+    inspect_mailbox_payload,
+    parse_mailbox_payload,
+    unwrap_webhook_payload,
+)
 from suzent.logger import get_logger
 from suzent.database import get_database
 from suzent.core.mailbox_threads import mailbox_presentation
@@ -58,7 +82,7 @@ from suzent.mobile.compact import (
     find_tool_part,
     slice_messages_window,
 )
-from suzent.mobile.media import find_media_target, media_id, with_media
+from suzent.mobile.media import find_media_target, with_media
 from suzent.mobile.pairing import PairingStore
 from suzent.routes.mobile_routes import get_mobile_store, reply
 
@@ -161,34 +185,49 @@ def _create_voice_chat(websocket: WebSocket, project_id: str | None) -> str:
     return chat_id
 
 
+def _session_mailbox_unread(identity: Principal) -> int | None:
+    try:
+        db = get_database()
+        if not hasattr(db, "count_unread_mailbox_notifications"):
+            return None
+        return db.count_unread_mailbox_notifications(chat_ids=mailbox_scope(identity))
+    except Exception:
+        return None
+
+
 async def session(request: Request) -> JSONResponse:
-    return reply(
-        {
-            "device": authorize(request).model_dump(),
-            "desktop_name": socket.gethostname()[:100],
-            "resource_api": 1,
-            "client_protocol": 1,
-            "stream_protocols": [1],
-            "attachments": 1,
-            "scheduled_tasks": 1,
-            "mailbox": 1,
-            "mailbox_unread": 1,
-            "chat_pagination": 1,
-            "message_pagination": 1,
-            "chat_overview": 1,
-            "chat_states": 1,
-            "surfaces": 1,
-            "voice": 1,
-            # /voice without chat_id creates the call's chat and drops it if unused.
-            "voice_new_chat": 1,
-            "steer": 1,
-            "media": 1,
-            "tool_detail": 1,
-            "artifacts": 1,
-            **relay_field(request),
-            **device_key_field(),
-        }
-    )
+    identity = authorize(request)
+    unread_count = await asyncio.to_thread(_session_mailbox_unread, identity)
+    payload: dict[str, object] = {
+        "device": identity.model_dump(),
+        "desktop_name": socket.gethostname()[:100],
+        "resource_api": 1,
+        "client_protocol": 1,
+        "stream_protocols": [1],
+        "attachments": 1,
+        "scheduled_tasks": 1,
+        "mailbox": 1,
+        "mailbox_unread": 1,
+        "mailbox_item": 1,
+        "chat_pagination": 1,
+        "message_pagination": 1,
+        "chat_overview": 1,
+        "chat_states": 1,
+        "surfaces": 1,
+        "voice": 1,
+        # /voice without chat_id creates the call's chat and drops it if unused.
+        "voice_new_chat": 1,
+        "steer": 1,
+        "media": 1,
+        "tool_detail": 1,
+        "artifacts": 1,
+        "artifact_thumbs": 1,
+        **relay_field(request),
+        **device_key_field(),
+    }
+    if unread_count is not None:
+        payload["mailbox_unread_count"] = unread_count
+    return reply(payload)
 
 
 def device_key_field() -> dict[str, str]:
@@ -210,6 +249,7 @@ def regent_summary() -> dict[str, object]:
     """Discover Regent without activating its heartbeat until the user opens it."""
     exists = get_database().get_chat(FOCAL_CHAT_ID) is not None
     status = focal_status() if exists else {}
+    states = status.get("states") or {}
     return {
         "id": FOCAL_CHAT_ID,
         "title": FOCAL_TITLE,
@@ -217,8 +257,11 @@ def regent_summary() -> dict[str, object]:
         "isRunning": bool(status.get("running", False)),
         "regent": {
             "waiting": status.get("waiting", 0),
+            "running": int(states.get("running", 0)),
             "unread": status.get("unread", 0),
+            "lastMessage": status.get("lastMessage"),
             "lastMessageAt": status.get("lastMessageAt"),
+            "hasBlockingWait": bool(status.get("hasBlockingWait", False)),
         },
     }
 
@@ -265,6 +308,18 @@ def chat_summaries(
             if (parent := navigation.get(chat_id, {}).get("parentChatId"))
             and grant.permissions.permits_chat(parent)
             else None,
+            **(
+                {
+                    "runtime": "acp",
+                    **(
+                        {"acpAgentName": acp_name}
+                        if (acp_name := navigation.get(chat_id, {}).get("acpAgentName"))
+                        else {}
+                    ),
+                }
+                if navigation.get(chat_id, {}).get("runtime") == "acp"
+                else {}
+            ),
             **(
                 {
                     "forkedFromChatId": source,
@@ -363,7 +418,7 @@ async def chat_status(request: Request) -> JSONResponse:
 async def mark_read(request: Request) -> JSONResponse:
     chat_id = request.path_params["chat_id"]
     authorize(request, chat_id)
-    get_database().mark_chat_read(chat_id)
+    await asyncio.to_thread(get_database().mark_chat_read, chat_id)
     return reply({"ok": True})
 
 
@@ -613,6 +668,11 @@ async def tool_detail(request: Request) -> JSONResponse:
     )
     if part is None:
         raise HTTPException(404, "Tool call unavailable")
+    cap = (
+        None
+        if ToolDetailQuery.model_validate(dict(request.query_params)).full
+        else MAX_TOOL_DETAIL
+    )
     values = {
         key: value
         if isinstance(value := part.get(key) or "", str)
@@ -623,8 +683,9 @@ async def tool_detail(request: Request) -> JSONResponse:
     return reply(
         {
             "toolCallId": part["toolCallId"],
-            **{key: value[:MAX_TOOL_DETAIL] for key, value in values.items()},
-            "truncated": any(len(value) > MAX_TOOL_DETAIL for value in values.values()),
+            **{key: value[:cap] for key, value in values.items()},
+            "truncated": cap is not None
+            and any(len(value) > cap for value in values.values()),
         }
     )
 
@@ -718,24 +779,69 @@ def context_summary(stored_chat: object) -> dict[str, object]:
 
 async def overview(request: Request) -> JSONResponse:
     chat_id = request.path_params["chat_id"]
-    authorize(request, chat_id)
+    grant = authorize(request, chat_id)
     db = get_database()
     stored_chat = db.get_chat(chat_id)
     if stored_chat is None:
         raise HTTPException(404, "Conversation unavailable")
     if chat_id == FOCAL_CHAT_ID:
         from suzent.core.chat_status import list_chat_states
+        from suzent.core.heartbeat import get_active_heartbeat
 
-        rows = await asyncio.to_thread(list_chat_states)
-        active = [row for row in rows if row["state"] in ("waiting", "running")]
-        active.sort(
-            key=lambda row: (
-                row["state"] != "waiting",
-                row.get("waitingKind") not in ("question", "approval"),
+        def build_regent_overview() -> dict[str, object]:
+            rows = list_chat_states()
+            active = [row for row in rows if row["state"] in ("waiting", "running")]
+            active.sort(
+                key=lambda row: (
+                    row["state"] != "waiting",
+                    row.get("waitingKind") not in ("question", "approval"),
+                )
             )
-        )
-        return reply(
-            {
+            runner = get_active_heartbeat()
+            hb_status = runner.get_status(FOCAL_CHAT_ID) if runner is not None else None
+            cfg = stored_chat.config or {}
+            hb_enabled = (
+                bool(hb_status.get("enabled", False))
+                if isinstance(hb_status, dict)
+                else bool(cfg.get("heartbeat_enabled", False))
+            )
+            hb_interval = (
+                hb_status.get("interval_minutes")
+                if isinstance(hb_status, dict)
+                else None
+            )
+            hb_running = (
+                bool(hb_status.get("running", False))
+                if isinstance(hb_status, dict)
+                else False
+            )
+            scope = mailbox_scope(grant)
+            unread_items = (
+                db.list_mailbox_items(limit=5, unread_only=True, chat_ids=scope)
+                if hasattr(db, "list_mailbox_items")
+                else []
+            )
+            mailbox_unread = (
+                db.count_unread_mailbox_notifications(chat_ids=scope)
+                if hasattr(db, "count_unread_mailbox_notifications")
+                else 0
+            )
+            mailbox_preview = []
+            for item in unread_items:
+                pres = mailbox_presentation(item)
+                mailbox_preview.append(
+                    {
+                        "id": item.id,
+                        "title": pres.title or item.source_name or item.event_type,
+                        "summary": item.summary,
+                        "createdAt": item.created_at.astimezone().isoformat(),
+                    }
+                )
+            try:
+                wakeups = focal_wakeups()
+            except Exception:
+                wakeups = []
+            return {
                 "goal": None,
                 "tasks": [],
                 "workQueue": [
@@ -744,18 +850,33 @@ async def overview(request: Request) -> JSONResponse:
                         for key in (
                             "chatId",
                             "title",
+                            "projectId",
                             "projectName",
                             "state",
                             "waitingKind",
                             "waitingReason",
                             "summary",
+                            "lastActiveAt",
+                            "openTasks",
+                            "doneTasks",
                         )
                     }
                     for row in active
                 ],
+                "regentPanel": {
+                    "heartbeat": {
+                        "enabled": hb_enabled,
+                        "intervalMinutes": hb_interval,
+                        "running": hb_running,
+                    },
+                    "wakeups": wakeups,
+                    "mailboxUnread": mailbox_unread,
+                    "mailboxPreview": mailbox_preview,
+                },
                 "context": context_summary(stored_chat),
             }
-        )
+
+        return reply(await asyncio.to_thread(build_regent_overview))
     project_id = db.get_chat_projects([chat_id]).get(chat_id, (None, None))[0]
     goal = db.get_goal(project_id, chat_id=chat_id) if project_id else None
     tasks = (
@@ -806,12 +927,18 @@ def mailbox_scope(grant: Principal) -> list[str] | None:
     )
 
 
-def mobile_mailbox_card(item) -> dict:
+MOBILE_LIST_PAYLOAD_MAX_CHARS = 512
+
+
+def mobile_mailbox_card(
+    item, *, pre_parsed: tuple[dict[str, str], str, object] | None = None
+) -> dict:
     """The structured card and the unwrapped payload; headers inform the parse but stay host-only."""
-    try:
-        headers = json.loads(item.headers_json or "{}")
-    except ValueError:
-        headers = {}
+    if pre_parsed is None:
+        pre_parsed = parse_mailbox_payload(
+            item.payload or "", item.headers_json or "{}"
+        )
+    merged_headers, raw_body, _parsed = pre_parsed
     try:
         card = inspect_mailbox_payload(
             source_name=item.source_name,
@@ -819,19 +946,53 @@ def mobile_mailbox_card(item) -> dict:
             event_type=item.event_type,
             summary=item.summary,
             payload=item.payload or "",
-            headers=headers if isinstance(headers, dict) else {},
+            headers=merged_headers,
+            pre_parsed=pre_parsed,
         )
     except Exception:
         # One odd payload must not keep the whole inbox page from loading.
         logger.warning(f"Mailbox item {item.id} has no card: {traceback.format_exc()}")
-        return {"payload": item.payload or "", "card": None}
-    raw = card.pop("raw")
-    return {"payload": raw, "card": card}
+        raw = raw_body
+        card = None
+    else:
+        raw = card.pop("raw")
+    stripped = raw.strip()
+    has_payload = bool(stripped and stripped != "{}")
+    truncated = len(raw) > MOBILE_LIST_PAYLOAD_MAX_CHARS
+    return {
+        "payload": raw[:MOBILE_LIST_PAYLOAD_MAX_CHARS] if truncated else raw,
+        "hasPayload": has_payload,
+        "payloadTruncated": truncated,
+        "card": card,
+    }
 
 
-async def mailbox_page(request: Request) -> JSONResponse:
-    body = await parse(request, MailboxPageRequest)
-    grant = authorize(request)
+def _serialize_mailbox_item(item, deliveries: dict[str, str]) -> dict:
+    pre_parsed = parse_mailbox_payload(item.payload or "", item.headers_json or "{}")
+    merged_headers, _raw_body, parsed = pre_parsed
+    parsed_body = parsed if isinstance(parsed, dict) else {}
+    return {
+        "id": item.id,
+        "source": item.source_name,
+        "sourceKind": item.source_kind,
+        "eventType": item.event_type,
+        "presentation": mailbox_presentation(
+            item, parsed_body=parsed_body, parsed_headers=merged_headers
+        ).model_dump(),
+        "summary": item.summary,
+        **mobile_mailbox_card(item, pre_parsed=pre_parsed),
+        "status": "error"
+        if deliveries.get(item.inbox_message_id or "") == "failed"
+        else item.route_status,
+        "chatId": item.target_chat_id,
+        "createdAt": item.created_at.astimezone().isoformat(),
+        "readAt": item.read_at.astimezone().isoformat() if item.read_at else None,
+    }
+
+
+def _build_mailbox_page(
+    grant: Principal, body: MailboxPageRequest
+) -> dict[str, object]:
     db = get_database()
     scope = mailbox_scope(grant)
     rows = db.list_mailbox_items(
@@ -847,33 +1008,58 @@ async def mailbox_page(request: Request) -> JSONResponse:
     deliveries = db.agent_message_statuses(
         [row.inbox_message_id for row in page if row.inbox_message_id]
     )
-    # Routing metadata and webhook headers are host-only; expose just the inbox content.
-    return reply(
-        {
-            "items": [
-                {
-                    "id": item.id,
-                    "source": item.source_name,
-                    "sourceKind": item.source_kind,
-                    "eventType": item.event_type,
-                    "presentation": mailbox_presentation(item).model_dump(),
-                    "summary": item.summary,
-                    **mobile_mailbox_card(item),
-                    "status": "error"
-                    if deliveries.get(item.inbox_message_id or "") == "failed"
-                    else item.route_status,
-                    "chatId": item.target_chat_id,
-                    "createdAt": item.created_at.astimezone().isoformat(),
-                    "readAt": item.read_at.astimezone().isoformat()
-                    if item.read_at
-                    else None,
-                }
-                for item in page
-            ],
-            "unread": db.count_unread_mailbox_notifications(chat_ids=scope),
-            "hasMore": len(rows) > body.limit,
-        }
+    chat_ids = list(
+        dict.fromkeys(
+            row.target_chat_id
+            for row in page
+            if row.target_chat_id and grant.permissions.permits_chat(row.target_chat_id)
+        )
     )
+    chats: list[dict[str, object]] = []
+    if chat_ids and hasattr(db, "mobile_chat_page"):
+        records, _ = db.mobile_chat_page(chat_ids, kind="status", limit=100)
+        chats = chat_summaries(records, grant)
+        if FOCAL_CHAT_ID in chat_ids:
+            chats.insert(0, regent_summary())
+    # Routing metadata and webhook headers are host-only; expose just the inbox content.
+    return {
+        "items": [_serialize_mailbox_item(item, deliveries) for item in page],
+        "unread": db.count_unread_mailbox_notifications(chat_ids=scope),
+        "hasMore": len(rows) > body.limit,
+        "chats": chats,
+    }
+
+
+async def mailbox_page(request: Request) -> JSONResponse:
+    body = await parse(request, MailboxPageRequest)
+    grant = authorize(request)
+    payload = await asyncio.to_thread(_build_mailbox_page, grant, body)
+    return reply(payload)
+
+
+def _load_mailbox_item_payload(grant: Principal, item_id: int) -> dict[str, object]:
+    db = get_database()
+    scope = mailbox_scope(grant)
+    item = db.get_mailbox_item(item_id)
+    if item is None:
+        raise HTTPException(404, "Mailbox item unavailable")
+    if scope is not None and item.target_chat_id not in scope:
+        raise HTTPException(404, "Mailbox item unavailable")
+    _, body_text = unwrap_webhook_payload(item.payload or "")
+    return {"id": item.id, "payload": body_text}
+
+
+async def mailbox_item(request: Request) -> JSONResponse:
+    grant = authorize(request)
+    raw_id = request.path_params.get("item_id", "")
+    try:
+        item_id = int(raw_id)
+    except ValueError:
+        raise HTTPException(400, "Invalid mailbox item id") from None
+    if item_id <= 0:
+        raise HTTPException(400, "Invalid mailbox item id")
+    payload = await asyncio.to_thread(_load_mailbox_item_payload, grant, item_id)
+    return reply(payload)
 
 
 async def mailbox_read(request: Request) -> JSONResponse:
@@ -906,8 +1092,33 @@ async def mailbox_unread(request: Request) -> JSONResponse:
     )
 
 
+async def set_regent_heartbeat(request: Request) -> JSONResponse:
+    body = await parse(request, RegentHeartbeatRequest)
+    authorize(request, FOCAL_CHAT_ID, "manage_chats")
+    from suzent.routes.heartbeat_routes import disable_heartbeat, enable_heartbeat
+
+    route = enable_heartbeat if body.enabled else disable_heartbeat
+    response = await route(forwarded(request, {"chat_id": FOCAL_CHAT_ID}))
+    if response.status_code >= 400:
+        return response
+    return reply({"ok": True, "enabled": body.enabled})
+
+
+async def cancel_regent_wakeup(request: Request) -> JSONResponse:
+    body = await parse(request, RegentWakeupCancelRequest)
+    authorize(request, FOCAL_CHAT_ID, "manage_chats")
+    cancelled = await asyncio.to_thread(cancel_focal_wakeup, body.job_id)
+    if not cancelled:
+        raise HTTPException(404, "Wake-up not found")
+    return reply({"ok": True})
+
+
 async def scheduled_tasks(request: Request) -> JSONResponse:
     grant = authorize(request)
+    return reply({"tasks": await asyncio.to_thread(_scheduled_task_rows, grant)})
+
+
+def _scheduled_task_rows(grant: Principal) -> list[dict[str, object]]:
     db = get_database()
     from suzent.core.stream_registry import is_background_streaming
     from suzent.routes.cron_routes import _task_chat_id
@@ -922,7 +1133,7 @@ async def scheduled_tasks(request: Request) -> JSONResponse:
         chat_id = _task_chat_id(job)
         if not grant.permissions.permits_chat(chat_id):
             continue
-        stored_chat = db.get_chat(chat_id)
+        stored_chat = db.get_chat_row_metadata(chat_id)
         # Same source as the desktop automation list: the newest run's finish time lets a
         # client tell an unresolved failure from one already answered in the chat.
         latest_runs = db.list_cron_runs(job.id, limit=1)
@@ -949,7 +1160,7 @@ async def scheduled_tasks(request: Request) -> JSONResponse:
                 "hasError": bool(job.last_error),
             }
         )
-    return reply({"tasks": tasks})
+    return tasks
 
 
 def allowed_projects(grant: Principal) -> list[dict[str, str]]:
@@ -1038,16 +1249,19 @@ async def refresh_models(request: Request) -> JSONResponse:
 
 MAX_PHONE_ARTIFACTS = 500
 PHONE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+MAX_THUMB_CACHE_FILES = 1000
+_THUMB_LOCKS_GUARD = threading.Lock()
+_THUMB_LOCKS: dict[str, threading.Lock] = {}
 
 
 def artifact_id(item: ArtifactEntry) -> str:
     # The size and time make a rewritten file a new id, so phones never show a stale copy.
-    return media_id(item.path, f"{item.modified}:{item.size}")
+    return artifact_entry_id(item)
 
 
-def visible_artifacts(identity: Principal) -> ArtifactIndex:
-    """The desktop's artifacts this client may see: a scoped phone only gets files its chats made."""
-    index = build_artifact_index()
+def _filter_visible_artifacts(
+    index: ArtifactIndex, identity: Principal
+) -> ArtifactIndex:
     permissions = identity.permissions
     if permissions.all_chats:
         return index
@@ -1060,6 +1274,141 @@ def visible_artifacts(identity: Principal) -> ArtifactIndex:
             ]
         }
     )
+
+
+def _item_visible(item: ArtifactEntry, identity: Principal) -> bool:
+    permissions = identity.permissions
+    if permissions.all_chats:
+        return True
+    return item.chat_id is not None and permissions.permits_chat(item.chat_id)
+
+
+def visible_artifacts(identity: Principal) -> ArtifactIndex:
+    """The desktop's artifacts this client may see: a scoped phone only gets files its chats made."""
+    return _filter_visible_artifacts(build_artifact_index(), identity)
+
+
+async def _load_visible_artifacts(
+    identity: Principal, *, max_age: float = ARTIFACT_INDEX_TTL_S
+) -> ArtifactIndex:
+    if build_artifact_index is _artifact_index_mod.build_artifact_index:
+        index = await load_artifact_index(max_age=max_age)
+    else:
+        index = await asyncio.to_thread(build_artifact_index)
+    return _filter_visible_artifacts(index, identity)
+
+
+def _artifacts_etag(items: list[ArtifactEntry], total: int) -> str:
+    digest = hashlib.sha256()
+    digest.update(f"total:{total}\n".encode())
+    for item in items:
+        digest.update(
+            f"{artifact_id(item)}|{item.project_id}|{item.chat_id or ''}|{item.chat_title or ''}\n".encode()
+        )
+    return f'"{digest.hexdigest()[:24]}"'
+
+
+def _artifact_thumb_cache_dir() -> Path:
+    return Path(CONFIG.sandbox_data_path) / "cache" / "artifact_thumbs"
+
+
+def _thumb_lock(key: str) -> threading.Lock:
+    with _THUMB_LOCKS_GUARD:
+        lock = _THUMB_LOCKS.get(key)
+        if lock is None:
+            if len(_THUMB_LOCKS) > 512:
+                _THUMB_LOCKS.clear()
+            lock = threading.Lock()
+            _THUMB_LOCKS[key] = lock
+        return lock
+
+
+def _prune_thumb_cache(cache_dir: Path) -> None:
+    try:
+        entries = [
+            p
+            for p in cache_dir.iterdir()
+            if p.is_file() and not p.name.endswith(".tmp")
+        ]
+        if len(entries) <= MAX_THUMB_CACHE_FILES:
+            return
+        entries.sort(key=lambda p: p.stat().st_mtime)
+        for victim in entries[: len(entries) - MAX_THUMB_CACHE_FILES]:
+            with contextlib.suppress(OSError):
+                victim.unlink()
+    except OSError:
+        pass
+
+
+def _ensure_artifact_thumbnail(
+    source_path: Path, wanted_id: str, max_side: int
+) -> tuple[Path, str] | None:
+    """Generate and disk-cache a resized thumbnail; returns None if Pillow is unavailable or fails."""
+    try:
+        from PIL import Image, ImageOps, features
+    except ImportError:
+        return None
+
+    use_webp = bool(features.check("webp"))
+    ext = "webp" if use_webp else "jpg"
+    mime = "image/webp" if use_webp else "image/jpeg"
+    cache_dir = _artifact_thumb_cache_dir()
+    target = cache_dir / f"{wanted_id}_{max_side}.{ext}"
+    if target.is_file():
+        return target, mime
+
+    lock = _thumb_lock(f"{wanted_id}_{max_side}")
+    with lock:
+        if target.is_file():
+            return target, mime
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            with Image.open(source_path) as raw_img:
+                img = ImageOps.exif_transpose(raw_img)
+                if getattr(img, "is_animated", False):
+                    img.seek(0)
+                img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+                if use_webp:
+                    if img.mode not in ("RGB", "RGBA"):
+                        img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+                    save_kwargs: dict[str, object] = {
+                        "format": "WEBP",
+                        "quality": 80,
+                        "method": 4,
+                    }
+                else:
+                    if img.mode in ("RGBA", "LA") or (
+                        img.mode == "P" and "transparency" in img.info
+                    ):
+                        rgba = img.convert("RGBA")
+                        bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                        bg.paste(rgba, mask=rgba.getchannel("A"))
+                        img = bg
+                    elif img.mode != "RGB":
+                        img = img.convert("RGB")
+                    save_kwargs = {
+                        "format": "JPEG",
+                        "quality": 82,
+                        "optimize": True,
+                    }
+                tmp = (
+                    cache_dir
+                    / f".{wanted_id}_{max_side}_{os.getpid()}_{threading.get_ident()}.tmp"
+                )
+                try:
+                    img.save(tmp, **save_kwargs)
+                    os.replace(tmp, target)
+                except Exception:
+                    with contextlib.suppress(OSError):
+                        tmp.unlink()
+                    raise
+            _prune_thumb_cache(cache_dir)
+            return target, mime
+        except Exception as exc:
+            logger.debug(
+                "Artifact thumbnail generation failed for {}: {}", source_path.name, exc
+            )
+            return None
 
 
 def phone_artifact(item: ArtifactEntry, project_names: dict[str, str]) -> dict:
@@ -1084,35 +1433,79 @@ def phone_artifact(item: ArtifactEntry, project_names: dict[str, str]) -> dict:
     }
 
 
-async def artifacts(request: Request) -> JSONResponse:
+async def artifacts(request: Request) -> Response:
     identity = authorize(request)
-    index = await asyncio.to_thread(visible_artifacts, identity)
+    index = await _load_visible_artifacts(identity)
     authorize(request)
+    page_items = index.items[:MAX_PHONE_ARTIFACTS]
+    etag = _artifacts_etag(page_items, len(index.items))
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "no-cache"},
+        )
     names = {project.id: project.name for project in index.projects}
-    return reply(
+    return JSONResponse(
         {
-            "items": [
-                phone_artifact(item, names)
-                for item in index.items[:MAX_PHONE_ARTIFACTS]
-            ],
+            "items": [phone_artifact(item, names) for item in page_items],
             "total": len(index.items),
-        }
+        },
+        headers={"ETag": etag, "Cache-Control": "no-cache"},
     )
 
 
 async def artifact_file(request: Request) -> Response:
     identity = authorize(request)
     wanted = request.path_params["artifact_id"]
-    index = await asyncio.to_thread(visible_artifacts, identity)
+    raw_w = request.query_params.get("w")
+    thumb_w: int | None = None
+    if raw_w is not None:
+        try:
+            thumb_w = ArtifactFileQuery.model_validate({"w": raw_w}).w
+        except ValidationError:
+            raise HTTPException(400, "Invalid query parameters") from None
+
+    if build_artifact_index is _artifact_index_mod.build_artifact_index:
+        candidate = await lookup_artifact_entry(wanted)
+        target = (
+            candidate
+            if candidate is not None and _item_visible(candidate, identity)
+            else None
+        )
+    else:
+        index = await _load_visible_artifacts(identity)
+        target = next(
+            (item for item in index.items if artifact_id(item) == wanted), None
+        )
+
     authorize(request)
-    target = next((item for item in index.items if artifact_id(item) == wanted), None)
     if target is None or not Path(target.path).is_file():
         raise HTTPException(404, "File unavailable")
     from suzent.routes.sandbox_routes import _file_response_with_cache
 
+    source_path = Path(target.path)
+    suffix = PurePath(target.name).suffix.lower()
+    if (
+        thumb_w is not None
+        and target.kind == "image"
+        and suffix in PHONE_IMAGE_SUFFIXES
+    ):
+        thumb = await asyncio.to_thread(
+            _ensure_artifact_thumbnail, source_path, wanted, thumb_w
+        )
+        if thumb is not None:
+            thumb_path, thumb_mime = thumb
+            return _file_response_with_cache(
+                request,
+                thumb_path,
+                media_type=thumb_mime,
+                immutable=True,
+                etag_override=f'"{wanted}-w{thumb_w}"',
+            )
+
     return _file_response_with_cache(
         request,
-        Path(target.path),
+        source_path,
         media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream",
         immutable=True,
     )
@@ -1156,8 +1549,6 @@ async def upload(request: Request) -> JSONResponse:
     if not chat_id or "/" in chat_id or len(chat_id) > 200:
         raise HTTPException(400, "Invalid mobile request")
     grant = authorize(request, chat_id, "send")
-    if chat_id == FOCAL_CHAT_ID:
-        raise HTTPException(400, "Regent does not accept attachments")
     try:
         declared = int(request.headers.get("content-length", ""))
     except ValueError:
@@ -1165,7 +1556,10 @@ async def upload(request: Request) -> JSONResponse:
     if declared > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Attachments are too large")
     if get_database().get_chat(chat_id) is None:
-        raise HTTPException(404, "Conversation unavailable")
+        if chat_id == FOCAL_CHAT_ID:
+            get_or_create_focal_chat()
+        else:
+            raise HTTPException(404, "Conversation unavailable")
     from starlette.datastructures import UploadFile
 
     from suzent.routes.sandbox_routes import save_uploads
@@ -1228,8 +1622,6 @@ async def send(request: Request) -> JSONResponse:
     db = get_database()
     config, native = turn_config(body.chat_id, body.model)
     payload = body.model_dump(exclude={"model", "attachments"}, exclude_none=True)
-    if body.attachments and body.chat_id == FOCAL_CHAT_ID:
-        raise HTTPException(400, "Regent does not accept attachments")
     if body.attachments:
         files = attachment_registry.resolve(
             grant.device_id, body.chat_id, body.attachments

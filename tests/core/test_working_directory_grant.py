@@ -272,6 +272,40 @@ def test_inherited_grants_are_copied_not_shared():
 def test_a_parent_without_grants_adds_nothing():
     assert inherited_permission_grants({}) == {}
     assert inherited_permission_grants({"permission_rules": []}) == {}
+    assert inherited_permission_grants({"_approval_precedents": []}) == {}
+
+
+def test_subagent_inherits_isolated_snapshot_of_approval_precedents():
+    from suzent.core.subagent_runner import followup_config
+
+    parent_config = {
+        "_approval_precedents": [
+            {
+                "tool": "edit_file",
+                "decision": "approved",
+                "target_summary": "D:/workspace/wt/a.py",
+                "blocked_reason_code": "auto_classifier_high_risk",
+                "feedback": None,
+                "ts": "2026-12-18T10:00:00+00:00",
+            }
+        ],
+    }
+
+    grants = inherited_permission_grants(parent_config)
+    assert "_approval_precedents" in grants
+    assert grants["_approval_precedents"] == parent_config["_approval_precedents"]
+
+    # Mutating child snapshot must not affect parent config
+    grants["_approval_precedents"][0]["decision"] = "rejected"
+    grants["_approval_precedents"].append(
+        {"tool": "run_command", "decision": "approved"}
+    )
+    assert len(parent_config["_approval_precedents"]) == 1
+    assert parent_config["_approval_precedents"][0]["decision"] == "approved"
+
+    # Follow-up turns retain inherited precedents
+    followup = followup_config({"permission_mode": "auto", **grants})
+    assert followup["_approval_precedents"] == grants["_approval_precedents"]
 
 
 def test_a_followup_turn_keeps_the_sub_agent_role_and_model():

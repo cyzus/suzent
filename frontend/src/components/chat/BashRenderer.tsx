@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useCallback } from 'react';
 import type { ToolRendererProps } from './ToolCallBlock';
+import { stripAnsi } from '../../lib/ansi';
 
 export type BashRendererProps = ToolRendererProps;
 
@@ -71,7 +72,7 @@ export const BashCommandRenderer: React.FC<BashRendererProps> = ({ parsedArgs })
 export const BashOutputRenderer: React.FC<BashRendererProps> = ({ metadata, output }) => {
   const { returncode, outputText } = useMemo(() => {
     const returncode = typeof metadata?.returncode === 'number' ? metadata.returncode : null;
-    const outputText = (output ?? '').replace(/^\[cwd:[^\]]*\]\n?/, '');
+    const outputText = stripAnsi((output ?? '').replace(/^\[cwd:[^\]]*\]\n?/, ''));
     return { returncode, outputText };
   }, [metadata, output]);
 

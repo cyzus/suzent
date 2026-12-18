@@ -9,6 +9,7 @@ import os
 import platform
 import plistlib
 import re
+import secrets
 import signal
 import shutil
 import subprocess
@@ -19,6 +20,7 @@ import time
 import webbrowser
 import urllib.error
 import urllib.request
+from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -1337,24 +1339,195 @@ def _wait_for_port_release(port: int, timeout: float = 2.0) -> bool:
         time.sleep(0.1)
 
 
-def _stop_backend(port: int) -> bool:
-    """Stop the backend listening on `port`.
+# Long enough for uvicorn's own 5s connection drain plus the lifespan shutdown
+# (run journals, channels, the WAL checkpoint) on a busy backend.
+BACKEND_STOP_GRACE_SECONDS = 20.0
+STOP_REQUEST_FILE_NAME = "backend.stop-requested.json"
+# A request older than this is from a stop whose backend never reported back to
+# a supervisor, e.g. the desktop app's, and must not swallow a later crash.
+STOP_REQUEST_MAX_AGE_SECONDS = 600.0
 
-    Returns False when nothing was running. Exits with an error when a server
-    responds but cannot be stopped.
+
+def _data_dir_lock():
+    from suzent.core.data_dir_lock import DataDirLock
+
+    return DataDirLock(runtime_dir=RUNTIME_DIR)
+
+
+def _data_dir_owner_pid() -> int | None:
+    """PID of the backend holding the data dir lock, even one still booting.
+
+    The owner file outlives a backend that exits through ``os._exit``, so the
+    PID only counts while the process it names was created before it recorded
+    itself; a later process with a recycled PID does not.
     """
-    if not _is_suzent_server_running("127.0.0.1", port, attempts=3):
+    owner = _data_dir_lock().read_owner()
+    if owner is None:
+        return None
+    try:
+        recorded_at = datetime.fromisoformat(owner.started_at).timestamp()
+        process = psutil.Process(owner.pid)
+        if process.create_time() > recorded_at + 2.0:
+            return None
+        if process.status() == psutil.STATUS_ZOMBIE:
+            return None
+    except (ValueError, psutil.Error):
+        return None
+    return owner.pid
+
+
+def _listening_ports(pid: int) -> list[int]:
+    """Every port `pid` listens on, the one it recorded in ``server.port`` first.
+
+    The backend can hold more than one listener -- mobile pairing adds a TLS
+    one -- so the HTTP control route is not simply the first port found.
+    """
+    try:
+        connections = psutil.Process(pid).net_connections(kind="tcp")
+    except psutil.Error:
+        return []
+    ports = list(
+        dict.fromkeys(
+            connection.laddr.port
+            for connection in connections
+            if connection.status == psutil.CONN_LISTEN
+        )
+    )
+    try:
+        recorded = int((RUNTIME_DIR / "server.port").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ports
+    if recorded in ports:
+        ports.remove(recorded)
+        ports.insert(0, recorded)
+    return ports
+
+
+def _post_service_stop(port: int, token: str) -> bool:
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/service/stop",
+        method="POST",
+        headers={"X-Suzent-Service-Token": token},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=2.0) as response:
+            return response.status == 202
+    except (OSError, urllib.error.URLError):
         return False
 
-    pid = get_pid_on_port(port)
-    if not pid:
-        typer.echo(
-            f"⚠️  A Suzent server responded on port {port}, but no owning "
-            "PID could be found to stop it."
-        )
-        raise typer.Exit(code=1)
 
-    typer.echo(f"🛑 Stopping Suzent Server (PID {pid}) on port {port}...")
+def _request_graceful_stop(pid: int, timeout: float) -> bool:
+    """Ask the backend to shut down on its own; False when there is no way to.
+
+    A backend that is still booting has no port yet, so this waits up to
+    `timeout` for it to start listening before giving up on the HTTP route.
+    """
+    control = _data_dir_lock().read_control()
+    if control is not None and control.pid == pid:
+        deadline = time.monotonic() + timeout
+        while psutil.pid_exists(pid):
+            if any(
+                _post_service_stop(port, control.token)
+                for port in _listening_ports(pid)
+            ):
+                return True
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.25)
+        else:
+            return True
+    if IS_WINDOWS:
+        # Console control events only reach processes on our own console, and a
+        # mistargeted CTRL_BREAK lands on this CLI instead, so there is no
+        # graceful signal to fall back on.
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    return True
+
+
+def _wait_for_process_exit(pid: int, timeout: float) -> bool:
+    try:
+        psutil.Process(pid).wait(timeout=timeout)
+    except psutil.NoSuchProcess:
+        return True
+    except psutil.TimeoutExpired:
+        return False
+    return True
+
+
+def _record_stop_request(pid: int) -> None:
+    """Tell the `suzent serve` supervisor above `pid` that its exit was asked for.
+
+    The supervisor's child may be a venv launcher with the backend below it, so
+    the record names the whole ancestor chain and the supervisor matches its
+    own child against it.
+    """
+    pids = [pid]
+    try:
+        pids += [parent.pid for parent in psutil.Process(pid).parents()]
+    except psutil.Error:
+        pass
+    path = RUNTIME_DIR / STOP_REQUEST_FILE_NAME
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"pids": pids, "requested_at": time.time()}), encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
+def _consume_stop_request(child_pid: int) -> bool:
+    """True, once, when `suzent stop` asked the backend under `child_pid` to exit."""
+    path = RUNTIME_DIR / STOP_REQUEST_FILE_NAME
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        pids = {int(pid) for pid in record["pids"]}
+        requested_at = float(record["requested_at"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    if child_pid not in pids:
+        return False
+    path.unlink(missing_ok=True)
+    return time.time() - requested_at <= STOP_REQUEST_MAX_AGE_SECONDS
+
+
+def _stop_backend(port: int) -> bool:
+    """Stop the backend that holds the data dir, or else the one on `port`.
+
+    Asks it to shut down first, so its own shutdown runs, and ends it with its
+    child processes only when it does not exit in time. Returns False when
+    nothing was running. Exits with an error when a backend cannot be stopped.
+    """
+    pid = _data_dir_owner_pid()
+    if pid is None:
+        if not _is_suzent_server_running("127.0.0.1", port, attempts=3):
+            return False
+        pid = get_pid_on_port(port)
+        if not pid:
+            typer.echo(
+                f"⚠️  A Suzent server responded on port {port}, but no owning "
+                "PID could be found to stop it."
+            )
+            raise typer.Exit(code=1)
+
+    typer.echo(f"🛑 Stopping Suzent Server (PID {pid})...")
+    _record_stop_request(pid)
+    if _request_graceful_stop(pid, BACKEND_STOP_GRACE_SECONDS):
+        if _wait_for_process_exit(pid, BACKEND_STOP_GRACE_SECONDS):
+            typer.echo("✅ Server stopped.")
+            return True
+        typer.echo(
+            "⚠️  Server did not shut down in time; ending it and its child processes."
+        )
+    else:
+        typer.echo(
+            "⚠️  Server cannot be asked to shut down; ending it and its child processes."
+        )
+
     try:
         kill_process(pid)
     except Exception as e:
@@ -1392,12 +1565,39 @@ def _stop_frontend() -> bool:
     return True
 
 
-def kill_process(pid: int):
-    """Kill a process by PID."""
-    if IS_WINDOWS:
-        subprocess.run(["taskkill", "/F", "/PID", str(pid)], check=True, shell=True)
-    else:
-        subprocess.run(["kill", "-9", str(pid)], check=True)
+def kill_process(pid: int) -> None:
+    """Kill a process and every process below it.
+
+    Raises RuntimeError when any of them is still alive afterwards.
+    """
+    try:
+        root = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return
+    # Collected before the kill: once the root is gone its children are
+    # reparented and can no longer be found from it.
+    victims = [root, *_children_of(root)]
+    for victim in victims:
+        try:
+            victim.kill()
+        except psutil.NoSuchProcess:
+            pass
+    _, alive = psutil.wait_procs(victims, timeout=5)
+    # A killed descendant stays a zombie until whoever inherited it reaps it,
+    # which on Linux can take a while; it has stopped all the same.
+    alive = [process for process in alive if not _is_zombie(process)]
+    if alive:
+        survivors = ", ".join(str(process.pid) for process in alive)
+        raise RuntimeError(f"PID {survivors} still running")
+
+
+def _is_zombie(process: psutil.Process) -> bool:
+    try:
+        return process.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+    except psutil.Error:
+        return False
 
 
 def _windows_ancestor_pids() -> set[int]:
@@ -1862,11 +2062,18 @@ def _run_backend_supervised(
     """Run the backend in the foreground, starting it again when it asks to restart.
 
     The backend exits with RESTART_EXIT_CODE after the agent restarts it, for
-    instance to load code it just changed. Returns the final exit code.
+    instance to load code it just changed. Returns the final exit code, which
+    is 0 when `suzent stop` ended it.
     """
+    from suzent.core.data_dir_lock import CONTROL_TOKEN_ENV
     from suzent.core.run_resume import RESTART_EXIT_CODE, SUPERVISED_ENV
 
-    env = {**env, SUPERVISED_ENV: "1"}
+    # The token lets `suzent stop` ask for a graceful shutdown over HTTP.
+    env = {
+        CONTROL_TOKEN_ENV: secrets.token_urlsafe(32),
+        **env,
+        SUPERVISED_ENV: "1",
+    }
     while True:
         process = subprocess.Popen(cmd, cwd=cwd, env=env)
         try:
@@ -1875,6 +2082,9 @@ def _run_backend_supervised(
             typer.echo(stop_message)
             _terminate_process_gracefully(process)
             return 130
+        if _consume_stop_request(process.pid):
+            typer.echo("🛑 Server stopped by `suzent stop`.")
+            return 0
         if code != RESTART_EXIT_CODE:
             return code
         typer.echo("🔄 Restarting Suzent Server...")

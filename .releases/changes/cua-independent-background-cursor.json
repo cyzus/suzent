@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Prefer independent window-scoped background CUA input without moving the real OS mouse cursor, escalating to foreground only when required and immediately restoring the user's cursor position."
+}

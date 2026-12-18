@@ -156,6 +156,8 @@ struct RegentMark: View {
 struct RegentIdentity: View {
     var working = false
     var waiting = 0
+    var running = 0
+    var hasBlockingWait = false
     var unread = 0
     var lastMessageAt: String?
     var expanded = false
@@ -163,12 +165,12 @@ struct RegentIdentity: View {
     var coronation: Bool?
 
     var body: some View {
-        HStack(spacing: 12) {
-            RegentMark(working: working, waiting: waiting > 0, size: expanded ? 44 : 24, lastMessageAt: lastMessageAt, coronation: coronation)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Regent").suzentFont(14, weight: .semibold)
+        HStack(spacing: 10) {
+            RegentMark(working: working, waiting: waiting > 0, size: expanded ? 44 : 22, lastMessageAt: lastMessageAt, coronation: coronation)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Regent").suzentFont(PresentationTokens.typeControl, weight: .bold)
                 if showStatus {
-                    RegentStatusLine(working: working, waiting: waiting)
+                    RegentStatusLine(working: working, waiting: waiting, running: running, hasBlockingWait: hasBlockingWait)
                 }
             }
             if unread > 0 { RegentUnreadBadge(count: unread) }
@@ -176,37 +178,80 @@ struct RegentIdentity: View {
     }
 }
 
-/// The home list's Regent entry: a centred mark with the name and status beneath it.
+/// The home list's Regent entry: a centred mark with the name, live counts, and latest preview beneath it.
 struct RegentHero: View {
     var working = false
     var waiting = 0
+    var running = 0
+    var hasBlockingWait = false
     var unread = 0
+    var lastMessage: String?
     var lastMessageAt: String?
     var coronation: Bool?
+
+    private var previewText: String? {
+        guard let raw = lastMessage else { return nil }
+        let cleaned = raw
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "`", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    private var stamp: String? {
+        lastMessageAt.flatMap(suzentParseDate).map(mailboxRelativeStamp)
+    }
 
     var body: some View {
         VStack(spacing: 6) {
             RegentStage(activity: RegentActivity(working: working, waiting: waiting > 0, unread: unread > 0),
                         unread: unread, pressed: coronation == true)
-            Text("Regent").suzentFont(17, weight: .bold)
-            RegentStatusLine(working: working, waiting: waiting).multilineTextAlignment(.center)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Regent").suzentFont(17, weight: .bold)
+                if let stamp {
+                    Text(stamp).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                        .foregroundStyle(Color.suzentMuted)
+                }
+            }
+            RegentStatusLine(working: working, waiting: waiting, running: running, hasBlockingWait: hasBlockingWait)
+                .multilineTextAlignment(.center)
+            if let previewText {
+                Text(previewText)
+                    .suzentFont(PresentationTokens.typeCaption)
+                    .foregroundStyle(unread > 0 ? Color.suzentText : Color.suzentMuted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 12)
+            }
         }.foregroundStyle(Color.suzentText)
     }
 }
 
-/// Regent's one-line status. Like desktop's waiting pill, what waits on you is a small yellow square, not coloured text.
+/// Regent's one-line status with exact counts, matching desktop's FocalAgentCard and RegentHeader.
 struct RegentStatusLine: View {
     var working = false
     var waiting = 0
+    var running = 0
+    var hasBlockingWait = false
+
+    private var summary: String {
+        var parts: [String] = []
+        if working { parts.append(String(localized: "Regent is working")) }
+        if waiting > 0 { parts.append(String(format: String(localized: "%lld waiting"), waiting)) }
+        if running > 0 { parts.append(String(format: String(localized: "%lld running"), running)) }
+        return parts.isEmpty ? String(localized: "All clear") : parts.joined(separator: " · ")
+    }
 
     var body: some View {
         HStack(spacing: 6) {
-            if waiting > 0 && !working {
-                Rectangle().fill(Color.suzentYellow).frame(width: 8, height: 8)
-                    .overlay(Rectangle().strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
-                    .accessibilityHidden(true)
+            if working {
+                ChatStatusMark(kind: "running")
+            } else if waiting > 0 {
+                ChatStatusMark(kind: hasBlockingWait ? "approval" : "reply")
+            } else if running > 0 {
+                ChatStatusMark(kind: "running")
             }
-            Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
+            Text(summary).lineLimit(1).truncationMode(.tail)
         }
         .suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted)
     }
@@ -239,7 +284,7 @@ struct RegentStage: View {
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
                 if unread > 0 {
-                    RegentUnreadBadge(count: unread)
+                    RegentUnreadBadge(count: unread, ring: Color.suzentBackground)
                         .rotationEffect(.degrees(frame.badgeRotation))
                         .position(x: (RegentGeometry.badgeCenter.x + Self.margin) * unit, y: RegentGeometry.badgeCenter.y * unit)
                 }
@@ -291,28 +336,82 @@ struct RegentStage: View {
     }
 }
 
-/// Regent's unread count: a square yellow tag with an ink border, pinned to the mark's corner.
+/// Regent's unread count in the shared count style; `ring` separates it from the mark it is pinned to.
 struct RegentUnreadBadge: View {
     let count: Int
+    var ring: Color? = nil
 
     var body: some View {
-        Text(verbatim: count > 99 ? "99+" : String(count))
-            .font(.system(size: 11, weight: .heavy).monospacedDigit()).foregroundStyle(Color.black)
-            .padding(.horizontal, 4).frame(minWidth: 20, minHeight: 20)
-            .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
-            .fixedSize()
+        SuzentCountBadge(count: count, minSize: ring == nil ? 20 : 17, ring: ring)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("\(count) unread messages"))
     }
 }
 
 struct RegentGreeting: View {
+    var onQuickPrompt: ((String) -> Void)? = nil
+
+    private var prompts: [String] {
+        [
+            String(localized: "What needs my attention right now?"),
+            String(localized: "Summarize progress across active projects"),
+            String(localized: "Check recent updates and notifications"),
+        ]
+    }
+
     var body: some View {
         VStack(spacing: 16) {
-            RegentMark(size: 64)
-            Text("Regent").font(.title2.bold())
+            RegentMark(size: 56)
+            Text("Regent").suzentFont(PresentationTokens.typeSection, weight: .bold)
             Text("One conversation for all your projects. Ask what needs you, or hand me your next task.")
+                .suzentFont(PresentationTokens.typeChat)
                 .foregroundStyle(Color.suzentMuted).multilineTextAlignment(.center)
-        }.frame(maxWidth: .infinity).padding(.vertical, 36)
+            if let onQuickPrompt {
+                VStack(spacing: 8) {
+                    ForEach(prompts, id: \.self) { prompt in
+                        Button { onQuickPrompt(prompt) } label: {
+                            HStack(spacing: 8) {
+                                Text(prompt).suzentFont(PresentationTokens.typeCaption, weight: .medium)
+                                    .foregroundStyle(Color.suzentText)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.suzentMuted)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                            .background(Color.suzentSurface)
+                            .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }.frame(maxWidth: .infinity).padding(.vertical, 28)
+    }
+}
+
+/// Three pulsing dots matching desktop's `.regent-typing` while Regent is thinking or streaming.
+struct RegentTypingIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || scenePhase != .active)) { context in
+            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { index in
+                    let phase = (t * 4.2 - Double(index) * 0.7).truncatingRemainder(dividingBy: .pi * 2)
+                    let pulse = reduceMotion ? 0.65 : 0.3 + 0.7 * (0.5 + 0.5 * sin(phase))
+                    Circle()
+                        .fill(Color.suzentMuted)
+                        .frame(width: 5, height: 5)
+                        .opacity(pulse)
+                }
+            }
+        }
+        .accessibilityLabel(Text("Regent is thinking"))
     }
 }
 

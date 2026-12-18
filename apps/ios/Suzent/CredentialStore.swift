@@ -190,6 +190,25 @@ enum PhoneIdentityStore {
         return key
     }
 
+    /// A fresh device key, for a phone whose old one the identity removed: a removed key can never be
+    /// listed again. What the old key was told or announced goes with it.
+    static func renewKey() throws -> PhoneKey {
+        let key = PhoneKey.generate()
+        try write("key", key.seed)
+        let status = SecItemDelete(query("roster") as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialStore.StoreError.failed(status) }
+        let defaults = UserDefaults.standard
+        defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("identity.pqAnnounced.") }.forEach(defaults.removeObject)
+        return key
+    }
+
+    /// Whether a computer other than `desktopID` last said this phone is in its identity.
+    static func memberElsewhere(_ desktopID: String) -> Bool {
+        UserDefaults.standard.dictionaryRepresentation().keys.contains {
+            $0.hasPrefix("identity.member.") && $0 != "identity.member.\(desktopID)"
+        }
+    }
+
     /// Keeps a roster only when it is newer than the one already saved.
     static func saveRoster(_ roster: Data) throws {
         guard let version = IdentityStatus.version(of: roster) else { return }

@@ -4,14 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { I18nProvider } from '../i18n';
 import { ClickableContent } from './ClickableContent';
 
-function render(content: string, fileChipTone?: 'accent' | 'neutral'): string {
+function render(content: string): string {
   return renderToStaticMarkup(
     <I18nProvider>
-      <ClickableContent
-        content={content}
-        onFileClick={() => undefined}
-        fileChipTone={fileChipTone}
-      />
+      <ClickableContent content={content} onFileClick={() => undefined} />
     </I18nProvider>
   );
 }
@@ -38,11 +34,13 @@ describe('ClickableContent', () => {
     expect(html).toContain('/workspace/enoxian/PAPER.md');
   });
 
-  it('renders a neutral file chip when embedded in a user message', () => {
-    const html = render('参考 @[D:/workspace/enoxian/PAPER.md]', 'neutral');
+  it('renders file and chat mentions with the same chip look', () => {
+    const html = render(
+      '参考 @[D:/workspace/enoxian/PAPER.md] 和 @[chat://abc/' + encodeURIComponent('调研') + ']'
+    );
 
-    expect(html).toContain('bg-white');
-    expect(html).toContain('dark:bg-zinc-900');
+    expect(html.match(/mention-chip/g)).toHaveLength(2);
     expect(html).not.toContain('bg-brutal-yellow');
+    expect(html).not.toContain('💬');
   });
 });

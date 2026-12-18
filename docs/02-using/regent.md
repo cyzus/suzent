@@ -78,12 +78,19 @@ ask it what came in, and it can send an event on to a project or to you.
 
 Regent sits at the very top of the sidebar, above everything else, like a
 pinned contact; **New chat** and **Search** sit just above your projects. Open
-Regent and the left sidebar switches to Regent's console and queue: an expanded
-hero card with **Back** (or `Esc`), a **Waiting on you** and **Running** queue,
-and **Projects** folded underneath. Clicking a session lets you peek it beside
-Regent or switch to it. The header shows Regent's name and a small tag for what
+Regent and the left sidebar switches to Regent's console: a hero card with
+**Back** (or `Esc`) that shrinks as you scroll, and two tabs. **Threads** lists
+the chats in your projects in the same groups as [the board](#the-board), with
+search and a project filter; each row shows its task progress and any
+artifacts it made. **Projects** lists your projects. Clicking a session lets
+you peek it beside Regent or switch to it. The header shows Regent's name and a small tag for what
 needs you; with the sidebar collapsed, Regent's picture takes the logo's place
 in the header.
+
+Regent's side panel has two tabs. **Activity & Assets** shows what Regent is
+watching, stalled sessions, recent artifacts across your projects, unread
+Mailbox notifications, and scheduled wake-ups. **Runtime & Context** shows
+Regent's workspace, instructions, memory, and context window.
 
 ### The board
 
@@ -220,8 +227,8 @@ you** and **Running**, with **Resolved** folded at the end of the list.
 Phones restricted to selected conversations cannot open Regent, because Regent
 can read and coordinate work across projects. Sending, stopping and approving
 still require their corresponding phone permissions. Your computer must be
-running and reachable. Background phone push notifications are not provided by
-this integration; return to the app to refresh progress.
+running and reachable. To hear about chats that wait on you while the app is
+closed, turn on [alerts on your phone](../03-features/mobile.md#get-alerts-on-your-phone).
 
 Regent's phone conversation accepts text. Attachments and ordinary conversation
 actions such as moving, deleting or branching Regent are unavailable. Use the

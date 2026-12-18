@@ -1,3 +1,31 @@
+export interface BrowserActionEvent {
+  type: 'action';
+  command: string;
+  tag: string;
+  ref?: string | null;
+  target?: string;
+  value?: string | null;
+  sensitive?: boolean;
+  summary: string;
+  step?: string | null;
+  x?: number | null;
+  y?: number | null;
+  dx?: number | null;
+  dy?: number | null;
+  rect?: { x: number; y: number; width: number; height: number } | null;
+  timestamp?: number;
+}
+
+export function isBrowserActionEvent(value: unknown): value is BrowserActionEvent {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    candidate.type === 'action' &&
+    typeof candidate.command === 'string' &&
+    typeof candidate.summary === 'string'
+  );
+}
+
 /** One preview connection, including retries, owned by one visible view. */
 export function connectBrowserPreview(
   url: string,

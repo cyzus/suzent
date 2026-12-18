@@ -29,7 +29,7 @@ LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "", "testclient"}
 
 # Paths reachable from remote without a token (they self-authenticate).
 _WS_EXEMPT_PATHS = {"/ws/node"}
-_WS_FULL_ONLY_PATHS = {"/ws/voice"}
+_WS_FULL_ONLY_PATHS = {"/ws/voice", "/ws/dictate"}
 
 
 def is_plugin_websocket(path: str) -> bool:
@@ -221,7 +221,7 @@ def extract_token(headers: list[tuple[bytes, bytes]]) -> str:
 # browser's `EventSource` is exactly that case — it cannot set request headers,
 # and these two endpoints are how the web UI receives everything the agent does.
 # Both are read-only GET streams. WebSockets are the same case: the browser's
-# WebSocket cannot set headers either, so /ws/voice and plugin sockets
+# WebSocket cannot set headers either, so the voice sockets and plugin sockets
 # (/plugins/<id>/ws/<path>) take one too, as do plugin event streams
 # (/plugins/<id>/api/stream).
 QUERY_TOKEN_PATHS = {
@@ -229,6 +229,7 @@ QUERY_TOKEN_PATHS = {
     "/subagents/stream",
     "/background-tasks/stream",
     "/ws/voice",
+    "/ws/dictate",
 }
 
 
@@ -239,7 +240,7 @@ def _own_computer_stream(path: str) -> bool:
         len(parts) == 4
         and parts[1] == "computers"
         and bool(parts[2])
-        and "/" + parts[3] in QUERY_TOKEN_PATHS - {"/ws/voice"}
+        and "/" + parts[3] in QUERY_TOKEN_PATHS - _WS_FULL_ONLY_PATHS
     )
 
 

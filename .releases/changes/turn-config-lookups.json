@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Long chats no longer freeze the app at the start and end of each turn: checks that only need a chat's settings no longer load and re-serialize its whole history, which made the chat time out while loading."}

@@ -41,3 +41,35 @@ import Testing
     let regent = try JSONDecoder().decode(Chat.self, from: Data(#"{"id":"focal-suzent","title":"Regent","platform":"focal","regent":{"waiting":2,"unread":1}}"#.utf8))
     #expect(regent.isRegent && regent.regent?.waiting == 2)
 }
+
+@Test func regentStreamingArgsAndLinkedChats() {
+    #expect(extractStreamingRegentMessages("{\"other\": 1, \"messages\": [\"A\\u2713\", \"B\\") == ["A✓", "B"])
+    #expect(extractStreamingRegentMessages("{\"messages\": [\"A\\u27") == ["A"])
+    #expect(extractStreamingRegentMessages(#"{"messages": [42]}"#) == [])
+    #expect(regentDisplayParts([MessagePart(type: "text", text: "HTTP")], live: true, suppressQuietPrefix: false).map { $0.text ?? "" } == ["HTTP"])
+
+    let dispatch1 = MessagePart(type: "tool", toolName: "agent_dispatch", output: #"{"success":true,"metadata":{"agent_id":"chat-1","agent_title":" Fix CI "}}"#, toolCallId: "d1", state: "completed")
+    let dispatchDup = MessagePart(type: "tool", toolName: "agent_dispatch", output: #"{"success":true,"metadata":{"agent_id":"chat-1","agent_title":"Fix CI"}}"#, toolCallId: "d2", state: "completed")
+    let remote = MessagePart(type: "tool", toolName: "agent_dispatch", output: #"{"success":true,"metadata":{"agent_id":"peer:mac"}}"#, toolCallId: "d3", state: "completed")
+    let mailbox = MessagePart(type: "tool", toolName: "mailbox", output: #"{"success":true,"metadata":{"agent_id":"chat-2","agent_title":"Inbox review"}}"#, toolCallId: "d4", state: "completed")
+    #expect(linkedChatsFromParts([dispatch1, dispatchDup, remote, mailbox]) == [
+        LinkedChat(id: "chat-1", title: "Fix CI"),
+        LinkedChat(id: "chat-2", title: "Inbox review"),
+    ])
+}
+
+@Test func regentOverviewAndEnrichedStatusDecodeCleanly() throws {
+    let regent = try JSONDecoder().decode(Chat.self, from: Data(#"{"id":"focal-suzent","title":"Regent","platform":"focal","regent":{"waiting":2,"running":1,"unread":3,"lastMessage":"CI passed","hasBlockingWait":true}}"#.utf8))
+    #expect(regent.regent?.running == 1)
+    #expect(regent.regent?.lastMessage == "CI passed")
+    #expect(regent.regent?.hasBlockingWait == true)
+
+    let overviewJSON = #"{"goal":null,"tasks":[],"context":{"categories":[]},"workQueue":[{"chatId":"c1","title":"Build","projectId":"p1","projectName":"Suzent","state":"waiting","waitingKind":"approval","openTasks":1,"doneTasks":2}],"regentPanel":{"heartbeat":{"enabled":true,"intervalMinutes":30,"running":false},"wakeups":[{"id":5,"name":"Check CI","kind":"check","schedule":"every 30m"}],"mailboxUnread":2,"mailboxPreview":[{"id":9,"title":"PR merged","summary":"All green"}]}}"#
+    let overview = try JSONDecoder().decode(ChatOverview.self, from: Data(overviewJSON.utf8))
+    #expect(overview.workQueue?.first?.blocksChat == true)
+    #expect(overview.workQueue?.first?.doneTasks == 2)
+    #expect(overview.regentPanel?.heartbeat?.enabled == true)
+    #expect(overview.regentPanel?.wakeups.first?.id == 5)
+    #expect(overview.regentPanel?.mailboxUnread == 2)
+    #expect(overview.regentPanel?.mailboxPreview.first?.title == "PR merged")
+}

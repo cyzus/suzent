@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch", "mobile": "none"}, "summary": "Opening a chat with many file edits is much faster: whole-file snapshots for edit diffs now load when you open a diff instead of with the chat.", "reason": "Mobile only gains an optional field in the generated API client; the phone keeps the capped tool detail it already reads."}

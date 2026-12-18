@@ -840,6 +840,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Full",
+              "type": "boolean"
+            }
           }
         ]
       }
@@ -992,6 +1002,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2048,
+                  "minimum": 64,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "W"
             }
           }
         ]
@@ -1246,6 +1275,39 @@
         }
       }
     },
+    "/api/v1/mailbox/{item_id}": {
+      "get": {
+        "operationId": "mailboxItem",
+        "x-legacy-path": "/mobile/client/mailbox/{item_id}",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiMailboxItem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/mailbox/read": {
       "post": {
         "operationId": "readMailbox",
@@ -1480,6 +1542,76 @@
         }
       }
     },
+    "/api/v1/regent/heartbeat": {
+      "post": {
+        "operationId": "setRegentHeartbeat",
+        "x-legacy-path": "/mobile/client/regent/heartbeat",
+        "x-actions": [
+          "manage_chats"
+        ],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegentHeartbeatRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/regent/wakeups/cancel": {
+      "post": {
+        "operationId": "cancelRegentWakeup",
+        "x-legacy-path": "/mobile/client/regent/wakeups/cancel",
+        "x-actions": [
+          "manage_chats"
+        ],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegentWakeupCancelRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chats/{chat_id}/resolved": {
       "post": {
         "operationId": "setResolved",
@@ -1600,6 +1732,39 @@
     "/api/v1/chats/{chat_id}/permission-state": {
       "get": {
         "operationId": "permissionState",
+        "x-legacy-path": null,
+        "x-actions": [],
+        "x-chat-scope": "path",
+        "x-host-only": true,
+        "x-transport": "json",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostFieldsRequest"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/chats/{chat_id}/permission-explanations": {
+      "get": {
+        "operationId": "permissionExplanations",
         "x-legacy-path": null,
         "x-actions": [],
         "x-chat-scope": "path",
@@ -2469,6 +2634,19 @@
             ],
             "default": null,
             "title": "Workqueue"
+          },
+          "regentPanel": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Regentpanel"
           }
         },
         "required": [
@@ -2801,6 +2979,17 @@
         "title": "ApiToolDetail",
         "type": "object"
       },
+      "ToolDetailQuery": {
+        "properties": {
+          "full": {
+            "default": false,
+            "title": "Full",
+            "type": "boolean"
+          }
+        },
+        "title": "ToolDetailQuery",
+        "type": "object"
+      },
       "ApiProjects": {
         "properties": {
           "projects": {
@@ -2923,6 +3112,26 @@
         "title": "ApiArtifacts",
         "type": "object"
       },
+      "ArtifactFileQuery": {
+        "properties": {
+          "w": {
+            "anyOf": [
+              {
+                "maximum": 2048,
+                "minimum": 64,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "W"
+          }
+        },
+        "title": "ArtifactFileQuery",
+        "type": "object"
+      },
       "ApiTasks": {
         "properties": {
           "tasks": {
@@ -2988,6 +3197,21 @@
           "hasMore": {
             "title": "Hasmore",
             "type": "boolean"
+          },
+          "chats": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApiChat"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chats"
           }
         },
         "required": [
@@ -2996,6 +3220,24 @@
           "hasMore"
         ],
         "title": "ApiMailboxPage",
+        "type": "object"
+      },
+      "ApiMailboxItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "payload": {
+            "title": "Payload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "payload"
+        ],
+        "title": "ApiMailboxItem",
         "type": "object"
       },
       "MailboxReadRequest": {
@@ -3200,6 +3442,35 @@
           "counts"
         ],
         "title": "ApiChatStates",
+        "type": "object"
+      },
+      "RegentHeartbeatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "RegentHeartbeatRequest",
+        "type": "object"
+      },
+      "RegentWakeupCancelRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "exclusiveMinimum": 0,
+            "title": "Job Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "RegentWakeupCancelRequest",
         "type": "object"
       }
     }

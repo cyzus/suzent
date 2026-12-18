@@ -170,7 +170,8 @@ internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
                             HomeTabIcon(item, selected, reduceMotion,
                                 if (item == hovered) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (item == HomeTab.INBOX && unread > 0)
-                                SuzentCountBadge(unread, Modifier.align(Alignment.TopStart).offset(x = 14.dp, y = (-6).dp))
+                                SuzentCountBadge(unread, Modifier.align(Alignment.TopStart).offset(x = 12.5.dp, y = (-7.5).dp),
+                                    ring = MaterialTheme.colorScheme.background)
                         }
                     }
                 }

@@ -64,7 +64,7 @@ import {
 import {
   EnvironmentSummary,
   GitStatusSection,
-  useChatGitRepositories,
+  useChatGitStatus,
 } from '../sidebar/EnvironmentSummary';
 import {
   LoadedContextBody,
@@ -623,7 +623,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const contextStats = useContextUsageStats(currentChatId);
   const memorySection = useMemorySection(isFocal ? null : currentChatId);
   const loadedContext = useLoadedContext(isFocal ? null : currentChatId);
-  const gitRepositories = useChatGitRepositories(!isFocal);
+  const { repositories: gitRepositories, pullRequests: gitPullRequests } =
+    useChatGitStatus(!isFocal);
   const loadedSkills = useMemo(
     () => extractLoadedSkillNames(contextStats.breakdown),
     [contextStats.breakdown]
@@ -741,7 +742,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: CodeBracketIcon,
       labelKey: 'status.gitHeaderOne',
       fallbackLabel: 'Git',
-      hasContent: !isFocal && gitRepositories.length > 0,
+      hasContent: !isFocal && (gitRepositories.length > 0 || gitPullRequests.length > 0),
       hasActivity: gitRepositories.some((repo) => !repo.clean),
       activityClass: 'bg-amber-500',
       pinned: false,
@@ -955,6 +956,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       body: (
         <EnvironmentSummary
           repositories={gitRepositories}
+          pullRequests={gitPullRequests}
           onOpenFiles={() => setActiveTab('files')}
         />
       ),
@@ -1057,14 +1059,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       collapsible: false,
       fullView: false,
       summary:
-        dirtyRepoCount > 0 ? (
+        gitRepositories.length === 0 ? undefined : dirtyRepoCount > 0 ? (
           <span className="text-amber-700 dark:text-amber-300">
             {t('status.gitDirtyCount', { count: String(dirtyRepoCount) })}
           </span>
         ) : (
           <span className="text-emerald-700 dark:text-emerald-400">{t('status.gitAllClean')}</span>
         ),
-      body: <GitStatusSection repositories={gitRepositories} />,
+      body: <GitStatusSection repositories={gitRepositories} pullRequests={gitPullRequests} />,
     },
   };
   const OVERVIEW_ORDER: readonly TabId[] = [

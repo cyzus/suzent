@@ -86,7 +86,13 @@ SNAPSHOT_SCRIPT = r"""
 
 ELEMENT_STATE_SCRIPT = """
 el => ({connected: el.isConnected, tag: el.tagName.toLowerCase(),
-    type: el.getAttribute('type'), href: el.getAttribute('href'), name: el.getAttribute('name'), label: (
+    type: el.getAttribute('type'),
+    dom_type: typeof el.type === 'string' ? el.type : null,
+    href: el.getAttribute('href'), name: el.getAttribute('name'),
+    id: el.getAttribute('id'),
+    autocomplete: el.getAttribute('autocomplete'),
+    placeholder: el.getAttribute('placeholder'),
+    label: (
         el.getAttribute('aria-label') ||
         Array.from(el.labels || []).map(label => label.innerText).join(' ') ||
         el.getAttribute('placeholder') ||

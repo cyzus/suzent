@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import { test } from 'node:test';
 
-import { Backend, backendCommand, killTree, StartupFailure } from '../src/backend';
+import {
+  Backend,
+  backendCommand,
+  dataDirInUseMessage,
+  holderIsShareable,
+  killTree,
+  StartupFailure,
+} from '../src/backend';
 import type { Layout } from '../src/layout';
 
 const fixture = path.resolve(__dirname, '..', '..', 'test', 'fixtures', 'fake_backend.py');
@@ -175,3 +183,127 @@ test('killTree falls back to killing the child itself', () => {
   killTree(child, process.platform === 'win32' ? 'win32' : 'darwin');
   assert.equal(killed, 2);
 });
+
+test('dataDirInUseMessage names the backend that holds the data dir', () => {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'suzent-runtime-'));
+  fs.writeFileSync(
+    path.join(runtimeDir, 'backend.owner.json'),
+    JSON.stringify({
+      pid: 4242,
+      version: '0.30.0',
+      run_mode: 'standalone',
+      source_root: 'C:\\src\\suzent',
+      executable: 'C:\\src\\suzent\\.venv\\Scripts\\python.exe',
+    })
+  );
+
+  const message = dataDirInUseMessage(runtimeDir, 'C:\\Users\\me\\.suzent');
+
+  assert.match(message, /PID 4242, version 0\.30\.0, standalone, from C:\\src\\suzent/);
+  assert.match(message, /already using C:\\Users\\me\\\.suzent/);
+});
+
+test('dataDirInUseMessage still explains a refusal without holder details', () => {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'suzent-runtime-'));
+
+  assert.match(dataDirInUseMessage(runtimeDir, '/home/me/.suzent'), /left no details/);
+});
+
+function writeOwner(dataDir: string, owner: Record<string, unknown>): void {
+  const runtimeDir = path.join(dataDir, 'runtime');
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  fs.writeFileSync(path.join(runtimeDir, 'backend.owner.json'), JSON.stringify(owner));
+}
+
+/** A /health server for `root` that starts answering only after `delayMs`. */
+async function slowHealthServer(
+  root: string | null,
+  version: string,
+  delayMs: number
+): Promise<{ port: number; close: () => void }> {
+  const ready = Date.now() + delayMs;
+  const server = http.createServer((request, response) => {
+    if (request.url !== '/health' || Date.now() < ready) {
+      response.writeHead(503).end();
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ app: 'suzent', status: 'ok', version, source_root: root }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  return { port: address.port, close: () => server.close() };
+}
+
+test('holderIsShareable accepts only a holder this app would attach to', () => {
+  const source: Layout = {
+    mode: 'source',
+    dataDir: '/d',
+    python: null,
+    resourcesDir: null,
+    sourceRoot: path.resolve('/repo'),
+  };
+  const bundled: Layout = { ...source, mode: 'bundled', sourceRoot: null };
+  const fromRepo = { pid: 1, version: '1.0.0', source_root: path.resolve('/repo') };
+  assert.equal(holderIsShareable(fromRepo, source, '1.0.0'), true);
+  assert.equal(holderIsShareable(fromRepo, source, '1.0.1'), false);
+  assert.equal(
+    holderIsShareable({ ...fromRepo, source_root: path.resolve('/other') }, source, '1.0.0'),
+    false
+  );
+  assert.equal(holderIsShareable(fromRepo, bundled, '1.0.0'), false);
+  assert.equal(holderIsShareable({ ...fromRepo, source_root: null }, bundled, '1.0.0'), true);
+  assert.equal(holderIsShareable(null, source, '1.0.0'), false);
+});
+
+test('attachToStartingHolder waits for a starting holder and attaches to it', async () => {
+  const { layout, root } = sourceLayout();
+  writeOwner(layout.dataDir, { pid: process.pid, version: '9.9.9', source_root: root });
+  const holder = await slowHealthServer(root, '9.9.9', 1200);
+  try {
+    const backend = await Backend.attachToStartingHolder([holder.port], {
+      layout,
+      appVersion: '9.9.9',
+    });
+    assert.ok(backend);
+    assert.equal(backend.owned, false);
+    assert.equal(backend.port, holder.port);
+  } finally {
+    holder.close();
+  }
+});
+
+test('attachToStartingHolder gives up at once on a holder from another checkout', async () => {
+  const { layout } = sourceLayout();
+  writeOwner(layout.dataDir, { pid: process.pid, version: '9.9.9', source_root: '/elsewhere' });
+  const started = Date.now();
+  assert.equal(
+    await Backend.attachToStartingHolder([1], { layout, appVersion: '9.9.9' }, 10_000),
+    null
+  );
+  assert.ok(Date.now() - started < 1000);
+});
+
+test(
+  'connect attaches to a backend started moments earlier instead of failing on the lock',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const { layout, root } = sourceLayout();
+    // The app's own backend is refused the data dir, as the real one would be.
+    fs.writeFileSync(layout.python as string, '#!/bin/sh\nexit 73\n', { mode: 0o755 });
+    writeOwner(layout.dataDir, { pid: process.pid, version: '9.9.9', source_root: root });
+    const holder = await slowHealthServer(root, '9.9.9', 1500);
+    try {
+      const backend = await Backend.connect({
+        layout,
+        appVersion: '9.9.9',
+        env: { ...process.env, SUZENT_PORT: String(holder.port) },
+      });
+      assert.equal(backend.owned, false);
+      assert.equal(backend.port, holder.port);
+    } finally {
+      holder.close();
+    }
+  }
+);

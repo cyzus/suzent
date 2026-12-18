@@ -46,6 +46,12 @@ public struct ClientSession: Decodable, Sendable {
     public var deviceKey: String? = nil
     /// The desktop's current relay, so a phone paired before the relay was set up learns it.
     public var relay: RelayRoute? = nil
+    /// The desktop serves individual mailbox item payloads on demand.
+    public var mailboxItem: Int? = nil
+    /// Live unread inbox notification count included in session polls.
+    public var mailboxUnreadCount: Int? = nil
+    /// The desktop serves resized image thumbnails for artifact files via `?w=`.
+    public var artifactThumbs: Int? = nil
 
     public var supportsAttachments: Bool { attachments == 1 }
     public var supportsScheduledTasks: Bool { scheduledTasks == 1 }
@@ -58,6 +64,8 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsMessagePagination: Bool { messagePagination == 1 }
     public var supportsVoiceNewChat: Bool { voiceNewChat == 1 }
     public var supportsMailboxUnread: Bool { mailboxUnread == 1 }
+    public var supportsMailboxItem: Bool { mailboxItem == 1 }
+    public var supportsArtifactThumbs: Bool { artifactThumbs == 1 }
 
     public func validate() throws {
         guard clientProtocol == 1, streamProtocols.contains(1) else { throw PairingError.incompatible }

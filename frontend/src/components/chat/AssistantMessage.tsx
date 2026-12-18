@@ -50,7 +50,9 @@ import {
 import type { CitationSource } from '../../lib/streamEvents';
 import {
   ActivityRail,
+  ApprovalPauseNote,
   TurnActivity,
+  getApprovalPause,
   getFinalContentStart,
   ActivityRailItem,
   ReasoningRailItem,
@@ -113,6 +115,8 @@ interface AssistantMessageProps {
   regent?: boolean;
   /** Whether to show Regent's animated mark on this turn (defaults to latest / streaming turn). */
   showRegentIdentity?: boolean;
+  /** When false, streaming Regent turns won't swallow uppercase 'H'/'HE' prefixes that could start HEARTBEAT_OK. */
+  suppressQuietPrefix?: boolean;
   message: Message;
   /** Wall-clock seconds the agent worked on this message's whole turn. */
   workedDurationSeconds?: number;
@@ -149,7 +153,7 @@ interface AssistantMessageProps {
     string,
     { status: SubAgentStatus; resultSummary?: string; error?: string }
   >;
-  /** Open the SubAgentView sidebar for the given task_id */
+  /** Open the given sub-agent's chat beside this one */
   onOpenSubAgentSidebar?: (taskId: string) => void;
   /** Stop a running sub-agent */
   onStopSubAgent?: (taskId: string) => void;
@@ -266,18 +270,34 @@ const AGUIPartsContent: React.FC<{
   // must not animate, and must not each start their own worked-for clock.
   const seenRailImages = new Set<string>();
   const currentActivityGroupIndex = findLastActivityGroupIndex(renderGroups);
+  // Once the user has written since, an approval left open here is stale.
+  const showsPending = Boolean(isStreaming) || !repliedTo;
+  const finalStart = getFinalContentStart(renderGroups);
+  const pendingIndices = isStreaming
+    ? []
+    : renderGroups.flatMap((group, index) =>
+        showsPending &&
+        index < finalStart &&
+        group.type === 'activity' &&
+        hasAguiPendingApproval(group.chunks)
+          ? [index]
+          : []
+      );
 
   return (
     <TurnActivity
       identity={identity}
       regent={regent}
-      finalStart={getFinalContentStart(renderGroups)}
-      persistentIndices={renderGroups.flatMap((group, index) =>
-        group.type === 'single' &&
-        (group.chunk.type === 'a2ui' || (conversational && group.chunk.type === 'text'))
-          ? [index]
-          : []
-      )}
+      finalStart={finalStart}
+      persistentIndices={renderGroups
+        .flatMap((group, index) =>
+          group.type === 'single' &&
+          (group.chunk.type === 'a2ui' || (conversational && group.chunk.type === 'text'))
+            ? [index]
+            : []
+        )
+        .concat(pendingIndices)}
+      approvalPending={pendingIndices.length > 0}
       isStreaming={Boolean(isStreaming)}
       durationSeconds={workedDurationSeconds}
       startedAtMs={streamStartedAtMs}
@@ -306,7 +326,7 @@ const AGUIPartsContent: React.FC<{
                     : []
                 )}
                 defaultExpanded={
-                  hasAguiPendingApproval(group.chunks) ||
+                  (showsPending && hasAguiPendingApproval(group.chunks)) ||
                   (isCurrentGroup && hasAguiUserResolution(group.chunks))
                 }
                 isActive={Boolean(isStreaming)}
@@ -315,7 +335,7 @@ const AGUIPartsContent: React.FC<{
                   group.chunks.at(-1)?.chunk.type === 'reasoning' &&
                   group.chunks.at(-1)?.index === chunks.length - 1
                 }
-                hasPending={hasAguiPendingApproval(group.chunks)}
+                hasPending={showsPending && hasAguiPendingApproval(group.chunks)}
                 currentLabel={getAguiActivityLabel(group.chunks, isCurrentGroup)}
                 showSuzentBot={showSuzentBot}
               >
@@ -639,7 +659,11 @@ const AGUIPartsContent: React.FC<{
           return (
             <React.Fragment key={ci}>
               {chunk.items.map((p, pi) => (
-                <IncomingMessage key={pi} text={p.text || ''} />
+                <IncomingMessage
+                  key={pi}
+                  text={p.text || ''}
+                  className={conversational ? undefined : ''}
+                />
               ))}
             </React.Fragment>
           );
@@ -698,7 +722,11 @@ const AGUIPartsContent: React.FC<{
           <AssistantTextChunk
             key={ci}
             text={fullText}
-            isStreaming={Boolean(isStreaming && isLastChunk && !chunk.items[0]?.regentBubble)}
+            isStreaming={Boolean(
+              isStreaming &&
+              isLastChunk &&
+              (!chunk.items[0]?.regentBubble || chunk.items[0]?.regentStreaming)
+            )}
             onFileClick={onFileClick}
           />
         );
@@ -906,6 +934,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   conversational = false,
   regent = false,
   showRegentIdentity,
+  suppressQuietPrefix,
   message,
   workedDurationSeconds,
   messageIndex,
@@ -934,9 +963,13 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const isStreamingThis = isStreaming && isLastMessage;
   const rawParts = aguiParts ?? message.parts;
+  const effectiveSuppressQuietPrefix = suppressQuietPrefix ?? isStreamingThis;
   const effectiveParts = useMemo(
-    () => (regent && rawParts ? regentDisplayParts(rawParts, isStreamingThis) : rawParts),
-    [regent, rawParts, isStreamingThis]
+    () =>
+      regent && rawParts
+        ? regentDisplayParts(rawParts, isStreamingThis, effectiveSuppressQuietPrefix)
+        : rawParts,
+    [regent, rawParts, isStreamingThis, effectiveSuppressQuietPrefix]
   );
   const hasParts = effectiveParts && effectiveParts.length > 0;
   const dispatchedChats = useMemo(
@@ -1287,6 +1320,8 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   // ── AG-UI parts-based rendering path (for streaming messages) ──
   if (effectiveParts !== undefined) {
     const { triggers, response } = splitLeadingTriggers(effectiveParts);
+    const approvalPause =
+      hasParts && !isStreamingThis ? getApprovalPause(response, repliedTo) : undefined;
     return (
       <CitationProvider sources={citationSourcesMap}>
         <div
@@ -1296,11 +1331,11 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
           {messageMenu}
           {triggers.map((part, index) => (
             <div key={`trigger-${index}`} className="mb-6">
-              <IncomingMessage text={part.text || ''} />
+              <IncomingMessage text={part.text || ''} className={conversational ? undefined : ''} />
             </div>
           ))}
           {replyContext}
-          {(!regent || !hasParts) && badgeContainer}
+          {(!regent || !hasParts || isThinking) && badgeContainer}
 
           <div
             className={
@@ -1318,7 +1353,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                   conversational={conversational}
                   regent={regent}
                   showSuzentBot={showRailSuzentBot}
-                  identity={showRegentHeader ? badgeContainer : undefined}
+                  identity={showRegentHeader && !isThinking ? badgeContainer : undefined}
                   messageIndex={messageIndex}
                   workedDurationSeconds={workedDurationSeconds}
                   streamStartedAtMs={streamStartedAtMs}
@@ -1335,6 +1370,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                   onForceWebContext={onForceWebContext}
                 />
               ) : null}
+              {approvalPause && <ApprovalPauseNote pause={approvalPause} />}
               {hasParts && (
                 <SentFiles
                   calls={response.flatMap((part) => (part.type === 'tool' ? [part] : []))}
@@ -1421,6 +1457,18 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
       )
   );
   const currentLegacyActivityGroupIndex = findLastActivityGroupIndex(legacyRenderGroups);
+  const legacyShowsPending = isStreamingThis || !repliedTo;
+  const legacyFinalStart = getFinalContentStart(legacyRenderGroups);
+  const legacyPendingIndices = isStreamingThis
+    ? []
+    : legacyRenderGroups.flatMap((group, index) =>
+        legacyShowsPending &&
+        index < legacyFinalStart &&
+        group.type === 'activity' &&
+        hasLegacyPendingApproval(group.chunks)
+          ? [index]
+          : []
+      );
 
   return (
     <CitationProvider sources={citationSourcesMap}>
@@ -1444,10 +1492,13 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
             className={`${isStreamingThis ? 'overflow-hidden' : ''} min-h-0 min-w-0 flex flex-col space-y-3 pr-2 pb-2`}
           >
             <TurnActivity
-              finalStart={getFinalContentStart(legacyRenderGroups)}
-              persistentIndices={legacyRenderGroups.flatMap((group, index) =>
-                group.type === 'single' && group.chunk.type === 'a2ui' ? [index] : []
-              )}
+              finalStart={legacyFinalStart}
+              persistentIndices={legacyRenderGroups
+                .flatMap((group, index) =>
+                  group.type === 'single' && group.chunk.type === 'a2ui' ? [index] : []
+                )
+                .concat(legacyPendingIndices)}
+              approvalPending={legacyPendingIndices.length > 0}
               isStreaming={isStreamingThis}
               durationSeconds={workedDurationSeconds}
               startedAtMs={streamStartedAtMs}
@@ -1486,14 +1537,16 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                               }))
                             : []
                         )}
-                        defaultExpanded={hasLegacyPendingApproval(group.chunks)}
+                        defaultExpanded={
+                          legacyShowsPending && hasLegacyPendingApproval(group.chunks)
+                        }
                         isActive={isStreamingThis}
                         isCurrent={isCurrentGroup}
                         isThinking={
                           group.chunks.at(-1)?.chunk.type === 'reasoning' &&
                           group.chunks.at(-1)?.index === validChunks.length - 1
                         }
-                        hasPending={hasLegacyPendingApproval(group.chunks)}
+                        hasPending={legacyShowsPending && hasLegacyPendingApproval(group.chunks)}
                         currentLabel={getLegacyActivityLabel(group.chunks, isCurrentGroup)}
                         showSuzentBot={showRailSuzentBot}
                       >

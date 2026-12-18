@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 import asyncio
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from suzent.config import CONFIG
 from suzent.core.providers import (
@@ -208,6 +208,7 @@ def _frontend_config() -> dict[str, Any]:
         "sandboxEnabled": sandbox_enabled,
         "defaultPermissionMode": CONFIG.default_permission_mode,
         "resumeAfterRestart": CONFIG.resume_after_restart,
+        "vectorMemoryEnabled": CONFIG.vector_memory_enabled,
         # The context budget per model, so the panel can follow the model selector
         # immediately instead of waiting for a turn to report one. `default_model`
         # is only the last-resort fallback — it is not the chat's chosen model.
@@ -479,6 +480,29 @@ async def save_resume_after_restart(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=500)
     CONFIG.resume_after_restart = enabled
     return JSONResponse({"success": True, "resumeAfterRestart": enabled})
+
+
+async def save_vector_memory(request: Request) -> JSONResponse:
+    """Turn embedding-based memory search on or off, on this machine."""
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    enabled = payload.get("enabled") if isinstance(payload, dict) else None
+    if not isinstance(enabled, bool):
+        return JSONResponse({"error": "enabled_must_be_boolean"}, status_code=400)
+    try:
+        config_data = _load_local_config_file()
+        config_data["vector_memory_enabled"] = enabled
+        _save_local_config_file(config_data)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    CONFIG.vector_memory_enabled = enabled
+
+    from suzent.memory import lifecycle
+
+    lifecycle.apply_embedding_settings()
+    return JSONResponse({"success": True, "vectorMemoryEnabled": enabled})
 
 
 # Providers that work without a VPN from mainland China, in the order a new
@@ -1424,6 +1448,7 @@ async def save_role_models(request: Request) -> JSONResponse:
             lifecycle.memory_manager.set_extraction_model(
                 router.get_model_id("memory_extraction")
             )
+            lifecycle.apply_embedding_settings()
 
         return JSONResponse({"success": True, "roles": router.list_roles()})
     except Exception as e:
@@ -1496,11 +1521,25 @@ def _build_role_suggestions(
             model for model, cap in caps.items() if cap.mode == "video_generation"
         ),
         "tts": sorted(model for model, cap in caps.items() if cap.mode == "tts"),
+        "transcription": _transcription_suggestions(
+            enabled_models, registry, configured_providers
+        ),
         "decision_model": sorted(
             model for model in caps if registry.supports_decisions(model)
         ),
         "_unregistered": unregistered_models,
     }
+
+
+def _transcription_suggestions(
+    enabled_models: list[str], registry: Any, configured_providers: set[str]
+) -> list[str]:
+    """Speech-to-text models and enabled models that hear audio."""
+    from suzent.voice.dictation import suggestions
+
+    return suggestions(
+        configured_providers, list(registry._capabilities), enabled_models
+    )
 
 
 async def get_role_suggestions(request: Request) -> JSONResponse:
@@ -1636,9 +1675,20 @@ async def delete_custom_provider(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+def _dictation_fields() -> dict:
+    from suzent.voice.dictation import resolve_model
+    from suzent.voice.live_dictation import is_live_transcription
+
+    model = resolve_model() or ""
+    return {"dictation_model": model, "dictation_live": is_live_transcription(model)}
+
+
 async def voice_settings(request: Request) -> JSONResponse:
     """Speech defaults and the existing TTS role are edited together."""
-    from suzent.voice.realtime import list_realtime_options
+    from suzent.voice.realtime import (
+        list_realtime_options,
+        resolve_default_realtime_model,
+    )
     from suzent.voice.settings import VoiceSettingsUpdate, get_voice_settings
     from suzent.core.role_router import get_role_router
 
@@ -1650,6 +1700,10 @@ async def voice_settings(request: Request) -> JSONResponse:
                 "tts_models": router.get_model_ids("tts"),
                 # Checking providers can import litellm cold; keep it off the loop.
                 "realtime_options": await asyncio.to_thread(list_realtime_options),
+                **await asyncio.to_thread(_dictation_fields),
+                "default_realtime_model": await asyncio.to_thread(
+                    resolve_default_realtime_model
+                ),
             }
         )
     try:
@@ -1672,10 +1726,105 @@ async def voice_settings(request: Request) -> JSONResponse:
                 "tts_models": router.get_model_ids("tts"),
                 # Checking providers can import litellm cold; keep it off the loop.
                 "realtime_options": await asyncio.to_thread(list_realtime_options),
+                **await asyncio.to_thread(_dictation_fields),
+                "default_realtime_model": await asyncio.to_thread(
+                    resolve_default_realtime_model
+                ),
             }
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+async def voice_preview(request: Request) -> Response:
+    """Synthesize a short sample clip for the current TTS or Realtime voice settings."""
+    from typing import Literal
+
+    from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+    from suzent.core.role_router import get_role_router
+    from suzent.voice.realtime import (
+        MissingApiKey,
+        NoRealtimeModel,
+        RealtimeVoiceError,
+        UnsupportedProvider,
+    )
+    from suzent.voice.settings import VoiceSettings, get_voice_settings
+    from suzent.voice.synthesis import (
+        AUDIO_MEDIA_TYPES,
+        default_preview_text,
+        synthesize_api_tts,
+        synthesize_realtime_preview,
+    )
+
+    class _PreviewRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        mode: Literal["realtime", "tts"]
+        text: str = Field(default="", max_length=300)
+        locale: str = Field(default="", max_length=20)
+        tts_model: str | None = Field(default=None, max_length=200)
+        voice: str | None = Field(default=None, max_length=200)
+        speed: float | None = Field(default=None, ge=0.25, le=4)
+        response_format: Literal["auto", "mp3", "wav", "opus", "aac", "flac"] | None = (
+            None
+        )
+        instructions: str | None = Field(default=None, max_length=4000)
+        realtime_model: str | None = Field(default=None, max_length=200)
+        realtime_voice: str | None = Field(default=None, max_length=200)
+        realtime_instructions: str | None = Field(default=None, max_length=2000)
+        realtime_speed: float | None = Field(default=None, ge=0.25, le=1.5)
+
+    try:
+        payload = _PreviewRequest.model_validate(await request.json())
+        overrides = payload.model_dump(
+            exclude={"mode", "text", "locale", "tts_model"},
+            exclude_none=True,
+        )
+        effective = VoiceSettings.model_validate(
+            get_voice_settings().model_dump() | overrides
+        )
+        sample_text = payload.text.strip() or default_preview_text(payload.locale)
+
+        if payload.mode == "realtime":
+            audio_bytes, media_type = await synthesize_realtime_preview(
+                effective, sample_text
+            )
+            return Response(
+                content=audio_bytes,
+                media_type=media_type,
+                headers={"Cache-Control": "no-store"},
+            )
+
+        tts_model = (payload.tts_model or "").strip() or (
+            get_role_router().get_model_id("tts") or ""
+        )
+        if not tts_model:
+            raise ValueError("Configure a speech model before previewing AI speech.")
+        if "/" not in tts_model:
+            raise ValueError("TTS model IDs must use provider/model format.")
+
+        audio_bytes, audio_format = await synthesize_api_tts(
+            model=tts_model,
+            text=sample_text,
+            settings=effective,
+            timeout=30,
+        )
+        return Response(
+            content=audio_bytes,
+            media_type=AUDIO_MEDIA_TYPES.get(audio_format, "application/octet-stream"),
+            headers={"Cache-Control": "no-store"},
+        )
+    except (
+        ValidationError,
+        ValueError,
+        NoRealtimeModel,
+        MissingApiKey,
+        UnsupportedProvider,
+    ) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except (RealtimeVoiceError, TimeoutError, Exception) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
 
 
 async def phone_alert_settings(request: Request) -> JSONResponse:

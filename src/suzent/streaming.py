@@ -43,7 +43,7 @@ from ag_ui.core import (
 )
 from ag_ui.encoder import EventEncoder
 
-from suzent.core.agent_serializer import serialize_state
+from suzent.core.agent_serializer import dump_state
 from suzent.core.agent_deps import AgentDeps
 from suzent.core.live_turn import LiveTurns, get_live_turns, message_content
 from suzent.core.citation_manager import CitationManager
@@ -278,6 +278,10 @@ _PREFILL_RATE_RECOVERY = 0.05
 _observed_prefill_k: Dict[str, float] = {}
 _DEFAULT_TOOL_STREAM_EVENT_TIMEOUT_SECONDS = 60.0
 _DRAFT_PERSIST_INTERVAL_SECONDS = 0.75
+# How long a finished tool batch waits for the next model request, which
+# brings pydantic-ai's own response and tool-result messages, before it is
+# checkpointed from the stream's reconstruction instead.
+_BATCH_CHECKPOINT_GRACE_SECONDS = 2.0
 
 
 # A model call that went quiet or lost its connection mid-stream. The provider
@@ -823,6 +827,11 @@ class _DraftDisplayAccumulator:
             tool["permissionResolution"] = dict(value)
             if value.get("toolName"):
                 tool["toolName"] = value["toolName"]
+            if tool.get("state") == "approval-requested" and not tool.get("output"):
+                tool["state"] = (
+                    "error" if value.get("behavior") == "deny" else "running"
+                )
+                tool["approvalId"] = None
             self.dirty = True
         elif name == "tool_approval_result" and isinstance(value, dict):
             tool_call_id = str(value.get("toolCallId") or "")
@@ -1368,6 +1377,39 @@ def _tool_call_args_dict(tool_call: Any) -> dict[str, Any]:
     return {}
 
 
+async def _evaluate_deferred_approvals(
+    approvals: list[Any],
+    permission_engine: PermissionEngine,
+    permission_context: PermissionContext,
+) -> list[tuple[Any, dict[str, Any], PermissionDecision]]:
+    """Evaluate all deferred tool calls in one turn concurrently.
+
+    Preserves the original tool-call order so audit logs, SSE decisions, and
+    approval cards stay deterministic while reducing batch review latency from
+    ``N * review_time`` to ``1 * review_time``.
+    """
+    items = [(tc, _tool_call_args_dict(tc)) for tc in approvals]
+    if not items:
+        return []
+    decisions = await asyncio.gather(
+        *(
+            permission_engine.evaluate(
+                ToolPermissionRequest(
+                    tool_name=tc.tool_name,
+                    args=args_dict,
+                    tool_call_id=tc.tool_call_id,
+                ),
+                permission_context,
+            )
+            for tc, args_dict in items
+        )
+    )
+    return [
+        (tc, args_dict, decision)
+        for (tc, args_dict), decision in zip(items, decisions, strict=True)
+    ]
+
+
 def _permission_decision_payload(
     *,
     tool_call_id: str,
@@ -1585,7 +1627,9 @@ async def stream_agent_responses(
         try:
             from suzent.database import get_database as _get_db
 
-            _chat = _get_db().get_chat(chat_id)
+            # Row metadata only: this runs on the event loop at the start of
+            # every turn, and the title check needs no messages or state.
+            _chat = _get_db().get_chat_row_metadata(chat_id)
             _turn_count = getattr(_chat, "turn_count", 0) or 0
             logger.info(f"[AutoTitle] chat={chat_id} turn_count={_turn_count}")
             from suzent.core.auto_title import (
@@ -1640,6 +1684,57 @@ async def stream_agent_responses(
         checkpoint_tasks.add(task)
         task.add_done_callback(checkpoint_tasks.discard)
 
+    # A finished tool batch is not saved from the stream's reconstruction at
+    # once: its response and tool-result messages are stand-ins that differ
+    # from pydantic-ai's own (usage, model, timestamps, run ids), so the next
+    # save rewrote both, tool output included. The next model request starts
+    # within moments with the real ones in history, and is saved instead.
+    pending_batch: Optional[list] = None
+    pending_batch_timer: Optional[asyncio.TimerHandle] = None
+    latest_request_history: Optional[list] = None
+
+    def defer_batch_checkpoint(messages: list) -> None:
+        nonlocal pending_batch, pending_batch_timer
+        if pending_batch_timer is not None:
+            pending_batch_timer.cancel()
+            pending_batch_timer = None
+        # The run may already have started the next request before this
+        # consumer saw the batch's last result: its history then holds the
+        # very tool-result parts, and is the one to save.
+        returned = list(getattr(messages[-1], "parts", ()))
+        if latest_request_history is not None and returned:
+            seen = {
+                id(part)
+                for message in latest_request_history[-2:]
+                for part in getattr(message, "parts", ())
+            }
+            if all(id(part) in seen for part in returned):
+                pending_batch = None
+                schedule_checkpoint(list(latest_request_history))
+                return
+        pending_batch = messages
+        pending_batch_timer = asyncio.get_running_loop().call_later(
+            _BATCH_CHECKPOINT_GRACE_SECONDS, flush_batch_checkpoint
+        )
+
+    def on_request_history(messages: list) -> None:
+        nonlocal latest_request_history
+        latest_request_history = messages
+        flush_batch_checkpoint(messages)
+
+    def flush_batch_checkpoint(messages: Optional[list] = None) -> None:
+        """Save the pending batch, from *messages* when the real ones arrived."""
+        nonlocal pending_batch, pending_batch_timer
+        if pending_batch_timer is not None:
+            pending_batch_timer.cancel()
+            pending_batch_timer = None
+        if pending_batch is None:
+            return
+        fallback, pending_batch = pending_batch, None
+        schedule_checkpoint(list(messages) if messages is not None else fallback)
+
+    deps.on_request_history = on_request_history
+
     async def _save_mid_run_checkpoint(messages: list) -> None:
         """Persist a partial agent state snapshot after each completed tool batch.
 
@@ -1658,8 +1753,13 @@ async def stream_agent_responses(
             _tool_names = getattr(agent, "_tool_names", [])
 
             def _sync_save() -> None:
-                _st = serialize_state(
-                    messages, model_id=_model_id, tool_names=_tool_names
+                # Only messages not saved before are converted; the rest
+                # reuse their earlier dump and compare by identity.
+                _st = dump_state(
+                    messages,
+                    model_id=_model_id,
+                    tool_names=_tool_names,
+                    chat_id=chat_id,
                 )
                 get_database().update_chat(chat_id, agent_state=_st)
 
@@ -1935,7 +2035,7 @@ async def stream_agent_responses(
                                         _MResp(parts=_resp_parts),
                                         _MReq(parts=list(_chk_tool_returns)),
                                     ]
-                                    schedule_checkpoint(_checkpoint)
+                                    defer_batch_checkpoint(_checkpoint)
                                     _last_tool_checkpoint = _checkpoint
                                     # Also update partial_history so the finally
                                     # block has the latest state on crash/cancel.
@@ -2150,23 +2250,22 @@ async def stream_agent_responses(
 
                         deferred = last_run_result.output
                         if deferred.approvals:
-                            # Evaluate all deferred calls through the centralized
-                            # permission engine. Calls that resolve to allow/deny
-                            # can resume immediately; only ASK decisions suspend.
+                            # Evaluate all deferred calls concurrently through
+                            # the centralized permission engine. Calls that
+                            # resolve to allow/deny can resume immediately;
+                            # only ASK decisions suspend.
                             auto_approvals: Dict[str, bool | ToolDenied] = {}
-                            pending_approvals: list[tuple[Any, Any]] = []
+                            pending_approvals: list[
+                                tuple[Any, dict[str, Any], PermissionDecision]
+                            ] = []
                             permission_engine = PermissionEngine()
                             permission_context = PermissionContext.from_deps(deps)
-                            for tc in deferred.approvals:
-                                args_dict = _tool_call_args_dict(tc)
-                                decision = await permission_engine.evaluate(
-                                    ToolPermissionRequest(
-                                        tool_name=tc.tool_name,
-                                        args=args_dict,
-                                        tool_call_id=tc.tool_call_id,
-                                    ),
-                                    permission_context,
-                                )
+                            evaluated = await _evaluate_deferred_approvals(
+                                deferred.approvals,
+                                permission_engine,
+                                permission_context,
+                            )
+                            for tc, args_dict, decision in evaluated:
                                 await record_permission_audit(
                                     chat_id=chat_id or "",
                                     tool_call_id=tc.tool_call_id,
@@ -2212,7 +2311,7 @@ async def stream_agent_responses(
                                         decision.reason,
                                     )
                                 else:
-                                    pending_approvals.append((tc, decision))
+                                    pending_approvals.append((tc, args_dict, decision))
 
                             if not pending_approvals:
                                 # All tool approvals decided by policy — loop back
@@ -2230,9 +2329,7 @@ async def stream_agent_responses(
                             if chat_id and auto_approvals:
                                 merge_pending_auto_approvals(chat_id, auto_approvals)
                             deps.is_suspended = True  # Signal stream is pausing
-                            for tc, decision in pending_approvals:
-                                args_dict = _tool_call_args_dict(tc)
-
+                            for tc, args_dict, decision in pending_approvals:
                                 await sse_queue.put(
                                     (
                                         "approval",
@@ -2245,6 +2342,7 @@ async def stream_agent_responses(
                                                 mode="json",
                                                 by_alias=True,
                                             ),
+                                            "explanation": decision.explanation,
                                         },
                                     )
                                 )
@@ -2350,6 +2448,16 @@ async def stream_agent_responses(
                     draft_accumulator.apply(event)
                     await draft_accumulator.maybe_persist()
                 await out_queue.put(("chunk", _encoder.encode(event)))
+
+        async def _emit_display_custom(name: str, value: dict[str, Any]) -> None:
+            # Approval events change a tool part's state, so the saved reply has
+            # to see them too: a turn that paused on an approval was otherwise
+            # saved with the call still "running" and no sign it was waiting.
+            event = CustomEvent(name=name, value=value)
+            if draft_accumulator is not None:
+                draft_accumulator.apply(event)
+                await draft_accumulator.maybe_persist()
+            await out_queue.put(("chunk", _encoder.encode(event)))
 
         async def _flush_citation_sources() -> None:
             nonlocal citation_sources_last_sent
@@ -2581,11 +2689,16 @@ async def stream_agent_responses(
                                 f"[Streaming] Failed to save pending_approval: {_pa_err}"
                             )
 
-                    await _queue_custom_event(
-                        out_queue,
-                        "tool_approval_request",
-                        approval_info,
-                    )
+                    await _emit_display_custom("tool_approval_request", approval_info)
+                    explanation = payload.get("explanation")
+                    if chat_id and explanation is not None:
+                        from suzent.permissions.auto.explanations import (
+                            start_explanation,
+                        )
+
+                        start_explanation(
+                            chat_id, approval_info["toolCallId"], explanation
+                        )
 
                 elif msg_type == "permission_decision":
                     yield CustomEvent(name="tool_permission_decision", value=payload)
@@ -2604,8 +2717,7 @@ async def stream_agent_responses(
 
                 elif msg_type == "tool_recovery":
                     # HITL: emit recovered tool result with output
-                    await _queue_custom_event(
-                        out_queue,
+                    await _emit_display_custom(
                         "tool_approval_result",
                         {
                             "toolCallId": payload["tool_call_id"],
@@ -2775,6 +2887,9 @@ async def stream_agent_responses(
                 except (asyncio.CancelledError, Exception):
                     pass
 
+        # A batch the run ended on never sees another model request.
+        flush_batch_checkpoint()
+        deps.on_request_history = None
         # Old background checkpoints must land before the caller commits its
         # final snapshot. Otherwise an older, larger context can undo compaction.
         if checkpoint_tasks:

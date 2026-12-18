@@ -26,7 +26,14 @@ data class ChatMessage(val role: String, val content: String, val parts: List<Me
     val runActiveSeconds: Double? = null, val lastActivityAt: String? = null,
     /** Who a prompt came from when someone other than the person typed it here (an ACP client, a chat app). */
     val sender: String? = null, val channel: String? = null, val context: String? = null)
-data class RegentStatus(val waiting: Int = 0, val unread: Int = 0, val lastMessageAt: String? = null)
+data class RegentStatus(
+    val waiting: Int = 0,
+    val unread: Int = 0,
+    val lastMessageAt: String? = null,
+    val running: Int = 0,
+    val lastMessage: String? = null,
+    val hasBlockingWait: Boolean = false,
+)
 
 data class Chat(val id: String, val title: String, val running: Boolean, val messages: List<ChatMessage>,
     val projectId: String? = null, val projectName: String? = null, val model: String? = null, val models: List<String> = emptyList(), val pinned: Boolean = false, val platform: String? = null, val parentChatId: String? = null, val regent: RegentStatus? = null, val unread: Int = 0,
@@ -78,7 +85,16 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                         channel = item.optJSONObject("metadata")?.optString("channel")?.takeIf(String::isNotBlank),
                         context = item.optJSONObject("metadata")?.optString("context")?.takeIf(String::isNotBlank))
                 }, projectId = json.opt("projectId") as? String, projectName = json.opt("projectName") as? String,
-                regent = json.optJSONObject("regent")?.let { RegentStatus(it.optInt("waiting"), it.optInt("unread"), it.opt("lastMessageAt") as? String) },
+                regent = json.optJSONObject("regent")?.let {
+                    RegentStatus(
+                        waiting = it.optInt("waiting"),
+                        unread = it.optInt("unread"),
+                        lastMessageAt = it.opt("lastMessageAt") as? String,
+                        running = it.optInt("running"),
+                        lastMessage = (it.opt("lastMessage") as? String)?.takeIf(String::isNotBlank),
+                        hasBlockingWait = it.optBoolean("hasBlockingWait"),
+                    )
+                },
                 platform = json.opt("platform") as? String, parentChatId = json.opt("parentChatId") as? String,
                 updatedAt = json.opt("updatedAt") as? String,
                 pinned = json.optBoolean("pinned"), unread = json.optInt("unreadCount"), model = json.opt("model") as? String, models = json.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
@@ -116,6 +132,7 @@ data class ChatBoardRow(
     val lastActiveAt: String?,
     val openTasks: Int,
     val doneTasks: Int,
+    val projectId: String? = null,
 ) {
     enum class State { WAITING, RUNNING, IDLE, RESOLVED }
 
@@ -128,7 +145,8 @@ data class ChatBoardRow(
             val id = json.optString("chatId").ifEmpty { return null }
             return ChatBoardRow(id, json.optString("title"), json.opt("projectName") as? String, state,
                 json.opt("waitingKind") as? String, json.opt("waitingReason") as? String, json.opt("summary") as? String,
-                json.opt("lastActiveAt") as? String, json.optInt("openTasks"), json.optInt("doneTasks"))
+                json.opt("lastActiveAt") as? String, json.optInt("openTasks"), json.optInt("doneTasks"),
+                projectId = (json.opt("projectId") as? String)?.takeIf(String::isNotBlank))
         }
 
         fun parseList(json: JSONObject): List<ChatBoardRow> = json.optJSONArray("chats")?.let { rows ->
@@ -138,9 +156,38 @@ data class ChatBoardRow(
 }
 
 /** A conversation's plan and context headline, as the desktop sidebar overview shows them. */
-data class ChatOverview(val goal: Goal?, val tasks: List<PlanTask>, val context: Context, val workQueue: List<WorkChat>? = null) {
-    data class WorkChat(val chatId: String, val title: String, val projectName: String?, val state: String,
-                        val waitingKind: String?, val waitingReason: String?, val summary: String?)
+data class ChatOverview(
+    val goal: Goal?,
+    val tasks: List<PlanTask>,
+    val context: Context,
+    val workQueue: List<WorkChat>? = null,
+    val regentPanel: RegentPanel? = null,
+) {
+    data class WorkChat(
+        val chatId: String,
+        val title: String,
+        val projectName: String?,
+        val state: String,
+        val waitingKind: String?,
+        val waitingReason: String?,
+        val summary: String?,
+        val projectId: String? = null,
+        val lastActiveAt: String? = null,
+        val openTasks: Int = 0,
+        val doneTasks: Int = 0,
+    ) {
+        val blocksChat: Boolean get() = waitingKind == "question" || waitingKind == "approval"
+    }
+    data class RegentPanel(
+        val heartbeat: Heartbeat?,
+        val wakeups: List<Wakeup>,
+        val mailboxUnread: Int,
+        val mailboxPreview: List<MailboxPreview>,
+    ) {
+        data class Heartbeat(val enabled: Boolean, val intervalMinutes: Int?, val running: Boolean)
+        data class Wakeup(val id: Int, val name: String, val kind: String, val schedule: String, val nextRunAt: String?, val lastError: String?)
+        data class MailboxPreview(val id: Int, val title: String, val summary: String?, val createdAt: String?)
+    }
     data class Goal(val objective: String, val status: String, val turnsElapsed: Int?, val maxTurns: Int?)
     data class PlanTask(val id: String, val title: String, val activeForm: String?, val status: String) {
         val isDone: Boolean get() = status == "completed" || status == "cancelled"
@@ -171,14 +218,60 @@ data class ChatOverview(val goal: Goal?, val tasks: List<PlanTask>, val context:
             val workQueue = json.optJSONArray("workQueue")?.let { rows ->
                 (0 until rows.length()).mapNotNull { index ->
                     rows.optJSONObject(index)?.let { row ->
-                        WorkChat(row.optString("chatId"), row.optString("title"), row.opt("projectName") as? String,
-                            row.optString("state"), row.opt("waitingKind") as? String,
-                            row.opt("waitingReason") as? String, row.opt("summary") as? String)
+                        WorkChat(
+                            chatId = row.optString("chatId"),
+                            title = row.optString("title"),
+                            projectName = row.opt("projectName") as? String,
+                            state = row.optString("state"),
+                            waitingKind = row.opt("waitingKind") as? String,
+                            waitingReason = row.opt("waitingReason") as? String,
+                            summary = row.opt("summary") as? String,
+                            projectId = row.opt("projectId") as? String,
+                            lastActiveAt = row.opt("lastActiveAt") as? String,
+                            openTasks = row.optInt("openTasks"),
+                            doneTasks = row.optInt("doneTasks"),
+                        )
                     }?.takeIf { it.chatId.isNotEmpty() && it.state in setOf("waiting", "running") }
                 }
             }
-            return ChatOverview(goal, tasks, Context(context.optIntOrNull("usedTokens"), context.optIntOrNull("limit"),
-                if (context.isNull("percent")) null else context.optDouble("percent"), context.optIntOrNull("reserveTokens"), categories), workQueue)
+            val regentPanel = json.optJSONObject("regentPanel")?.let { panel ->
+                val hb = panel.optJSONObject("heartbeat")?.let {
+                    RegentPanel.Heartbeat(it.optBoolean("enabled"), it.optIntOrNull("intervalMinutes"), it.optBoolean("running"))
+                }
+                val wakeupsArr = panel.optJSONArray("wakeups") ?: JSONArray()
+                val wakeups = (0 until wakeupsArr.length()).mapNotNull { idx ->
+                    wakeupsArr.optJSONObject(idx)?.let { w ->
+                        RegentPanel.Wakeup(
+                            id = w.optInt("id"),
+                            name = w.optString("name"),
+                            kind = w.optString("kind", "reminder"),
+                            schedule = w.optString("schedule"),
+                            nextRunAt = w.opt("nextRunAt") as? String,
+                            lastError = w.opt("lastError") as? String,
+                        )
+                    }?.takeIf { it.id > 0 }
+                }
+                val mailArr = panel.optJSONArray("mailboxPreview") ?: JSONArray()
+                val mail = (0 until mailArr.length()).mapNotNull { idx ->
+                    mailArr.optJSONObject(idx)?.let { m ->
+                        RegentPanel.MailboxPreview(
+                            id = m.optInt("id"),
+                            title = m.optString("title"),
+                            summary = (m.opt("summary") as? String)?.takeIf(String::isNotBlank),
+                            createdAt = m.opt("createdAt") as? String,
+                        )
+                    }?.takeIf { it.id > 0 }
+                }
+                RegentPanel(hb, wakeups, panel.optInt("mailboxUnread"), mail)
+            }
+            return ChatOverview(
+                goal,
+                tasks,
+                Context(context.optIntOrNull("usedTokens"), context.optIntOrNull("limit"),
+                    if (context.isNull("percent")) null else context.optDouble("percent"), context.optIntOrNull("reserveTokens"), categories),
+                workQueue,
+                regentPanel,
+            )
         }
     }
 }

@@ -152,6 +152,10 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         private set
     override var supportsMailboxUnread = false
         private set
+    override var supportsMailboxItem = false
+        private set
+    override var sessionMailboxUnreadCount: Int? = null
+        private set
     override var supportsScheduledTasks = false
         private set
 
@@ -172,17 +176,35 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     override var supportsArtifacts = false
         private set
+    override var supportsArtifactThumbs = false
+        private set
 
     override var supportsChatStates = false
         private set
 
     override suspend fun chatBoard(): List<ChatBoardRow> = ChatBoardRow.parseList(json(ResourceRequests.chatStates()))
 
-    override suspend fun artifacts(): List<Artifact> = resourceAPI.artifacts().items.map(Artifact::from)
+    override suspend fun artifacts(): List<Artifact> = when (val fetched = fetchArtifacts(null)) {
+        is ArtifactsFetch.Updated -> fetched.items
+        ArtifactsFetch.NotModified -> throw IOException("Unexpected 304")
+    }
 
-    override suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
+    override suspend fun fetchArtifacts(ifNoneMatch: String?): ArtifactsFetch {
+        val req = request(ResourceRequests.artifacts()).newBuilder().apply {
+            if (!ifNoneMatch.isNullOrBlank()) header("If-None-Match", ifNoneMatch)
+        }.build()
+        val raw = executeRaw(req, reads, allowNotModified = !ifNoneMatch.isNullOrBlank())
+        if (raw.code == 304) return ArtifactsFetch.NotModified
+        val body = requireNotNull(raw.body)
+        val items = withContext(Dispatchers.Default) {
+            WireApiArtifacts.fromJson(JSONObject(body)).items.map(Artifact::from)
+        }
+        return ArtifactsFetch.Updated(items, raw.etag)
+    }
+
+    override suspend fun artifactFile(id: String, destination: File, maxWidth: Int?, progress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
         require(id.matches(Regex("^[0-9a-f]{32}$")))
-        val call = reads.newCall(request(ResourceRequests.artifactFile(id)))
+        val call = reads.newCall(request(ResourceRequests.artifactFile(id, WireArtifactFileQuery(maxWidth))))
         val partial = File(destination.parentFile, destination.name + ".part")
         try {
             currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
@@ -241,6 +263,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsAttachments = value.optInt("attachments") == 1
         supportsMailbox = value.optInt("mailbox") == 1
         supportsMailboxUnread = value.optInt("mailbox_unread") == 1
+        supportsMailboxItem = value.optInt("mailbox_item") == 1
+        sessionMailboxUnreadCount = if (value.has("mailbox_unread_count") && !value.isNull("mailbox_unread_count")) value.optInt("mailbox_unread_count") else null
         supportsScheduledTasks = value.optInt("scheduled_tasks") == 1
         supportsPagination = value.optInt("chat_pagination") == 1
         supportsMessagePagination = value.optInt("message_pagination") == 1
@@ -252,6 +276,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsSteer = value.optInt("steer") == 1
         supportsToolDetail = value.optInt("tool_detail") == 1
         supportsArtifacts = value.optInt("artifacts") == 1
+        supportsArtifactThumbs = value.optInt("artifact_thumbs") == 1
         sessionRelay = RelayRoute.parse(value.optJSONObject("relay"), BuildConfig.DEBUG)
         return ClientDevice.parse(value.getJSONObject("device"))
             .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null },
@@ -320,15 +345,23 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         val array = json(ResourceRequests.chats()).getJSONArray("chats")
         return (0 until array.length()).map { Chat.parse(array.getJSONObject(it)) }
     }
-    override suspend fun mailboxPage(category: String, offset: Int): MailboxPage = MailboxPage.parse(
-        json(ResourceRequests.mailboxPage(WireMailboxPageRequest(offset, 50, category))))
-
-    override suspend fun readMailbox(ids: List<Int>?, all: Boolean) {
-        json(ResourceRequests.readMailbox(WireMailboxReadRequest(ids ?: emptyList(), all)))
+    override suspend fun mailboxPage(category: String, offset: Int): MailboxPage {
+        val raw = executeRaw(request(ResourceRequests.mailboxPage(WireMailboxPageRequest(offset, 50, category))), reads)
+        val body = requireNotNull(raw.body)
+        return withContext(Dispatchers.Default) { MailboxPage.parse(JSONObject(body)) }
     }
 
-    override suspend fun unreadMailbox(ids: List<Int>) {
-        json(ResourceRequests.unreadMailbox(WireMailboxUnreadRequest(ids)))
+    override suspend fun mailboxItemPayload(id: Int): String =
+        resourceAPI.mailboxItem(id.toString()).payload
+
+    override suspend fun readMailbox(ids: List<Int>?, all: Boolean): Int? {
+        val response = json(ResourceRequests.readMailbox(WireMailboxReadRequest(ids ?: emptyList(), all)))
+        return if (response.has("unread") && !response.isNull("unread")) response.optInt("unread") else null
+    }
+
+    override suspend fun unreadMailbox(ids: List<Int>): Int? {
+        val response = json(ResourceRequests.unreadMailbox(WireMailboxUnreadRequest(ids)))
+        return if (response.has("unread") && !response.isNull("unread")) response.optInt("unread") else null
     }
 
     override suspend fun scheduledTasks(): List<ScheduledTask> {
@@ -369,6 +402,14 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override suspend fun overview(id: String): ChatOverview {
         require(!id.contains('/') && id != "." && id != "..")
         return ChatOverview.parse(json(ResourceRequests.overview(id)))
+    }
+
+    override suspend fun setRegentHeartbeat(enabled: Boolean) {
+        json(ResourceRequests.setRegentHeartbeat(WireRegentHeartbeatRequest(enabled)))
+    }
+
+    override suspend fun cancelRegentWakeup(jobId: Int) {
+        json(ResourceRequests.cancelRegentWakeup(WireRegentWakeupCancelRequest(jobId)))
     }
     override suspend fun chat(id: String): Chat = chat(id, includeModels = true)
     override suspend fun chat(id: String, includeModels: Boolean): Chat =

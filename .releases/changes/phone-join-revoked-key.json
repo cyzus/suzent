@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "patch",
+    "mobile": "patch"
+  },
+  "summary": "A phone that was removed from your devices can join again: it asks with a new key, and the computer says why an approval failed instead of pointing at the connection."
+}

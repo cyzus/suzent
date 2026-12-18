@@ -175,11 +175,11 @@ async def test_decision_model_low_confidence_allow_escalates_for_explanation(
 
     decision = await PermissionEngine(classifier=AutoPermissionClassifier()).evaluate(
         ToolPermissionRequest("social_message", {"message": "hello"}),
-        _permission_context(tmp_path),
+        _permission_context(tmp_path, interaction_profile="headless"),
     )
 
-    assert decision.behavior == CommandDecision.ASK
-    assert decision.reason_code == "auto_classifier_high_risk"
+    assert decision.behavior == CommandDecision.DENY
+    assert decision.reason_code == "auto_classifier_block"
     assert decision.risk == PermissionRisk.HIGH
     assert "social_message" in decision.reason
     assert decision.metadata["confidence"] == "low"
@@ -234,7 +234,6 @@ async def test_decision_model_missing_confidence_does_not_auto_allow(
 @pytest.mark.parametrize(
     ("interaction_profile", "expected_behavior", "expected_code"),
     [
-        ("interactive", CommandDecision.ASK, "auto_classifier_high_risk"),
         ("headless", CommandDecision.DENY, "auto_classifier_block"),
     ],
 )

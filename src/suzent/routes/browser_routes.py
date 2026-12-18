@@ -145,8 +145,11 @@ async def browser_settings_endpoint(request: Request) -> JSONResponse:
                     if previous.connection_mode != effective.connection_mode:
                         clients = (
                             list(manager._websockets)
+                            + list(getattr(manager, "_event_websockets", []))
                             + list(extension_session.clients)
+                            + list(getattr(extension_session, "event_clients", []))
                             + list(desktop_session.clients)
+                            + list(getattr(desktop_session, "event_clients", []))
                         )
                         for client in clients:
                             await manager.remove_client(client)
@@ -201,18 +204,32 @@ async def browser_websocket_endpoint(websocket: WebSocket):
             if websocket.query_params.get("mode") != mode:
                 close_code = 1008
                 return
+            events_only = websocket.query_params.get("stream") == "0"
             bridged = {"extension": extension_session, "desktop": desktop_session}
             if mode in bridged:
                 if session_mgr._playwright:
                     await session_mgr.close_session()
                 await websocket.accept()
                 async with bridged[mode].lock:
-                    bridged[mode].clients.append(websocket)
-                    await bridged[mode].start_streaming()
+                    actions = getattr(bridged[mode], "actions", None)
+                    if events_only:
+                        bridged[mode].event_clients.append(websocket)
+                        if actions is not None:
+                            await actions.send_recent(websocket)
+                    else:
+                        bridged[mode].clients.append(websocket)
+                        if actions is not None:
+                            await actions.send_recent(websocket)
+                        await bridged[mode].start_streaming()
             else:
-                await session_mgr.add_client(websocket)
+                if events_only:
+                    await session_mgr.add_event_client(websocket)
+                else:
+                    await session_mgr.add_client(websocket)
         while True:
             data = await websocket.receive_json()
+            if events_only:
+                continue
             try:
                 async with (
                     session_mgr._action_lock if mode in bridged else nullcontext()

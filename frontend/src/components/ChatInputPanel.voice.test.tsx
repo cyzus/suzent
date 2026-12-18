@@ -28,7 +28,33 @@ vi.mock('./chat/MentionTextArea', () => ({
   )),
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+const dictationState = vi.hoisted(() => ({
+  status: 'idle' as 'idle' | 'recording' | 'transcribing',
+  errorKey: null as string | null,
+  liveText: '',
+  supported: true,
+}));
+vi.mock('../hooks/useDictation', () => ({
+  useDictation: () => ({
+    ...dictationState,
+    startedAt: dictationState.status === 'recording' ? 0 : null,
+    micLevel: { current: 0 },
+    dismissError: () => {},
+    start: async () => {},
+    finish: async () => {},
+    cancel: () => {},
+  }),
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Object.assign(dictationState, {
+    status: 'idle',
+    errorKey: null,
+    liveText: '',
+    supported: true,
+  });
+});
 
 const makeVoice = (
   status: VoiceSessionStatus,
@@ -38,6 +64,8 @@ const makeVoice = (
   active: status !== 'idle' && status !== 'error',
   transcripts: [],
   working: false,
+  watchingScreen: false,
+  desktopAction: null,
   liveCaptions: null,
   errorKey: null,
   playing: false,
@@ -47,6 +75,7 @@ const makeVoice = (
   start: () => {},
   stop: () => {},
   interrupt: () => {},
+  toggleScreenWatch: () => {},
   ...extra,
 });
 
@@ -139,9 +168,21 @@ describe('composer with voice mode', () => {
   });
 
   it('shows when Suzent is working and offers stop-speaking only while speaking', () => {
-    expect(render(makeVoice('listening', { working: true }))).toContain('voice.working');
+    const workingHtml = render(
+      makeVoice('listening', { working: true, workingStep: 'memory_search' })
+    );
+    expect(workingHtml).toContain('voice.working');
+    expect(workingHtml).toContain('memory_search');
+    expect(workingHtml).toContain('data-testid="voice-activity-strip"');
     expect(render(makeVoice('listening'))).not.toContain('voice.stopSpeaking');
     expect(render(makeVoice('speaking'))).toContain('voice.stopSpeaking');
+  });
+
+  it('merges screen-watch state into the toggle button without duplicate header bricks', () => {
+    const watchingHtml = render(makeVoice('speaking', { working: true, watchingScreen: true }));
+    expect(watchingHtml).toContain('voice.screenBadge');
+    expect(watchingHtml).not.toContain('voice.watchingScreen');
+    expect(button(watchingHtml, 'voice.stopWatchingScreen')).toContain('aria-pressed="true"');
   });
 
   it('offers exactly one way to end a live call: the bar, not the mic button', () => {
@@ -306,5 +347,44 @@ describe('composer with voice mode', () => {
       />
     );
     expect(draftHtml).toContain('chatWindow.permissionModeInputLabels');
+  });
+});
+
+describe('dictation beside voice mode', () => {
+  it('offers dictation and voice mode as two buttons on an empty composer', () => {
+    const html = render(makeVoice('idle'), '');
+    expect(button(html, 'voice.dictation.button')).not.toMatch(DISABLED);
+    expect(button(html, 'voice.micButton')).not.toMatch(DISABLED);
+    expect(html).not.toContain('dictation-bar');
+  });
+
+  it('keeps dictation next to send once there is text', () => {
+    const html = render(makeVoice('idle'), 'typed draft');
+    expect(button(html, 'voice.dictation.button')).not.toMatch(DISABLED);
+    expect(button(html, 'chatInput.sendMessage')).not.toMatch(DISABLED);
+  });
+
+  it('shows the dictation strip while recording and blocks starting a call', () => {
+    dictationState.status = 'recording';
+    const html = render(makeVoice('idle'), '');
+    expect(html).toContain('data-testid="dictation-bar"');
+    expect(html).toContain('voice.dictation.recording');
+    expect(button(html, 'voice.dictation.done')).not.toMatch(DISABLED);
+    expect(button(html, 'voice.micButton')).toMatch(DISABLED);
+  });
+
+  it('shows the words heard so far in place of the hint', () => {
+    dictationState.status = 'recording';
+    dictationState.liveText = '今天天气不错';
+    const html = render(makeVoice('idle'), '');
+    expect(html).toContain('data-testid="dictation-live-text"');
+    expect(html).toContain('今天天气不错');
+    expect(html).not.toContain('voice.dictation.hint');
+  });
+
+  it('hides dictation during a call and shows its errors under the composer', () => {
+    expect(render(makeVoice('listening'))).not.toContain('voice.dictation.button');
+    dictationState.errorKey = 'voice.dictation.errors.no_model';
+    expect(render(makeVoice('idle'))).toContain('data-testid="dictation-error"');
   });
 });

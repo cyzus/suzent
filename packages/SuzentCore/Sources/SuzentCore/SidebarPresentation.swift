@@ -2,6 +2,91 @@ import Foundation
 
 public let maxSidebarVisualDepth = 2
 
+public enum SidebarTreeRelation: String, Equatable, Sendable {
+    case root
+    case fork
+    case subagent
+}
+
+public enum SidebarTreeStatus: Int, Comparable, Equatable, Sendable {
+    case running = 1
+    case question = 2
+    case approval = 3
+
+    public var kind: String {
+        switch self {
+        case .running: "running"
+        case .question: "question"
+        case .approval: "approval"
+        }
+    }
+
+    public static func < (lhs: SidebarTreeStatus, rhs: SidebarTreeStatus) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+public func pickHigherSidebarStatus(_ a: SidebarTreeStatus?, _ b: SidebarTreeStatus?) -> SidebarTreeStatus? {
+    guard let a else { return b }
+    guard let b else { return a }
+    return b > a ? b : a
+}
+
+public func sidebarBoardStatuses(_ board: [ChatBoardRow]) -> [String: SidebarTreeStatus] {
+    var result: [String: SidebarTreeStatus] = [:]
+    for row in board {
+        let status: SidebarTreeStatus?
+        switch row.state {
+        case .waiting:
+            switch row.waitingKind {
+            case "approval": status = .approval
+            case "question": status = .question
+            default: status = nil
+            }
+        case .running:
+            status = .running
+        case .idle, .resolved:
+            status = nil
+        }
+        if let merged = pickHigherSidebarStatus(result[row.chatId], status) {
+            result[row.chatId] = merged
+        }
+    }
+    return result
+}
+
+public func sidebarProjectStatus(
+    projectID: String,
+    projectName: String,
+    projectRunning: Bool,
+    loadedRows: [SidebarChatEntry],
+    board: [ChatBoardRow]
+) -> SidebarTreeStatus? {
+    var highest: SidebarTreeStatus? = projectRunning ? .running : nil
+    for row in loadedRows {
+        highest = pickHigherSidebarStatus(highest, row.status)
+    }
+    for row in board {
+        let matchesProject = row.projectId == projectID || (row.projectId == nil && row.projectName == projectName)
+        guard matchesProject else { continue }
+        let rowStatus: SidebarTreeStatus?
+        switch row.state {
+        case .waiting:
+            switch row.waitingKind {
+            case "approval": rowStatus = .approval
+            case "question": rowStatus = .question
+            default: rowStatus = nil
+            }
+        case .running:
+            rowStatus = .running
+        case .idle, .resolved:
+            rowStatus = nil
+        }
+        highest = pickHigherSidebarStatus(highest, rowStatus)
+    }
+    return highest
+}
+
 public extension Chat {
     var isSubagent: Bool { platform?.lowercased() == "subagent" }
     var isScheduled: Bool { platform?.lowercased() == "cron" }
@@ -14,16 +99,44 @@ public struct SidebarChatEntry: Identifiable, Sendable {
     public let childCount: Int
     public let root: Chat
     public let isExpanded: Bool
+    public let relation: SidebarTreeRelation
+    public let parentId: String?
+    public let parentTitle: String?
+    public let hasForkDescendant: Bool
+    public let isLastSibling: Bool
+    public let ancestorHasNext: [Bool]
+    public let status: SidebarTreeStatus?
     public var id: String { chat.id }
     public var visualDepth: Int { min(depth, maxSidebarVisualDepth) }
     public var clamped: Bool { depth > maxSidebarVisualDepth }
+    public var hasChildren: Bool { childCount > 0 }
 
-    public init(chat: Chat, depth: Int, childCount: Int, root: Chat, isExpanded: Bool = false) {
+    public init(
+        chat: Chat,
+        depth: Int,
+        childCount: Int,
+        root: Chat,
+        isExpanded: Bool = false,
+        relation: SidebarTreeRelation = .root,
+        parentId: String? = nil,
+        parentTitle: String? = nil,
+        hasForkDescendant: Bool = false,
+        isLastSibling: Bool = true,
+        ancestorHasNext: [Bool] = [],
+        status: SidebarTreeStatus? = nil
+    ) {
         self.chat = chat
         self.depth = depth
         self.childCount = childCount
         self.root = root
         self.isExpanded = isExpanded
+        self.relation = relation
+        self.parentId = parentId
+        self.parentTitle = parentTitle
+        self.hasForkDescendant = hasForkDescendant
+        self.isLastSibling = isLastSibling
+        self.ancestorHasNext = ancestorHasNext
+        self.status = status
     }
 }
 
@@ -40,28 +153,33 @@ public func scheduledChatIDs(_ chats: [Chat]) -> Set<String> {
     }.map(\.id))
 }
 
-private func resolveSidebarParents(_ chats: [Chat]) -> [String: String] {
+private struct SidebarParentLink {
+    let parentId: String
+    let relation: SidebarTreeRelation
+}
+
+private func resolveSidebarParents(_ chats: [Chat]) -> [String: SidebarParentLink] {
     let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let order = Dictionary(chats.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
     let scheduledIDs = scheduledChatIDs(chats)
-    var parents: [String: String] = [:]
+    var parents: [String: SidebarParentLink] = [:]
     for chat in chats {
-        let candidate: Chat?
+        let candidate: (Chat, SidebarTreeRelation)?
         if chat.isSubagent {
-            candidate = byID[chat.parentChatId ?? ""]
+            candidate = byID[chat.parentChatId ?? ""].map { ($0, .subagent) }
         } else if chat.isFork {
             if let parent = byID[chat.forkedFromChatId ?? ""],
                !scheduledIDs.contains(parent.id),
                chat.projectId == nil || parent.projectId == nil || chat.projectId == parent.projectId {
-                candidate = parent
+                candidate = (parent, .fork)
             } else {
                 candidate = nil
             }
         } else {
             candidate = nil
         }
-        if let candidate, candidate.id != chat.id {
-            parents[chat.id] = candidate.id
+        if let (parent, relation) = candidate, parent.id != chat.id {
+            parents[chat.id] = SidebarParentLink(parentId: parent.id, relation: relation)
         }
     }
     var done = Set<String>()
@@ -76,7 +194,7 @@ private func resolveSidebarParents(_ chats: [Chat]) -> [String: String] {
                 break
             }
             path.append(id)
-            current = parents[id]
+            current = parents[id]?.parentId
         }
         done.formUnion(path)
     }
@@ -87,7 +205,7 @@ public func sidebarAncestorIDs(for chatID: String, in chats: [Chat]) -> Set<Stri
     let parents = resolveSidebarParents(chats)
     var ancestors = Set<String>()
     var current: String? = chatID
-    while let id = current, let parent = parents[id], ancestors.insert(parent).inserted {
+    while let id = current, let parent = parents[id]?.parentId, ancestors.insert(parent).inserted {
         current = parent
     }
     return ancestors
@@ -97,13 +215,15 @@ public func sidebarChats(
     _ chats: [Chat],
     search: String,
     expanded: Set<String>,
-    collapsed: Set<String> = []
+    collapsed: Set<String> = [],
+    boardStatuses: [String: SidebarTreeStatus] = [:]
 ) -> [SidebarChatEntry] {
+    let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let order = Dictionary(chats.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
     let parents = resolveSidebarParents(chats)
     var childrenByParent: [String: [Chat]] = [:]
     for chat in chats {
-        guard let parentID = parents[chat.id] else { continue }
+        guard let parentID = parents[chat.id]?.parentId else { continue }
         childrenByParent[parentID, default: []].append(chat)
     }
 
@@ -130,6 +250,39 @@ public func sidebarChats(
     }
     for chat in chats { _ = countDescendants(chat.id) }
 
+    var forkDescendantCache: [String: Bool] = [:]
+    func hasForkDescendants(_ id: String) -> Bool {
+        if let cached = forkDescendantCache[id] { return cached }
+        let hasFork = (childrenByParent[id] ?? []).contains { child in
+            parents[child.id]?.relation == .fork || hasForkDescendants(child.id)
+        }
+        forkDescendantCache[id] = hasFork
+        return hasFork
+    }
+    for chat in chats { _ = hasForkDescendants(chat.id) }
+
+    func ownStatus(_ chat: Chat) -> SidebarTreeStatus? {
+        let boardStatus = boardStatuses[chat.id]
+        let runningStatus: SidebarTreeStatus? = chat.isRunning == true ? .running : nil
+        return pickHigherSidebarStatus(boardStatus, runningStatus)
+    }
+
+    var descendantStatusCache: [String: SidebarTreeStatus] = [:]
+    var descendantStatusComputed = Set<String>()
+    func descendantStatus(_ id: String) -> SidebarTreeStatus? {
+        if descendantStatusComputed.contains(id) { return descendantStatusCache[id] }
+        var highest: SidebarTreeStatus? = nil
+        for child in childrenByParent[id] ?? [] {
+            highest = pickHigherSidebarStatus(highest, ownStatus(child))
+            highest = pickHigherSidebarStatus(highest, descendantStatus(child.id))
+            if highest == .approval { break }
+        }
+        descendantStatusComputed.insert(id)
+        if let highest { descendantStatusCache[id] = highest }
+        return highest
+    }
+    for chat in chats { _ = descendantStatus(chat.id) }
+
     let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
     var subtreeMatches: [String: Bool] = [:]
     func hasMatch(_ chat: Chat) -> Bool {
@@ -144,8 +297,22 @@ public func sidebarChats(
         for chat in chats { _ = hasMatch(chat) }
     }
 
+    func nonEmpty(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        return text
+    }
+
     var result: [SidebarChatEntry] = []
-    func walk(_ chat: Chat, depth: Int, root: Chat) {
+    func walk(
+        _ chat: Chat,
+        depth: Int,
+        root: Chat,
+        relation: SidebarTreeRelation,
+        parentID: String?,
+        parentTitle: String?,
+        isLastSibling: Bool,
+        ancestorHasNext: [Bool]
+    ) {
         guard query.isEmpty || hasMatch(chat) else { return }
         let kids = childrenByParent[chat.id] ?? []
         let matchingKids = query.isEmpty ? kids : kids.filter { hasMatch($0) }
@@ -160,22 +327,64 @@ public func sidebarChats(
         } else {
             isOpen = defaultExpanded
         }
+        let expandedFlag = isOpen && !(query.isEmpty ? kids : matchingKids).isEmpty
+        let rolledUp = (!kids.isEmpty && !expandedFlag) ? descendantStatus(chat.id) : nil
+        let effectiveStatus = pickHigherSidebarStatus(ownStatus(chat), rolledUp)
+        let resolvedParentTitle: String?
+        if depth > 0 {
+            resolvedParentTitle = nonEmpty(parentTitle)
+        } else if chat.isFork {
+            resolvedParentTitle = nonEmpty(byID[chat.forkedFromChatId ?? ""]?.title) ?? nonEmpty(chat.forkedFromChatTitle)
+        } else if chat.isSubagent {
+            resolvedParentTitle = nonEmpty(byID[chat.parentChatId ?? ""]?.title)
+        } else {
+            resolvedParentTitle = nil
+        }
+
         result.append(SidebarChatEntry(
             chat: chat,
             depth: depth,
             childCount: countDescendants(chat.id),
             root: root,
-            isExpanded: isOpen && !kids.isEmpty
+            isExpanded: expandedFlag,
+            relation: relation,
+            parentId: parentID,
+            parentTitle: resolvedParentTitle,
+            hasForkDescendant: hasForkDescendants(chat.id),
+            isLastSibling: isLastSibling,
+            ancestorHasNext: ancestorHasNext,
+            status: effectiveStatus
         ))
         if isOpen {
-            for child in matchingKids {
-                walk(child, depth: depth + 1, root: root)
+            for (idx, child) in matchingKids.enumerated() {
+                let childRelation = parents[child.id]?.relation ?? .subagent
+                let childIsLast = idx == matchingKids.count - 1
+                let nextAncestors = depth == 0 ? [] : ancestorHasNext + [!isLastSibling]
+                walk(
+                    child,
+                    depth: depth + 1,
+                    root: root,
+                    relation: childRelation,
+                    parentID: chat.id,
+                    parentTitle: chat.title,
+                    isLastSibling: childIsLast,
+                    ancestorHasNext: nextAncestors
+                )
             }
         }
     }
 
     for chat in chats.filter({ parents[$0.id] == nil }).sorted(by: { bestOrder($0.id) < bestOrder($1.id) }) {
-        walk(chat, depth: 0, root: chat)
+        walk(
+            chat,
+            depth: 0,
+            root: chat,
+            relation: .root,
+            parentID: nil,
+            parentTitle: nil,
+            isLastSibling: true,
+            ancestorHasNext: []
+        )
     }
     return result
 }
@@ -241,12 +450,13 @@ public func scheduledSidebarGroups(
     tasks: [ScheduledTask],
     search: String,
     expanded: Set<String>,
-    collapsed: Set<String> = []
+    collapsed: Set<String> = [],
+    boardStatuses: [String: SidebarTreeStatus] = [:]
 ) -> [ScheduledSidebarGroup] {
     let ids = scheduledChatIDs(chats)
     let source = chats.filter { ids.contains($0.id) }
-    let allRows = sidebarChats(source, search: "", expanded: expanded, collapsed: collapsed)
-    let searched = sidebarChats(source, search: search, expanded: expanded, collapsed: collapsed)
+    let allRows = sidebarChats(source, search: "", expanded: expanded, collapsed: collapsed, boardStatuses: boardStatuses)
+    let searched = sidebarChats(source, search: search, expanded: expanded, collapsed: collapsed, boardStatuses: boardStatuses)
     let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
     var result: [ScheduledSidebarGroup] = []
     let ordered = orderedScheduledTasks(tasks)

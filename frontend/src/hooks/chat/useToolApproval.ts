@@ -71,6 +71,16 @@ function parseToolArgs(rawArgs: string | undefined): Record<string, unknown> | n
   }
 }
 
+/** The part as it reads once its approval is answered: running, or refused. */
+export function resolvedApprovalPart(
+  part: AGUIPart,
+  approvalId: string,
+  approved: boolean
+): AGUIPart {
+  if (part.type !== 'tool' || part.approvalId !== approvalId) return part;
+  return { ...part, state: approved ? 'running' : 'error', approvalId: undefined };
+}
+
 function normalizeLegacyRememberScope(
   scope: ApprovalRememberScope | 'project' | undefined
 ): ApprovalRememberScope {
@@ -127,6 +137,20 @@ export function useToolApproval(options: UseToolApprovalOptions): UseToolApprova
 
       const updateApprovalStateInHistory = (id: string, state: 'approved' | 'denied') => {
         messagesRef.current.forEach((m, idx) => {
+          // A turn that paused for this approval is saved with its call still
+          // asking, so once the chat reloads that saved row is where the badge
+          // is. Without this it kept asking until the resumed run finished.
+          if (
+            m.role === 'assistant' &&
+            m.parts?.some((p) => p.type === 'tool' && p.approvalId === id)
+          ) {
+            updateMessage(
+              idx,
+              { parts: m.parts.map((p) => resolvedApprovalPart(p, id, state === 'approved')) },
+              targetChatId
+            );
+            return;
+          }
           if (m.role === 'assistant' && m.content.includes(`data-approval-id="${id}"`)) {
             const finalContent = m.content.replace(
               new RegExp(

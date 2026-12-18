@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Long chats open and save much faster: the chat log now records a snapshot of the conversation from time to time, so reading it no longer replays its whole history."}

@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.33.0] - 2026-12-18
+
+### Release notes
+- Saving and restoring a long chat's agent state each turn is several times faster, and tool-batch checkpoints no longer rewrite their tool output on the next save.
+- Approval cards appear about a second after a tool call is flagged, with the full reason streaming in afterwards, instead of waiting up to 20 seconds or more for it.
+- A reply that stopped to ask for your approval now says it is waiting on you instead of looking finished and empty, and a turn still streaming is no longer saved twice when another Suzent process opens the same data folder.
+- Feed bounded session approval precedents into the Auto Mode permission classifier (with read-only sub-agent inheritance and high-risk red-line exclusions) and recognize same-repository git worktrees as workspace paths to eliminate repeated manual approval prompts.
+- Approving or denying a tool now updates its badge right away instead of after the resumed run gets going.
+- Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
+- The server now exits as soon as its shutdown finishes, instead of sometimes lingering until it was force-killed.
+- Background command results in chat now show a terminal icon, the task and how it ended, and their output without stray color codes, and they line up with the replies around them.
+- Show live visual feedback when the agent browses — animated cursor trajectory, click ripples, target highlight boxes, masked action HUDs, a status bar in the built-in browser and preview pane, and a Release current tab button in the browser extension popup.
+- Long chats open and save much faster: the chat log now records a snapshot of the conversation from time to time, so reading it no longer replays its whole history.
+- Long chats no longer freeze the app at the end of a turn: opening a chat no longer holds up other chats' saves, and turn-end bookkeeping no longer runs on the server's main loop.
+- Fix OpenGL/DirectX window screenshot fallback, skip redundant titlebar-only decision calls, and batch multi-target vision grounding.
+- In-process cua-driver desktop computer use with Freefall-style 4-tier parallel grounding, click-through Electron cursor/target overlay, and refined realtime voice screen-watch UX.
+- Prefer independent window-scoped background CUA input without moving the real OS mouse cursor, escalating to foreground only when required and immediately restoring the user's cursor position.
+- Add Freefall-style post-action CUA verification (adaptive UI settle, [NO_CHANGE] & changed-region diagnostics, repeated-step stuck guard, and desktop_check / action='check' verifier) plus draggable 3D voxel overlay micro-controls (Stop, Captions toggle, Dismiss, selective hit-testing, and Ctrl+Shift+. emergency stop).
+- Add an action-choreographed 24^3 WebGL2 Bayer-8 voxel companion and whisper-quiet live transcript & status HUD to the click-through desktop CUA overlay, with OS capture exclusion (setContentProtection) and automatic cursor/target dodge.
+- The desktop app now waits for and connects to a Suzent backend that is still starting (for example one launched with suzent serve) instead of failing with "Another Suzent backend is already using".
+- Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed.
+- On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
+- Dictation works with Gemini's speech-to-text models such as gemini-transcribe-1.
+- Dictate messages: a microphone button turns speech into text in the message box to edit before sending, next to a separate voice mode button for live conversation.
+- Queued messages have a cleaner look, can be dragged by the whole row, and can be edited before they are sent.
+- Fixed several-second freezes at the start of a turn in long chats and during voice calls.
+- Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback.
+- Fix Windows 11 desktop overlay drag capture, DirectComposition alpha hit-testing, and instant micro-control button clicks.
+- Show the desktop 3D voxel companion only while live voice is active and the Suzent window is not in the foreground.
+- Fixed the app freezing after an agent ran a git command with a long -c option.
+- `suzent stop` now asks the server to shut down cleanly, finds one that is still starting, and ends its child processes too instead of leaving them running.
+- On Windows, the window buttons turn see-through while a dialog or the image viewer dims the page, and the image viewer keeps the picture below them.
+- Opening a chat with many file edits is much faster: whole-file snapshots for edit diffs now load when you open a diff instead of with the chat.
+- Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
+- Speed up mobile Files and Inbox loading with cached O(1) artifact lookup, ETag/304, server-side image thumbnails, slimmed mailbox pages with on-demand raw payloads, inlined chat statuses, composite SQLite indexes, and lighter background polling.
+- Align mobile iOS and Android chat lists with desktop ChatList sub-agent and fork hierarchy presentation: tree guide/elbow connectors, fork branch icons, boxed L4+ depth badges, semantic nested vs sub-agent fold chips, recursive collapsed subtree and project status rollup, and live fork title / ACP summary metadata.
+- Stream Regent send_message bubbles live across desktop, iOS, and Android, fix desktop/mobile Regent thinking indicators and reconnect sync, align mobile Regent chat UI to desktop borderless prose with attachment support, dispatch links, and one-tap return navigation, and streamline the mobile Regent sheet with project filtering, swipe-to-resolve, and conditional swipe-to-cancel wake-ups.
+- @ mentions of files, folders and chats now show as a light underlined link with a small icon, the same in the message box and in sent messages, and chat mentions are readable in dark mode.
+- Track PRs created in chat shell commands (including manual git worktrees) and show PR state, CI checks, and review status in the right sidebar.
+- Long chats no longer freeze the app at the start and end of each turn: checks that only need a chat's settings no longer load and re-serialize its whole history, which made the chat time out while loading.
+- A finished reply now stops showing as running, and sends your queued messages, as soon as it is saved instead of after background cleanup.
+- Unread and waiting counts on desktop and phone now share one badge style: a small dark tile that turns light in dark mode.
+- A running sub-agent's chat now uses the same message box as every other chat: press Enter to redirect it and use the stop button to stop it.
+- Vector search over memory is now off by default and has its own switch in Settings → Memory System; memory keeps working without it.
+- Add provider preset voice selectors, custom voice ID support, speaking style instructions, OpenAI realtime speed control, and live voice preview to Voice & audio settings.
+
+## [v0.32.3] - 2026-12-17
+
+### Release notes
+- A second Suzent backend no longer starts on a data folder another one is already using; the app now says which running Suzent holds it instead of both fighting over the same chats and logs.
+- A stuck database write no longer freezes the whole backend: it now fails after two minutes, and the log names whatever is holding up background work.
+- On Windows, the minimize, maximize and close buttons now dim along with the page while the full-screen image viewer is open.
+- Settings, chat and Plugins now show a preview of the page loading in, with the cube animation on top, instead of a bare spinner or text.
+- Evaluate parallel deferred tool approvals concurrently, offload agent inbox SQLite calls off the event loop to avoid 10s stalls, and log explicit decision-model timeouts.
+- Upgrade the app's interface to React 19, with fewer stutters while a reply streams in.
+- Long chats stay smoother: typing or a streaming reply no longer redraws every earlier message.
+- Move the desktop interface to Tailwind CSS 4 for faster builds, and show the light yellow hover and highlight tints that never appeared before.
+
 ## [v0.32.2] - 2026-12-15
 
 ### Release notes

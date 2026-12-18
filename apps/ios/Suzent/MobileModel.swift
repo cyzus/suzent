@@ -4,6 +4,40 @@ import SwiftUI
 import SuzentCore
 import UserNotifications
 
+/// Caps concurrent thumbnail downloads so a grid scroll never saturates HTTP or the relay tunnel.
+private actor DownloadGate {
+    private let limit: Int
+    private var active = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(limit: Int = 4) { self.limit = max(1, limit) }
+
+    func run<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
+        await acquire()
+        defer { release() }
+        return await work()
+    }
+
+    private func acquire() async {
+        if active < limit {
+            active += 1
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    private func release() {
+        if !waiters.isEmpty {
+            let next = waiters.removeFirst()
+            next.resume()
+        } else {
+            active = max(0, active - 1)
+        }
+    }
+}
+
 @MainActor @Observable final class MobileModel {
     var origin = "" { didSet { if origin != oldValue { loadMailboxArchive() } } }
     var invitationText = ""
@@ -22,7 +56,7 @@ import UserNotifications
     /// "declined", "none", "unavailable"); nil until that desktop answers.
     private(set) var identityStatus: String?
     /// This phone's device key, to find it in the roster.
-    let phoneKey = (try? PhoneIdentityStore.key())?.publicHex
+    private(set) var phoneKey = (try? PhoneIdentityStore.key())?.publicHex
     private var identityRevision = 0
     private var identitySupported = false
     private var pqKeySupported = false
@@ -127,6 +161,9 @@ import UserNotifications
     var mailboxCategory = "all"
     var mailboxScope: MailboxScope = .all
     var mailboxUnreadSupported = false
+    var mailboxItemSupported = false
+    var mailboxUnreadCount = 0
+    var mailboxVisible = false
     /// Latest event ids of threads archived on this phone; a newer event brings the thread back.
     var mailboxArchived: Set<Int> = []
     var mailboxUndo: MailboxUndo?
@@ -136,6 +173,7 @@ import UserNotifications
     var mailboxError: String?
     private var mailboxRevision = UUID()
     private var mailboxMutation = UUID()
+    @ObservationIgnored private var mailboxPayloads: [Int: String] = [:]
 
     var modelCatalog: ModelCatalog?
     var modelCatalogBusy = false
@@ -168,9 +206,17 @@ import UserNotifications
     var steerSupported = false
     var toolDetailSupported = false
     var artifactsSupported = false
+    var artifactThumbsSupported = false
     private(set) var desktopFiles: [DesktopFile] = []
     private(set) var desktopFilesLoaded = false
     private(set) var desktopFilesFailed = false
+    @ObservationIgnored private var desktopFilesETag: String?
+    @ObservationIgnored private let fileThumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 120
+        return cache
+    }()
+    @ObservationIgnored private let thumbnailGate = DownloadGate(limit: 4)
     private(set) var queues = MessageQueues()
     private var releasing = false
     let voice = VoiceSession()
@@ -191,6 +237,53 @@ import UserNotifications
     func overview(_ chatID: String) async -> ChatOverview? {
         guard overviewSupported, !chatID.isEmpty, let client else { return nil }
         return try? await client.overview(chatID)
+    }
+
+    func setRegentHeartbeat(_ enabled: Bool) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        do {
+            try await client.setRegentHeartbeat(enabled)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func cancelRegentWakeup(_ jobID: Int) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        do {
+            try await client.cancelRegentWakeup(jobID)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func markMailboxItemRead(_ id: Int) async -> Bool {
+        guard let client else { return false }
+        do {
+            try await client.readMailbox(ids: [id], all: false)
+            await refreshMailbox()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func resolveQueuedChat(_ chatID: String) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        let current = generation
+        do {
+            try await client.manageChat(chatID, action: "resolve", value: nil)
+            if boardSupported, let rows = try? await client.chatBoard(), generation == current { board = rows }
+            return true
+        } catch {
+            if generation == current { handle(error) }
+            return false
+        }
     }
 
     @ObservationIgnored private var toolDetails: [String: ToolDetail] = [:]
@@ -240,14 +333,19 @@ import UserNotifications
 
     func refreshDesktopFiles() async {
         guard artifactsSupported, let client else {
-            desktopFiles = []; desktopFilesLoaded = true; desktopFilesFailed = false
+            desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = true; desktopFilesFailed = false
             return
         }
         let current = generation
         do {
-            let files = try await client.desktopFiles()
-            guard current == generation else { return }
-            desktopFiles = files; desktopFilesFailed = false
+            switch try await client.fetchDesktopFiles(ifNoneMatch: desktopFilesETag) {
+            case .notModified:
+                guard current == generation else { return }
+                desktopFilesFailed = false
+            case .updated(let files, let etag):
+                guard current == generation else { return }
+                desktopFiles = files; desktopFilesETag = etag; desktopFilesFailed = false
+            }
         } catch {
             guard current == generation else { return }
             desktopFilesFailed = true
@@ -266,7 +364,7 @@ import UserNotifications
         let task = Task<URL?, Never> {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try await client.desktopFile(item.id, to: file, progress: progress)
+                try await client.desktopFile(item.id, to: file, maxWidth: nil, progress: progress)
                 return file
             } catch { return nil }
         }
@@ -274,6 +372,51 @@ import UserNotifications
         let result = await task.value
         fileDownloads[file] = nil
         return result
+    }
+
+    /// Cached grid thumbnail for an image artifact; uses server-side `?w=` thumbnails with bounded concurrency.
+    func desktopThumbnail(_ item: DesktopFile, maxSide: Int = 480) async -> UIImage? {
+        guard item.isImage, item.media.isValid else { return nil }
+        let cacheKey = "\(store.activeId ?? "demo")/\(item.id)/\(maxSide)" as NSString
+        if let hit = fileThumbnailCache.object(forKey: cacheKey) { return hit }
+
+        // If the full original is already cached on disk, decode from it without another network request.
+        if let fullDir = cacheFolder("files", item.id) {
+            let fullFile = fullDir.appendingPathComponent(item.media.safeName)
+            if FileManager.default.fileExists(atPath: fullFile.path) {
+                let decoded = await Task.detached(priority: .utility) { downsampledImage(fullFile, maxSide: maxSide) }.value
+                if let decoded { fileThumbnailCache.setObject(decoded, forKey: cacheKey) }
+                return decoded
+            }
+        }
+
+        guard let client, let thumbDir = cacheFolder("file-thumbs", item.id) else { return nil }
+        let thumbFile = thumbDir.appendingPathComponent("w\(maxSide).img")
+        let diskURL: URL?
+        if FileManager.default.fileExists(atPath: thumbFile.path) {
+            diskURL = thumbFile
+        } else if let running = fileDownloads[thumbFile] {
+            diskURL = await running.value
+        } else {
+            let maxWidth = artifactThumbsSupported ? maxSide : nil
+            let gate = thumbnailGate
+            let task = Task<URL?, Never> {
+                await gate.run {
+                    do {
+                        try FileManager.default.createDirectory(at: thumbDir, withIntermediateDirectories: true)
+                        try await client.desktopFile(item.id, to: thumbFile, maxWidth: maxWidth, progress: { _ in })
+                        return thumbFile
+                    } catch { return nil }
+                }
+            }
+            fileDownloads[thumbFile] = task
+            diskURL = await task.value
+            fileDownloads[thumbFile] = nil
+        }
+        guard let url = diskURL, !Task.isCancelled else { return nil }
+        let decoded = await Task.detached(priority: .utility) { downsampledImage(url, maxSide: maxSide) }.value
+        if let decoded { fileThumbnailCache.setObject(decoded, forKey: cacheKey) }
+        return decoded
     }
 
     func startVoice() {
@@ -351,6 +494,7 @@ import UserNotifications
         }
     }
     var liveParts: [MessagePart] = []
+    var liveCitationSources: [CitationSource] = []
     var regentVisible = false
     /// The open conversation is on screen, so its finished replies count as read.
     var chatVisible = false
@@ -366,6 +510,9 @@ import UserNotifications
     /// Loading the demo keeps the welcome screen up instead of the pairing progress view.
     private(set) var startingDemo = false
     var streaming = false
+    /// Following a turn that was already running, before its snapshot has landed. Its parts are not
+    /// known yet, so the reply must not read as "nothing streamed" and replay the opening animation.
+    private(set) var attaching = false
     var stopInFlight = false
     var isDemo = false
     var demoPrompts: [String] = []
@@ -573,6 +720,8 @@ import UserNotifications
             board = (try? await demo.chatBoard()) ?? []
             mailboxSupported = session.mailbox == 1
             mailboxUnreadSupported = session.supportsMailboxUnread
+            mailboxItemSupported = true
+            artifactThumbsSupported = false
             applyNavigation(navigation); scheduledTasks = taskList
             selected = composer
             connected = true
@@ -871,7 +1020,9 @@ import UserNotifications
             client = candidate
             mailboxSupported = session.mailbox == 1
             mailboxUnreadSupported = session.supportsMailboxUnread
-            mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID()
+            mailboxItemSupported = session.supportsMailboxItem
+            if let unread = session.mailboxUnreadCount { mailboxUnreadCount = unread }
+            mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID(); mailboxPayloads = [:]
             device = session.device
             attachmentsSupported = session.supportsAttachments
             voiceSupported = session.voice == 1
@@ -881,6 +1032,7 @@ import UserNotifications
             steerSupported = session.supportsSteer
             toolDetailSupported = session.supportsToolDetail
             artifactsSupported = session.supportsArtifacts
+            artifactThumbsSupported = session.supportsArtifactThumbs
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
@@ -918,7 +1070,15 @@ import UserNotifications
                 }
             case "none" where PhoneIdentityStore.shouldAskToJoin(desktopID):
                 guard let key = try? PhoneIdentityStore.key(),
-                      let asked = try? await client.joinIdentity(key: key, deviceID: deviceID) else { break }
+                      var asked = try? await client.joinIdentity(key: key, deviceID: deviceID) else { break }
+                // Renewing would drop this phone from identities that still list the old key.
+                if asked.status == "revoked", !PhoneIdentityStore.memberElsewhere(desktopID),
+                   let renewed = try? PhoneIdentityStore.renewKey() {
+                    phoneKey = renewed.publicHex
+                    // Without the cooldown the next sync asks again with the renewed key.
+                    guard let again = try? await client.joinIdentity(key: renewed, deviceID: deviceID) else { break }
+                    asked = again
+                }
                 PhoneIdentityStore.markAskedToJoin(desktopID)
                 answer = asked.status
             default:
@@ -1153,11 +1313,14 @@ import UserNotifications
         let session = try await client.clientSession()
         let scopeChanged = device?.permissions.allChats != session.device.permissions.allChats || device?.permissions.chatIds != session.device.permissions.chatIds
         guard current == generation else { return }
-        if scopeChanged { mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID() }
+        if scopeChanged { mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID(); mailboxPayloads = [:] }
         mailboxSupported = session.mailbox == 1
         mailboxUnreadSupported = session.supportsMailboxUnread
-        if !mailboxSupported { mailbox = .empty }
-        async let mailboxSync: Void = refreshMailbox()
+        mailboxItemSupported = session.supportsMailboxItem
+        if !mailboxSupported { mailbox = .empty; mailboxUnreadCount = 0 }
+        else if let unread = session.mailboxUnreadCount { mailboxUnreadCount = unread }
+        let shouldSyncMailbox = mailboxSupported && (mailboxVisible || session.mailboxUnreadCount == nil)
+        async let mailboxSync: Void = shouldSyncMailbox ? refreshMailbox() : ()
         async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
         async let taskListSync: [ScheduledTask] = session.supportsScheduledTasks ? client.scheduledTasks() : []
         // The board only reorders chats the list already has, so a failed fetch keeps the last one.
@@ -1179,6 +1342,7 @@ import UserNotifications
         steerSupported = session.supportsSteer
         toolDetailSupported = session.supportsToolDetail
         artifactsSupported = session.supportsArtifacts
+        artifactThumbsSupported = session.supportsArtifactThumbs
         scheduledTasks = taskList
         if !isDemo, let id = store.activeId {
             rememberDesktopKey(id, session)
@@ -1225,20 +1389,39 @@ import UserNotifications
         }
     }
 
-    func refreshMailbox(targetOffset: Int? = nil) async {
+    private func resolveMailboxChats(for page: MailboxPage, client: any MobileClient) async throws -> [String: Chat] {
+        if let inlined = page.chats {
+            return Dictionary(inlined.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        }
+        let ids = Array(Set(page.items.compactMap(\.chatId)))
+        let targets = try await client.chatStatuses(ids)
+        return Dictionary(targets.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+    }
+
+    func refreshMailbox() async {
         guard let client, mailboxSupported, !mailboxBusy, !mailboxLoading else { return }
         let current = generation
         let revision = UUID()
         mailboxRevision = revision
         mailboxLoading = true
         defer { if mailboxRevision == revision { mailboxLoading = false } }
-        let lastOffset = targetOffset ?? mailboxOffset
         do {
             let category = mailboxCategory
-            let page = try await mailboxWindow(lastOffset: lastOffset) { try await client.mailboxPage(category: category, offset: $0) }
-            let targets = try await client.chatStatuses(Array(Set(page.items.compactMap(\.chatId))))
+            let page = try await client.mailboxPage(category: category, offset: 0)
+            let targets = try await resolveMailboxChats(for: page, client: client)
             guard current == generation, revision == mailboxRevision else { return }
-            mailbox = page; mailboxOffset = lastOffset; mailboxChats = Dictionary(targets.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest }); mailboxError = nil
+            let merged: MailboxPage
+            if mailboxOffset > 0 && !mailbox.items.isEmpty && category == mailboxCategory {
+                merged = mergeMailboxRefresh(mailbox, with: page)
+                mailboxOffset = merged.items.count > page.items.count ? merged.items.count : 0
+            } else {
+                merged = page
+                mailboxOffset = 0
+            }
+            mailbox = merged
+            mailboxUnreadCount = merged.unread
+            mailboxChats = mailboxChats.merging(targets) { _, latest in latest }
+            mailboxError = nil
         } catch {
             guard current == generation, revision == mailboxRevision else { return }
             mailboxError = String(localized: "Could not sync inbox. Pull to refresh and try again.")
@@ -1247,8 +1430,48 @@ import UserNotifications
     }
 
     func loadMoreMailbox() async {
-        guard !mailboxBusy, !mailboxLoading, mailbox.hasMore else { return }
-        await refreshMailbox(targetOffset: mailboxOffset + 50)
+        guard let client, mailboxSupported, !mailboxBusy, !mailboxLoading, mailbox.hasMore else { return }
+        let current = generation
+        let revision = UUID()
+        mailboxRevision = revision
+        mailboxLoading = true
+        defer { if mailboxRevision == revision { mailboxLoading = false } }
+        let nextOffset = mailbox.items.count
+        do {
+            let category = mailboxCategory
+            let page = try await client.mailboxPage(category: category, offset: nextOffset)
+            let targets: [String: Chat]
+            if let inlined = page.chats {
+                targets = Dictionary(inlined.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+            } else {
+                let missing = Array(Set(page.items.compactMap(\.chatId)).subtracting(mailboxChats.keys))
+                let fetched = try await client.chatStatuses(missing)
+                targets = Dictionary(fetched.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+            }
+            guard current == generation, revision == mailboxRevision else { return }
+            mailbox = mergeMailboxPage(mailbox, appending: page)
+            mailboxUnreadCount = mailbox.unread
+            mailboxOffset = mailbox.items.count
+            mailboxChats = mailboxChats.merging(targets) { _, latest in latest }
+            mailboxError = nil
+        } catch {
+            guard current == generation, revision == mailboxRevision else { return }
+            mailboxError = String(localized: "Could not sync inbox. Pull to refresh and try again.")
+            if case ClientError.http(401) = error { handle(error) }
+        }
+    }
+
+    func loadMailboxPayload(_ item: MailboxItem) async -> String? {
+        if !item.needsPayloadFetch { return item.payload }
+        if let cached = mailboxPayloads[item.id] { return cached }
+        guard let client, mailboxItemSupported else { return item.payload }
+        do {
+            let full = try await client.mailboxItemPayload(item.id)
+            mailboxPayloads[item.id] = full
+            return full
+        } catch {
+            return nil
+        }
     }
 
     func changeMailbox(category: String? = nil, offset: Int = 0) async {
@@ -1267,18 +1490,35 @@ import UserNotifications
         let mutation = UUID()
         mailboxMutation = mutation
         mailboxBusy = true
+        let previous = mailbox
+        let previousUnread = mailboxUnreadCount
+        let targetSet = Set(ids)
+        let newlyUnread = mailbox.items.filter { targetSet.contains($0.id) && $0.status == "notified" && $0.readAt != nil }.count
+        let optimisticItems = mailbox.items.map { item in
+            targetSet.contains(item.id) && item.status == "notified" ? item.withReadAt(nil) : item
+        }
+        let optimisticUnread = mailboxUnreadCount + newlyUnread
+        mailbox = MailboxPage(items: optimisticItems, unread: optimisticUnread, hasMore: mailbox.hasMore, chats: mailbox.chats)
+        mailboxUnreadCount = optimisticUnread
         defer { if mailboxMutation == mutation { mailboxBusy = false } }
         do {
+            var serverUnread: Int?
             for start in stride(from: 0, to: ids.count, by: 100) {
                 guard current == generation, mailboxMutation == mutation else { return }
-                try await client.unreadMailbox(ids: Array(ids.dropFirst(start).prefix(100)))
+                if let count = try await client.unreadMailbox(ids: Array(ids.dropFirst(start).prefix(100))) {
+                    serverUnread = count
+                }
             }
             guard current == generation, mailboxMutation == mutation else { return }
-            mailboxBusy = false
-            await refreshMailbox()
+            if let serverUnread {
+                mailbox = MailboxPage(items: mailbox.items, unread: serverUnread, hasMore: mailbox.hasMore, chats: mailbox.chats)
+                mailboxUnreadCount = serverUnread
+            }
+            mailboxError = nil
         } catch {
             guard current == generation, mailboxMutation == mutation else { return }
-            mailboxBusy = false
+            mailbox = previous
+            mailboxUnreadCount = previousUnread
             mailboxError = String(localized: "Could not mark inbox messages unread. Please try again.")
             if case ClientError.http(401) = error { handle(error) }
         }
@@ -1332,20 +1572,47 @@ import UserNotifications
         let mutation = UUID()
         mailboxMutation = mutation
         mailboxBusy = true
+        let previous = mailbox
+        let previousUnread = mailboxUnreadCount
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let optimisticItems: [MailboxItem]
+        let optimisticUnread: Int
+        if let ids {
+            let targetSet = Set(ids)
+            let markedCount = mailbox.items.filter { targetSet.contains($0.id) && $0.unread }.count
+            optimisticItems = mailbox.items.map { item in
+                targetSet.contains(item.id) && item.unread ? item.withReadAt(stamp) : item
+            }
+            optimisticUnread = max(0, mailboxUnreadCount - markedCount)
+        } else {
+            optimisticItems = mailbox.items.map { item in item.unread ? item.withReadAt(stamp) : item }
+            optimisticUnread = 0
+        }
+        mailbox = MailboxPage(items: optimisticItems, unread: optimisticUnread, hasMore: mailbox.hasMore, chats: mailbox.chats)
+        mailboxUnreadCount = optimisticUnread
         defer { if mailboxMutation == mutation { mailboxBusy = false } }
         do {
+            var serverUnread: Int?
             if let ids {
                 for start in stride(from: 0, to: ids.count, by: 100) {
                     guard current == generation, mailboxMutation == mutation else { return }
-                    try await client.readMailbox(ids: Array(ids.dropFirst(start).prefix(100)), all: false)
+                    if let count = try await client.readMailbox(ids: Array(ids.dropFirst(start).prefix(100)), all: false) {
+                        serverUnread = count
+                    }
                 }
-            } else { try await client.readMailbox(ids: nil, all: true) }
+            } else {
+                serverUnread = try await client.readMailbox(ids: nil, all: true)
+            }
             guard current == generation, mailboxMutation == mutation else { return }
-            mailboxBusy = false
-            await refreshMailbox()
+            if let serverUnread {
+                mailbox = MailboxPage(items: mailbox.items, unread: serverUnread, hasMore: mailbox.hasMore, chats: mailbox.chats)
+                mailboxUnreadCount = serverUnread
+            }
+            mailboxError = nil
         } catch {
             guard current == generation, mailboxMutation == mutation else { return }
-            mailboxBusy = false
+            mailbox = previous
+            mailboxUnreadCount = previousUnread
             mailboxError = String(localized: "Could not mark inbox messages read. Please try again.")
             if case ClientError.http(401) = error { handle(error) }
         }
@@ -1392,7 +1659,7 @@ import UserNotifications
               let index = board.firstIndex(where: { $0.chatId == chatID }) else { return }
         let previous = board
         let row = board[index]
-        board[index] = ChatBoardRow(chatId: row.chatId, title: row.title, projectName: row.projectName,
+        board[index] = ChatBoardRow(chatId: row.chatId, title: row.title, projectId: row.projectId, projectName: row.projectName,
                                     state: resolved ? .resolved : .idle, summary: row.summary, lastActiveAt: row.lastActiveAt,
                                     openTasks: row.openTasks, doneTasks: row.doneTasks)
         let current = generation
@@ -1670,6 +1937,12 @@ import UserNotifications
         _ = await submit(draft.trimmingCharacters(in: .whitespacesAndNewlines), outgoing: attachments, fromDraft: true)
     }
 
+    func sendPrompt(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = await submit(trimmed, outgoing: [], fromDraft: false)
+    }
+
     var queued: [QueuedMessage] { queues.of(selected?.id) }
     /// Whether typed text can redirect the running turn here, rather than only wait in the queue.
     var redirectSupported: Bool { steerSupported && device?.permissions.stop == true }
@@ -1763,7 +2036,7 @@ import UserNotifications
                 if let desktopID = cacheDesktopID { chatCache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: nil) }
                 syncRunning(chat)
             }
-            if foreground { observe(id, client: client) }
+            if foreground { observe(id, client: client, attaching: false) }
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
@@ -1823,19 +2096,33 @@ import UserNotifications
                 if let desktopID = cacheDesktopID { chatCache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: nil) }
                 syncRunning(chat)
             }
-            if foreground { observe(id, client: client) }
+            if foreground { observe(id, client: client, attaching: false) }
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
-            else { self.error = String(localized: "Send could not be confirmed. Check the conversation before trying again.") }
+            else if case ClientError.http(409) = error {
+                // Another run (for example a background Regent wake-up) is already in flight:
+                // attach to it right away instead of stranding the user on a generic error.
+                if var chat = selected, chat.id == id {
+                    chat.isRunning = true
+                    selected = chat
+                    syncRunning(chat)
+                }
+                if foreground { observe(id, client: client, attaching: true) }
+                self.error = String(localized: "A reply is already in progress. Showing live progress.")
+            } else {
+                self.error = String(localized: "Send could not be confirmed. Check the conversation before trying again.")
+            }
             return false
         }
     }
 
-    private func observe(_ id: String, client: any MobileClient) {
+    private func observe(_ id: String, client: any MobileClient, attaching: Bool = true) {
         guard !streaming, foreground else { return }
         streaming = true
         liveParts = []
+        liveCitationSources = []
+        self.attaching = attaching
         let current = generation
         let buffer = LiveActivityAccumulator()
         streamTask = Task {
@@ -1864,6 +2151,7 @@ import UserNotifications
                     syncRunning(saved)
                 }
                 liveParts = []
+                liveCitationSources = []
             } catch {
                 if !Task.isCancelled, generation == current {
                     await publishActivity(from: buffer, generation: current)
@@ -1872,6 +2160,7 @@ import UserNotifications
             }
             guard generation == current, !Task.isCancelled else { return }
             streaming = false
+            self.attaching = false
         }
     }
 
@@ -1881,9 +2170,15 @@ import UserNotifications
     }
 
     private func publishActivity(from buffer: LiveActivityAccumulator, generation current: UUID) async {
+        let seen = await buffer.received
         let parts = await buffer.drain()
+        let sources = await buffer.citationSources()
         guard generation == current, foreground, !Task.isCancelled else { return }
         if let parts { liveParts = parts }
+        if liveCitationSources != sources { liveCitationSources = sources }
+        // An empty drain can be a snapshot caught between its reset and its events; a quiet
+        // tick after it means the run really has nothing to show yet.
+        if seen, parts?.isEmpty != true { attaching = false }
     }
 
     /// Desktop counts each finished turn as unread until someone views the conversation.
@@ -2278,9 +2573,9 @@ import UserNotifications
         voiceNewChatSupported = false
         scheduledTasks = []
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
-        mailboxScope = .all; mailboxUnreadSupported = false; mailboxUndo = nil
+        mailboxScope = .all; mailboxUnreadSupported = false; mailboxItemSupported = false; mailboxUnreadCount = 0; mailboxVisible = false; mailboxUndo = nil; mailboxPayloads = [:]
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        projects = []; board = []; boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; desktopFiles = []; desktopFilesLoaded = false; desktopFilesFailed = false
+        projects = []; board = []; boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; artifactThumbsSupported = false; desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = false; desktopFilesFailed = false; fileThumbnailCache.removeAllObjects()
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1
         generation = UUID()

@@ -1,8 +1,11 @@
 package com.suzent.mobile
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +23,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.RepeatMode
@@ -33,16 +39,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,18 +63,31 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
 /** The desktop sidebar's plan and context sections, sized for a phone bottom sheet or a tablet side column. */
 @Composable
-fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modifier, openChat: (String, String) -> Unit = { _, _ -> }) {
+fun ChatInfoPanel(
+    model: MobileModel,
+    chatId: String,
+    modifier: Modifier = Modifier,
+    openChat: (String, String) -> Unit = { _, _ -> },
+) {
     var overview by remember(chatId) { mutableStateOf<ChatOverview?>(null) }
     var loaded by remember(chatId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val running = model.streaming || model.selected?.running == true
+    val canManage = model.device?.permissions?.manageChats == true
+    val reloadNow: suspend () -> Unit = {
+        model.overview(chatId)?.let { overview = it }
+        loaded = true
+    }
     LaunchedEffect(chatId, running) {
         while (true) {
             model.overview(chatId)?.let { overview = it }
@@ -73,7 +98,8 @@ fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modif
     }
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
         // Closing is the sheet's drag or the header toggle, so the title stands alone.
-        Text(stringResource(R.string.chat_info), Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        Text(stringResource(if (model.selected?.isRegent == true) R.string.regent_name else R.string.chat_info),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
             .padding(horizontal = PresentationTokens.spacePage.dp, vertical = 10.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium)
         HorizontalDivider(thickness = PresentationTokens.borderWidthHeavy.dp, color = MaterialTheme.colorScheme.outline)
@@ -82,7 +108,28 @@ fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modif
             val current = overview
             when {
                 current != null -> {
-                    if (model.selected?.isRegent == true) RegentWorkQueue(current.workQueue, openChat)
+                    if (model.selected?.isRegent == true) {
+                        RegentWorkQueue(
+                            rows = current.workQueue,
+                            canManage = canManage,
+                            openChat = openChat,
+                            onResolve = { targetId ->
+                                scope.launch {
+                                    if (model.resolveQueuedChat(targetId)) reloadNow()
+                                }
+                            },
+                        )
+                        val wakeups = current.regentPanel?.wakeups.orEmpty()
+                        if (wakeups.isNotEmpty()) {
+                            RegentWakeupsSection(
+                                wakeups = wakeups,
+                                canManage = canManage,
+                                onCancelWakeup = { jobId ->
+                                    if (model.cancelRegentWakeup(jobId)) reloadNow()
+                                },
+                            )
+                        }
+                    }
                     else PlanSection(current)
                     ContextSection(current.context)
                 }
@@ -99,26 +146,54 @@ private const val WAITING_PREVIEW = 4
 private const val RUNNING_PREVIEW = 3
 
 /**
- * Desktop's RegentQueue: the chats waiting on you, blocking questions and approvals first, then the ones still
- * running. Each row opens its chat.
+ * Mobile-first Regent work queue: project filter, waiting chats (blocking first), expandable running chats,
+ * task progress, relative timestamps, and swipe-to-resolve matching the home board.
  */
 @Composable
-private fun RegentWorkQueue(rows: List<ChatOverview.WorkChat>?, openChat: (String, String) -> Unit) {
+private fun RegentWorkQueue(
+    rows: List<ChatOverview.WorkChat>?,
+    canManage: Boolean,
+    openChat: (String, String) -> Unit,
+    onResolve: (String) -> Unit,
+) {
+    var selectedProject by remember { mutableStateOf<String?>(null) }
     var showAllWaiting by remember { mutableStateOf(false) }
+    var showAllRunning by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-        InfoSectionHeader(stringResource(R.string.regent_work_queue))
+        InfoSectionHeader(stringResource(R.string.regent_work_queue), rows?.takeIf { it.isNotEmpty() }?.size?.toString())
         when {
             rows == null -> Text(stringResource(R.string.regent_queue_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            rows.isEmpty() -> Text(stringResource(R.string.regent_queue_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
-                val waiting = rows.filter { it.state == "waiting" }
-                    .sortedBy { if (it.waitingKind == "question" || it.waitingKind == "approval") 0 else 1 }
-                val running = rows.filter { it.state == "running" }
+                val projectNames = rows.mapNotNull { it.projectName?.takeIf(String::isNotBlank) }.distinct().sorted()
+                val activeProject = selectedProject?.takeIf { it in projectNames }
+                if (projectNames.size > 1) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RegentFilterChip(stringResource(R.string.regent_filter_all), rows.size, activeProject == null) {
+                            selectedProject = null
+                        }
+                        projectNames.forEach { name ->
+                            val count = rows.count { it.projectName == name }
+                            RegentFilterChip(name, count, activeProject == name) {
+                                selectedProject = if (activeProject == name) null else name
+                            }
+                        }
+                    }
+                }
+                val filtered = if (activeProject == null) rows else rows.filter { it.projectName == activeProject }
+                if (filtered.isEmpty()) {
+                    Text(stringResource(R.string.regent_queue_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val waiting = filtered.filter { it.state == "waiting" }
+                    .sortedBy { if (it.blocksChat) 0 else 1 }
+                val running = filtered.filter { it.state == "running" }
                 if (waiting.isNotEmpty()) {
                     Text(stringResource(R.string.regent_queue_waiting, waiting.size), fontWeight = FontWeight.SemiBold,
                         fontSize = PresentationTokens.typeCaption.sp)
-                    (if (showAllWaiting) waiting else waiting.take(WAITING_PREVIEW)).forEach { RegentQueueRow(it, openChat) }
-                    if (waiting.size > WAITING_PREVIEW) Text(
+                    (if (showAllWaiting || activeProject != null) waiting else waiting.take(WAITING_PREVIEW)).forEach {
+                        RegentQueueRow(it, canManage, openChat, onResolve)
+                    }
+                    if (activeProject == null && waiting.size > WAITING_PREVIEW) Text(
                         if (showAllWaiting) stringResource(R.string.approval_show_less)
                         else stringResource(R.string.regent_queue_more, waiting.size - WAITING_PREVIEW),
                         Modifier.clickable(role = Role.Button) { showAllWaiting = !showAllWaiting }.padding(vertical = 6.dp),
@@ -127,7 +202,14 @@ private fun RegentWorkQueue(rows: List<ChatOverview.WorkChat>?, openChat: (Strin
                 if (running.isNotEmpty()) {
                     Text(stringResource(R.string.regent_queue_running, running.size), Modifier.padding(top = 4.dp),
                         fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeCaption.sp)
-                    running.take(RUNNING_PREVIEW).forEach { RegentQueueRow(it, openChat) }
+                    (if (showAllRunning || activeProject != null) running else running.take(RUNNING_PREVIEW)).forEach {
+                        RegentQueueRow(it, canManage, openChat, onResolve)
+                    }
+                    if (activeProject == null && running.size > RUNNING_PREVIEW) Text(
+                        if (showAllRunning) stringResource(R.string.approval_show_less)
+                        else stringResource(R.string.regent_queue_more, running.size - RUNNING_PREVIEW),
+                        Modifier.clickable(role = Role.Button) { showAllRunning = !showAllRunning }.padding(vertical = 6.dp),
+                        fontSize = PresentationTokens.typeMeta.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -135,31 +217,183 @@ private fun RegentWorkQueue(rows: List<ChatOverview.WorkChat>?, openChat: (Strin
 }
 
 @Composable
-private fun RegentQueueRow(chat: ChatOverview.WorkChat, openChat: (String, String) -> Unit) {
+private fun RegentFilterChip(label: String, count: Int, active: Boolean, onClick: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val blockBg = if (dark) suzentYellow() else Color(PresentationTokens.black)
+    val blockFg = if (dark) Color.Black else Color.White
+    Box(Modifier
+        .background(if (active) blockBg else MaterialTheme.colorScheme.surface)
+        .border(1.dp, if (active) blockBg else suzentLine)
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Text("$label · $count", fontSize = PresentationTokens.typeMeta.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            color = if (active) blockFg else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RegentQueueRow(
+    chat: ChatOverview.WorkChat,
+    canManage: Boolean,
+    openChat: (String, String) -> Unit,
+    onResolve: (String) -> Unit,
+) {
+    val view = LocalView.current
+    var menuOpen by remember { mutableStateOf(false) }
     val kindReason = @Composable { kind: String? -> when (kind) {
         "question" -> stringResource(R.string.regent_queue_question)
         "approval" -> stringResource(R.string.regent_queue_approval)
         null -> null
         else -> stringResource(R.string.regent_queue_input)
     } }
-    // Desktop's order: the stated reason, then a blocking kind, then the summary, then any kind at all.
     val reason = if (chat.state == "waiting") {
         chat.waitingReason?.takeIf { it.isNotBlank() }
             ?: kindReason(chat.waitingKind?.takeIf { it != "reply" })
             ?: chat.summary?.takeIf { it.isNotBlank() }
             ?: kindReason(chat.waitingKind)
     } else chat.summary?.takeIf { it.isNotBlank() }
-    val detail = listOfNotNull(chat.projectName?.takeIf { it.isNotBlank() }, reason).joinToString(" · ")
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = chat.title) { openChat(chat.chatId, chat.title) }
-        .padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.padding(top = 5.dp)) {
-            ChatStatusMark(if (chat.state == "running") "running" else chat.waitingKind ?: "reply")
+    val totalTasks = chat.openTasks + chat.doneTasks
+    val meta = listOfNotNull(
+        chat.projectName?.takeIf { it.isNotBlank() },
+        if (totalTasks > 0) stringResource(R.string.board_tasks_progress, chat.doneTasks, totalTasks) else null,
+    ).joinToString(" · ")
+    val resolvable = canManage && !chat.blocksChat
+    val resolveLabel = stringResource(R.string.board_mark_resolved)
+    SuzentSwipeRow(
+        enableLeading = false,
+        enableTrailing = resolvable,
+        leadingColor = Color.Transparent,
+        trailingColor = Color(PresentationTokens.green),
+        onLeading = {},
+        onTrailing = {
+            view.suzentHaptic(SuzentHaptic.Confirm)
+            onResolve(chat.chatId)
+        },
+        leading = {},
+        trailing = {
+            Text(stringResource(R.string.board_resolve), color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        },
+    ) {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = chat.title,
+                    onClick = { openChat(chat.chatId, chat.title) },
+                    onLongClick = { view.suzentHaptic(SuzentHaptic.LongPress); menuOpen = true },
+                )
+                .semantics {
+                    if (resolvable) customActions = listOf(CustomAccessibilityAction(resolveLabel) { onResolve(chat.chatId); true })
+                }
+                .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 5.dp)) {
+                    ChatStatusMark(if (chat.state == "running") "running" else chat.waitingKind ?: "reply")
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(chat.title, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        chat.lastActiveAt?.let {
+                            Text(relativeStamp(it), fontSize = PresentationTokens.typeMeta.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                    if (reason != null) Text(reason, fontSize = PresentationTokens.typeMeta.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (meta.isNotEmpty()) Text(meta, fontSize = PresentationTokens.typeMeta.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.board_open_chat)) },
+                    onClick = { menuOpen = false; openChat(chat.chatId, chat.title) },
+                )
+                if (canManage) {
+                    DropdownMenuItem(
+                        text = { Text(resolveLabel) },
+                        enabled = resolvable,
+                        onClick = { menuOpen = false; onResolve(chat.chatId) },
+                    )
+                }
+            }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(chat.title, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (detail.isNotEmpty()) Text(detail, fontSize = PresentationTokens.typeMeta.sp, maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Scheduled wake-ups shown only when pending, with trailing swipe-to-cancel. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RegentWakeupsSection(
+    wakeups: List<ChatOverview.RegentPanel.Wakeup>,
+    canManage: Boolean,
+    onCancelWakeup: suspend (Int) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    var cancellingId by remember { mutableStateOf<Int?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
+        InfoSectionHeader(stringResource(R.string.regent_wakeups_title), wakeups.size.toString())
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            wakeups.forEach { wakeup ->
+                val busy = cancellingId == wakeup.id
+                val cancellable = canManage && !busy
+                val cancelLabel = stringResource(R.string.regent_cancel_wakeup)
+                var menuOpen by remember { mutableStateOf(false) }
+                val triggerCancel = {
+                    cancellingId = wakeup.id
+                    scope.launch { try { onCancelWakeup(wakeup.id) } finally { cancellingId = null } }
+                }
+                SuzentSwipeRow(
+                    enableLeading = false,
+                    enableTrailing = cancellable,
+                    leadingColor = Color.Transparent,
+                    trailingColor = MaterialTheme.colorScheme.error,
+                    onLeading = {},
+                    onTrailing = {
+                        view.suzentHaptic(SuzentHaptic.Reject)
+                        triggerCancel()
+                    },
+                    leading = {},
+                    trailing = {
+                        Text(stringResource(R.string.regent_cancel), color = MaterialTheme.colorScheme.onError,
+                            fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    },
+                ) {
+                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                        .alpha(if (busy) PresentationTokens.disabledAlpha.toFloat() else 1f)) {
+                        Column(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            .combinedClickable(
+                                enabled = cancellable,
+                                onClick = {},
+                                onLongClick = { view.suzentHaptic(SuzentHaptic.LongPress); menuOpen = true },
+                            )
+                            .semantics {
+                                if (cancellable) customActions = listOf(CustomAccessibilityAction(cancelLabel) { triggerCancel(); true })
+                            }
+                            .padding(vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(wakeup.nextRunAt?.let { relativeStamp(it) } ?: wakeup.schedule,
+                                fontSize = PresentationTokens.typeMeta.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text(wakeup.name, fontSize = PresentationTokens.typeLabel.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            wakeup.lastError?.takeIf(String::isNotBlank)?.let { err ->
+                                Text(err, fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(cancelLabel) },
+                                onClick = { menuOpen = false; triggerCancel() },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

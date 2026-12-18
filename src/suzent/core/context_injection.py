@@ -78,7 +78,10 @@ def build_agent_deps(
     try:
         from suzent.database import get_database as _gdb
 
-        _chat_obj = _gdb().get_chat(chat_id)
+        # Only the row's columns are read below. get_chat also loaded and
+        # copied every message, which froze the event loop for seconds at the
+        # start of each turn in a long chat.
+        _chat_obj = _gdb().get_chat_row_metadata(chat_id)
         _chat_perm = (
             (_chat_obj.config or {}).get("permission_policies") if _chat_obj else None
         )
@@ -266,6 +269,18 @@ def build_agent_deps(
     )
     request_rules = list(_get_config_value(config, "permission_rules", []) or [])
     permission_rules = [*global_rules, *chat_rules, *request_rules]
+    # Read from the stored chat, never the request: client-supplied config must
+    # not inject synthetic prior approvals into the Auto Classifier.
+    from suzent.permissions.auto.precedents import (
+        APPROVAL_PRECEDENTS_CONFIG_KEY,
+        parse_approval_precedents,
+    )
+
+    approval_precedents = parse_approval_precedents(
+        (_chat_obj.config or {}).get(APPROVAL_PRECEDENTS_CONFIG_KEY)
+        if _chat_obj is not None
+        else None
+    )
     # Read from the stored chat, never the request: a request naming its own
     # delegator would let any sender's brief count as the task.
     from suzent.core.focal_agent import FOCAL_CHAT_ID
@@ -304,6 +319,7 @@ def build_agent_deps(
         permission_mode=permission_mode,
         interaction_profile=interaction_profile,
         permission_rules=permission_rules,
+        approval_precedents=approval_precedents,
         delegator_chat_ids=delegator_chat_ids,
         base_tool_names=base_tool_names,
         call_allowed_tools=(

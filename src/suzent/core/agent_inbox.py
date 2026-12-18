@@ -299,8 +299,10 @@ class AgentInboxDispatcher:
         """
         started_any = False
         while self._running and len(self._deliveries) < self.max_concurrent_deliveries:
-            message = get_database().claim_next_agent_message(
-                worker_id=self.worker_id, lease_seconds=self.lease_seconds
+            message = await asyncio.to_thread(
+                get_database().claim_next_agent_message,
+                worker_id=self.worker_id,
+                lease_seconds=self.lease_seconds,
             )
             if message is None:
                 return started_any
@@ -322,7 +324,8 @@ class AgentInboxDispatcher:
         while True:
             await asyncio.sleep(self.lease_seconds / 3)
             try:
-                renewed = get_database().renew_agent_message_lease(
+                renewed = await asyncio.to_thread(
+                    get_database().renew_agent_message_lease,
                     message_id,
                     worker_id=self.worker_id,
                     lease_seconds=self.lease_seconds,
@@ -363,7 +366,8 @@ class AgentInboxDispatcher:
         if kinds is _TASK_RESULT_KINDS and self.result_batch_window_seconds > 0:
             await asyncio.sleep(self.result_batch_window_seconds)
         try:
-            siblings = get_database().claim_agent_messages_for_target(
+            siblings = await asyncio.to_thread(
+                get_database().claim_agent_messages_for_target,
                 str(message["target_chat_id"]),
                 kinds=kinds,
                 worker_id=self.worker_id,
@@ -409,7 +413,7 @@ class AgentInboxDispatcher:
             "Agent inbox delivery {} failed: {}\n{}",
             message_id,
             exc,
-            traceback.format_exc(),
+            "".join(traceback.format_exception(exc)),
         )
 
     async def _deliver_claimed_leased(self, batch: list[dict[str, Any]]) -> None:
@@ -420,25 +424,32 @@ class AgentInboxDispatcher:
             try:
                 if message.get(
                     "transport", "local"
-                ) == "local" and self._was_already_persisted(message):
+                ) == "local" and await asyncio.to_thread(
+                    self._was_already_persisted, message
+                ):
                     # The turn ran but this row was never acknowledged, perhaps
                     # because queueing the reply failed. Routing is idempotent,
                     # so send whatever answer the turn wrote.
-                    if (reply := self._persisted_reply(message)) is not None:
-                        _route_reply(message, reply)
-                    get_database().acknowledge_agent_message(
-                        message_id, worker_id=self.worker_id
+                    reply = await asyncio.to_thread(self._persisted_reply, message)
+                    if reply is not None:
+                        await asyncio.to_thread(_route_reply, message, reply)
+                    await asyncio.to_thread(
+                        get_database().acknowledge_agent_message,
+                        message_id,
+                        worker_id=self.worker_id,
                     )
                 elif self._wakeup_suppressed(message):
-                    get_database().acknowledge_agent_message(
-                        message_id, worker_id=self.worker_id
+                    await asyncio.to_thread(
+                        get_database().acknowledge_agent_message,
+                        message_id,
+                        worker_id=self.worker_id,
                     )
                 else:
                     waiting.append(message)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                self._release_for_retry(message, exc)
+                await asyncio.to_thread(self._release_for_retry, message, exc)
         if not waiting:
             return
 
@@ -450,11 +461,13 @@ class AgentInboxDispatcher:
             raise
         except Exception as exc:
             for message in waiting:
-                self._release_for_retry(message, exc)
+                await asyncio.to_thread(self._release_for_retry, message, exc)
             return
         for message in waiting:
-            if not get_database().acknowledge_agent_message(
-                str(message["message_id"]), worker_id=self.worker_id
+            if not await asyncio.to_thread(
+                get_database().acknowledge_agent_message,
+                str(message["message_id"]),
+                worker_id=self.worker_id,
             ):
                 logger.warning(
                     "Agent inbox delivery {} completed after its lease changed",
@@ -467,10 +480,10 @@ class AgentInboxDispatcher:
         if transport == "local":
             reply = await self._run_target_turn(message)
             if reply is not None:
-                _route_reply(message, reply)
+                await asyncio.to_thread(_route_reply, message, reply)
                 from suzent.core.focal_agent import announce_focal_reply
 
-                announce_focal_reply(message, reply.text)
+                await asyncio.to_thread(announce_focal_reply, message, reply.text)
             return
         if transport == "suzent_peer":
             from suzent.nodes.agent_transport import get_peer_agent_transport
@@ -544,7 +557,7 @@ class AgentInboxDispatcher:
             control, control.injection_persisted(enqueue_id)
         ):
             return True
-        return self._was_already_persisted(message)
+        return await asyncio.to_thread(self._was_already_persisted, message)
 
     @staticmethod
     def _persisted_reply(message: dict[str, Any]) -> Optional[AgentReply]:
@@ -599,14 +612,16 @@ class AgentInboxDispatcher:
         )
 
         target_chat_id = str(message["target_chat_id"])
-        target_chat = get_database().get_chat(target_chat_id)
+        target_chat = await asyncio.to_thread(get_database().get_chat, target_chat_id)
         if target_chat is None:
             raise RuntimeError(f"Target agent '{target_chat_id}' no longer exists")
 
         sender = None
         sender_chat_id = message.get("sender_chat_id")
         if sender_chat_id:
-            sender = get_database().get_chat(str(sender_chat_id))
+            sender = await asyncio.to_thread(
+                get_database().get_chat, str(sender_chat_id)
+            )
         payload = message.get("payload") or {}
         sender_label = str(
             payload.get("sender_label")

@@ -142,7 +142,9 @@ setTimeout(() => console.log(JSON.stringify(page.document.title)), 20);
 def test_a_huge_result_is_cut_inside_the_page() -> None:
     program = f"""
 const vm = require('vm');
-const page = {{location: {{origin: {json.dumps(SITE)}}}, setTimeout, Promise, JSON, String, Error}};
+// The script's own timeout timer would keep node alive for its full length.
+const unrefTimeout = (fn, ms) => setTimeout(fn, ms).unref();
+const page = {{location: {{origin: {json.dumps(SITE)}}}, setTimeout: unrefTimeout, Promise, JSON, String, Error}};
 vm.runInNewContext({json.dumps(script_expression(SITE, "return 'x'.repeat(8000000)"))}, page)
   .then((text) => console.log(text.length));
 """

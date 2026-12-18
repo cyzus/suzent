@@ -140,6 +140,7 @@ private fun MobileScreen(model: MobileModel) {
     var repairScanner by remember { mutableStateOf(false) }
     if (repairScanner) PairingScanner(model) { repairScanner = false }
     var showHome by rememberSaveable { mutableStateOf(true) }
+    var returnToRegent by rememberSaveable { mutableStateOf(false) }
     var mailboxWide by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHATS) }
     var settingsSubpage by rememberSaveable { mutableStateOf<SettingsSubpage?>(null) }
@@ -162,7 +163,25 @@ private fun MobileScreen(model: MobileModel) {
             model.regentVisible = (wide || !showHome) && !showSettings && model.selected?.isRegent == true
             model.chatVisible = (wide || !showHome) && !showSettings
         }
-        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); model.open(chat); showSettings = false; settingsSubpage = null; showHome = false }
+        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); returnToRegent = false; model.open(chat); showSettings = false; settingsSubpage = null; showHome = false }
+        val openFromRegent: (String, String) -> Unit = { id, title ->
+            focus.clearFocus()
+            val fromRegent = model.selected?.isRegent == true
+            val target = model.chats.firstOrNull { it.id == id } ?: Chat(id, title, false, emptyList())
+            if (fromRegent && !target.isRegent) returnToRegent = true
+            else if (target.isRegent) returnToRegent = false
+            model.open(target)
+            showSettings = false
+            settingsSubpage = null
+            showHome = false
+        }
+        val returnBackToRegent: () -> Unit = {
+            returnToRegent = false
+            model.chats.firstOrNull { it.isRegent }?.let { regent ->
+                focus.clearFocus()
+                model.open(regent)
+            }
+        }
         val sidebar: @Composable () -> Unit = {
             // On a phone the list is only visible after leaving the chat, so the last-opened row must not stay filled.
             Sidebar(model, showSettings || !wide, tabs = !wide, open = openChat,
@@ -176,7 +195,7 @@ private fun MobileScreen(model: MobileModel) {
                     if (wide) Column {
                         val inboxLabel = stringResource(R.string.mailbox_title)
                         SuzentSegmentedTabs(listOf(false, true), mailboxWide, { mailboxWide = it },
-                            { if (!it) stringResource(R.string.tab_chats) else if (model.mailbox.unread > 0) "$inboxLabel · ${model.mailbox.unread}" else inboxLabel },
+                            { if (!it) stringResource(R.string.tab_chats) else if (model.mailboxUnreadCount > 0) "$inboxLabel · ${model.mailboxUnreadCount}" else inboxLabel },
                             Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp))
                         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { if (mailboxWide) MailboxView(model, openChat) else sidebar() }
                     }
@@ -186,7 +205,7 @@ private fun MobileScreen(model: MobileModel) {
                             SettingsSubpageView(model, settingsSubpage!!, back = { settingsSubpage = null }, open = { settingsSubpage = it })
                         }
                     }
-                    else TabHome(tab, { focus.clearFocus(); tab = it; settingsSubpage = null }, model.mailbox.unread) {
+                    else TabHome(tab, { focus.clearFocus(); tab = it; settingsSubpage = null }, model.mailboxUnreadCount) {
                         when (it) {
                             HomeTab.CHATS -> sidebar()
                             HomeTab.INBOX -> MailboxView(model, openChat)
@@ -202,9 +221,12 @@ private fun MobileScreen(model: MobileModel) {
         }
         val detail: @Composable (Boolean) -> Unit = { compact ->
             DetailPane(model, showSettings, settingsSubpage, { settingsSubpage = it },
-                back = if (compact) ({ focus.clearFocus(); showHome = true }) else null,
-                newChat = { focus.clearFocus(); model.create(); showSettings = false; settingsSubpage = null },
-                repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true })
+                back = if (compact) ({ focus.clearFocus(); returnToRegent = false; showHome = true }) else null,
+                newChat = { focus.clearFocus(); returnToRegent = false; model.create(); showSettings = false; settingsSubpage = null },
+                repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true },
+                returnToRegent = returnToRegent,
+                onReturnToRegent = returnBackToRegent,
+                onOpenFromRegent = openFromRegent)
         }
         // Back from the results closes search; back from a chat opened there returns to the results.
         androidx.activity.compose.BackHandler(enabled = !wide && searching && showHome) { focus.clearFocus(); searching = false }
@@ -261,16 +283,19 @@ private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
-                       back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit) {
+                       back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit,
+                       returnToRegent: Boolean = false,
+                       onReturnToRegent: () -> Unit = {},
+                       onOpenFromRegent: (String, String) -> Unit = { _, _ -> }) {
     val selected = model.selected
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
         selected != null && selected.id.isNotEmpty()
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     val wide = back == null
-    // A row in Regent's work queue opens that chat in place of Regent's.
+    // A row in Regent's work queue opens that chat in place of Regent's while preserving one-tap return.
     val openQueued: (String, String) -> Unit = { id, title ->
         infoOpen = false
-        model.open(model.chats.firstOrNull { it.id == id } ?: Chat(id, title, false, emptyList()))
+        onOpenFromRegent(id, title)
     }
     if (infoOpen && infoAvailable && !wide && selected != null) ModalBottomSheet(onDismissRequest = { infoOpen = false },
         shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface) {
@@ -289,7 +314,12 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                     if (model.connected && showSettings) {
                         Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     } else if (model.connected && chat != null && chat.id.isNotEmpty()) {
-                        if (chat.isRegent) RegentIdentity(working = model.streaming || chat.running, waiting = chat.regent?.waiting ?: 0)
+                        if (chat.isRegent) RegentIdentity(
+                            working = model.streaming || chat.running,
+                            waiting = chat.regent?.waiting ?: 0,
+                            running = chat.regent?.running ?: 0,
+                            hasBlockingWait = chat.regent?.hasBlockingWait == true,
+                        )
                         else Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             chat.projectName?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -320,10 +350,16 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 showSettings && settingsSubpage != null -> SettingsSubpageView(model, settingsSubpage, back = { openSettingsSubpage(null) }, open = { openSettingsSubpage(it) })
                 showSettings -> SettingsView(model, open = { openSettingsSubpage(it) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
-                    Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        ProvideSurfaceHandler(surfaceHandler(model, selected)) {
+                            Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                        }
+                    }
                     ChatInfoColumn(model, selected.id, openQueued)
                 }
-                selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) }
+                selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) {
+                    Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                }
                 else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     if (model.busy) CircularProgressIndicator() else Text(stringResource(R.string.select_conversation), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -469,9 +505,10 @@ private fun SearchPage(model: MobileModel, open: (Chat) -> Unit, close: () -> Un
                 Text(stringResource(R.string.search_hint), Modifier.padding(vertical = 24.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val results = sidebarChats(model.pageChats(query), term, expandedAgents, collapsedAgents)
+                val boardStatuses = sidebarBoardStatuses(model.board)
+                val results = sidebarChats(model.pageChats(query), term, expandedAgents, collapsedAgents, boardStatuses)
                 items(results, key = { "search:${it.chat.id}" }) {
-                    SidebarEntry(it, false, model, { chat -> focus.clearFocus(); open(chat) }, it.isExpanded) {
+                    SidebarEntry(it, false, model, { chat -> focus.clearFocus(); open(chat) }, it.isExpanded, isSearching = true) {
                         toggleSearchAgents(it.chat.id, it.isExpanded)
                     }
                 }
@@ -522,16 +559,17 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
     }
     val searchQuery = ChatPageQuery("search", search.trim())
+    val boardStatuses = sidebarBoardStatuses(model.board)
     // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
     val boardIds = model.board.filter { it.state != ChatBoardRow.State.IDLE }.map { it.chatId }.toSet()
-    val recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents), boardIds)
+    val recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents, boardStatuses), boardIds)
     val boardWaiting = model.board.withIndex().filter { it.value.state == ChatBoardRow.State.WAITING }
         .sortedWith(compareBy({ if (it.value.blocksChat) 0 else 1 }, { it.index })).map { it.value }
     val boardRunning = model.board.filter { it.state == ChatBoardRow.State.RUNNING }
     val boardResolved = model.board.filter { it.state == ChatBoardRow.State.RESOLVED }
     val boardPreview = 4
     val canManage = model.device?.permissions?.manageChats == true
-    val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents)
+    val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents, boardStatuses)
     LaunchedEffect(search, model.navigationVersion) {
         if (search.isNotEmpty()) { kotlinx.coroutines.delay(300); model.loadPage(searchQuery) }
     }
@@ -552,7 +590,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         merged.sortedWith(compareBy({ activity[it.id] ?: Int.MAX_VALUE }, { serverOrder.getValue(it.id) }))
     }
     val visibleProjects = if (search.isEmpty() && listMode == HomeListMode.PROJECTS) projects else emptyList()
-    val scheduledGroups = scheduledSidebarGroups(model.chats, model.scheduledTasks, search, expandedAgents, collapsedAgents)
+    val scheduledGroups = scheduledSidebarGroups(model.chats, model.scheduledTasks, search, expandedAgents, collapsedAgents, boardStatuses)
     // Matches the desktop automation preview: five rows, then View all.
     val scheduledPreview = 5
     val visibleScheduledGroups = if (showAllScheduled || search.isNotEmpty()) scheduledGroups else scheduledGroups.take(scheduledPreview)
@@ -616,9 +654,9 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
             }
             if (search.isNotEmpty()) {
                 item(key = "search-heading") { ChatListHeading(stringResource(R.string.search_results)) }
-                val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents, collapsedAgents)
+                val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents, collapsedAgents, boardStatuses)
                 items(results, key = { "search:${it.chat.id}" }) {
-                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
+                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded, isSearching = true) { toggleAgents(it.chat.id, it.isExpanded) }
                 }
                 item(key = "search-more") { ChatPageFooter(model, searchQuery) }
                 if (results.isEmpty() && searchQuery in model.chatPages) item(key = "search-empty") {
@@ -677,7 +715,8 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 SuzentEmptyState(stringResource(R.string.sidebar_no_projects), R.drawable.ic_tool_folder)
             }
             visibleProjects.forEach { project ->
-                val projectRows = sidebarChats(model.pageChats(ChatPageQuery("project", project.id)), "", expandedAgents, collapsedAgents)
+                val projectRows = sidebarChats(model.pageChats(ChatPageQuery("project", project.id)), "", expandedAgents, collapsedAgents, boardStatuses)
+                val projectStatus = sidebarProjectStatus(project.id, project.name, project.running, projectRows, model.board)
                 val projectOpen = expandedProject == project.id
                 val isOpen = projectOpen || search.isNotEmpty()
                 item(key = "project:${project.id}") {
@@ -694,7 +733,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                         Spacer(Modifier.width(10.dp))
                         Text(project.name, fontWeight = if (!isOpen && project.unread) FontWeight.ExtraBold else FontWeight.Medium,
                             fontSize = PresentationTokens.typeCaption.sp, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                        if (!isOpen && (project.running || projectRows.any { it.chat.running })) Box(Modifier.padding(end = 8.dp)) { RunningMark() }
+                        if (!isOpen && projectStatus != null) Box(Modifier.padding(end = 8.dp)) { ChatStatusMark(projectStatus.kind) }
                         Text("${project.chatCount ?: projectRows.size}", fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         SuzentChevron(isOpen, Modifier.padding(start = 12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -722,7 +761,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                         val root = group.root
                         val rootExpanded = root?.isExpanded ?: (task?.chatId in expandedAgents)
                         if (task != null) ScheduledTaskRow(task, model, !hideSelection && model.selected?.id == task.chatId,
-                            root?.childCount ?: 0, rootExpanded, { task.chatId?.let { toggleAgents(it, rootExpanded) } }) {
+                            root?.childCount ?: 0, root?.hasForkDescendant ?: false, rootExpanded, { task.chatId?.let { toggleAgents(it, rootExpanded) } }) {
                             task.chatId?.let { id -> open(model.chats.firstOrNull { it.id == id } ?: Chat(id, task.name, task.running, emptyList())) }
                         }
                         else if (root != null) SidebarEntry(root, model.selected?.id == root.chat.id && !hideSelection,
@@ -781,39 +820,75 @@ private fun RegentEntry(model: MobileModel, hideSelection: Boolean, open: (Chat)
     val selected = model.selected?.isRegent == true && !hideSelection
     val regentInteraction = remember { MutableInteractionSource() }
     val regentPressed by regentInteraction.collectIsPressedAsState()
-    RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
-        waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
-        lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
+    RegentHero(
+        working = regent.running || (model.selected?.isRegent == true && model.streaming),
+        waiting = regent.regent?.waiting ?: 0,
+        unread = if (selected) 0 else regent.regent?.unread ?: 0,
+        lastMessageAt = regent.regent?.lastMessageAt,
+        coronation = regentPressed,
         modifier = modifier.fillMaxWidth()
             .clickable(interactionSource = regentInteraction, indication = null,
-                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
+                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp),
+        running = regent.regent?.running ?: 0,
+        hasBlockingWait = regent.regent?.hasBlockingWait == true,
+        lastMessage = regent.regent?.lastMessage,
+    )
 }
 
 @Composable
-private fun SidebarEntry(entry: SidebarChatEntry, selected: Boolean, model: MobileModel, open: (Chat) -> Unit,
-                         expanded: Boolean, toggle: () -> Unit) {
-    SidebarChat(entry.chat, selected, model, open, entry.childCount, expanded, toggle, entry.visualDepth, entry.depth)
+private fun SidebarEntry(
+    entry: SidebarChatEntry,
+    selected: Boolean,
+    model: MobileModel,
+    open: (Chat) -> Unit,
+    expanded: Boolean,
+    isSearching: Boolean = false,
+    toggle: () -> Unit,
+) {
+    SidebarChat(entry, selected, model, open, expanded, isSearching, toggle)
 }
 
 @Composable
-private fun SidebarFoldControl(childCount: Int, expanded: Boolean, toggle: () -> Unit,
-                               color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    val label = stringResource(if (expanded) R.string.collapse_subagents else R.string.expand_subagents, childCount)
-    // Inline in the reserved meta slot: 16dp tall, widened by padding for the tap target.
-    Row(Modifier.heightIn(min = 16.dp).padding(horizontal = 4.dp)
+private fun SidebarFoldControl(
+    childCount: Int,
+    hasForkDescendant: Boolean = false,
+    expanded: Boolean,
+    toggle: () -> Unit,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    expandedColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val label = stringResource(
+        if (hasForkDescendant) {
+            if (expanded) R.string.collapse_nested else R.string.expand_nested
+        } else {
+            if (expanded) R.string.collapse_subagents else R.string.expand_subagents
+        },
+        childCount,
+    )
+    val countText = stringResource(if (hasForkDescendant) R.string.nested_count else R.string.subagent_count, childCount)
+    val tint = if (expanded) expandedColor else color
+    // Inline in the reserved meta slot: compact chip with turn-arrow, tabular count, and chevron.
+    Row(Modifier.heightIn(min = 20.dp)
+        .background(if (expanded) suzentSelection else Color.Transparent,
+            androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusBadge.dp))
+        .padding(horizontal = 5.dp, vertical = 2.dp)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
             role = Role.Button, onClick = toggle)
         .semantics(mergeDescendants = true) { contentDescription = label },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(stringResource(R.string.subagent_count, childCount), fontSize = PresentationTokens.typeSidebarSection.sp,
-            lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
-        SuzentChevron(expanded, size = 12.dp, tint = color)
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Icon(painterResource(R.drawable.ic_arrow_turn), contentDescription = null,
+            modifier = Modifier.size(10.dp), tint = tint.copy(alpha = 0.8f))
+        Text(countText, fontSize = PresentationTokens.typeSidebarSection.sp,
+            lineHeight = 14.sp, fontWeight = FontWeight.Medium,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+            color = tint, maxLines = 1)
+        SuzentChevron(expanded, size = 12.dp, tint = tint)
     }
 }
 
 @Composable
 private fun ScheduledTaskRow(task: ScheduledTask, model: MobileModel, selected: Boolean,
-                             childCount: Int, expanded: Boolean, toggle: () -> Unit, open: () -> Unit) {
+                             childCount: Int, hasForkDescendant: Boolean, expanded: Boolean, toggle: () -> Unit, open: () -> Unit) {
     val selection = suzentSelection
     Row(Modifier.fillMaxWidth().background(if (selected) selection else Color.Transparent,
         androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp))
@@ -839,7 +914,7 @@ private fun ScheduledTaskRow(task: ScheduledTask, model: MobileModel, selected: 
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (childCount > 0) {
                     Text("·", fontSize = PresentationTokens.typeSidebarSection.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SidebarFoldControl(childCount, expanded, toggle)
+                    SidebarFoldControl(childCount, hasForkDescendant, expanded, toggle)
                 }
             }
             if (task.chatId == null) Text(stringResource(R.string.task_no_conversation), fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -854,11 +929,24 @@ private fun ScheduledTaskRow(task: ScheduledTask, model: MobileModel, selected: 
 }
 
 @Composable
-private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open: (Chat) -> Unit,
-                        childCount: Int, expanded: Boolean, toggle: () -> Unit,
-                        visualDepth: Int = 0, logicalDepth: Int = visualDepth) {
+private fun SidebarChat(
+    entry: SidebarChatEntry,
+    selected: Boolean,
+    model: MobileModel,
+    open: (Chat) -> Unit,
+    expanded: Boolean,
+    isSearching: Boolean = false,
+    toggle: () -> Unit,
+) {
+    val chat = entry.chat
+    val visualDepth = entry.visualDepth
+    val logicalDepth = entry.depth
+    val childCount = entry.childCount
     val nested = visualDepth > 0
-    val clamped = logicalDepth > MAX_SIDEBAR_VISUAL_DEPTH
+    val clamped = entry.clamped
+    val isSubagentChild = nested && entry.relation == SidebarTreeRelation.SUBAGENT
+    val showFoldControl = childCount > 0 && !isSearching
+    val effectiveStatus = entry.status
     var menu by remember { mutableStateOf(false) }
     var menuAnchor by remember { mutableStateOf<Offset?>(null) }
     var pressAt by remember { mutableLongStateOf(0L) }
@@ -866,15 +954,22 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
-    val outline = MaterialTheme.colorScheme.outline
     val interaction = remember(chat.id) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val foreground = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurface
+    val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
+    val connectorColor = if (pressed) Color.Black.copy(alpha = 0.35f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
     val selection = suzentSelection
     val view = LocalView.current
     val canManage = model.device?.permissions?.manageChats == true
     val swipeable = canManage && !chat.running && !model.busy
     fun togglePin() = model.manageChat(chat, if (chat.pinned) "unpin" else "pin")
+    val resolvedParentTitle = entry.parentTitle?.takeIf { it.isNotBlank() }
+        ?: when {
+            chat.isSubagent -> model.chats.firstOrNull { it.id == chat.parentChatId }?.title?.takeIf { it.isNotBlank() }
+            chat.isFork -> (model.chats.firstOrNull { it.id == chat.forkedFromId }?.title ?: chat.forkedFromTitle)?.takeIf { it.isNotBlank() }
+            else -> null
+        }
     Box {
     // Swipes never remove the row: they trigger the action, then the row springs back.
     SuzentSwipeRow(enableLeading = swipeable, enableTrailing = swipeable,
@@ -891,12 +986,43 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
             Icon(painterResource(R.drawable.ic_chat_delete), contentDescription = null, modifier = Modifier.size(20.dp),
                 tint = MaterialTheme.colorScheme.onError)
         }) {
+    val continuesTree = expanded || (nested && (!entry.isLastSibling || entry.ancestorHasNext.any { it }))
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-        .padding(horizontal = 8.dp, vertical = 2.dp)) {
+        .padding(
+            start = 8.dp,
+            end = 8.dp,
+            top = if (nested) 0.dp else 2.dp,
+            bottom = if (continuesTree) 0.dp else 2.dp,
+        )) {
     Row(Modifier.fillMaxWidth().background(
         // While its menu is open the row stays tinted, so it is clear which chat the actions are for.
         if (pressed) suzentYellow() else if (menu) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else if (selected) selection else Color.Transparent,
         androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp))
+        .drawBehind {
+            if (visualDepth > 0) {
+                val strokePx = 1.dp.toPx()
+                val baseLeading = 12.dp.toPx()
+                val step = 14.dp.toPx()
+                val guideOffset = 6.dp.toPx()
+                val armLength = 8.dp.toPx()
+                val guideCount = maxOf(0, visualDepth - 1)
+                for (level in 0 until guideCount) {
+                    if (level < entry.ancestorHasNext.size && entry.ancestorHasNext[level]) {
+                        val x = baseLeading + level * step + guideOffset
+                        drawLine(connectorColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = strokePx)
+                    }
+                }
+                val branchX = baseLeading + (visualDepth - 1) * step + guideOffset
+                val midY = size.height / 2f
+                if (entry.isLastSibling) {
+                    drawLine(connectorColor, Offset(branchX, 0f), Offset(branchX, midY), strokeWidth = strokePx)
+                    drawLine(connectorColor, Offset(branchX, midY), Offset(branchX + armLength, midY), strokeWidth = strokePx)
+                } else {
+                    drawLine(connectorColor, Offset(branchX, 0f), Offset(branchX, size.height), strokeWidth = strokePx)
+                    drawLine(connectorColor, Offset(branchX, midY), Offset(branchX + armLength, midY), strokeWidth = strokePx)
+                }
+            }
+        }
         .recordPressInWindow {
             menuAnchor = it
             pressAt = android.os.SystemClock.uptimeMillis()
@@ -910,45 +1036,85 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 moving = false
                 menu = true
             }, onClick = { open(chat) })
-        .heightIn(min = 60.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
+        .heightIn(min = if (isSubagentChild) 46.dp else if (nested) 50.dp else 60.dp)
+        .padding(
+            start = (12 + visualDepth * 14).dp,
+            end = 12.dp,
+            top = if (isSubagentChild) 9.dp else if (nested) 10.dp else 13.dp,
+            bottom = if (isSubagentChild) 9.dp else if (nested) 10.dp else 13.dp,
+        ),
         verticalAlignment = Alignment.CenterVertically) {
-        // The shared leading column: a pin for pinned chats, blank otherwise, so titles line up with board rows.
-        Box(Modifier.width(ChatRowLeadWidth), contentAlignment = Alignment.Center) {
-            if (chat.pinned && !nested) Icon(painterResource(R.drawable.ic_chat_pin), stringResource(R.string.pinned_chats),
-                modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!nested) {
+            // The shared leading column: pin or fork branch icon, blank otherwise, so root titles line up with board rows.
+            Box(Modifier.width(ChatRowLeadWidth), contentAlignment = Alignment.Center) {
+                if (chat.pinned) Icon(painterResource(R.drawable.ic_chat_pin), stringResource(R.string.pinned_chats),
+                    modifier = Modifier.size(13.dp), tint = muted)
+                else if (chat.isFork) Icon(painterResource(R.drawable.ic_event_branch), contentDescription = null,
+                    modifier = Modifier.size(13.dp), tint = muted)
+            }
+            Spacer(Modifier.width(ChatRowLeadSpacing))
         }
-        Spacer(Modifier.width(ChatRowLeadSpacing))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
-            val displayTitle = if (clamped) "L${logicalDepth + 1} · ${chat.title}" else chat.title
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-                    fontSize = 16.5.sp, lineHeight = 22.sp,
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (nested && chat.isFork) {
+                    Icon(painterResource(R.drawable.ic_event_branch), contentDescription = null,
+                        modifier = Modifier.size(13.dp), tint = muted)
+                }
+                if (clamped) {
+                    Text(
+                        "L${logicalDepth + 1}",
+                        fontSize = PresentationTokens.typeSidebarSection.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                        color = muted,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .border(
+                                1.dp,
+                                muted.copy(alpha = 0.45f),
+                                androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusBadge.dp),
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+                Text(chat.title, color = if (isSubagentChild && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
+                    fontSize = if (isSubagentChild) 15.sp else 16.5.sp, lineHeight = if (isSubagentChild) 20.sp else 22.sp,
                     fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                // Same age stamp as the board rows above, so every row reads the same way.
-                if (!chat.running) chat.updatedAt?.let {
+                // Desktop parity: active/rolled-up status mark replaces the age stamp.
+                if (effectiveStatus != null) {
+                    Box(Modifier.padding(start = 4.dp)) { ChatStatusMark(effectiveStatus.kind) }
+                } else chat.updatedAt?.let {
                     Text(relativeStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                        color = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                        color = muted, modifier = Modifier.padding(start = 4.dp))
                 }
             }
-            val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
             val meta = when {
-                chat.isSubagent && !nested -> model.chats.firstOrNull { it.id == chat.parentChatId }
-                    ?.let { stringResource(R.string.subagent_of, it.title) } ?: stringResource(R.string.subagent)
+                nested -> if (clamped && resolvedParentTitle != null) {
+                    stringResource(
+                        if (entry.relation == SidebarTreeRelation.FORK) R.string.branched_from else R.string.subagent_of,
+                        resolvedParentTitle,
+                    )
+                } else null
+                chat.isSubagent -> resolvedParentTitle?.let { stringResource(R.string.subagent_of, it) } ?: stringResource(R.string.subagent)
+                chat.isFork -> {
+                    val branchLabel = resolvedParentTitle?.let { stringResource(R.string.branched_from, it) }
+                    listOfNotNull(chat.projectName?.takeIf { it.isNotBlank() }, branchLabel).joinToString(" · ").ifEmpty { null }
+                }
                 chat.isScheduled -> stringResource(R.string.scheduled_task)
                 else -> chat.projectName
             }
-            if (meta != null || childCount > 0) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (meta != null || showFoldControl) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (meta != null) Text(meta, fontSize = 13.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium, color = muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (meta != null && childCount > 0) Text(" · ", fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (meta != null && showFoldControl) Text(" · ", fontSize = 13.sp,
                     lineHeight = 18.sp, color = muted)
-                if (childCount > 0) SidebarFoldControl(childCount, expanded, toggle, muted)
+                if (showFoldControl) SidebarFoldControl(childCount, entry.hasForkDescendant, expanded, toggle, muted, foreground)
             }
         }
-        if (chat.running) Box(Modifier.padding(start = 8.dp)) { RunningMark() }
     }
     }
     }
@@ -983,27 +1149,26 @@ private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
         AppearancePreference.LIGHT -> R.string.appearance_light
         AppearancePreference.DARK -> R.string.appearance_dark
     })
+    val context = LocalContext.current
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
-        model.demoIdentity?.takeIf { model.isDemo }?.let { sample ->
-            SettingsSection(stringResource(R.string.identity), divider = false)
-            Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                IdentityCard(sample.roster, sample.phoneKey?.let { sample.roster.device(it) }, onClick = { open(SettingsSubpage.DESKTOPS) })
-            }
-            HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        val profile = if (model.isDemo) model.demoIdentity?.let { it.roster to it.phoneKey?.let { key -> it.roster.device(key) } }
+            else model.identity?.let { it to model.identityPhone }
+        profile?.let { (identity, phone) ->
+            IdentityProfileHeader(identity, phone, onClick = { open(SettingsSubpage.DESKTOPS) })
         }
         if (!model.isDemo) {
-            model.identity?.let { identity ->
-                SettingsSection(stringResource(R.string.identity), divider = false)
-                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                    IdentityCard(identity, model.identityPhone, onClick = { open(SettingsSubpage.DESKTOPS) })
-                }
-            }
             model.desktops.active?.takeIf { model.identityStatus == "pending" }?.let { desktop ->
                 IdentityPendingNotice(desktop.name, Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp))
             }
-            if (model.identity == null) SettingsSection(stringResource(R.string.connection_section), divider = false)
+        }
+        SettingsSection(stringResource(R.string.connection_section), divider = profile != null)
+        if (model.isDemo) {
+            SettingsDirectoryRow(R.drawable.ic_tool_play, stringResource(R.string.demo_section), onClick = { open(SettingsSubpage.DEMO) })
+        } else {
             model.desktops.active?.takeIf { model.identity == null }?.let { desktop ->
-                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
+                // Without an identity, the saved desktops have no other entry, so the switcher card stays here.
+                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceSmall.dp)) {
                     DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = { open(SettingsSubpage.DESKTOPS) },
                         onClickLabel = stringResource(R.string.desktops), connected = model.connected, origin = model.origin) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1016,43 +1181,60 @@ private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
                     }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = suzentLine)
-        }
-        if (model.isDemo) {
-            SettingsDirectoryRow(R.drawable.ic_tool_play, stringResource(R.string.demo_section), onClick = { open(SettingsSubpage.DEMO) })
-        } else {
-            val activeDesktop = model.desktops.active
-            SettingsDirectoryRow(R.drawable.ic_desktop, stringResource(R.string.this_desktop),
-                supporting = activeDesktop?.let { desktop -> { DesktopStatusLine(desktop.name, model.connected) } },
+            val desktopName = model.desktops.active?.name
+            SettingsDirectoryRow(R.drawable.ic_desktop, desktopName ?: stringResource(R.string.this_desktop),
+                clickLabel = stringResource(R.string.this_desktop),
+                supporting = desktopName?.let { { DesktopStateLine(model.connected) } },
                 onClick = { open(SettingsSubpage.DESKTOP) })
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsSection(stringResource(R.string.app_section))
         SettingsDirectoryRow(R.drawable.ic_settings, stringResource(R.string.preferences), value = appearanceLabel,
             onClick = { open(SettingsSubpage.PREFERENCES) })
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SettingsDirectoryRow(R.drawable.ic_info, stringResource(R.string.about), onClick = { open(SettingsSubpage.ABOUT) })
-        HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        SettingsRowDivider()
+        SettingsDirectoryRow(R.drawable.ic_info, stringResource(R.string.about), value = version,
+            onClick = { open(SettingsSubpage.ABOUT) })
     }
 }
 
+/** A green square and "Connected", or a grey one and "Not connected". */
 @Composable
-private fun SettingsDirectoryRow(icon: Int, label: String, value: String? = null, supporting: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
-    ListItem(
-        leadingContent = {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurface)
-        },
-        headlineContent = { Text(label, fontWeight = FontWeight.SemiBold) },
-        supportingContent = supporting,
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (value != null) Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        modifier = Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-    )
+private fun DesktopStateLine(connected: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(7.dp).background(if (connected) Color(PresentationTokens.green) else MaterialTheme.colorScheme.outlineVariant)
+            .border(1.dp, Color.Black))
+        Text(stringResource(if (connected) R.string.desktop_state_connected else R.string.desktop_state_offline),
+            fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+private const val SETTINGS_ICON_SIZE = 20
+private const val SETTINGS_ICON_GAP = 14
+
+/** A hairline between rows of one group, starting under the row titles. */
+@Composable
+private fun SettingsRowDivider() {
+    HorizontalDivider(Modifier.padding(start = (PresentationTokens.spacePage + SETTINGS_ICON_SIZE + SETTINGS_ICON_GAP).dp),
+        thickness = 1.dp, color = suzentLine)
+}
+
+@Composable
+private fun SettingsDirectoryRow(icon: Int, label: String, value: String? = null, clickLabel: String = label,
+                                 supporting: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
+        .padding(horizontal = PresentationTokens.spacePage.dp, vertical = PresentationTokens.spaceRow.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SETTINGS_ICON_GAP.dp)) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(SETTINGS_ICON_SIZE.dp),
+            tint = MaterialTheme.colorScheme.onSurface)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            supporting?.invoke()
+        }
+        if (value != null) Text(value, fontSize = PresentationTokens.typeCaption.sp, color = muted, maxLines = 1)
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(16.dp), tint = muted)
+    }
 }
 
 @Composable
@@ -1311,7 +1493,12 @@ private fun surfaceHandler(model: MobileModel, chat: Chat): SurfaceHandler {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ColumnScope.Conversation(model: MobileModel) {
+private fun ColumnScope.Conversation(
+    model: MobileModel,
+    returnToRegent: Boolean = false,
+    onReturnToRegent: () -> Unit = {},
+    onOpenFromRegent: (String, String) -> Unit = { _, _ -> },
+) {
     DisposableEffect(model) { onDispose { model.voice.stop() } }
     val chat = model.selected ?: return
     val railChoices = remember(chat.id) { RailChoices() }
@@ -1430,7 +1617,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
     Column(Modifier.fillMaxSize()) {
     val messages = remember(savedMessages, chat.isRegent, model.liveParts) { if (chat.isRegent) regentMessages(savedMessages, model.liveParts) else savedMessages }
-    val live = model.streaming || model.liveParts.isNotEmpty()
+    val live = model.streaming && !model.attaching || model.liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
         (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
         (if (chat.forkedFromId != null) 1 else 0) +
@@ -1475,6 +1662,20 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     val lastUserLocal = remember(chat.messages) { chat.messages.indexOfLast { it.role == "user" } }
     val lastUser = if (lastUserLocal >= 0) chat.messageOffset + lastUserLocal else -1
     val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
+    if (returnToRegent && !chat.isRegent) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(role = Role.Button, onClick = onReturnToRegent)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.back_to_regent), fontSize = PresentationTokens.typeLabel.sp,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        }
+        HorizontalDivider(thickness = 1.dp, color = suzentLine)
+    }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
         alpha = if (loadingHistory) 1f else historyAlpha.value
     }.pointerInput(Unit) {
@@ -1497,31 +1698,38 @@ private fun ColumnScope.Conversation(model: MobileModel) {
                 }
             }
         }
-        if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) item { RegentGreeting() }
+        if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) item {
+            RegentGreeting(onQuickPrompt = if (model.device?.permissions?.send == true) ({ prompt -> model.sendPrompt(prompt) }) else null)
+        }
         chat.forkedFromId?.let { source -> item(key = "fork-origin") { ForkOrigin(chat.forkedFromTitle.orEmpty()) {
             model.open(model.chats.firstOrNull { it.id == source } ?: Chat(source, chat.forkedFromTitle.orEmpty(), false, emptyList()))
         } } }
+        val lastAssistantIndex = messages.indexOfLast { it.role == "assistant" }
         itemsIndexed(messages, key = { _, message -> "m-${message.messageIndex}" }) { index, message ->
             val newest = index == messages.lastIndex
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
             // Its own layer: when the keyboard slides the list, a message moves without re-recording its content.
             Box(Modifier.graphicsLayer()) {
-            MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(), fallbackModel = chat.model,
+            MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(),
+                showRegentHeader = chat.isRegent && !live && index == lastAssistantIndex,
+                fallbackModel = chat.model,
                 canRetry = canReplay && (message.messageIndex == lastUser || (newest && message.role == "assistant")),
                 canEdit = canReplay && message.role == "user" && message.messageIndex == lastUser,
                 canFork = !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions?.createChats == true,
-                onAction = { action, text -> model.messageAction(message, action, text) })
+                onAction = { action, text -> model.messageAction(message, action, text) },
+                onOpenChat = if (chat.isRegent) onOpenFromRegent else null)
             }
             }
         }
         if (live) item(key = "live") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
+                val isUserTurn = messages.lastOrNull()?.role == "user"
                 val liveTurn = @Composable {
-                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming) else model.liveParts,
-                        live = model.streaming, regent = chat.isRegent)
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming, suppressQuietPrefix = !isUserTurn) else model.liveParts,
+                        live = model.streaming, regent = chat.isRegent, citationSources = model.liveCitationSources)
                 }
-                if (chat.isRegent) RegentReplyRow(liveTurn) else liveTurn()
+                if (chat.isRegent) RegentReplyRow(live = model.streaming, showHeader = true, content = liveTurn) else liveTurn()
                 }
             }
         }
@@ -1556,7 +1764,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         // so a closed composer is exactly one 44dp row and the send button sits centred on it.
         Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (!chat.isRegent && model.attachmentsSupported && model.device?.permissions?.send == true)
+        if (model.attachmentsSupported && model.device?.permissions?.send == true)
             SuzentIconButton(onClick = {
                 attachmentsExpanded = !attachmentsExpanded
                 if (attachmentsExpanded) { focus.clearFocus(); keyboard?.hide() }
@@ -1599,7 +1807,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     }
     }
     // A bottom sheet like the chat info: it covers the conversation instead of pushing it up.
-    if (!chat.isRegent) AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
+    AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
     }
     LaunchedEffect(modelsExpanded) {
         if (modelsExpanded) model.loadModelCatalog()
@@ -1870,7 +2078,7 @@ internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifie
 internal fun InboxTasks(model: MobileModel, open: (Chat) -> Unit) {
     var expandedAgents by remember { mutableStateOf(setOf<String>()) }
     fun toggleAgents(id: String) { expandedAgents = if (id in expandedAgents) expandedAgents - id else expandedAgents + id }
-    val groups = scheduledSidebarGroups(model.chats, model.scheduledTasks, "", expandedAgents)
+    val groups = scheduledSidebarGroups(model.chats, model.scheduledTasks, "", expandedAgents, boardStatuses = sidebarBoardStatuses(model.board))
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -1887,7 +2095,7 @@ internal fun InboxTasks(model: MobileModel, open: (Chat) -> Unit) {
                         val task = group.task
                         val root = group.root
                         val rootExpanded = root?.isExpanded ?: (task?.chatId in expandedAgents)
-                        if (task != null) ScheduledTaskRow(task, model, false, root?.childCount ?: 0, rootExpanded,
+                        if (task != null) ScheduledTaskRow(task, model, false, root?.childCount ?: 0, root?.hasForkDescendant ?: false, rootExpanded,
                             { task.chatId?.let(::toggleAgents) }) {
                             task.chatId?.let { id -> open(model.chats.firstOrNull { it.id == id } ?: Chat(id, task.name, task.running, emptyList())) }
                         }

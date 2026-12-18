@@ -293,6 +293,11 @@ def relaunch_backend(port: int) -> None:
     root_logger.complete()
     sys.stdout.flush()
     sys.stderr.flush()
+    from suzent.core.data_dir_lock import release_for_process
+
+    # On Windows the successor starts while this process waits on it, so it
+    # could never take the data dir lock if this process kept it.
+    release_for_process()
     if os.getenv("SUZENT_RUN_MODE") == "service" or os.getenv(SUPERVISED_ENV) == "1":
         from suzent.service.runtime import release_active_lock
 

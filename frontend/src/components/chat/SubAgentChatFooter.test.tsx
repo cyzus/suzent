@@ -23,42 +23,45 @@ describe('SubAgentChatFooter', () => {
         taskId="task-1"
         task={{ status: 'completed', error: null }}
         streamingForCurrentChat={false}
-        onStop={() => {}}
       />
     );
 
     expect(html).toBe('');
   });
 
-  it('keeps active badge, stop button, and steer input while running or queued', () => {
+  it('renders no status badge while running or queued: the chat itself shows the run', () => {
     for (const status of ['queued', 'running'] as const) {
       const html = renderToStaticMarkup(
         <SubAgentChatFooter
           taskId="task-2"
           task={{ status, error: null }}
           streamingForCurrentChat={false}
-          onStop={() => {}}
         />
       );
 
-      expect(html).toContain(`subAgents.status.${status}`);
-      expect(html).toContain('subAgents.stop');
-      expect(html).toContain('subAgents.steerPlaceholder');
+      expect(html).toBe('');
     }
   });
 
-  it('keeps the steer input available before task state loads', () => {
+  it('renders nothing before task state loads', () => {
+    const html = renderToStaticMarkup(
+      <SubAgentChatFooter taskId="task-loading" task={undefined} streamingForCurrentChat={false} />
+    );
+
+    expect(html).toBe('');
+  });
+
+  it('surfaces a redirect the composer failed to deliver', () => {
     const html = renderToStaticMarkup(
       <SubAgentChatFooter
-        taskId="task-loading"
-        task={undefined}
+        taskId="task-2"
+        task={{ status: 'running', error: null }}
         streamingForCurrentChat={false}
-        onStop={() => {}}
+        steerError="subAgents.steerFailed"
       />
     );
 
-    expect(html).toContain('subAgents.steerPlaceholder');
-    expect(html).not.toContain('subAgents.status.');
+    expect(html).toContain('subAgents.steerFailed');
   });
 
   it('shows previously sent steers after completion without rendering a completed badge', () => {
@@ -71,7 +74,6 @@ describe('SubAgentChatFooter', () => {
         taskId="task-3"
         task={{ status: 'completed', error: null }}
         streamingForCurrentChat={false}
-        onStop={() => {}}
       />
     );
 
@@ -88,10 +90,9 @@ describe('SubAgentChatFooter', () => {
           taskId="task-4"
           task={{ status, error: 'Stopped by user' }}
           streamingForCurrentChat={false}
-          onStop={() => {}}
         />
       );
-      expect(withError).toContain(`subAgents.status.${status}`);
+      expect(withError).not.toContain(`subAgents.status.${status}`);
       expect(withError).toContain('Stopped by user');
       expect(withError).not.toContain('subAgents.stop');
 
@@ -100,7 +101,6 @@ describe('SubAgentChatFooter', () => {
           taskId="task-4"
           task={{ status, error: null }}
           streamingForCurrentChat={false}
-          onStop={() => {}}
         />
       );
       expect(withoutError).toBe('');
@@ -116,7 +116,6 @@ describe('SubAgentChatFooter', () => {
           taskId="task-5"
           task={{ status, error: status === 'completed' ? null : 'Previous error' }}
           streamingForCurrentChat={true}
-          onStop={() => {}}
         />
       );
       expect(html).toBe('');

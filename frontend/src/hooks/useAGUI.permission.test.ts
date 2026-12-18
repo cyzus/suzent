@@ -293,3 +293,46 @@ it('rebuilds a reset batch from nothing when there is no earlier run', () => {
   expect(partsForBatch(true, current)).toEqual([]);
   expect(partsForBatch(false, current)).toEqual(current);
 });
+
+describe('an answered approval', () => {
+  const asking: AGUIPart[] = [
+    {
+      type: 'tool',
+      toolCallId: 'call-1',
+      toolName: 'run_command',
+      args: '{}',
+      state: 'approval-requested',
+      approvalId: 'call-1',
+    },
+  ];
+  const resolve = (behavior: 'allow' | 'deny') =>
+    processEvent(
+      {
+        type: 'CUSTOM',
+        data: {
+          type: 'CUSTOM',
+          name: 'tool_permission_resolution',
+          value: {
+            toolCallId: 'call-1',
+            behavior,
+            source: 'user',
+            actionId: 'allow_once',
+            scope: 'once',
+          },
+        },
+      },
+      asking
+    ).parts[0];
+
+  it('stops asking as soon as the server has the decision', () => {
+    const part = resolve('allow');
+    expect(part.state).toBe('running');
+    expect(part.approvalId).toBeUndefined();
+  });
+
+  it('shows a refused call as refused', () => {
+    const part = resolve('deny');
+    expect(part.state).toBe('error');
+    expect(part.approvalId).toBeUndefined();
+  });
+});

@@ -10,6 +10,7 @@ import {
   cancelMobileInvitation,
   mobilePairingPayload,
   mobilePairingOrigins,
+  MobileRequestError,
   type MobileDevice,
   type MobileInvitation,
   type MobileJoinRequest,
@@ -327,8 +328,15 @@ export function MobileAccessCard({
     try {
       await operation();
       await refresh();
-    } catch {
-      setError(t('mobileAccess.actionError'));
+    } catch (failure) {
+      const reason = failure instanceof MobileRequestError ? failure.reason : undefined;
+      setError(
+        reason === 'revoked'
+          ? t('mobileAccess.joinRevoked')
+          : reason === 'cannot_link'
+            ? t('mobileAccess.joinCannotLink')
+            : t('mobileAccess.actionError')
+      );
     } finally {
       setBusy(false);
     }

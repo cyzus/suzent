@@ -45,6 +45,9 @@ public struct RegentStatus: Decodable, Sendable {
     public let waiting: Int
     public let unread: Int
     public let lastMessageAt: String?
+    public let running: Int?
+    public let lastMessage: String?
+    public let hasBlockingWait: Bool?
 }
 
 public struct Chat: Decodable, Identifiable, Sendable {
@@ -102,6 +105,7 @@ public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
     public enum State: String, Decodable, Sendable { case waiting, running, idle, resolved }
     public let chatId: String
     public let title: String
+    public let projectId: String?
     public let projectName: String?
     public let state: State
     /// question, approval, task (blocked) or reply.
@@ -113,9 +117,9 @@ public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
     public let doneTasks: Int
     public var id: String { chatId }
 
-    public init(chatId: String, title: String, projectName: String? = nil, state: State, waitingKind: String? = nil,
+    public init(chatId: String, title: String, projectId: String? = nil, projectName: String? = nil, state: State, waitingKind: String? = nil,
                 waitingReason: String? = nil, summary: String? = nil, lastActiveAt: String? = nil, openTasks: Int = 0, doneTasks: Int = 0) {
-        self.chatId = chatId; self.title = title; self.projectName = projectName; self.state = state
+        self.chatId = chatId; self.title = title; self.projectId = projectId; self.projectName = projectName; self.state = state
         self.waitingKind = waitingKind; self.waitingReason = waitingReason; self.summary = summary
         self.lastActiveAt = lastActiveAt; self.openTasks = openTasks; self.doneTasks = doneTasks
     }
@@ -129,14 +133,45 @@ public struct ChatOverview: Decodable, Sendable, Equatable {
     public struct WorkChat: Decodable, Identifiable, Sendable, Equatable {
         public let chatId: String
         public let title: String
+        public let projectId: String?
         public let projectName: String?
         public let state: String
         public let waitingKind: String?
         public let waitingReason: String?
         public let summary: String?
+        public let lastActiveAt: String?
+        public let openTasks: Int?
+        public let doneTasks: Int?
         public var id: String { chatId }
+        public var blocksChat: Bool { waitingKind == "question" || waitingKind == "approval" }
+    }
+    public struct RegentPanel: Decodable, Sendable, Equatable {
+        public struct Heartbeat: Decodable, Sendable, Equatable {
+            public let enabled: Bool
+            public let intervalMinutes: Int?
+            public let running: Bool
+        }
+        public struct Wakeup: Decodable, Identifiable, Sendable, Equatable {
+            public let id: Int
+            public let name: String
+            public let kind: String
+            public let schedule: String
+            public let nextRunAt: String?
+            public let lastError: String?
+        }
+        public struct MailboxItem: Decodable, Identifiable, Sendable, Equatable {
+            public let id: Int
+            public let title: String
+            public let summary: String?
+            public let createdAt: String?
+        }
+        public let heartbeat: Heartbeat?
+        public let wakeups: [Wakeup]
+        public let mailboxUnread: Int
+        public let mailboxPreview: [MailboxItem]
     }
     public let workQueue: [WorkChat]?
+    public let regentPanel: RegentPanel?
 
     public struct Goal: Decodable, Sendable, Equatable {
         public let objective: String

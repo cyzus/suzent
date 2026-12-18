@@ -52,6 +52,16 @@ export interface MobileInvitation {
   invitation: string;
   expires_at: number;
 }
+/** A refused mobile request, with the reason the backend gave, if any. */
+export class MobileRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason?: string
+  ) {
+    super(`HTTP ${status}`);
+  }
+}
+
 export async function mobileRequest<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`${getApiBase()}/mobile/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
@@ -59,7 +69,17 @@ export async function mobileRequest<T>(path: string, body?: unknown): Promise<T>
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    const detail: unknown = await response.json().catch(() => null);
+    const reason =
+      detail &&
+      typeof detail === 'object' &&
+      'reason' in detail &&
+      typeof detail.reason === 'string'
+        ? detail.reason
+        : undefined;
+    throw new MobileRequestError(response.status, reason);
+  }
   return response.json() as Promise<T>;
 }
 

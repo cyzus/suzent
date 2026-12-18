@@ -1,11 +1,14 @@
-"""Realtime voice route."""
+"""Realtime voice and dictation routes."""
 
 from __future__ import annotations
 
+import json
 import uuid
 
 import anyio
-from starlette.websockets import WebSocket
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from suzent.auth_boundary import voice_origin_allowed
 from suzent.database import get_database
@@ -58,7 +61,7 @@ async def voice_websocket_endpoint(websocket: WebSocket) -> None:
 
 async def discard_unused_voice_chat(bridge: VoiceBridge, chat_id: str) -> None:
     """After a call that created its chat, drop that chat if nothing reached Suzent."""
-    if not bridge.router.delegated:
+    if not bridge.router.delegated and not getattr(bridge, "desktop_acted", False):
         # Shield cleanup so a cancelled ASGI task (e.g. abrupt disconnect or
         # test client teardown) still removes the unused chat.
         with anyio.CancelScope(shield=True):
@@ -79,3 +82,102 @@ def _discard_if_empty(chat_id: str) -> None:
         return
     db.delete_chat(chat_id)
     logger.debug("Voice call {} sent nothing to Suzent; empty chat removed", chat_id)
+
+
+async def dictation_endpoint(request: Request) -> JSONResponse:
+    """POST /voice/transcribe — a WAV clip in, its text out, for the composer."""
+    from suzent.voice.dictation import MAX_AUDIO_BYTES, DictationError, transcribe
+    from suzent.voice.settings import get_voice_settings
+
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > MAX_AUDIO_BYTES:
+        return JSONResponse({"code": "too_long"}, status_code=413)
+    body = await request.body()
+    if len(body) > MAX_AUDIO_BYTES:
+        return JSONResponse({"code": "too_long"}, status_code=413)
+    if body[:4] != b"RIFF" or body[8:12] != b"WAVE":
+        return JSONResponse({"code": "bad_audio"}, status_code=400)
+    try:
+        text = await transcribe(body, get_voice_settings().realtime_language)
+    except DictationError as exc:
+        status = 409 if exc.code in ("no_model", "no_api_key") else 502
+        return JSONResponse({"code": exc.code, "detail": str(exc)}, status_code=status)
+    return JSONResponse({"text": text})
+
+
+async def live_dictation_websocket(websocket: WebSocket) -> None:
+    """/ws/dictate — PCM16 16 kHz in, the transcript so far out, as it's spoken.
+
+    The client sends binary audio frames, then ``{"type": "stop"}``. The
+    server answers with ``{"type": "text", "text"}`` updates and one
+    ``{"type": "done", "text"}`` or ``{"type": "error", "code"}``.
+    """
+    from suzent.core.providers.helpers import resolve_api_key
+    from suzent.voice.dictation import resolve_model
+    from suzent.voice.live_dictation import (
+        Transcript,
+        is_live_transcription,
+        stream_transcript,
+    )
+    from suzent.voice.settings import get_voice_settings
+
+    if not voice_origin_allowed(
+        websocket.headers.get("origin"), websocket.headers.get("host", "")
+    ):
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+
+    model = await anyio.to_thread.run_sync(resolve_model)
+    if not model or not is_live_transcription(model):
+        await websocket.send_json({"type": "error", "code": "no_model"})
+        await websocket.close()
+        return
+    api_key = await anyio.to_thread.run_sync(resolve_api_key, "gemini")
+    if not api_key:
+        await websocket.send_json({"type": "error", "code": "no_api_key"})
+        await websocket.close()
+        return
+
+    async def audio():
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+            if message.get("bytes"):
+                yield message["bytes"]
+            elif message.get("text") and _is_stop(message["text"]):
+                return
+
+    async def send_update(transcript: Transcript) -> None:
+        await websocket.send_json({"type": "text", "text": transcript.text})
+
+    try:
+        await websocket.send_json({"type": "ready"})
+        text = await stream_transcript(
+            model,
+            api_key,
+            audio(),
+            get_voice_settings().realtime_language,
+            on_update=send_update,
+        )
+        await websocket.send_json({"type": "done", "text": text})
+    except WebSocketDisconnect:
+        return
+    except Exception as exc:
+        logger.warning("Live dictation with {} failed: {}", model, exc)
+        try:
+            await websocket.send_json({"type": "error", "code": "failed"})
+        except Exception:
+            return
+    try:
+        await websocket.close()
+    except Exception:
+        return
+
+
+def _is_stop(text: str) -> bool:
+    try:
+        return json.loads(text).get("type") == "stop"
+    except (ValueError, AttributeError):
+        return False

@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "A finished reply now stops showing as running, and sends your queued messages, as soon as it is saved instead of after background cleanup."}

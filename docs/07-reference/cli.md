@@ -25,9 +25,9 @@ server, start Suzent first with `suzent start` or the
 | Command | What it does | Key options |
 |---|---|---|
 | `suzent start` | Open the desktop app. It runs in the background, so your terminal is free again once it has started. | `--port`, `--debug` |
-| `suzent stop` | Stop a Suzent server running on this computer. | `--port` |
+| `suzent stop` | Stop the Suzent server running on this computer, even one that is still starting. It asks the server to shut down cleanly and ends it, with any programs it started, only if it has not stopped after about 20 seconds. | `--port` |
 | `suzent restart` | Stop Suzent, then start it again. | `--port`, `--debug` |
-| `suzent serve` | Run the Suzent server in this terminal without the desktop window. Press Ctrl+C to stop it. | `--host`, `--port`, `--debug` |
+| `suzent serve` | Run the Suzent server in this terminal without the desktop window. Press Ctrl+C to stop it. It won't start while the desktop app's own server is running. | `--host`, `--port`, `--debug` |
 | `suzent web` | Open Suzent in your web browser. Uses the background service, and offers to install it if it isn't installed yet. | `--no-open`, `--install` / `--no-install`, `--foreground`, `--debug` |
 | `suzent ui` | Open only the desktop window, connecting to a server that is already running. | `--port`, `-p` |
 | `suzent logs` | Show the log of a Suzent process started from the terminal. | `--desktop`, `--follow` / `-f`, `--lines` / `-n` (default 200) |

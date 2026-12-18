@@ -85,6 +85,25 @@ def setup_client(tmp_path, monkeypatch, request):
                 "updatedAt": records[key].updated_at.isoformat(),
                 **(
                     {
+                        "runtime": "acp",
+                        **(
+                            {
+                                "acpAgentName": records[key].config.get(
+                                    "acp_agent_name"
+                                )
+                                or records[key].config.get("acp_agent_id")
+                            }
+                            if records[key].config.get("acp_agent_name")
+                            or records[key].config.get("acp_agent_id")
+                            else {}
+                        ),
+                    }
+                    if str(records[key].config.get("runtime", "native")).lower()
+                    == "acp"
+                    else {}
+                ),
+                **(
+                    {
                         "forkedFromChatId": records[key].config.get(
                             "forked_from_chat_id"
                         ),
@@ -108,6 +127,7 @@ def setup_client(tmp_path, monkeypatch, request):
         get_subagent_chat_ids_for_parent_chat=lambda chat_id: [],
         update_chat=update_chat,
         get_chat=records.get,
+        get_chat_row_metadata=records.get,
         get_chat_projects=lambda ids: {
             key: ("p-" + key, key.title()) for key in ids if key in records
         },
@@ -1478,7 +1498,14 @@ def test_regent_discovery_requires_all_chats_and_does_not_activate(
         "title": "Regent",
         "platform": "focal",
         "isRunning": False,
-        "regent": {"waiting": 0, "unread": 0, "lastMessageAt": None},
+        "regent": {
+            "waiting": 0,
+            "running": 0,
+            "unread": 0,
+            "lastMessage": None,
+            "lastMessageAt": None,
+            "hasBlockingWait": False,
+        },
     }
     assert sum(row["id"] == "focal-suzent" for row in rows) == 1
     from suzent.api.resources import get_database
@@ -1558,8 +1585,11 @@ def test_regent_status_and_read_receipt_use_existing_singleton(
     assert row["isRunning"] is True
     assert row["regent"] == {
         "waiting": 2,
+        "running": 0,
         "unread": 3,
+        "lastMessage": None,
         "lastMessageAt": "2026-10-29T12:00:00Z",
+        "hasBlockingWait": False,
     }
     assert marked == []
     assert client.post("/mobile/client/chats/focal-suzent/read").status_code == 200
@@ -1612,19 +1642,94 @@ def test_regent_cannot_be_replayed_or_forked(
     )
 
 
-def test_regent_upload_is_rejected_before_saving_files(
-    setup_client: tuple[TestClient, PairingStore],
+def test_regent_accepts_attachments_upload_and_send(
+    setup_client: tuple[TestClient, PairingStore], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, store = setup_client
-    result = grant(store, all_chats=True, send=True)
-    client.headers["Authorization"] = f"Bearer {result['token']}"
+    scoped = grant(store, chat_ids=["shared"], send=True)
+    client.headers["Authorization"] = f"Bearer {scoped['token']}"
     assert (
         client.post(
             "/mobile/client/upload?chat_id=focal-suzent",
             files={"files": ("note.txt", b"example")},
         ).status_code
-        == 400
+        == 403
     )
+
+    result = grant(store, all_chats=True, send=True)
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    monkeypatch.setattr(
+        "suzent.api.resources.attachment_registry", AttachmentRegistry()
+    )
+    from suzent.api.resources import get_database
+
+    db = get_database()
+    original = db.get_chat
+    created_focal: list[object] = []
+
+    def create_focal():
+        chat = SimpleNamespace(
+            id="focal-suzent",
+            title="Regent",
+            config={"platform": "focal", "model": "test/model"},
+        )
+        created_focal.append(chat)
+        return chat
+
+    monkeypatch.setattr("suzent.api.resources.get_or_create_focal_chat", create_focal)
+    monkeypatch.setattr(
+        db,
+        "get_chat",
+        lambda chat_id: (
+            (created_focal[0] if created_focal else None)
+            if chat_id == "focal-suzent"
+            else original(chat_id)
+        ),
+    )
+    saved = []
+
+    async def save_uploads(chat_id, files):
+        names = [file.filename for file in files]
+        saved.append((chat_id, names))
+        return [
+            {
+                "id": "meta",
+                "filename": name,
+                "path": f"/workspace/uploads/{name}",
+                "size": 7,
+                "mime_type": "text/plain",
+                "uploaded_at": "now",
+            }
+            for name in names
+        ]
+
+    monkeypatch.setattr("suzent.routes.sandbox_routes.save_uploads", save_uploads)
+    calls = []
+
+    async def send(request):
+        calls.append(await request.json())
+        return JSONResponse({"chat_id": "focal-suzent"}, status_code=202)
+
+    monkeypatch.setattr("suzent.routes.chat_routes.chat_send", send)
+    monkeypatch.setattr(db, "merge_chat_config", lambda *_args, **_kwargs: True)
+
+    upload_resp = client.post(
+        "/mobile/client/upload?chat_id=focal-suzent",
+        files={"files": ("note.txt", b"example", "text/plain")},
+    )
+    assert upload_resp.status_code == 200
+    assert len(created_focal) == 1
+    attachment = upload_resp.json()["attachments"][0]
+    assert attachment["filename"] == "note.txt"
+    assert saved == [("focal-suzent", ["note.txt"])]
+
+    send_resp = client.post(
+        "/mobile/client/send",
+        json={"chat_id": "focal-suzent", "attachments": [attachment["id"]]},
+    )
+    assert send_resp.status_code == 202
+    assert calls[-1]["chat_id"] == "focal-suzent"
+    assert calls[-1]["files"][0]["path"] == "/workspace/uploads/note.txt"
 
 
 def test_regent_detail_and_send_reuse_desktop_singleton(
@@ -2212,11 +2317,61 @@ def test_regent_overview_uses_global_queue_and_requires_global_scope(
     assert body["workQueue"][1]["waitingReason"] == "Need access"
     assert "internal" not in body["workQueue"][1]
     assert body["context"]["usedTokens"] == 123
+    assert "regentPanel" in body
+    assert isinstance(body["regentPanel"]["wakeups"], list)
+    assert body["regentPanel"]["heartbeat"]["enabled"] is False
     monkeypatch.setattr("suzent.core.chat_status.list_chat_states", lambda: [])
     assert (
         client.get(f"/mobile/client/chats/{focal.id}/overview").json()["workQueue"]
         == []
     )
+
+
+def test_regent_console_heartbeat_and_wakeup_cancel(setup_client, monkeypatch):
+    from suzent.core.focal_agent import get_or_create_focal_chat
+
+    client, store = setup_client
+    get_or_create_focal_chat()
+
+    # Without manage_chats permission, both mutations must be rejected.
+    readonly = grant(store, all_chats=True, manage_chats=False)
+    client.headers["Authorization"] = f"Bearer {readonly['token']}"
+    assert (
+        client.post(
+            "/mobile/client/regent/heartbeat", json={"enabled": True}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/mobile/client/regent/wakeups/cancel", json={"job_id": 7}
+        ).status_code
+        == 403
+    )
+
+    manager = grant(store, all_chats=True, manage_chats=True)
+    client.headers["Authorization"] = f"Bearer {manager['token']}"
+
+    hb_res = client.post("/mobile/client/regent/heartbeat", json={"enabled": True})
+    assert hb_res.status_code == 200
+    assert hb_res.json()["enabled"] is True
+
+    hb_off = client.post("/mobile/client/regent/heartbeat", json={"enabled": False})
+    assert hb_off.status_code == 200
+    assert hb_off.json()["enabled"] is False
+
+    cancelled_ids = []
+    monkeypatch.setattr(
+        "suzent.api.resources.cancel_focal_wakeup",
+        lambda job_id: (
+            (cancelled_ids.append(job_id) or True) if job_id == 42 else False
+        ),
+    )
+    ok = client.post("/mobile/client/regent/wakeups/cancel", json={"job_id": 42})
+    assert ok.status_code == 200
+    assert cancelled_ids == [42]
+    missing = client.post("/mobile/client/regent/wakeups/cancel", json={"job_id": 99})
+    assert missing.status_code == 404
 
 
 def test_model_catalog_is_shared_and_filters_unavailable_stars(
@@ -2496,6 +2651,42 @@ def test_tool_detail_returns_the_whole_call_for_shared_chats(
     assert client.get("/mobile/client/chats/private/tools/call-1").status_code == 403
 
 
+def test_tool_detail_caps_the_result_unless_full_is_asked_for(
+    setup_client: tuple[TestClient, PairingStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from suzent.api.resources import MAX_TOOL_DETAIL
+
+    client, store = setup_client
+    output = json.dumps({"success": True, "metadata": {"new_content": "x" * 300_000}})
+    part = {
+        "type": "tool",
+        "toolName": "edit_file",
+        "toolCallId": "call-1",
+        "args": "{}",
+        "output": output,
+    }
+
+    async def detail(chat_id, *, include_runtime=True):
+        return {
+            "id": chat_id,
+            "title": chat_id,
+            "messages": [{"role": "assistant", "parts": [part]}],
+        }
+
+    monkeypatch.setattr("suzent.routes.chat_routes.load_chat_payload", detail)
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+
+    capped = client.get("/mobile/client/chats/shared/tools/call-1").json()
+    assert len(capped["output"]) == MAX_TOOL_DETAIL
+    assert capped["truncated"] is True
+
+    full = client.get("/mobile/client/chats/shared/tools/call-1?full=true").json()
+    assert full["output"] == output
+    assert full["truncated"] is False
+
+
 def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     setup_client: tuple[TestClient, PairingStore],
     monkeypatch: pytest.MonkeyPatch,
@@ -2523,6 +2714,8 @@ def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     listed = client.get("/mobile/client/chats").json()["chats"]
     shared_row = next(row for row in listed if row["id"] == "shared")
     assert "forkedFromChatId" not in shared_row
+    assert shared_row["runtime"] == "acp"
+    assert shared_row["acpAgentName"] == "Codex"
 
     result = grant(store, chat_ids=["shared", "private"])
     client.headers["Authorization"] = f"Bearer {result['token']}"
@@ -2533,6 +2726,8 @@ def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     shared_row = next(row for row in listed if row["id"] == "shared")
     assert shared_row["forkedFromChatId"] == "private"
     assert shared_row["forkedFromChatTitle"] == "Secret plan"
+    assert shared_row["runtime"] == "acp"
+    assert shared_row["acpAgentName"] == "Codex"
 
 
 def test_chat_states_are_scoped_to_shared_chats(

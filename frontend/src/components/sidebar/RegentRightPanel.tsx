@@ -60,6 +60,7 @@ import { ContextWindowStats } from './ContextWindowStats';
 import { MemoryDetails } from './MemorySummary';
 import { RepositoryContextView } from './RepositoryContextView';
 import type { TabId } from '../chat/RightSidebar';
+import { CountBadge } from '../CountBadge';
 
 export type RegentPanelTab = 'overview' | 'context';
 
@@ -802,11 +803,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                     <span className={`truncate ${sectionTitleClass}`}>
                       {t('sidebar.regentPanel.mailboxUnread')}
                     </span>
-                    {mailboxUnread > 0 && (
-                      <span className="shrink-0 bg-brutal-yellow px-1.5 py-0.2 font-mono text-[9.5px] font-bold tabular-nums text-brutal-black">
-                        {mailboxUnread}
-                      </span>
-                    )}
+                    {mailboxUnread > 0 && <CountBadge count={mailboxUnread} />}
                   </span>
                   <button
                     type="button"

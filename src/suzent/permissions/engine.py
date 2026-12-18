@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,6 +20,7 @@ from suzent.permissions.models import (
     PermissionRisk,
 )
 from suzent.permissions.rules import find_rule
+from suzent.permissions.worktree import is_same_repo_worktree_path
 
 if TYPE_CHECKING:
     from suzent.database.inbox import AgentBrief
@@ -230,7 +232,11 @@ class PermissionEngine:
         context: PermissionContext,
         fallback: PermissionDecision,
     ) -> PermissionDecision:
-        brief = _delegated_task(context)
+        brief = (
+            await asyncio.to_thread(_delegated_task, context)
+            if context.delegator_chat_ids
+            else None
+        )
         try:
             result = await self.classifier.classify(
                 tool_name=request.tool_name,
@@ -239,6 +245,8 @@ class PermissionEngine:
                 delegated_task=brief.content if brief else "",
                 delegated_at=brief.created_at if brief else None,
                 chat_model=context.model_id,
+                approval_precedents=context.approval_precedents,
+                explain_later=context.interaction_profile == "interactive",
             )
         except Exception as exc:
             if context.interaction_profile == "interactive":
@@ -289,7 +297,9 @@ class PermissionEngine:
                     },
                 }
             )
-            return PermissionDecision.model_validate(payload)
+            decision = PermissionDecision.model_validate(payload)
+            decision.explanation = result.explanation
+            return decision
         return _decision(
             CommandDecision.DENY,
             result.reason,
@@ -494,10 +504,18 @@ class PermissionEngine:
         try:
             resolved = Path(resolver.resolve(file_path)).resolve()
             workspace = Path(resolver.get_base_dir()).resolve()
-            resolved.relative_to(workspace)
-            return True, "Path is inside the workspace"
         except (OSError, ValueError):
             return False, "This action writes outside the approved workspace"
+        try:
+            resolved.relative_to(workspace)
+            return True, "Path is inside the workspace"
+        except ValueError:
+            pass
+        if not context.sandbox_enabled and is_same_repo_worktree_path(
+            resolved, workspace
+        ):
+            return True, "Path is inside a same-repository git worktree"
+        return False, "This action writes outside the approved workspace"
 
     @staticmethod
     def _is_plan_file(file_path: str, context: PermissionContext) -> bool:

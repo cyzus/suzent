@@ -95,8 +95,10 @@ so far and continues with your correction.
 If it isn't a correction, just the next thing to do, press Cmd+Enter (Ctrl+Enter
 on Windows and Linux) instead. The message waits under **Queued messages** and
 is sent when the turn ends. You can drag queued messages—or use the Up/Down
-arrow keys on the handle—to reorder them, cancel a message, click **Cancel all**
-to clear the queue, or click **Send now** to send one right away as a redirect.
+arrow keys on the handle—to reorder them, edit one (click the pencil or
+double-click its text, then Enter to save or Esc to cancel; the queue waits while
+you edit), cancel a message, click **Cancel all** to clear the queue, or click
+**Send now** to send one right away as a redirect.
 You can redirect or stop a single sub-agent the same way, from its box in the
 chat.
 
@@ -126,7 +128,38 @@ name to jump back to that conversation. Files you put in a project's
 
 ## Talk instead of typing
 
-When the message box is empty, its send button shows a microphone. Click it to
+There are two ways to use your voice, with two buttons at the bottom right of
+the message box:
+
+- **Dictate** (the microphone) turns what you say into text in the message box,
+  so you can fix it before sending. Good for long instructions or anything you
+  want to check first.
+- **Voice mode** (the waveform) is a live spoken conversation. Good when your
+  hands are busy or you want to think out loud.
+
+### Dictate a message
+
+Click the microphone and speak. A bar above the text shows that Suzent is
+listening and for how long. Click **Insert text** (or the red microphone) when
+you're done: the words are added where your text ends, ready to edit and send.
+Press Esc or click **✕** to throw the recording away. A recording stops by
+itself after 3 minutes.
+
+Dictation needs a speech-to-text model. Pick one under **Transcription** in
+[Settings → Model Roles](../04-models/model-roles.md), such as one of OpenAI's
+transcribe models or a Gemini model. If you leave it empty, Suzent uses your
+Cheap or Primary model when that model can hear audio (Gemini can), or a
+speech model you starred; it never guesses one for you.
+The language is detected from what you say, and Chinese and English can mix.
+
+With a live transcription model, such as Gemini's `transcribe-live` models,
+your words show in the bar while you speak, and the finished text goes into
+the box when you click **Insert text**. Other models show the text only after
+you stop.
+
+### Voice mode
+
+When the message box is empty, the send button shows a waveform. Click it to
 start voice mode, and just speak. As soon as you type, it turns back into the
 send button. A fast voice model answers you out loud and hands
 anything that needs real work to your agent, which does it in the chat as
@@ -159,7 +192,7 @@ Under **Settings → Voice & audio → Hands-free start**:
   installed: removing it under **Settings → Plugins** stops the listening.
 - **Voice shortcut** (desktop app). Click the box and press a key combination,
   such as Ctrl+Shift+Space (⌘⇧Space on a Mac), to start or end voice mode from
-  any app. **Remove** turns it off. Hovering the microphone button reminds you
+  any app. **Remove** turns it off. Hovering the voice mode button reminds you
   of the shortcut and the wake phrase.
 
 ## When a turn goes wrong
@@ -173,8 +206,9 @@ Under **Settings → Voice & audio → Hands-free start**:
 | The model stopped responding or the connection dropped | Usually nothing: Suzent sends the request again by itself, up to three times, and says so in the reply. Work the agent already finished is kept. If it still fails, the message under the reply says why; fix that and press **Retry**. |
 
 Only the most recent turn can be retried or edited. If the chat's folder is a
-Git repository, the chat's right side panel under **Overview → Environment**
-shows its branch and how many files have changed; click it to see which. See
+Git repository, the chat's right side panel shows its branch under
+**Environment**, and the **Git Status** card at the bottom shows how many files
+have changed; click it to see which. See
 [Retrying the last turn](../03-features/filesystem.md#undoing-the-last-turn-retry).
 
 ## Bring in another coding agent

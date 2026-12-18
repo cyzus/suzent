@@ -24,6 +24,18 @@ from contextlib import asynccontextmanager
 # executing, so a runner that leaves another `__main__` in place is not aliased.
 if __name__ == "__main__" and sys.modules[__name__].__dict__ is globals():
     sys.modules.setdefault("suzent.server", sys.modules[__name__])
+if __name__ == "__main__":
+    # Before the imports below and setup_logging: the log file sink and the
+    # startup work would otherwise write to, and rotate, the logs of the
+    # backend that already owns this data dir.
+    from suzent.core import data_dir_lock
+
+    try:
+        data_dir_lock.acquire_for_process()
+    except data_dir_lock.DataDirInUse as refusal:
+        sys.stderr.write(f"{refusal}\n")
+        sys.stderr.flush()
+        os._exit(data_dir_lock.DATA_DIR_IN_USE_EXIT_CODE)
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -98,6 +110,7 @@ from suzent.routes.project_routes import (
 from suzent.routes.permission_routes import (
     create_permission_rule,
     delete_permission_rule,
+    get_chat_permission_explanations,
     get_chat_permission_state,
     get_permissions,
 )
@@ -115,6 +128,7 @@ from suzent.routes.config_routes import (
     save_preferences,
     save_global_sandbox_config,
     save_resume_after_restart,
+    save_vector_memory,
     verify_provider,
     refresh_all_provider_models,
     toggle_starred_model,
@@ -132,6 +146,7 @@ from suzent.routes.config_routes import (
     save_role_models,
     get_role_suggestions,
     voice_settings,
+    voice_preview,
     phone_alert_settings,
     send_test_phone_alert,
     save_custom_provider,
@@ -308,6 +323,8 @@ from suzent.routes.browser_routes import (
     browser_websocket_endpoint,
 )
 from suzent.routes.voice_routes import (
+    dictation_endpoint,
+    live_dictation_websocket,
     voice_websocket_endpoint,
 )
 from suzent.routes.node_routes import (
@@ -1537,6 +1554,11 @@ app = Starlette(
             get_chat_permission_state,
             methods=["GET"],
         ),
+        Route(
+            "/chats/{chat_id}/permission-explanations",
+            get_chat_permission_explanations,
+            methods=["GET"],
+        ),
         Route("/chats/{chat_id}/project", move_chat_to_project, methods=["POST"]),
         Route("/chats/{chat_id}", get_chat, methods=["GET"]),
         Route("/chats/{chat_id}", update_chat, methods=["PUT"]),
@@ -1578,6 +1600,7 @@ app = Starlette(
             save_resume_after_restart,
             methods=["POST"],
         ),
+        Route("/config/vector-memory", save_vector_memory, methods=["POST"]),
         Route("/config/api-keys", get_api_keys_status, methods=["GET"]),
         Route("/config/api-keys", save_api_keys, methods=["POST"]),
         Route(
@@ -1601,6 +1624,8 @@ app = Starlette(
         Route("/config/role-models", get_role_models, methods=["GET"]),
         Route("/config/role-models", save_role_models, methods=["POST"]),
         Route("/config/voice", voice_settings, methods=["GET", "POST"]),
+        Route("/voice/transcribe", dictation_endpoint, methods=["POST"]),
+        Route("/config/voice/preview", voice_preview, methods=["POST"]),
         Route("/config/phone-alerts", phone_alert_settings, methods=["GET"]),
         Route("/config/phone-alerts/test", send_test_phone_alert, methods=["POST"]),
         Route("/config/role-suggestions", get_role_suggestions, methods=["GET"]),
@@ -1832,6 +1857,7 @@ app = Starlette(
         Route("/browser/preview-tab", browser_preview_tab_endpoint, methods=["POST"]),
         WebSocketRoute("/ws/browser", browser_websocket_endpoint),
         WebSocketRoute("/ws/voice", voice_websocket_endpoint),
+        WebSocketRoute("/ws/dictate", live_dictation_websocket),
         WebSocketRoute("/ws/node", node_websocket_endpoint),
         Route("/nodes", list_nodes, methods=["GET"]),
         # Specific paths must precede /nodes/{node_id} so they aren't captured
@@ -2281,7 +2307,13 @@ if __name__ == "__main__":
         threading.Thread(target=watch, name="loop-watchdog", daemon=True).start()
 
     async def main():
+        from suzent.core.default_executor import install_non_joining_default_executor
+
+        install_non_joining_default_executor(asyncio.get_running_loop())
         watch_event_loop(asyncio.get_running_loop())
+        from suzent.core.executor_watchdog import watch_default_executor
+
+        watch_default_executor(asyncio.get_running_loop())
         if port == 0 or desktop_child:
             # Start process-lifetime monitors only when launched by Tauri (port=0 mode).
             # These threads must be started inside the async loop so os._exit() doesn't

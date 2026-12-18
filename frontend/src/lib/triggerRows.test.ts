@@ -128,3 +128,60 @@ describe('buildTriggerPlan', () => {
     expect(plan.replies.size).toBe(0);
   });
 });
+
+describe('parseTrigger for background commands', () => {
+  const E = '\x1b';
+  const content = [
+    '<!-- suzent-agent-inbox:shell-result-abc -->',
+    'Background shell command 5c3f9a2e failed.',
+    'Task: Run lint on frontend',
+    'Exit code: 1',
+    'Elapsed: 1m 3s',
+    'Process killed',
+    'Output (last 4000 characters):',
+    `${E}[1m${E}[32m1 passed${E}[39m${E}[22m ${E}]8;;http://x${E}\\link${E}]8;;${E}\\`,
+    'Use check_command for the retained full output if needed.',
+  ].join('\n');
+
+  it('names the task, keeps the status and strips colour codes from the output', () => {
+    const trigger = parseTrigger(content);
+    expect(trigger.kind).toBe('command');
+    expect(trigger.source).toBe('Run lint on frontend');
+    expect(trigger.reference).toBe('5c3f9a2e');
+    expect(trigger.command).toEqual({
+      status: 'failed',
+      exitCode: '1',
+      elapsed: '1m 3s',
+      error: 'Process killed',
+      output: '1 passed link',
+    });
+    expect(trigger.body).toBe('1 passed link');
+  });
+
+  it('treats a missing exit code as unknown', () => {
+    const trigger = parseTrigger(
+      'Background shell command x1 completed.\nTask: t\nExit code: None\nElapsed: 2s\n\nOutput (last 4000 characters):\n\nUse check_command for the retained full output if needed.'
+    );
+    expect(trigger.command?.exitCode).toBeNull();
+    expect(trigger.command?.output).toBe('');
+  });
+});
+
+describe('buildTriggerPlan for background commands', () => {
+  it('keeps different commands on their own rows even after a quiet reply', () => {
+    const result = (id: string, task: string): Message => ({
+      role: 'system_triggered',
+      content: `Background shell command ${id} completed.\nTask: ${task}\nExit code: 0\nElapsed: 1s\n\nOutput (last 4000 characters):\nok`,
+    });
+    const rows: Message[] = [
+      result('a1', 'First'),
+      { role: 'assistant', content: '' },
+      result('b2', 'Second'),
+    ];
+    const plan = buildTriggerPlan(rows, new Set());
+    expect([...plan.rows.values()].map((run) => run.map((e) => e.trigger.source))).toEqual([
+      ['First'],
+      ['Second'],
+    ]);
+  });
+});

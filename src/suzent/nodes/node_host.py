@@ -143,11 +143,21 @@ async def handle_speaker_speak(params: dict[str, Any]) -> dict[str, Any]:
         return {"error": "No text provided"}
 
     from suzent.config import CONFIG
+    from suzent.core.role_router import get_role_router
     from suzent.voice.audio_io import SoundDeviceSink
+    from suzent.voice.settings import get_voice_settings
     from suzent.voice.speech import SpeechOutput
 
-    tts_model = CONFIG.tts_model or "openai/tts-1"
-    tts_voice = CONFIG.tts_voice or "alloy"
+    voice_settings = get_voice_settings()
+    role_tts_model = get_role_router().get_model_id("tts")
+    tts_model = role_tts_model or CONFIG.tts_model or "openai/tts-1"
+    api_voice = voice_settings.voice if voice_settings.engine == "api" else ""
+    if role_tts_model:
+        # Leave empty when unset so synthesize_api_tts applies the provider's default
+        # (e.g. "Kore" for Gemini, "alloy" for OpenAI).
+        tts_voice = api_voice
+    else:
+        tts_voice = api_voice or CONFIG.tts_voice or ""
 
     sink = SoundDeviceSink(sample_rate=24000)
     try:

@@ -2,8 +2,10 @@ package com.suzent.mobile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -23,14 +25,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Compact unread count shared by navigation and inbox filters. */
+/**
+ * The one notification count style, shared with desktop: a small ink tile with a light numeral, inverted in dark mode.
+ * [ring] cuts the tile out of whatever it overlaps, such as an icon or the Regent mark, in that surface's colour.
+ */
 @Composable
-internal fun SuzentCountBadge(count: Int, modifier: Modifier = Modifier) {
-    Box(modifier.heightIn(min = 18.dp).widthIn(min = 18.dp)
-        .background(suzentYellow(), androidx.compose.foundation.shape.CircleShape)
-        .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+internal fun SuzentCountBadge(count: Int, modifier: Modifier = Modifier, minSize: Dp = 18.dp, ring: Color? = null) {
+    val dark = isSystemInDarkTheme()
+    val fill = Color(if (dark) PresentationTokens.count_badge_dark else PresentationTokens.count_badge_light)
+    val ink = Color(if (dark) PresentationTokens.count_badge_ink_dark else PresentationTokens.count_badge_ink_light)
+    val shape = RoundedCornerShape(4.dp)
+    val cutout = if (ring != null) Modifier.background(ring, RoundedCornerShape(5.5.dp)).padding(1.5.dp) else Modifier
+    Box(modifier.then(cutout).heightIn(min = minSize).widthIn(min = minSize).background(fill, shape)
+        .padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
         Text(if (count > 99) "99+" else count.toString(), fontSize = 10.sp, lineHeight = 12.sp,
-            fontWeight = FontWeight.Bold, color = Color.Black, maxLines = 1)
+            fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
     }
 }
 
@@ -209,7 +219,7 @@ internal fun MailboxThreadDetail(model: MobileModel, key: String, back: () -> Un
                     HorizontalDivider(thickness = 1.dp, color = suzentLine)
                 }
             }
-            if (latest.payload.isNotBlank() && latest.payload.trim() != "{}") MailboxRawPayload(latest.payload, collapsed = true)
+            if (latest.hasRawPayload) MailboxRawPayload(latest, collapsed = true) { model.loadMailboxPayload(latest) }
         }
         MailboxDetailActions(latest, target, card?.link, card?.github == true, openChat)
     }
@@ -296,8 +306,21 @@ private fun MailboxBadgeChip(badge: MailboxBadge) {
 
 /** The payload as sent, behind a toggle when the summary above already reads it out; it can be copied. */
 @Composable
-private fun MailboxRawPayload(payload: String, collapsed: Boolean) {
-    var open by remember(payload) { mutableStateOf(!collapsed) }
+private fun MailboxRawPayload(item: MailboxItem, collapsed: Boolean, loadFull: suspend () -> String?) {
+    var open by remember(item.id) { mutableStateOf(!collapsed) }
+    var fullPayload by remember(item.id) { mutableStateOf<String?>(null) }
+    var loading by remember(item.id) { mutableStateOf(false) }
+    val displayedPayload = fullPayload ?: item.payload
+    LaunchedEffect(item.id, open) {
+        if (open && item.needsPayloadFetch && fullPayload == null) {
+            loading = true
+            try {
+                loadFull()?.let { fullPayload = it }
+            } finally {
+                loading = false
+            }
+        }
+    }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -306,15 +329,22 @@ private fun MailboxRawPayload(payload: String, collapsed: Boolean) {
                 fontFamily = FontFamily.Monospace, color = muted)
         }
         Spacer(Modifier.weight(1f))
-        if (open) SuzentTextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(payload)) },
+        if (open && !loading) SuzentTextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(displayedPayload)) },
             contentPadding = PaddingValues(vertical = 2.dp)) {
             Text(stringResource(R.string.mailbox_copy), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = muted)
         }
     }
-    if (open) SelectionContainer {
-        Text(payload, Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(PresentationTokens.background_dark))
-            .verticalScroll(rememberScrollState()).padding(12.dp),
-            fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, color = Color(PresentationTokens.text_dark))
+    if (open) {
+        if (loading) {
+            Box(Modifier.fillMaxWidth().height(56.dp).background(Color(PresentationTokens.background_dark)),
+                contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(PresentationTokens.text_dark))
+            }
+        } else SelectionContainer {
+            Text(displayedPayload, Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(PresentationTokens.background_dark))
+                .verticalScroll(rememberScrollState()).padding(12.dp),
+                fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, color = Color(PresentationTokens.text_dark))
+        }
     }
 }
 

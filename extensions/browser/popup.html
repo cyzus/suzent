@@ -5,10 +5,92 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <h1>Suzent</h1>
-    <p id="status"></p>
-    <button id="connect"></button><button id="disconnect"></button>
-    <p id="help"></p>
+    <header class="header">
+      <div class="brand">
+        <svg
+          class="brand-mark"
+          viewBox="0 0 24 24"
+          width="17"
+          height="17"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path d="M12 2L20.5 7V17L12 22L3.5 17V7L12 2Z" />
+          <path d="M12 22V12M12 12L20.5 7M12 12L3.5 7" />
+        </svg>
+        <h1>SUZENT</h1>
+      </div>
+      <span id="badge" class="badge badge-offline">
+        <span class="badge-dot" aria-hidden="true"></span>
+        <span id="badge-label"></span>
+      </span>
+    </header>
+
+    <section class="card status-card">
+      <div class="status-row">
+        <svg
+          class="status-icon"
+          viewBox="0 0 12 12"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          aria-hidden="true"
+        >
+          <path d="M2 1.8L5.3 10.2L6.8 6.9L10.2 5.5L2 1.8Z" />
+        </svg>
+        <p id="status" class="status-text"></p>
+      </div>
+      <div id="tab-section" class="tab-section">
+        <div class="tab-header">
+          <span id="controlled-label" class="section-label"></span>
+          <button id="show-tab" type="button" class="btn-inline" hidden>
+            <span id="show-tab-label"></span>
+            <svg
+              viewBox="0 0 12 12"
+              width="10"
+              height="10"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="M3 9L9 3M5 3H9V7" />
+            </svg>
+          </button>
+        </div>
+        <p id="tab-title" class="tab-title"></p>
+        <p id="tab-host" class="tab-host" hidden></p>
+      </div>
+    </section>
+
+    <div id="release-box" class="release-box" hidden>
+      <button id="release" type="button" class="btn btn-release">
+        <svg
+          viewBox="0 0 12 12"
+          width="11"
+          height="11"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <rect x="2.6" y="2.6" width="6.8" height="6.8" rx="1" />
+        </svg>
+        <span id="release-label"></span>
+      </button>
+      <p id="release-hint" class="release-hint"></p>
+    </div>
+
+    <div class="actions">
+      <button id="connect" type="button" class="btn btn-primary"></button>
+      <button id="disconnect" type="button" class="btn btn-danger"></button>
+    </div>
+
+    <p id="help" class="help"></p>
     <script src="popup.js"></script>
   </body>
 </html>

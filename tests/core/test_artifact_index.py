@@ -237,3 +237,48 @@ def test_missing_absolute_host_path_does_not_build_resolver(
 
     index = artifact_index.build_artifact_index()
     assert index.items == []
+
+
+async def test_ttl_cache_and_o1_lookup_avoid_redundant_scans(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifact_index.invalidate_artifact_index()
+    sample = tmp_path / "photo.png"
+    sample.write_bytes(b"\x89PNG\r\n\x1a\nphoto")
+    stat = sample.stat()
+    entry = artifact_index.ArtifactEntry(
+        path=str(sample),
+        name="photo.png",
+        kind="image",
+        project_id="p1",
+        chat_id="shared",
+        chat_title="Photos",
+        serve_chat_id="shared",
+        modified=stat.st_mtime,
+        size=stat.st_size,
+    )
+    calls = 0
+
+    def scan() -> artifact_index.ArtifactIndex:
+        nonlocal calls
+        calls += 1
+        return artifact_index.ArtifactIndex(
+            projects=[artifact_index.ArtifactProject(id="p1", name="P1", count=1)],
+            items=[entry],
+        )
+
+    monkeypatch.setattr(artifact_index, "build_artifact_index", scan)
+    first = await artifact_index.load_artifact_index(max_age=10.0)
+    second = await artifact_index.load_artifact_index(max_age=10.0)
+    assert calls == 1
+    assert first == second
+
+    aid = artifact_index.artifact_entry_id(entry)
+    found = await artifact_index.lookup_artifact_entry(aid, max_age=10.0)
+    assert found == entry
+    assert calls == 1
+
+    artifact_index.invalidate_artifact_index()
+    await artifact_index.load_artifact_index(max_age=10.0)
+    assert calls == 2
+    artifact_index.invalidate_artifact_index()

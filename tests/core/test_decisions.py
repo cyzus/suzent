@@ -44,3 +44,29 @@ async def test_decide_is_none_when_the_model_fails(fake_decision_model):
         await decisions.decide(Verdict, "x", instructions="Triage.", model=model)
         is None
     )
+
+
+@pytest.mark.asyncio
+async def test_decide_logs_timeout_explicitly(monkeypatch, fake_decision_model):
+    import asyncio
+
+    warnings: list[str] = []
+
+    class SlowDecisionModel(fake_decision_model):
+        async def decide(self, request, model_settings):
+            await asyncio.sleep(1.0)
+            return await super().decide(request, model_settings)
+
+    monkeypatch.setattr(decisions, "DECIDE_TIMEOUT_SECONDS", 0.02)
+    monkeypatch.setattr(
+        decisions.logger,
+        "warning",
+        lambda message, *args: warnings.append(message.format(*args)),
+    )
+
+    result = await decisions.decide(
+        Verdict, "x", instructions="Triage.", model=SlowDecisionModel()
+    )
+
+    assert result is None
+    assert warnings and "timed out" in warnings[0]

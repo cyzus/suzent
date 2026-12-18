@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Approving or denying a tool now updates its badge right away instead of after the resumed run gets going."}

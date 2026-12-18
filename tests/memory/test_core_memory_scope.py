@@ -6,6 +6,8 @@ filing policy are procedure — they belong to the `notebook` skill, which is
 loaded only when the work actually calls for it.
 """
 
+import re
+
 import pytest
 
 from suzent.memory.memory_context import format_core_memory_section
@@ -224,5 +226,6 @@ def test_skill_state_is_recorded_in_the_agent_config() -> None:
     # Through the per-chat manager, not the singleton: toggle_skill persists via
     # a per-chat manager and never reloads the singleton, so the singleton can
     # answer with pre-toggle state for the life of the process.
-    assert "get_skill_manager_for_chat(" in source
+    # Called directly or handed to asyncio.to_thread.
+    assert re.search(r"get_skill_manager_for_chat\s*[(,]", source)
     assert "SkillManager.get_instance()" not in source

@@ -29,7 +29,14 @@ from suzent.tools.browser.snapshot import (
     CONTROLS_READY_SCRIPT,
     format_snapshot_element,
 )
-from suzent.tools.browser.preview import PreviewFrames
+from suzent.tools.browser.overlay import (
+    BATCH_STEP_DELAY,
+    CURSOR_GLIDE_DELAY,
+    OVERLAY_DESTROY_SCRIPT,
+    OVERLAY_SHOW_SCRIPT,
+    build_action_event,
+)
+from suzent.tools.browser.preview import ActionBroadcaster, PreviewFrames
 from suzent.tools.browser.script import (
     SCRIPT_TIMEOUT_MS,
     script_error,
@@ -93,7 +100,9 @@ class BrowserSessionManager:
         self._page: Page | None = None
         self._client: CDPSession | None = None
         self._websockets: list[WebSocket] = []
+        self._event_websockets: list[WebSocket] = []
         self._frames = PreviewFrames(self._websockets)
+        self._actions = ActionBroadcaster(self._websockets, self._event_websockets)
         self._streaming = False
         self._attached = False
         self._tabs: dict[str, Page] = {}
@@ -303,6 +312,7 @@ class BrowserSessionManager:
                         "Tab expired or unknown. Call tabs again.",
                     )
                 await self.stop_streaming()
+                await self._destroy_page_overlay()
                 await self._dispose_refs()
                 self._snapshot_generation += 1
                 if self._client:
@@ -409,31 +419,123 @@ class BrowserSessionManager:
 
         await self._run_on_main_loop(_fn())
 
-    async def goto(self, url: str) -> None:
+    def has_page_observer(self) -> bool:
+        """Whether a human can see the browser window or live preview stream."""
+        return bool(not self.settings.headless or self._attached or self._websockets)
+
+    async def _show_page_overlay(
+        self, event: dict[str, Any], element: ElementHandle | None = None
+    ) -> None:
+        try:
+            if element is not None:
+                await element.evaluate(OVERLAY_SHOW_SCRIPT, event)
+            elif self._page and not self._page.is_closed():
+                await self._page.evaluate(
+                    f"(payload) => ({OVERLAY_SHOW_SCRIPT})(null, payload)", event
+                )
+        except Exception:
+            pass
+
+    async def _destroy_page_overlay(self) -> None:
+        try:
+            if self._page and not self._page.is_closed():
+                await self._page.evaluate(OVERLAY_DESTROY_SCRIPT)
+        except Exception:
+            pass
+
+    async def goto(
+        self,
+        url: str,
+        *,
+        step_index: int | None = None,
+        step_total: int | None = None,
+    ) -> None:
         url = normalize_browser_url(url)
+        self._actions.emit(
+            build_action_event(
+                "open", url=url, step_index=step_index, step_total=step_total
+            )
+        )
         await self._page_action(
             lambda: self._page.goto(url, wait_until="domcontentloaded", timeout=15000)
         )
 
-    async def click(self, x: int, y: int) -> None:
-        await self._page_action(lambda: self._page.mouse.click(x, y))
-
-    async def scroll(self, dx: int, dy: int) -> None:
-        await self._page_action(
-            lambda: self._page.mouse.wheel(dx, dy), invalidates_refs=False
+    async def click(
+        self,
+        x: int,
+        y: int,
+        *,
+        step_index: int | None = None,
+        step_total: int | None = None,
+    ) -> dict[str, Any]:
+        event = build_action_event(
+            "click_coords",
+            x=x,
+            y=y,
+            step_index=step_index,
+            step_total=step_total,
         )
 
-    async def back(self) -> None:
+        async def _do_click() -> None:
+            self._actions.emit(event)
+            await self._show_page_overlay(event)
+            if self.has_page_observer():
+                await asyncio.sleep(CURSOR_GLIDE_DELAY)
+            await self._page.mouse.click(x, y)
+
+        await self._page_action(_do_click)
+        return event
+
+    async def scroll(
+        self,
+        dx: int,
+        dy: int,
+        *,
+        step_index: int | None = None,
+        step_total: int | None = None,
+    ) -> dict[str, Any]:
+        event = build_action_event(
+            "scroll",
+            dx=dx,
+            dy=dy,
+            step_index=step_index,
+            step_total=step_total,
+        )
+
+        async def _do_scroll() -> None:
+            self._actions.emit(event)
+            await self._show_page_overlay(event)
+            await self._page.mouse.wheel(dx, dy)
+
+        await self._page_action(_do_scroll, invalidates_refs=False)
+        return event
+
+    async def back(
+        self, *, step_index: int | None = None, step_total: int | None = None
+    ) -> None:
+        self._actions.emit(
+            build_action_event("back", step_index=step_index, step_total=step_total)
+        )
         await self._page_action(
             lambda: self._page.go_back(wait_until="domcontentloaded")
         )
 
-    async def forward(self) -> None:
+    async def forward(
+        self, *, step_index: int | None = None, step_total: int | None = None
+    ) -> None:
+        self._actions.emit(
+            build_action_event("forward", step_index=step_index, step_total=step_total)
+        )
         await self._page_action(
             lambda: self._page.go_forward(wait_until="domcontentloaded")
         )
 
-    async def reload(self) -> None:
+    async def reload(
+        self, *, step_index: int | None = None, step_total: int | None = None
+    ) -> None:
+        self._actions.emit(
+            build_action_event("reload", step_index=step_index, step_total=step_total)
+        )
         await self._page_action(
             lambda: self._page.reload(wait_until="domcontentloaded")
         )
@@ -590,7 +692,13 @@ class BrowserSessionManager:
         return script_result(result["result"].get("value"))
 
     async def interact(
-        self, action: str, ref: str, value: str | None = None
+        self,
+        action: str,
+        ref: str,
+        value: str | None = None,
+        *,
+        step_index: int | None = None,
+        step_total: int | None = None,
     ) -> ToolResult:
         async def _act() -> ToolResult:
             async with self._action_lock:
@@ -613,6 +721,60 @@ class BrowserSessionManager:
                             ToolErrorCode.INVALID_ARGUMENT,
                             "Element changed. Call snapshot again.",
                         )
+                    if action not in {
+                        "click",
+                        "dblclick",
+                        "hover",
+                        "fill",
+                        "type",
+                        "press",
+                    }:
+                        return ToolResult.error_result(
+                            ToolErrorCode.INVALID_ARGUMENT, "Unknown interaction."
+                        )
+                    box: dict[str, float] | None = None
+                    cx: float | None = None
+                    cy: float | None = None
+                    try:
+                        await element.scroll_into_view_if_needed(timeout=2000)
+                        raw_box = await element.bounding_box()
+                        if raw_box and raw_box["width"] > 0 and raw_box["height"] > 0:
+                            box = {
+                                "x": raw_box["x"],
+                                "y": raw_box["y"],
+                                "width": raw_box["width"],
+                                "height": raw_box["height"],
+                            }
+                            cx = raw_box["x"] + raw_box["width"] / 2
+                            cy = raw_box["y"] + raw_box["height"] / 2
+                    except Exception:
+                        pass
+                    live_item = (
+                        {**observed, **current}
+                        if isinstance(current, dict)
+                        else observed
+                    )
+                    event = build_action_event(
+                        action,
+                        ref=ref,
+                        item=live_item,
+                        value=value,
+                        x=cx,
+                        y=cy,
+                        rect=box,
+                        step_index=step_index,
+                        step_total=step_total,
+                    )
+                    self._actions.emit(event)
+                    await self._show_page_overlay(event, element=element)
+                    if self.has_page_observer() and action in {
+                        "click",
+                        "dblclick",
+                        "hover",
+                        "fill",
+                        "type",
+                    }:
+                        await asyncio.sleep(CURSOR_GLIDE_DELAY)
                     match action:
                         case "click":
                             await element.click(timeout=5000)
@@ -626,13 +788,13 @@ class BrowserSessionManager:
                             await element.type(value or "", timeout=5000)
                         case "press":
                             await element.press(value, timeout=5000)
-                        case _:
-                            return ToolResult.error_result(
-                                ToolErrorCode.INVALID_ARGUMENT, "Unknown interaction."
-                            )
                     return ToolResult.success_result(
                         f"{action} completed on {ref}.",
-                        metadata={"action": action, "ref": ref},
+                        metadata={
+                            "action": action,
+                            "ref": ref,
+                            "target": event["target"],
+                        },
                     )
                 except PlaywrightTimeoutError:
                     return ToolResult.error_result(
@@ -704,14 +866,23 @@ class BrowserSessionManager:
         """Accept WebSocket client without launching browser (lazy init)."""
         await websocket.accept()
         self._websockets.append(websocket)
+        await self._actions.send_recent(websocket)
         # If browser already running, start streaming for this client
         if self._client and not self._streaming:
             await self.start_streaming()
         # Otherwise, browser will be launched lazily when needed
 
+    async def add_event_client(self, websocket: WebSocket) -> None:
+        """Accept an events-only WebSocket client without starting screencast."""
+        await websocket.accept()
+        self._event_websockets.append(websocket)
+        await self._actions.send_recent(websocket)
+
     async def remove_client(self, websocket: WebSocket):
         if websocket in self._websockets:
             self._websockets.remove(websocket)
+        if websocket in self._event_websockets:
+            self._event_websockets.remove(websocket)
         # If no clients left, maybe stop streaming to save resources?
         if not self._websockets:
             await self.stop_streaming()
@@ -787,6 +958,9 @@ class BrowserSessionManager:
         """Clean up browser resources."""
         logger.info("Closing Browser Session...")
         await self.stop_streaming()
+        await self._actions.clear()
+        if self._attached:
+            await self._destroy_page_overlay()
         self._snapshot_generation += 1
         await self._dispose_refs()
 
@@ -873,6 +1047,7 @@ class BrowsingTool(Tool):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.session_mgr = BrowserSessionManager.get_instance()
+        self._batch_step: tuple[int, int] | None = None
 
     # Only run_js asks first: it runs arbitrary code with the user's sign-in on
     # that site, where every other command is one bounded, visible action.
@@ -948,6 +1123,25 @@ class BrowsingTool(Tool):
             metadata={**result.metadata, "snapshot": observed.metadata},
         )
 
+    async def _should_pace_batch(self) -> bool:
+        """Return whether a human observer may be watching batch steps execute."""
+        if (
+            isinstance(self.session_mgr, BrowserSessionManager)
+            and self.session_mgr._reload_settings
+        ):
+            try:
+                from suzent.tools.browser.desktop import effective_mode
+
+                settings = await asyncio.to_thread(BrowserSettings.load)
+                mode = effective_mode(settings.connection_mode)
+                if mode in {"extension", "desktop"}:
+                    return True
+            except Exception:
+                pass
+        if isinstance(self.session_mgr, BrowserSessionManager):
+            return self.session_mgr.has_page_observer()
+        return False
+
     async def _batch(self, steps: list[str] | None) -> ToolResult:
         """Run several actions in one call, stopping at the first that fails."""
         try:
@@ -962,15 +1156,22 @@ class BrowsingTool(Tool):
                 else str(exc)
             )
             return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, message)
-        for index, (command, arguments) in enumerate(parsed, start=1):
-            result = await self._run(command, arguments)
-            if not result.success:
-                failed = ToolResult.error_result(
-                    result.error_code or ToolErrorCode.EXECUTION_FAILED,
-                    f"Step {index} ({command}) failed: {result.message} "
-                    f"Steps before it completed.",
-                )
-                return await self._observed(failed, "batch")
+        total = len(parsed)
+        try:
+            for index, (command, arguments) in enumerate(parsed, start=1):
+                self._batch_step = (index, total)
+                result = await self._run(command, arguments)
+                if not result.success:
+                    failed = ToolResult.error_result(
+                        result.error_code or ToolErrorCode.EXECUTION_FAILED,
+                        f"Step {index} ({command}) failed: {result.message} "
+                        f"Steps before it completed.",
+                    )
+                    return await self._observed(failed, "batch")
+                if index < total and await self._should_pace_batch():
+                    await asyncio.sleep(BATCH_STEP_DELAY)
+        finally:
+            self._batch_step = None
         done = ToolResult.success_result(
             f"batch completed {len(parsed)} steps.", metadata={"command": "batch"}
         )
@@ -996,6 +1197,12 @@ class BrowsingTool(Tool):
             )
             return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, details)
         args = request.arguments
+        step_index, step_total = self._batch_step or (None, None)
+        step_kw = (
+            {"step_index": step_index, "step_total": step_total}
+            if self._batch_step
+            else {}
+        )
         try:
             if (
                 isinstance(self.session_mgr, BrowserSessionManager)
@@ -1019,7 +1226,10 @@ class BrowsingTool(Tool):
                             if self.session_mgr._playwright:
                                 await self.session_mgr.close_session()
                             return await chosen[mode].execute(
-                                request, interactive_only=arguments == ["-i"]
+                                request,
+                                interactive_only=arguments == ["-i"],
+                                step_index=step_index,
+                                step_total=step_total,
                             )
                     return None
 
@@ -1038,16 +1248,57 @@ class BrowsingTool(Tool):
                     ToolErrorCode.INVALID_ARGUMENT,
                     "Browser connection changed or restarted. Open a page or call snapshot before interacting.",
                 )
+            extra_meta: dict[str, Any] = {}
             match request.command:
                 case "tabs":
                     return await self.session_mgr.tabs()
                 case "select_tab":
-                    return await self.session_mgr.select_tab(args[0])
+                    res = await self.session_mgr.select_tab(args[0])
+                    if res.success and isinstance(
+                        self.session_mgr, BrowserSessionManager
+                    ):
+                        self.session_mgr._actions.emit(
+                            build_action_event(
+                                "select_tab",
+                                ref=args[0],
+                                step_index=step_index,
+                                step_total=step_total,
+                            )
+                        )
+                    return res
                 case "new_tab":
-                    return await self.session_mgr.new_tab(args[0])
+                    res = await self.session_mgr.new_tab(args[0])
+                    if res.success and isinstance(
+                        self.session_mgr, BrowserSessionManager
+                    ):
+                        self.session_mgr._actions.emit(
+                            build_action_event(
+                                "new_tab",
+                                url=args[0],
+                                step_index=step_index,
+                                step_total=step_total,
+                            )
+                        )
+                    return res
                 case "close_tab":
-                    return await self.session_mgr.close_tab(args[0])
+                    res = await self.session_mgr.close_tab(args[0])
+                    if res.success and isinstance(
+                        self.session_mgr, BrowserSessionManager
+                    ):
+                        self.session_mgr._actions.emit(
+                            build_action_event(
+                                "close_tab",
+                                ref=args[0],
+                                step_index=step_index,
+                                step_total=step_total,
+                            )
+                        )
+                    return res
                 case "run_js":
+                    if isinstance(self.session_mgr, BrowserSessionManager):
+                        self.session_mgr._actions.emit(
+                            build_action_event("run_js", url=str(request.site))
+                        )
                     return await self.session_mgr.run_script(str(request.site), args[0])
                 case "snapshot":
                     return await self.session_mgr.get_snapshot(
@@ -1057,23 +1308,37 @@ class BrowsingTool(Tool):
                     )
                 case "click" | "dblclick" | "hover" | "fill" | "type" | "press":
                     return await self.session_mgr.interact(
-                        command, args[0], args[1] if len(args) > 1 else None
+                        command,
+                        args[0],
+                        args[1] if len(args) > 1 else None,
+                        **step_kw,
                     )
                 case "open":
-                    await self.session_mgr.goto(args[0])
+                    await self.session_mgr.goto(args[0], **step_kw)
                 case "back":
-                    await self.session_mgr.back()
+                    await self.session_mgr.back(**step_kw)
                 case "forward":
-                    await self.session_mgr.forward()
+                    await self.session_mgr.forward(**step_kw)
                 case "reload" | "refresh":
-                    await self.session_mgr.reload()
+                    await self.session_mgr.reload(**step_kw)
                 case "click_coords":
-                    await self.session_mgr.click(int(args[0]), int(args[1]))
+                    ev = await self.session_mgr.click(
+                        int(args[0]), int(args[1]), **step_kw
+                    )
+                    if isinstance(ev, dict):
+                        extra_meta = {
+                            "target": ev["target"],
+                            "summary": ev["summary"],
+                        }
                 case "scroll":
-                    await self.session_mgr.scroll(int(args[0]), int(args[1]))
+                    ev = await self.session_mgr.scroll(
+                        int(args[0]), int(args[1]), **step_kw
+                    )
+                    if isinstance(ev, dict):
+                        extra_meta = {"summary": ev["summary"]}
             return ToolResult.success_result(
                 f"{command} completed.",
-                metadata={"command": command},
+                metadata={"command": command, **extra_meta},
             )
         except ValueError as exc:
             return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, str(exc))

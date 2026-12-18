@@ -130,6 +130,11 @@ networks, set up your [relay](./relay.md) on the existing computer first.
    - On different networks, click **Can't find the other device? Type its
      address or your relay's** and paste the [relay](./relay.md) address shown
      on the existing computer (or its direct address).
+   - On different networks with no relay, turn on **Use the public pairing
+     server** under the words on the existing computer, and **Also look on the
+     public pairing server** on the new one. The server
+     (relay.enoxian.com) only passes sealed data along, but it sees both
+     computers' IP addresses. It's off unless you turn it on.
 3. Check that both screens show the same 6-digit confirmation number, then
    click **Numbers match, add it** on the existing computer and confirm.
 

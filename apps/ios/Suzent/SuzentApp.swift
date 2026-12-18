@@ -36,24 +36,100 @@ private extension View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
+
+    func sidebarTreeListRow(top: CGFloat, bottom: CGFloat) -> some View {
+        listRowInsets(EdgeInsets(top: top, leading: 16, bottom: bottom, trailing: 16))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+}
+
+/// Draws vertical continuation guides and L/T elbows matching the desktop ChatList tree.
+private struct SidebarTreeConnectors: View {
+    let visualDepth: Int
+    let isLastSibling: Bool
+    let ancestorHasNext: [Bool]
+
+    private static let baseLeading: CGFloat = 12
+    private static let step: CGFloat = 14
+    private static let guideOffset: CGFloat = 6
+    private static let armLength: CGFloat = 8
+
+    var body: some View {
+        Canvas { context, size in
+            guard visualDepth > 0 else { return }
+            let strokeColor = Color.suzentMuted.opacity(0.38)
+            let strokeStyle = StrokeStyle(lineWidth: 1, lineCap: .square, lineJoin: .miter)
+            let guideCount = max(0, visualDepth - 1)
+            for level in 0..<guideCount {
+                guard level < ancestorHasNext.count, ancestorHasNext[level] else { continue }
+                let x = Self.baseLeading + CGFloat(level) * Self.step + Self.guideOffset + 0.5
+                var guide = Path()
+                guide.move(to: CGPoint(x: x, y: 0))
+                guide.addLine(to: CGPoint(x: x, y: size.height))
+                context.stroke(guide, with: .color(strokeColor), style: strokeStyle)
+            }
+            let branchX = Self.baseLeading + CGFloat(visualDepth - 1) * Self.step + Self.guideOffset + 0.5
+            let midY = floor(size.height / 2) + 0.5
+            var branch = Path()
+            if isLastSibling {
+                branch.move(to: CGPoint(x: branchX, y: 0))
+                branch.addLine(to: CGPoint(x: branchX, y: midY))
+                branch.addLine(to: CGPoint(x: branchX + Self.armLength, y: midY))
+            } else {
+                branch.move(to: CGPoint(x: branchX, y: 0))
+                branch.addLine(to: CGPoint(x: branchX, y: size.height))
+                branch.move(to: CGPoint(x: branchX, y: midY))
+                branch.addLine(to: CGPoint(x: branchX + Self.armLength, y: midY))
+            }
+            context.stroke(branch, with: .color(strokeColor), style: strokeStyle)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 private struct SidebarFoldControl: View {
     let count: Int
+    var hasForkDescendant: Bool = false
     let expanded: Bool
     let toggle: () -> Void
+
+    private var accessibilityText: Text {
+        if hasForkDescendant {
+            return expanded ? Text("Collapse nested chats: \(count)") : Text("Expand nested chats: \(count)")
+        }
+        return expanded ? Text("Collapse sub-agents: \(count)") : Text("Expand sub-agents: \(count)")
+    }
+
     var body: some View {
-        // Inline in the reserved meta slot: 16pt tall, widened horizontally for the tap target.
+        // Inline in the reserved meta slot: compact pill with turn-arrow, tabular count, and chevron.
         Button(action: toggle) {
-            HStack(spacing: 2) {
-                Text("\(count) sub-agents")
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.8)
+                Group {
+                    if hasForkDescendant {
+                        Text("\(count) nested")
+                    } else {
+                        Text("\(count) sub-agents")
+                    }
+                }
+                .monospacedDigit()
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(expanded ? 90 : 0))
-            }.suzentFont(PresentationTokens.typeSidebarSection, weight: .medium).foregroundStyle(Color.suzentMuted)
-                .padding(.horizontal, 4)
-                .frame(minHeight: 16).contentShape(Rectangle())
+            }.suzentFont(PresentationTokens.typeSidebarSection, weight: .medium)
+                .foregroundStyle(expanded ? Color.suzentText : Color.suzentMuted)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(
+                    expanded ? Color.suzentSelection : Color.clear,
+                    in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBadge, style: .continuous)
+                )
+                .frame(minHeight: 20).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .accessibilityLabel(expanded ? Text("Collapse sub-agents: \(count)") : Text("Expand sub-agents: \(count)"))
+            .accessibilityLabel(accessibilityText)
     }
 }
 
@@ -93,13 +169,10 @@ private struct TextEntrySheet: View {
 }
 
 private struct ChatSidebarRow: View {
-    let chat: Chat
+    let entry: SidebarChatEntry
     let selected: Bool
     let parentTitle: String?
-    let visualDepth: Int
-    let logicalDepth: Int
-    let childCount: Int
-    let childrenExpanded: Bool
+    let isSearching: Bool
     let toggleChildren: () -> Void
     let enabled: Bool
     let canManage: Bool
@@ -111,16 +184,43 @@ private struct ChatSidebarRow: View {
     @State private var title = ""
     @State private var swipedPin = 0
     @State private var swipedDelete = 0
+    private var chat: Chat { entry.chat }
+    private var visualDepth: Int { entry.visualDepth }
+    private var logicalDepth: Int { entry.depth }
+    private var childCount: Int { entry.childCount }
+    private var childrenExpanded: Bool { entry.isExpanded }
     private var nested: Bool { visualDepth > 0 }
-    private var clamped: Bool { logicalDepth > maxSidebarVisualDepth }
+    private var clamped: Bool { entry.clamped }
+    private var isSubagentChild: Bool { nested && entry.relation == .subagent }
     private var pinned: Bool { chat.pinned == true }
     private var running: Bool { chat.isRunning == true }
+    private var effectiveStatus: SidebarTreeStatus? { entry.status }
     private var unread: Bool { (chat.unreadCount ?? 0) > 0 && !selected }
     private var swipeable: Bool { enabled && canManage && !running }
     private var stamp: String? { chat.updatedAt.flatMap(suzentParseDate).map(mailboxRelativeStamp) }
+    private var showFoldControl: Bool { childCount > 0 && !isSearching }
+    private var resolvedParentTitle: String? {
+        let candidate = entry.parentTitle ?? parentTitle
+        return (candidate ?? "").isEmpty ? nil : candidate
+    }
 
     private var meta: Text? {
-        if chat.isSubagent && !nested { return parentTitle.map { Text("Sub-agent of \($0)") } ?? Text("Sub-agent") }
+        if nested {
+            if clamped, let parent = resolvedParentTitle {
+                return entry.relation == .fork ? Text("Branched from \(parent)") : Text("Sub-agent of \(parent)")
+            }
+            return nil
+        }
+        if chat.isSubagent { return resolvedParentTitle.map { Text("Sub-agent of \($0)") } ?? Text("Sub-agent") }
+        if chat.isFork {
+            if let parent = resolvedParentTitle {
+                if let project = chat.projectName, !project.isEmpty {
+                    return Text("\(project) · ") + Text("Branched from \(parent)")
+                }
+                return Text("Branched from \(parent)")
+            }
+            return chat.projectName.map { Text($0) }
+        }
         if chat.isScheduled { return Text("Scheduled task") }
         return chat.projectName.map { Text($0) }
     }
@@ -128,49 +228,96 @@ private struct ChatSidebarRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 6) {
-                // The shared leading column: a pin for pinned chats, blank otherwise, so titles line up with board rows.
-                ZStack {
-                    Color.clear
-                    if pinned && !nested {
-                        Image(systemName: "pin.fill").font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.suzentMuted).accessibilityLabel("Pinned")
-                    }
-                }.frame(width: ChatRowLead.width, height: 14).padding(.trailing, ChatRowLead.spacing - 6)
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(clamped ? "L\(logicalDepth + 1) · \(chat.title)" : chat.title)
-                            .suzentFont(16.5, weight: unread ? .heavy : .medium)
-                            .foregroundStyle(chat.isSubagent && nested && !selected ? Color.suzentMuted : Color.suzentText)
+                if !nested {
+                    // The shared leading column: pin or fork branch mark, blank otherwise, so root titles line up with board rows.
+                    ZStack {
+                        Color.clear
+                        if pinned {
+                            Image(systemName: "pin.fill").font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.suzentMuted).accessibilityLabel("Pinned")
+                        } else if chat.isFork {
+                            Image(systemName: "arrow.triangle.branch").font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Color.suzentMuted).accessibilityHidden(true)
+                        }
+                    }.frame(width: ChatRowLead.width, height: 14).padding(.trailing, ChatRowLead.spacing - 6)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 6) {
+                        if nested && chat.isFork {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Color.suzentMuted)
+                                .accessibilityHidden(true)
+                        }
+                        if clamped {
+                            Text(verbatim: "L\(logicalDepth + 1)")
+                                .suzentFont(PresentationTokens.typeSidebarSection, weight: .bold)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.suzentMuted)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: PresentationTokens.radiusBadge, style: .continuous)
+                                        .strokeBorder(Color.suzentMuted.opacity(0.45), lineWidth: 1)
+                                )
+                        }
+                        Text(chat.title)
+                            .suzentFont(isSubagentChild ? 15 : 16.5, weight: unread ? .heavy : .medium)
+                            .foregroundStyle(isSubagentChild && !selected ? Color.suzentMuted : Color.suzentText)
                             .lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
-                        // Same age stamp as the board rows above, so every row reads the same way.
-                        if !running, let stamp {
+                        // Desktop parity: active/rolled-up status mark replaces the age stamp.
+                        if let status = effectiveStatus {
+                            ChatStatusMark(kind: status.kind)
+                        } else if let stamp {
                             Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit()
                                 .foregroundStyle(Color.suzentMuted).lineLimit(1)
                         }
                     }
-                    HStack(spacing: 0) {
-                        if let meta { meta.lineLimit(1).truncationMode(.tail) }
-                        if meta != nil && childCount > 0 { Text(" · ") }
-                        if childCount > 0 {
-                            SidebarFoldControl(count: childCount, expanded: childrenExpanded, toggle: {}).hidden()
-                                .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
-                        }
-                    }.suzentFont(13, weight: .medium)
-                        .foregroundStyle(Color.suzentMuted)
-                        .frame(minHeight: meta != nil || childCount > 0 ? 20 : 0)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if meta != nil || showFoldControl {
+                        HStack(spacing: 0) {
+                            if let meta { meta.lineLimit(1).truncationMode(.tail) }
+                            if meta != nil && showFoldControl { Text(" · ") }
+                            if showFoldControl {
+                                SidebarFoldControl(
+                                    count: childCount,
+                                    hasForkDescendant: entry.hasForkDescendant,
+                                    expanded: childrenExpanded,
+                                    toggle: {}
+                                ).hidden()
+                                    .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
+                            }
+                        }.suzentFont(13, weight: .medium)
+                            .foregroundStyle(Color.suzentMuted)
+                            .frame(minHeight: 20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                if running { Spacer(minLength: 0); RunningMark() }
-            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12).padding(.vertical, 13)
-                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).contentShape(Rectangle())
+            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12)
+                .padding(.vertical, isSubagentChild ? 9 : (nested ? 10 : 13))
+                .frame(maxWidth: .infinity, minHeight: isSubagentChild ? 46 : (nested ? 50 : 60), alignment: .leading)
+                .contentShape(Rectangle())
+                .overlay {
+                    if nested {
+                        SidebarTreeConnectors(
+                            visualDepth: visualDepth,
+                            isLastSibling: entry.isLastSibling,
+                            ancestorHasNext: entry.ancestorHasNext
+                        )
+                    }
+                }
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
             // The fold control sits over a hidden placeholder so it is not a button nested inside the row button.
             .overlayPreferenceValue(SidebarFoldAnchorKey.self) { anchor in
                 GeometryReader { proxy in
-                    if let anchor {
+                    if let anchor, showFoldControl {
                         let rect = proxy[anchor]
-                        SidebarFoldControl(count: childCount, expanded: childrenExpanded, toggle: toggleChildren)
+                        SidebarFoldControl(
+                            count: childCount,
+                            hasForkDescendant: entry.hasForkDescendant,
+                            expanded: childrenExpanded,
+                            toggle: toggleChildren
+                        )
                             .frame(width: rect.width, height: rect.height)
                             .offset(x: rect.minX, y: rect.minY)
                     }
@@ -295,6 +442,7 @@ struct ContentView: View {
     @State private var showModelPicker = false
     @State private var showProjectPicker = false
     @State private var showInfo = false
+    @State private var returnToRegent = false
     @State private var sends = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -348,7 +496,7 @@ struct ContentView: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { mailboxPath = []; mailboxOpen = true } label: {
                                     Image(systemName: "tray").overlay(alignment: .topTrailing) {
-                                        if model.mailbox.unread > 0 { SuzentCountBadge(count: model.mailbox.unread).offset(x: 12, y: -8) }
+                                        if model.mailboxUnreadCount > 0 { SuzentCountBadge(count: model.mailboxUnreadCount, ring: Color.suzentBackground).offset(x: 13.5, y: -9.5) }
                                     }
                                 }.accessibilityLabel("Inbox")
                             }
@@ -394,7 +542,7 @@ struct ContentView: View {
                             let order = HomeTab.allCases
                             tabForward = (order.firstIndex(of: next) ?? 0) >= (order.firstIndex(of: tab) ?? 0)
                             tab = next
-                        }), unread: model.mailbox.unread)
+                        }), unread: model.mailboxUnreadCount)
                     }.ignoresSafeArea(.keyboard, edges: .bottom)
                         .background(NavigationPopGuard())
                         .toolbar(.hidden, for: .navigationBar)
@@ -622,10 +770,14 @@ struct ContentView: View {
         // A trailing column on iPad and a resizable sheet on iPhone, from the same panel.
         .inspector(isPresented: Binding(get: { showInfo && infoAvailable }, set: { showInfo = $0 })) {
             if let id = model.selected?.id {
-                ChatInfoPanel(model: model, chatID: id) { queued, title in
-                    showInfo = false
-                    Task { await model.open(model.chats.first { $0.id == queued } ?? Chat(id: queued, title: title)) }
-                }
+                ChatInfoPanel(
+                    model: model,
+                    chatID: id,
+                    openChat: { queued, title in
+                        showInfo = false
+                        openFromRegent(chatID: queued, title: title)
+                    }
+                )
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)
@@ -668,7 +820,12 @@ struct ContentView: View {
     @ViewBuilder private var conversationTitle: some View {
         if let chat = model.selected, !chat.id.isEmpty {
             if chat.isRegent {
-                RegentIdentity(working: model.streaming || chat.isRunning == true, waiting: chat.regent?.waiting ?? 0)
+                RegentIdentity(
+                    working: model.streaming || chat.isRunning == true,
+                    waiting: chat.regent?.waiting ?? 0,
+                    running: chat.regent?.running ?? 0,
+                    hasBlockingWait: chat.regent?.hasBlockingWait ?? false
+                )
             } else {
                 VStack(spacing: 2) {
                     if let project = chat.projectName {
@@ -684,7 +841,11 @@ struct ContentView: View {
     private func regentHero(_ regent: Chat) -> some View {
         Button { openSidebarChat(regent) } label: {
             RegentHero(working: regent.isRunning == true || (model.selected?.isRegent == true && model.streaming),
-                       waiting: regent.regent?.waiting ?? 0, unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
+                       waiting: regent.regent?.waiting ?? 0,
+                       running: regent.regent?.running ?? 0,
+                       hasBlockingWait: regent.regent?.hasBlockingWait ?? false,
+                       unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
+                       lastMessage: regent.regent?.lastMessage,
                        lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
                 .frame(maxWidth: .infinity).padding(.vertical, 18).contentShape(Rectangle())
                 .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1) }
@@ -693,10 +854,11 @@ struct ContentView: View {
 
     private func sidebar(home: Bool) -> some View {
         let searchQuery = ChatPageQuery("search", value: search.trimmingCharacters(in: .whitespacesAndNewlines))
+        let boardStatuses = sidebarBoardStatuses(model.board)
         // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
         let boardIDs = Set(model.board.filter { $0.state != .idle }.map(\.chatId))
-        let recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents), boardIDs)
-        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents)
+        let recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses), boardIDs)
+        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses)
         let mode = listMode
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -758,8 +920,8 @@ struct ContentView: View {
                     }
                     if !search.isEmpty {
                         ChatListHeading(title: "Search results").sidebarListRow()
-                        let rows = sidebarChats(model.pageChats(searchQuery), search: search, expanded: expandedAgents, collapsed: collapsedAgents)
-                        conversationRows(rows, scope: "search")
+                        let rows = sidebarChats(model.pageChats(searchQuery), search: search, expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses)
+                        conversationRows(rows, scope: "search", isSearching: true)
                         pageFooter(searchQuery)
                         if rows.isEmpty && model.chatPages[searchQuery] != nil {
                             SuzentEmptyState(systemImage: "magnifyingglass", message: "No matching chats").sidebarListRow()
@@ -906,8 +1068,8 @@ struct ContentView: View {
                 if term.isEmpty {
                     SuzentEmptyState(systemImage: "magnifyingglass", message: "Search the titles of every chat this phone can read.").sidebarListRow()
                 } else {
-                    let rows = sidebarChats(model.pageChats(query), search: term, expanded: expandedAgents, collapsed: collapsedAgents)
-                    conversationRows(rows, scope: "search")
+                    let rows = sidebarChats(model.pageChats(query), search: term, expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: sidebarBoardStatuses(model.board))
+                    conversationRows(rows, scope: "search", isSearching: true)
                     pageFooter(query)
                     if rows.isEmpty && model.chatPages[query] != nil {
                         SuzentEmptyState(systemImage: "magnifyingglass", message: "No matching chats").sidebarListRow()
@@ -941,7 +1103,15 @@ struct ContentView: View {
 
     @ViewBuilder private func projectSection(_ project: Project) -> some View {
         let query = ChatPageQuery("project", value: project.id)
-        let rows = sidebarChats(model.pageChats(query), search: "", expanded: expandedAgents, collapsed: collapsedAgents)
+        let boardStatuses = sidebarBoardStatuses(model.board)
+        let rows = sidebarChats(model.pageChats(query), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses)
+        let projectStatus = sidebarProjectStatus(
+            projectID: project.id,
+            projectName: project.name,
+            projectRunning: project.running == true,
+            loadedRows: rows,
+            board: model.board
+        )
         let projectOpen = expandedProject == project.id
         let isOpen = projectOpen || !search.isEmpty
         Button {
@@ -952,7 +1122,7 @@ struct ContentView: View {
                 Text(project.name).lineLimit(1).truncationMode(.tail)
                     .fontWeight(!isOpen && project.unread == true ? .heavy : nil)
                 Spacer()
-                if !isOpen && (project.running == true || rows.contains { $0.chat.isRunning == true }) { RunningMark() }
+                if !isOpen, let projectStatus { ChatStatusMark(kind: projectStatus.kind) }
                 Text("\(project.chatCount ?? rows.count)").font(.caption).foregroundStyle(Color.suzentMuted)
                 Image(systemName: isOpen ? "chevron.down" : "chevron.right").font(.system(size: 10)).foregroundStyle(Color.suzentMuted)
             }
@@ -984,14 +1154,20 @@ struct ContentView: View {
         }
     }
 
-    private func conversationRows(_ entries: [SidebarChatEntry], scope: String, spacing: CGFloat = 2) -> some View {
+    private func conversationRows(_ entries: [SidebarChatEntry], scope: String, spacing: CGFloat = 2, isSearching: Bool = false) -> some View {
         ForEach(entries.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
             let entry = item.1
             let chat = entry.chat
-            ChatSidebarRow(chat: chat, selected: wide && model.selected?.id == chat.id && !showSettings,
-                           parentTitle: model.chats.first { $0.id == chat.parentChatId }?.title,
-                           visualDepth: entry.visualDepth, logicalDepth: entry.depth,
-                           childCount: entry.childCount, childrenExpanded: entry.isExpanded,
+            let fallbackParentTitle = chat.isSubagent
+                ? model.chats.first { $0.id == chat.parentChatId }?.title
+                : (chat.isFork ? (model.chats.first { $0.id == chat.forkedFromChatId }?.title ?? chat.forkedFromChatTitle) : nil)
+            let topInset: CGFloat = entry.depth > 0 ? 0 : spacing
+            let continuesTree = entry.isExpanded || (entry.depth > 0 && (!entry.isLastSibling || entry.ancestorHasNext.contains(true)))
+            let bottomInset: CGFloat = continuesTree ? 0 : spacing
+            ChatSidebarRow(entry: entry,
+                           selected: wide && model.selected?.id == chat.id && !showSettings,
+                           parentTitle: fallbackParentTitle,
+                           isSearching: isSearching,
                            toggleChildren: {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
                     toggleAgentExpansion(chat.id, currentlyExpanded: entry.isExpanded)
@@ -1001,14 +1177,30 @@ struct ContentView: View {
                            projects: model.projects, manage: { action, value in
                 Task { await model.manageChat(chat, action: action, value: value) }
             }) { openSidebarChat(chat) }
-                .sidebarListRow(spacing)
+                .sidebarTreeListRow(top: topInset, bottom: bottomInset)
         }
     }
 
     private func openSidebarChat(_ chat: Chat) {
         mailboxOpen = false
+        returnToRegent = false
         showConversation()
         Task { await model.open(chat) }
+    }
+
+    /// Jumps from Regent's dispatch link or work queue into a session while keeping a one-tap way back.
+    private func openFromRegent(chatID: String, title: String) {
+        let fromRegent = model.selected?.isRegent == true
+        let target = model.chats.first { $0.id == chatID } ?? Chat(id: chatID, title: title)
+        if fromRegent && !target.isRegent { returnToRegent = true }
+        else if target.isRegent { returnToRegent = false }
+        Task { await model.open(target) }
+    }
+
+    private func returnBackToRegent() {
+        returnToRegent = false
+        guard let regent = model.chats.first(where: { $0.isRegent }) else { return }
+        Task { await model.open(regent) }
     }
 
     private func expandSelectedAgents() {
@@ -1047,7 +1239,7 @@ struct ContentView: View {
                         Text(scheduledTaskStatus(task)).lineLimit(1).truncationMode(.tail)
                         if let root, root.childCount > 0 {
                             Text("·")
-                            SidebarFoldControl(count: root.childCount, expanded: root.isExpanded, toggle: {}).hidden()
+                            SidebarFoldControl(count: root.childCount, hasForkDescendant: root.hasForkDescendant, expanded: root.isExpanded, toggle: {}).hidden()
                                 .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
                         }
                     }.suzentFont(PresentationTokens.typeSidebarSection, weight: .medium)
@@ -1067,7 +1259,7 @@ struct ContentView: View {
                 GeometryReader { proxy in
                     if let anchor, let root {
                         let rect = proxy[anchor]
-                        SidebarFoldControl(count: root.childCount, expanded: root.isExpanded) {
+                        SidebarFoldControl(count: root.childCount, hasForkDescendant: root.hasForkDescendant, expanded: root.isExpanded) {
                             toggleAgentExpansion(root.id, currentlyExpanded: root.isExpanded)
                         }
                         .frame(width: rect.width, height: rect.height)
@@ -1079,54 +1271,37 @@ struct ContentView: View {
 
     private var settings: some View {
         Form {
-            if model.isDemo, let sample = model.demoIdentity {
+            if let profile = settingsProfile {
+                Section {
+                } header: {
+                    NavigationLink(value: Route.settings(.desktops)) {
+                        IdentityProfileHeader(identity: profile.identity, phone: profile.phone)
+                    }.buttonStyle(.plain).textCase(nil)
+                        .padding(.horizontal, -PresentationTokens.spacePage)
+                }
+            }
+            if !model.isDemo, model.identityStatus == "pending", let desktop = model.activeDesktop {
+                Section {
+                } header: {
+                    IdentityPendingNotice(desktopName: desktop.name).textCase(nil)
+                        .padding(.horizontal, -PresentationTokens.spacePage)
+                }
+            }
+            if !model.isDemo, model.identity == nil, let desktop = model.activeDesktop {
+                // In the header, so the grouped list neither clips the card nor adds its own chevron.
                 Section {
                 } header: {
                     VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                        settingsHeader("Identity")
+                        HStack {
+                            settingsHeader("Connection")
+                            Spacer()
+                            if model.desktops.count > 1 { Text("\(model.desktops.count) desktops").foregroundStyle(Color.suzentMuted) }
+                        }
                         NavigationLink(value: Route.settings(.desktops)) {
-                            IdentityCard(identity: sample.roster, phone: sample.phoneKey.flatMap(sample.roster.device))
+                            DesktopCard(desktop: desktop, origin: model.origin, connected: model.connected)
                         }.buttonStyle(.plain).textCase(nil)
+                            // Out to the grouped rows' edges, which sit wider than header text.
                             .padding(.horizontal, -PresentationTokens.spacePage)
-                    }
-                }
-            }
-            if !model.isDemo {
-                if let identity = model.identity {
-                    Section {
-                    } header: {
-                        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                            settingsHeader("Identity")
-                            NavigationLink(value: Route.settings(.desktops)) {
-                                IdentityCard(identity: identity, phone: model.identityPhone)
-                            }.buttonStyle(.plain).textCase(nil)
-                                .padding(.horizontal, -PresentationTokens.spacePage)
-                        }
-                    }
-                }
-                if model.identityStatus == "pending", let desktop = model.activeDesktop {
-                    Section {
-                    } header: {
-                        IdentityPendingNotice(desktopName: desktop.name).textCase(nil)
-                            .padding(.horizontal, -PresentationTokens.spacePage)
-                    }
-                }
-                if model.identity == nil, let desktop = model.activeDesktop {
-                    // In the header, so the grouped list neither clips the card nor adds its own chevron.
-                    Section {
-                    } header: {
-                        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                            HStack {
-                                settingsHeader("Connection")
-                                Spacer()
-                                if model.desktops.count > 1 { Text("\(model.desktops.count) desktops").foregroundStyle(Color.suzentMuted) }
-                            }
-                            NavigationLink(value: Route.settings(.desktops)) {
-                                DesktopCard(desktop: desktop, origin: model.origin, connected: model.connected)
-                            }.buttonStyle(.plain).textCase(nil)
-                                // Out to the grouped rows' edges, which sit wider than header text.
-                                .padding(.horizontal, -PresentationTokens.spacePage)
-                        }
                     }
                 }
             }
@@ -1138,33 +1313,42 @@ struct ContentView: View {
                 } else {
                     NavigationLink(value: Route.settings(.desktop)) {
                         HStack(spacing: PresentationTokens.spaceMedium) {
-                            Image(systemName: "desktopcomputer")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(Color.suzentText)
-                                .frame(width: 22)
+                            settingsIcon("desktopcomputer")
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("This desktop").foregroundStyle(Color.suzentText)
                                 if let desktop = model.activeDesktop {
-                                    DesktopStatusLine(origin: desktop.name, connected: model.connected)
+                                    Text(verbatim: desktop.name).foregroundStyle(Color.suzentText).lineLimit(1)
+                                    DesktopStateLine(connected: model.connected)
+                                } else {
+                                    Text("This desktop").foregroundStyle(Color.suzentText)
                                 }
                             }
                         }
-                    }
+                    }.accessibilityHint(Text("This desktop"))
                 }
+            } header: {
+                if model.isDemo || model.identity != nil || model.activeDesktop == nil { settingsHeader("Connection") }
+            }
+            Section {
                 NavigationLink(value: Route.settings(.preferences)) {
                     HStack(spacing: PresentationTokens.spaceMedium) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Color.suzentText)
-                            .frame(width: 22)
+                        settingsIcon("slider.horizontal.3")
                         Text("Preferences").foregroundStyle(Color.suzentText)
                         Spacer(minLength: 8)
                         Text(appearance.title).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
                     }
                 }
                 NavigationLink(value: Route.settings(.about)) {
-                    settingsDirectoryRow(icon: "info.circle", title: "About")
+                    HStack(spacing: PresentationTokens.spaceMedium) {
+                        settingsIcon("info.circle")
+                        Text("About").foregroundStyle(Color.suzentText)
+                        Spacer(minLength: 8)
+                        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                            Text(verbatim: version).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                        }
+                    }
                 }
+            } header: {
+                settingsHeader("App")
             }
         }
         .formStyle(.grouped)
@@ -1173,12 +1357,26 @@ struct ContentView: View {
         .tint(Color.suzentText)
     }
 
+    /// The identity heading the page, or the demo's sample one.
+    private var settingsProfile: (identity: IdentityRoster, phone: IdentityRoster.Device?)? {
+        if model.isDemo {
+            guard let sample = model.demoIdentity else { return nil }
+            return (sample.roster, sample.phoneKey.flatMap(sample.roster.device))
+        }
+        guard let identity = model.identity else { return nil }
+        return (identity, model.identityPhone)
+    }
+
+    private func settingsIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(Color.suzentText)
+            .frame(width: 22)
+    }
+
     private func settingsDirectoryRow(icon: String, title: LocalizedStringKey) -> some View {
         HStack(spacing: PresentationTokens.spaceMedium) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color.suzentText)
-                .frame(width: 22)
+            settingsIcon(icon)
             Text(title).foregroundStyle(Color.suzentText)
         }
     }
@@ -1364,7 +1562,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder private func taskRows(scope: String) -> some View {
-        let groups = scheduledSidebarGroups(model.chats, tasks: model.scheduledTasks, search: "", expanded: expandedAgents, collapsed: collapsedAgents)
+        let groups = scheduledSidebarGroups(model.chats, tasks: model.scheduledTasks, search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: sidebarBoardStatuses(model.board))
         if groups.isEmpty {
             SuzentEmptyState(systemImage: "clock", message: "No scheduled tasks on \(model.activeDesktop?.name ?? model.origin)").sidebarListRow()
         }
@@ -1402,6 +1600,21 @@ struct ContentView: View {
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
+            if returnToRegent && !chat.isRegent {
+                Button(action: returnBackToRegent) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.left").font(.system(size: 12, weight: .bold))
+                        Text("Back to Regent").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Color.suzentText)
+                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                    .background(Color.suzentSurface)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentLine).frame(height: 1) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
                                    startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
                                    prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,
@@ -1431,7 +1644,11 @@ struct ContentView: View {
                             }
                             .id("older-messages")
                         }
-                        if !loadingHistory && chat.isRegent && messages.isEmpty && !model.streaming { RegentGreeting() }
+                        if !loadingHistory && chat.isRegent && messages.isEmpty && !model.streaming {
+                            RegentGreeting(onQuickPrompt: model.device?.permissions.send == true ? { prompt in
+                                Task { await model.sendPrompt(prompt) }
+                            } : nil)
+                        }
                         if let source = chat.forkedFromChatId {
                             // Desktop's "Continued from" marker: this conversation was branched from another one.
                             Button {
@@ -1451,24 +1668,29 @@ struct ContentView: View {
                         let lastUserLocal = (chat.messages ?? []).lastIndex { $0.role == "user" }
                         let lastUser = lastUserLocal.map { (chat.messageOffset ?? 0) + $0 }
                         let canReplay = !chat.isRegent && idle && (chat.model != nil || !(chat.models ?? []).isEmpty) && lastUser != nil && model.device?.permissions.send == true && model.device?.permissions.manageChats == true
+                        let lastAssistantIndex = messages.lastIndex { $0.role == "assistant" }
                         ForEach(Array(messages.enumerated()), id: \.element.messageIndex) { index, message in
-                            MessageView(message: message, regent: chat.isRegent, isLatest: !hasLiveMessage && index == messages.count - 1, fallbackModel: chat.model,
+                            MessageView(message: message, regent: chat.isRegent, isLatest: !hasLiveMessage && index == messages.count - 1,
+                                showRegentHeader: chat.isRegent && !hasLiveMessage && index == lastAssistantIndex,
+                                fallbackModel: chat.model,
                                 canRetry: canReplay && (message.messageIndex == lastUser || (index == messages.count - 1 && message.role == "assistant")),
                                 canEdit: canReplay && message.role == "user" && message.messageIndex == lastUser,
                                 canFork: !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions.createChats == true,
-                                onAction: { action, text in Task { await model.messageAction(message, action: action, text: text) } })
+                                onAction: { action, text in Task { await model.messageAction(message, action: action, text: text) } },
+                                onOpenChat: chat.isRegent ? { id, title in openFromRegent(chatID: id, title: title) } : nil)
                                 .environment(\.railScope, railScope(chatId: chat.id, messageKey: "m\(message.messageIndex)"))
                                 .id("m-\(message.messageIndex)")
                         }
-                        if hasLiveMessage {
+                        if hasLiveMessage && !(model.attaching && model.liveParts.isEmpty) {
                             VStack(alignment: .leading, spacing: 10) {
                                 // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
                                 if chat.isRegent {
-                                    RegentReplyRow {
-                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming), live: model.streaming, regent: true)
+                                    let isUserTurn = messages.last?.role == "user"
+                                    RegentReplyRow(live: model.streaming, showHeader: true) {
+                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming, suppressQuietPrefix: !isUserTurn), live: model.streaming, regent: true, citationSources: model.liveCitationSources)
                                     }
                                 } else {
-                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false)
+                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false, citationSources: model.liveCitationSources)
                                 }
                             }
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
@@ -1496,7 +1718,7 @@ struct ContentView: View {
             composer(chat).readingWidth()
         }.frame(width: viewport.size.width, height: viewport.size.height)
         // A sheet like the chat info: it covers the conversation instead of pushing it up.
-        if !chat.isRegent { AttachmentPanel(model: model, expanded: $attachmentsExpanded) }
+        AttachmentPanel(model: model, expanded: $attachmentsExpanded)
         }.clipped()
         }.onChange(of: composing) { _, focused in if focused { attachmentsExpanded = false } }
             .onChange(of: chat.id) { _, _ in
@@ -1595,7 +1817,7 @@ struct ContentView: View {
             }
             PendingAttachmentStrip(model: model)
             HStack(alignment: .center) {
-                if !chat.isRegent && model.attachmentsSupported && model.device?.permissions.send == true {
+                if model.attachmentsSupported && model.device?.permissions.send == true {
                     Button {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                             attachmentsExpanded.toggle()

@@ -82,6 +82,14 @@ def check_key_proof(purpose: Purpose, subject: str, device_key: str, proof: str)
     return canonical
 
 
+def is_revoked(signed: SignedRoster | None, device_key: str) -> bool:
+    """Whether the identity removed this key, so it can never be listed again."""
+    if signed is None:
+        return False
+    canonical = keys.decode_public_key_hex(device_key)
+    return any(keys.decode_public_key_hex(k) == canonical for k in signed.body.revoked)
+
+
 def identity_payload(identity: IdentityStore, device_key: str) -> dict:
     """What a phone in the roster keeps: the roster and its own chain.
 
@@ -108,6 +116,9 @@ def link_phone(
     preset = preset_for(grant.permissions)
     signed = identity.roster()
     if preset is None or signed is None:
+        return None
+    if is_revoked(signed, device_key):
+        logger.info("A phone asked to join with a key the identity removed")
         return None
     provisional = grant.provisional_until is not None
     listed = signed.body.device(device_key)

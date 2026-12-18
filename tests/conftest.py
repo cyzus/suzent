@@ -1,10 +1,12 @@
 """Shared pytest fixtures and configuration."""
 
+import ast
 import os
 import shutil
 import tempfile
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
@@ -38,6 +40,16 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     if database._db_instance is not None:
         database._db_instance.engine.dispose()
     shutil.rmtree(_session_data_dir, ignore_errors=True)
+
+
+@pytest.fixture(scope="session")
+def suzent_source_trees() -> dict[Path, ast.Module]:
+    """Every module under ``src/suzent``, parsed once for the static guards."""
+    src = Path(__file__).resolve().parents[1] / "src" / "suzent"
+    return {
+        path: ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for path in sorted(src.rglob("*.py"))
+    }
 
 
 @pytest.fixture(autouse=True)

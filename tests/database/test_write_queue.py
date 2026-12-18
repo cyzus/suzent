@@ -134,3 +134,65 @@ def test_nested_writer_fails_without_deadlocking_or_releasing_outer_writer(
         assert executor.submit(temp_db.create_chat, "After nested writer", {}).result(
             timeout=3
         )
+
+
+def test_writer_gives_up_on_a_holder_that_never_releases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(write_queue, "_NOTICE_SECONDS", 0.02)
+    monkeypatch.setattr(write_queue, "_WAIT_LIMIT_SECONDS", 0.1)
+    errors: list[str] = []
+    monkeypatch.setattr(
+        write_queue.logger, "error", lambda message, *args: errors.append(message)
+    )
+    queue = write_queue.SQLiteWriteQueue()
+    holder = object()
+    queue.acquire(holder, "stuck-writer")
+
+    def wait_in_other_thread() -> None:
+        queue.acquire(object(), "next-writer")
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with pytest.raises(sqlite3.OperationalError, match="stuck-writer"):
+            executor.submit(wait_in_other_thread).result(timeout=3)
+
+        assert any("gave up" in message for message in errors)
+        queue.release(holder)
+        after = object()
+        executor.submit(queue.acquire, after, "after-release").result(timeout=3)
+        queue.release(after)
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda db, chat_id: db.mark_chat_read(chat_id),
+        lambda db, chat_id: db.append_chat_message(
+            chat_id, {"role": "user", "content": "hi"}
+        ),
+        lambda db, chat_id: db.commit_snapshot_state(chat_id, b""),
+    ],
+    ids=["mark_read", "append_message", "snapshot"],
+)
+def test_write_waiting_on_a_chat_read_does_not_hold_other_chats(
+    temp_db: ChatDatabase, write
+) -> None:
+    """A long read of one chat must not stall writes to every other chat.
+
+    Opening a long chat folds its log under the chat's log lock. A write to
+    that chat used to take SQLite's process-wide write lock first and then
+    wait for the fold, so writes to unrelated chats queued behind the read.
+    """
+    db = temp_db
+    busy_id = db.create_chat("Being opened", {})
+    other_id = db.create_chat("Other", {})
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        with db.chat_log.lock(busy_id):
+            waiting = executor.submit(write, db, busy_id)
+            other = executor.submit(db.update_chat, other_id, title="Saved")
+            assert other.result(timeout=3)
+            assert not waiting.done()
+        waiting.result(timeout=3)
+
+    assert db.get_chat(other_id).title == "Saved"

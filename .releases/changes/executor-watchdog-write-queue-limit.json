@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "A stuck database write no longer freezes the whole backend: it now fails after two minutes, and the log names whatever is holding up background work."}

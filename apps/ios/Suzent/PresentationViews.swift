@@ -13,7 +13,6 @@ extension Color {
     static let suzentOutline = Color(uiColor: .suzentAdaptive(light: PresentationTokens.black, dark: PresentationTokens.outline_dark))
     static let suzentShadow = Color(uiColor: .suzentAdaptive(light: PresentationTokens.black, dark: PresentationTokens.shadow_dark))
     static let userMessageText = Color(uiColor: .suzentAdaptive(light: 0x000000, dark: 0xE4E4E7))
-    static let regentUserBackground = Color(uiColor: .suzentAdaptive(light: 0xF5F5F5, dark: 0x27272A))
     static let suzentSelection = Color(uiColor: .suzentAdaptive(light: PresentationTokens.selection_light, dark: PresentationTokens.selection_dark))
     static let suzentRowDivider = Color(uiColor: .suzentAdaptive(light: PresentationTokens.line_light, dark: PresentationTokens.line_dark))
     static let suzentLink = Color(uiColor: .suzentAdaptive(light: PresentationTokens.blue, dark: PresentationTokens.link_dark))
@@ -33,6 +32,8 @@ extension Color {
     static let suzentDanger = Color(uiColor: .suzentAdaptive(light: PresentationTokens.danger, dark: PresentationTokens.danger_dark))
     /// The shared accent. Light mode keeps the bright yellow; dark mode uses the deeper one.
     static let suzentYellow = Color(uiColor: .suzentAdaptive(light: PresentationTokens.yellow, dark: PresentationTokens.yellow_dark))
+    static let suzentCountBadge = Color(uiColor: .suzentAdaptive(light: PresentationTokens.count_badge_light, dark: PresentationTokens.count_badge_dark))
+    static let suzentCountBadgeInk = Color(uiColor: .suzentAdaptive(light: PresentationTokens.count_badge_ink_light, dark: PresentationTokens.count_badge_ink_dark))
     static let suzentInfo = Color(uiColor: .suzentAdaptive(light: PresentationTokens.info, dark: PresentationTokens.info_dark))
     static let suzentWarning = Color(uiColor: .suzentAdaptive(light: PresentationTokens.warning, dark: PresentationTokens.warning_dark))
     static let suzentErrorSurface = Color(uiColor: .suzentAdaptive(light: PresentationTokens.error_surface, dark: PresentationTokens.error_surface_dark))
@@ -116,37 +117,104 @@ extension Date {
     }
 }
 
-/// Regent's chat reads as a conversation: its replies are bubbles with a tail toward its mark.
-private let regentReplyShape = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16)
-/// The user's bubble in Regent's chat, tailed toward the right edge.
-private let regentUserShape = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16)
-/// A normal chat's user bubble: plain yellow, lightly rounded.
-private let userBubbleShape = RoundedRectangle(cornerRadius: 4)
-/// Each thing Regent sends you is a card; its own words stay a bubble.
-private let regentItemShape = RoundedRectangle(cornerRadius: 10)
+/// A user bubble: plain yellow, matching desktop's clean square/low-radius contract.
+private let userBubbleShape = RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble)
 
-private struct RegentMessageBubble<S: InsettableShape>: ViewModifier {
-    var enabled = true
-    let shape: S
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content
-                .background(Color.suzentSurface, in: shape)
-                .overlay(shape.strokeBorder(colorScheme == .dark ? Color.white.opacity(0.14) : Color.suzentLine, lineWidth: 1))
-        } else { content }
-    }
-}
-
-/// Regent's reply beside its small crowned mark, like a contact in a messenger; the reply never runs full width.
+/// Desktop-aligned Regent reply container: full-width borderless prose with a compact top identity row
+/// on the active/latest turn, freeing horizontal reading width on narrow phones.
 struct RegentReplyRow<Content: View>: View {
+    var live = false
+    var showHeader = true
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            RegentMark(size: 20).padding(.bottom, 2)
-            content.padding(.trailing, 28).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 6) {
+            if showHeader {
+                HStack(spacing: 6) {
+                    RegentMark(working: live, size: 18)
+                    Text("Regent").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
+                        .foregroundStyle(Color.suzentText)
+                    if live {
+                        RegentTypingIndicator().padding(.leading, 2)
+                    }
+                }
+            }
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Clickable outgoing dispatch links under a Regent reply, mirroring desktop's DispatchReference.
+struct DispatchReferenceView: View {
+    let chats: [LinkedChat]
+    let onOpenChat: (String, String) -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        if chats.isEmpty { EmptyView() }
+        else if let single = chats.count == 1 ? chats.first : nil {
+            let label = single.title ?? single.id
+            Button { onOpenChat(single.id, label) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "paperplane").font(.system(size: 11, weight: .semibold))
+                    Text(String(format: String(localized: "Sent to %@"), label))
+                        .suzentFont(PresentationTokens.typeLabel, weight: .medium)
+                        .lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Color.suzentMuted)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .background(Color.suzentSurface)
+                .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Button { expanded.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "paperplane").font(.system(size: 11, weight: .semibold))
+                        Text(String(format: String(localized: "Sent to %lld chats"), chats.count))
+                            .suzentFont(PresentationTokens.typeLabel, weight: .medium)
+                        Spacer(minLength: 0)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.suzentMuted)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                    .background(Color.suzentSurface)
+                    .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if expanded {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(chats) { chat in
+                            let label = chat.title ?? chat.id
+                            Button { onOpenChat(chat.id, label) } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 11))
+                                    Text(label).suzentFont(PresentationTokens.typeLabel).lineLimit(1).truncationMode(.tail)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                                }
+                                .foregroundStyle(Color.suzentText)
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(Color.suzentLine).frame(width: 2)
+                    }
+                }
+            }
         }
     }
 }
@@ -155,11 +223,13 @@ struct MessageView: View {
     let message: DisplayMessage
     var regent = false
     var isLatest = false
+    var showRegentHeader = false
     var fallbackModel: String?
     var canRetry = false
     var canEdit = false
     var canFork = false
     var onAction: (String, String?) -> Void = { _, _ in }
+    var onOpenChat: ((String, String) -> Void)? = nil
     private var user: Bool { message.role == "user" }
     @Environment(\.colorScheme) private var colorScheme
     @State private var copies = 0
@@ -206,8 +276,8 @@ struct MessageView: View {
                         Text(message.text).suzentFont(PresentationTokens.typeChat).lineSpacing(3)
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .foregroundStyle(Color.black)
-                            .background(Color.suzentYellow, in: regent ? AnyShape(regentUserShape) : AnyShape(userBubbleShape))
-                            .contentShape(.contextMenuPreview, regent ? AnyShape(regentUserShape) : AnyShape(userBubbleShape))
+                            .background(Color.suzentYellow, in: userBubbleShape)
+                            .contentShape(.contextMenuPreview, userBubbleShape)
                             .contextMenu { menuItems }
                     }
                     if let context = message.context { PromptContextView(context: context) }
@@ -220,10 +290,14 @@ struct MessageView: View {
                     TriggerReferenceView(entries: message.triggers, citationSources: message.citationSources)
                 }
                 if regent {
-                    RegentReplyRow {
+                    let dispatched = linkedChatsFromParts(message.parts)
+                    RegentReplyRow(live: false, showHeader: showRegentHeader) {
                         ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
                                      workedSeconds: message.workedSeconds, citationSources: message.citationSources,
                                      bubbleMenu: AnyView(menuItems))
+                    }
+                    if !dispatched.isEmpty, let onOpenChat {
+                        DispatchReferenceView(chats: dispatched, onOpenChat: onOpenChat)
                     }
                 } else {
                     ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
@@ -232,11 +306,11 @@ struct MessageView: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         if let reaction = message.reaction, !reaction.isEmpty {
-            // Tucked over the bubble's bottom edge like the desktop tapback.
+            // Tucked over the bubble's bottom edge like the desktop tapback, using warm tokens.json paper tones.
             Text(reaction).suzentFont(PresentationTokens.typeCaption).padding(.horizontal, 6).padding(.vertical, 2)
                 .frame(minWidth: 28, minHeight: 24)
-                .background(Color.regentUserBackground, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.suzentText.opacity(colorScheme == .dark ? 0.14 : 0.12), lineWidth: 1))
+                .background(Color.suzentSurface, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.suzentLine, lineWidth: 1))
                 .padding(.trailing, 12).padding(.top, -18)
                 .frame(maxWidth: .infinity, alignment: .trailing).accessibilityLabel(Text("Regent reacted \(reaction)"))
         }
@@ -1113,25 +1187,15 @@ struct ActivityContent: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(chunks.enumerated()), id: \.offset) { index, chunk in
                 if chunk.first?.type == "text" {
-                    let item = chunk.first?.regentBubble == true
-                    let shape = item ? AnyShape(regentItemShape) : AnyShape(regentReplyShape)
                     let markdown = SuzentMarkdown(text: chunk.first?.text ?? "", citationSources: citationSources, selectable: bubbleMenu == nil)
-                    let bubble = Group {
-                        if regent && item {
-                            HStack(alignment: .top, spacing: 10) {
-                                RoundedRectangle(cornerRadius: 2).fill(Color.suzentYellow).frame(width: 8, height: 8)
-                                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
-                                    .padding(.top, 7).accessibilityHidden(true)
-                                markdown
-                            }
-                        } else { markdown }
-                    }
-                    .padding(.horizontal, regent ? 14 : 0).padding(.vertical, regent ? 10 : 0)
-                    .modifier(RegentMessageBubble(enabled: regent && item, shape: regentItemShape))
-                    .modifier(RegentMessageBubble(enabled: regent && !item, shape: regentReplyShape))
                     if regent, let bubbleMenu {
-                        bubble.contentShape(.contextMenuPreview, shape).contextMenu { bubbleMenu }
-                    } else { bubble }
+                        markdown.frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .contentShape(.contextMenuPreview, Rectangle())
+                            .contextMenu { bubbleMenu }
+                    } else {
+                        markdown.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 else if chunk.first?.type == "incoming-message" { IncomingMessageRow(text: chunk.first?.text ?? "", citationSources: citationSources) }
                 else if chunk.first?.type == "a2ui", let surface = chunk.first?.surface {
@@ -1673,6 +1737,7 @@ struct AssemblyBadge: View {
     var parts: [MessagePart] = []
     var streaming = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = Date()
 
@@ -1680,8 +1745,14 @@ struct AssemblyBadge: View {
         if thinking {
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { timeline in
                 Canvas { context, size in
-                    context.scaleBy(x: size.width / 320, y: size.height / 108)
-                    for mark in AssemblyScene.frame(seconds: timeline.date.timeIntervalSince(started), reduced: reduceMotion) {
+                    let scale = min(size.width / 320, size.height / 108)
+                    context.translateBy(x: (size.width - 320 * scale) / 2, y: (size.height - 108 * scale) / 2)
+                    context.scaleBy(x: scale, y: scale)
+                    for mark in AssemblyScene.frame(
+                        seconds: timeline.date.timeIntervalSince(started),
+                        reduced: reduceMotion,
+                        dark: colorScheme == .dark
+                    ) {
                         var path = Path()
                         for (index, point) in mark.points.enumerated() {
                             let position = CGPoint(x: point.x, y: point.y)
@@ -1689,8 +1760,11 @@ struct AssemblyBadge: View {
                         }
                         if mark.points.count > 2 { path.closeSubpath() }
                         let shading = GraphicsContext.Shading.color(Color(presentation: mark.color).opacity(mark.alpha))
-                        if mark.stroke { context.stroke(path, with: shading, lineWidth: mark.width) }
-                        else { context.fill(path, with: shading) }
+                        if mark.stroke {
+                            context.stroke(path, with: shading, style: StrokeStyle(lineWidth: mark.width, lineCap: .square, lineJoin: .miter))
+                        } else {
+                            context.fill(path, with: shading)
+                        }
                     }
                 }
             }.frame(maxWidth: 320).frame(height: 108)

@@ -75,7 +75,7 @@ struct HomeTabBar: View {
             HomeTabIcon(tab: tab, selected: selected)
                 .foregroundStyle(hovered == tab ? Color.suzentText : Color.suzentMuted)
                 .overlay(alignment: .topTrailing) {
-                    if tab == .inbox && unread > 0 { SuzentCountBadge(count: unread).offset(x: 12, y: -6) }
+                    if tab == .inbox && unread > 0 { SuzentCountBadge(count: unread, ring: Color.suzentBackground).offset(x: 13.5, y: -7.5) }
                 }
                 .frame(width: 64, height: 44)
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -380,6 +380,21 @@ struct DesktopListLabel: View {
             .suzentFont(PresentationTokens.typeSidebarSection, weight: .bold).foregroundStyle(Color.suzentMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A green square and "Connected", or a grey one and "Not connected".
+struct DesktopStateLine: View {
+    let connected: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Rectangle().fill(connected ? Color(presentation: PresentationTokens.green) : Color.suzentLine)
+                .frame(width: 7, height: 7).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
+                .accessibilityHidden(true)
+            Text(connected ? LocalizedStringKey("Connected") : LocalizedStringKey("Not connected"))
+                .suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted).lineLimit(1)
+        }
     }
 }
 

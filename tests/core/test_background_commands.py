@@ -284,3 +284,22 @@ async def test_stop_for_chat_silences_finished_results_before_killing(commands):
     await registry.stop_for_chat("chat")
 
     assert seen_during_kill == [True]
+
+
+async def test_completion_notice_drops_terminal_colour_codes(commands, monkeypatch):
+    registry, enqueue = commands
+    registry.register("chat", "abc", "Run tests", "host")
+    monkeypatch.setattr(
+        registry,
+        "_poll",
+        lambda task: {
+            "done": True,
+            "exit_code": 0,
+            "output": "\x1b[1m\x1b[32m26 passed\x1b[39m\x1b[22m",
+            "offset": 30,
+        },
+    )
+    await registry.tick()
+    content = enqueue.call_args.kwargs["content"]
+    assert "26 passed" in content
+    assert "\x1b" not in content

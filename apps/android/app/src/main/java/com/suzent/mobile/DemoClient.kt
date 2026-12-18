@@ -51,6 +51,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override val supportsToolDetail = true
     override val supportsMailbox = true
     override val supportsMailboxUnread = true
+    override val supportsMailboxItem = true
     private val mailboxRead = mutableMapOf<Int, Boolean>()
     private val opened = Instant.now()
 
@@ -76,12 +77,22 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         return MailboxPage(items.drop(offset).take(50), all.count { it.unread }, items.size > offset + 50)
     }
 
-    override suspend fun readMailbox(ids: List<Int>?, all: Boolean) {
+    override suspend fun readMailbox(ids: List<Int>?, all: Boolean): Int? {
         val every = objects(strings.optJSONArray("mailbox") ?: JSONArray()).map { it.getInt("id") }
         (if (all) every else ids.orEmpty()).forEach { mailboxRead[it] = true }
+        return mailboxPage("all", 0).unread
     }
 
-    override suspend fun unreadMailbox(ids: List<Int>) { ids.forEach { mailboxRead[it] = false } }
+    override suspend fun unreadMailbox(ids: List<Int>): Int? {
+        ids.forEach { mailboxRead[it] = false }
+        return mailboxPage("all", 0).unread
+    }
+
+    override suspend fun mailboxItemPayload(id: Int): String {
+        val item = objects(strings.optJSONArray("mailbox") ?: JSONArray()).firstOrNull { it.optInt("id") == id }
+            ?: throw BackendClient.HttpFailure(404)
+        return item.optString("payload")
+    }
     override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail {
         delay(400)
         val detail = strings.optJSONObject("toolDetails")?.optJSONObject(toolCallId) ?: throw BackendClient.HttpFailure(404)
@@ -103,7 +114,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
                 chatId = chatId.takeIf { record != null }, chatTitle = record?.optString("title"))
         }
     }
-    override suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit) {
+    override suspend fun artifactFile(id: String, destination: File, maxWidth: Int?, progress: (Float?) -> Unit) {
         val open = asset ?: throw BackendClient.HttpFailure(404)
         val name = DEMO_FILES.getOrNull(id.toInt(16) - 1)?.first ?: throw BackendClient.HttpFailure(404)
         val bytes = open("demo-file-$name").use { it.readBytes() }

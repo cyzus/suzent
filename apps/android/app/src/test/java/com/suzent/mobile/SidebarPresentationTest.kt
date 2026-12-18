@@ -107,4 +107,58 @@ class SidebarPresentationTest {
         val forkRow = rows.first { it.chat.id == "fork-of-sub" }
         assertEquals(0, forkRow.depth)
     }
+
+    @Test fun sharedSidebarTreeFixtures() {
+        val fixture = JSONObject(requireNotNull(javaClass.classLoader?.getResourceAsStream("sidebar-tree-fixtures.json"))
+            .bufferedReader().use { it.readText() })
+        val source = fixture.getJSONArray("chats")
+        val chats = (0 until source.length()).map { Chat.parse(source.getJSONObject(it)) }
+        val boardArray = fixture.getJSONArray("board")
+        val board = (0 until boardArray.length()).mapNotNull { ChatBoardRow.parse(boardArray.getJSONObject(it)) }
+        val boardStatuses = sidebarBoardStatuses(board)
+        val cases = fixture.getJSONArray("cases")
+        for (index in 0 until cases.length()) {
+            val case = cases.getJSONObject(index)
+            val name = case.getString("name")
+            val expandedArr = case.getJSONArray("expanded")
+            val collapsedArr = case.getJSONArray("collapsed")
+            val expanded = (0 until expandedArr.length()).map { expandedArr.getString(it) }.toSet()
+            val collapsed = (0 until collapsedArr.length()).map { collapsedArr.getString(it) }.toSet()
+            val actual = sidebarChats(chats, case.getString("search"), expanded, collapsed, boardStatuses)
+            val expectedRows = case.getJSONArray("rows")
+            assertEquals("Case $name: row count", expectedRows.length(), actual.size)
+            for (rowIdx in 0 until expectedRows.length()) {
+                val expected = expectedRows.getJSONObject(rowIdx)
+                val row = actual[rowIdx]
+                val id = expected.getString("id")
+                assertEquals("Case $name: id", id, row.chat.id)
+                assertEquals("Case $name: depth ($id)", expected.getInt("depth"), row.depth)
+                assertEquals("Case $name: visualDepth ($id)", expected.getInt("visualDepth"), row.visualDepth)
+                assertEquals("Case $name: clamped ($id)", expected.getBoolean("clamped"), row.clamped)
+                assertEquals("Case $name: relation ($id)", expected.getString("relation"), row.relation.wireName)
+                val expectedParentId = if (expected.isNull("parentId")) null else expected.getString("parentId")
+                assertEquals("Case $name: parentId ($id)", expectedParentId, row.parentId)
+                val expectedParentTitle = if (expected.isNull("parentTitle")) null else expected.getString("parentTitle")
+                assertEquals("Case $name: parentTitle ($id)", expectedParentTitle, row.parentTitle)
+                assertEquals("Case $name: childCount ($id)", expected.getInt("childCount"), row.childCount)
+                assertEquals("Case $name: hasForkDescendant ($id)", expected.getBoolean("hasForkDescendant"), row.hasForkDescendant)
+                assertEquals("Case $name: isExpanded ($id)", expected.getBoolean("isExpanded"), row.isExpanded)
+                assertEquals("Case $name: isLastSibling ($id)", expected.getBoolean("isLastSibling"), row.isLastSibling)
+                val maskArr = expected.getJSONArray("ancestorHasNext")
+                val expectedMask = (0 until maskArr.length()).map { maskArr.getBoolean(it) }
+                assertEquals("Case $name: ancestorHasNext ($id)", expectedMask, row.ancestorHasNext)
+                val expectedStatus = if (expected.isNull("status")) null else expected.getString("status")
+                assertEquals("Case $name: status ($id)", expectedStatus, row.status?.kind)
+            }
+        }
+
+        assertEquals(
+            SidebarTreeStatus.APPROVAL,
+            sidebarProjectStatus("p1", "Alpha", projectRunning = false, loadedRows = emptyList(), board = board),
+        )
+        assertEquals(
+            SidebarTreeStatus.RUNNING,
+            sidebarProjectStatus("p2", "Beta", projectRunning = true, loadedRows = emptyList(), board = board),
+        )
+    }
 }

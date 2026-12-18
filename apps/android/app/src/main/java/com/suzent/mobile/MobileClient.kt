@@ -8,10 +8,13 @@ interface MobileClient {
     val resourceAPI: ResourceClient get() = ResourceClient { throw UnsupportedOperationException() }
     val supportsMailbox: Boolean get() = false
     suspend fun mailboxPage(category: String, offset: Int): MailboxPage = MailboxPage()
-    suspend fun readMailbox(ids: List<Int>?, all: Boolean): Unit = throw UnsupportedOperationException()
+    val supportsMailboxItem: Boolean get() = false
+    suspend fun mailboxItemPayload(id: Int): String = throw UnsupportedOperationException()
+    val sessionMailboxUnreadCount: Int? get() = null
+    suspend fun readMailbox(ids: List<Int>?, all: Boolean): Int? = throw UnsupportedOperationException()
     /** The desktop can mark inbox notifications unread again. */
     val supportsMailboxUnread: Boolean get() = false
-    suspend fun unreadMailbox(ids: List<Int>): Unit = throw UnsupportedOperationException()
+    suspend fun unreadMailbox(ids: List<Int>): Int? = throw UnsupportedOperationException()
     val supportsAttachments: Boolean
     val supportsScheduledTasks: Boolean
     val supportsChatOverview: Boolean
@@ -55,6 +58,8 @@ interface MobileClient {
     ): ChatFetch = ChatFetch.Updated(chat(id, includeModels), null)
     suspend fun markRead(id: String)
     suspend fun overview(id: String): ChatOverview
+    suspend fun setRegentHeartbeat(enabled: Boolean): Unit = throw UnsupportedOperationException()
+    suspend fun cancelRegentWakeup(jobId: Int): Unit = throw UnsupportedOperationException()
     suspend fun manageChat(id: String, action: String, value: String? = null)
     suspend fun messageAction(id: String, index: Int, action: String, text: String? = null, model: String? = null): String
     suspend fun upload(id: String, attachments: List<PendingAttachment>): List<String>
@@ -73,9 +78,17 @@ interface MobileClient {
     suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail = throw UnsupportedOperationException()
     /** Whether the desktop lists the files its agent made, for the Files tab. */
     val supportsArtifacts: Boolean get() = false
+    val supportsArtifactThumbs: Boolean get() = false
     suspend fun artifacts(): List<Artifact> = throw UnsupportedOperationException()
-    /** Downloads one listed file into [destination]; [progress] gets a fraction, or null while the size is unknown. */
-    suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit = {}): Unit = throw UnsupportedOperationException()
+    suspend fun fetchArtifacts(ifNoneMatch: String? = null): ArtifactsFetch = ArtifactsFetch.Updated(artifacts(), null)
+    /** Downloads one listed file (or resized image thumbnail when [maxWidth] is set) into [destination]. */
+    suspend fun artifactFile(id: String, destination: File, maxWidth: Int? = null, progress: (Float?) -> Unit = {}): Unit = throw UnsupportedOperationException()
+}
+
+/** Result of a conditional artifacts listing fetch. */
+sealed interface ArtifactsFetch {
+    data class Updated(val items: List<Artifact>, val etag: String?) : ArtifactsFetch
+    data object NotModified : ArtifactsFetch
 }
 
 /** A file the desktop's agent made or sent, as the Files tab lists it. */

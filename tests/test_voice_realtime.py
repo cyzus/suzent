@@ -15,13 +15,242 @@ from suzent.voice.settings import VoiceSettings
 
 def test_voice_settings_validate_realtime_fields():
     settings = VoiceSettings(
-        realtime_model="openai/gpt-realtime", realtime_voice="alloy"
+        realtime_model="openai/gpt-realtime",
+        realtime_voice="  alloy  ",
+        realtime_instructions="Speak calmly",
+        realtime_speed=1.2,
     )
     assert settings.realtime_model == "openai/gpt-realtime"
+    assert settings.realtime_voice == "alloy"
+    assert settings.realtime_instructions == "Speak calmly"
+    assert settings.realtime_speed == 1.2
+    assert VoiceSettings(realtime_voice="   ").realtime_voice == ""
     with pytest.raises(ValidationError):
         VoiceSettings(realtime_model="x" * 201)
     with pytest.raises(ValidationError):
         VoiceSettings(realtime_language="x" * 41)
+    with pytest.raises(ValidationError):
+        VoiceSettings(realtime_instructions="x" * 2001)
+    with pytest.raises(ValidationError):
+        VoiceSettings(realtime_speed=2.0)
+
+
+def test_realtime_voice_passthrough_custom_voice_id_and_speed(monkeypatch):
+    from openai.types.realtime.realtime_audio_config_output import VoiceID
+
+    monkeypatch.setattr("suzent.voice.realtime.resolve_api_key", lambda _p: "key")
+
+    _mid, openai_prebuilt = resolve_realtime_model(
+        VoiceSettings(
+            realtime_model="openai/gpt-realtime",
+            realtime_voice="  marin  ",
+            realtime_speed=1.25,
+        )
+    )
+    assert openai_prebuilt.settings["openai_voice"] == "marin"
+    assert openai_prebuilt.settings["openai_output_speed"] == 1.25
+
+    _mid, openai_custom = resolve_realtime_model(
+        VoiceSettings(
+            realtime_model="openai/gpt-realtime",
+            realtime_voice="voice_custom_123",
+        )
+    )
+    assert isinstance(openai_custom.settings["openai_voice"], VoiceID)
+    assert openai_custom.settings["openai_voice"].id == "voice_custom_123"
+    assert "openai_output_speed" not in openai_custom.settings
+    cfg = openai_custom._session_config("hi", None, model_settings=None)
+    assert cfg["audio"]["output"]["voice"] == {"id": "voice_custom_123"}
+
+    _mid, gemini_model = resolve_realtime_model(
+        VoiceSettings(
+            realtime_model="gemini/gemini-3.8-live",
+            realtime_voice="  Aoede  ",
+            realtime_speed=1.25,
+        )
+    )
+    assert gemini_model.settings["google_voice"] == "Aoede"
+    assert "openai_output_speed" not in gemini_model.settings
+
+    _mid, blank_voice = resolve_realtime_model(
+        VoiceSettings(realtime_model="gemini/gemini-3.8-live", realtime_voice="   ")
+    )
+    assert "google_voice" not in blank_voice.settings
+
+
+def test_front_desk_agent_appends_voice_style_instructions():
+    from types import SimpleNamespace
+
+    from suzent.voice.realtime import build_front_desk_agent
+
+    router = SimpleNamespace(
+        chat_id="c1", delegate=lambda req: req, cancel_task=lambda: "cancelled"
+    )
+    plain = build_front_desk_agent(router, desktop_enabled=lambda: False)
+    styled = build_front_desk_agent(
+        router,
+        desktop_enabled=lambda: False,
+        voice_instructions="  温柔自然、语速略慢  ",
+    )
+    plain_text = "\n".join(getattr(i, "content", str(i)) for i in plain._instructions)
+    styled_text = "\n".join(getattr(i, "content", str(i)) for i in styled._instructions)
+    assert "User voice style preference" not in plain_text
+    assert "User voice style preference" in styled_text
+    assert "温柔自然、语速略慢" in styled_text
+
+
+@pytest.mark.asyncio
+async def test_synthesize_realtime_preview_wraps_pcm_in_wav(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from pydantic_ai.realtime import RealtimeTurnCompleteEvent
+
+    from suzent.voice.synthesis import synthesize_realtime_preview
+
+    class _FakeSession:
+        audio_output_sample_rate = 24000
+
+        async def send(self, *_args, **_kwargs):
+            return None
+
+        async def stream_audio(self):
+            yield b"\x00\x01" * 120
+
+        def __aiter__(self):
+            async def _events():
+                yield RealtimeTurnCompleteEvent()
+
+            return _events()
+
+    class _FakeAgent:
+        def __init__(self, *, instructions: str):
+            self.instructions = instructions
+
+        def realtime(self, _model):
+            @asynccontextmanager
+            async def _session():
+                yield _FakeSession()
+
+            return type("_Runner", (), {"session": staticmethod(_session)})()
+
+    monkeypatch.setattr(
+        "suzent.voice.realtime.resolve_realtime_model",
+        lambda _settings: ("gemini/gemini-3.8-live", object()),
+    )
+    monkeypatch.setattr("pydantic_ai.Agent", _FakeAgent)
+
+    wav_bytes, media_type = await synthesize_realtime_preview(
+        VoiceSettings(realtime_voice="Aoede", realtime_instructions="Warm tone"),
+        "你好，这是试听。",
+    )
+    assert media_type == "audio/wav"
+    assert wav_bytes[:4] == b"RIFF"
+    assert b"WAVE" in wav_bytes[:16]
+
+
+@pytest.mark.asyncio
+async def test_speaker_speak_uses_api_voice_only_for_api_engine(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from suzent.nodes.node_host import handle_speaker_speak
+
+    captured: list[tuple[str, str]] = []
+
+    class _FakeSink:
+        def __init__(self, **_kw):
+            pass
+
+        def close(self):
+            pass
+
+    class _FakeSpeech:
+        def __init__(self, *, tts_model: str, tts_voice: str, **_kw):
+            captured.append((tts_model, tts_voice))
+            self.speak = AsyncMock()
+
+    monkeypatch.setattr("suzent.voice.audio_io.SoundDeviceSink", _FakeSink)
+    monkeypatch.setattr("suzent.voice.speech.SpeechOutput", _FakeSpeech)
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router",
+        lambda: SimpleNamespace(get_model_id=lambda _role: "openai/gpt-4o-mini-tts"),
+    )
+    monkeypatch.setattr("suzent.config.CONFIG.tts_voice", "nova")
+
+    # System engine stores a browser voiceURI; with a TTS role set, leave voice empty
+    # so provider-specific defaults (e.g. Gemini's Kore or OpenAI's alloy) apply.
+    monkeypatch.setattr(
+        "suzent.voice.settings.get_voice_settings",
+        lambda: VoiceSettings(engine="system", voice="Microsoft Xiaoxiao"),
+    )
+    await handle_speaker_speak({"text": "hi"})
+    assert captured[-1] == ("openai/gpt-4o-mini-tts", "")
+
+    # API engine voice should be used.
+    monkeypatch.setattr(
+        "suzent.voice.settings.get_voice_settings",
+        lambda: VoiceSettings(engine="api", voice="shimmer"),
+    )
+    await handle_speaker_speak({"text": "hi"})
+    assert captured[-1] == ("openai/gpt-4o-mini-tts", "shimmer")
+
+    # Without a TTS role, fall back to legacy CONFIG.tts_model / CONFIG.tts_voice.
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router",
+        lambda: SimpleNamespace(get_model_id=lambda _role: None),
+    )
+    monkeypatch.setattr("suzent.config.CONFIG.tts_model", "openai/tts-1")
+    monkeypatch.setattr(
+        "suzent.voice.settings.get_voice_settings",
+        lambda: VoiceSettings(engine="system", voice="Microsoft Xiaoxiao"),
+    )
+    await handle_speaker_speak({"text": "hi"})
+    assert captured[-1] == ("openai/tts-1", "nova")
+
+
+@pytest.mark.asyncio
+async def test_speech_output_routes_custom_provider_through_synthesis(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from suzent.voice.speech import SpeechOutput
+    from suzent.voice.synthesis import pcm16_to_wav
+
+    wav = pcm16_to_wav(b"\x00\x01" * 64, sample_rate=16000)
+    aspeech = AsyncMock(return_value=wav)
+    pushed: list[bytes] = []
+
+    class _Sink:
+        def push_sample(self, chunk: bytes) -> None:
+            pushed.append(chunk)
+
+    monkeypatch.setattr(
+        "suzent.voice.synthesis._litellm_model_and_kwargs",
+        lambda model: (
+            "openai/tts-1",
+            {"api_key": "relay-key", "api_base": "https://relay.example/v1"},
+        ),
+    )
+    monkeypatch.setattr(
+        "suzent.voice.synthesis._litellm",
+        lambda: SimpleNamespace(aspeech=aspeech),
+    )
+
+    speech = SpeechOutput(
+        audio_sink=_Sink(),
+        tts_model="my_relay/tts-1",
+        tts_voice="alloy",
+        output_rate=16000,
+    )
+    await speech.speak("hello", prompt="Warm")
+    assert aspeech.await_count == 1
+    kwargs = aspeech.await_args.kwargs
+    assert kwargs["model"] == "openai/tts-1"
+    assert kwargs["api_key"] == "relay-key"
+    assert kwargs["api_base"] == "https://relay.example/v1"
+    assert kwargs["voice"] == "alloy"
+    assert kwargs["instructions"] == "Warm"
+    assert pushed
 
 
 def test_realtime_model_mapping_and_errors(monkeypatch):
@@ -56,26 +285,162 @@ def test_gemini_default_is_3_8_live_and_pins_language(monkeypatch):
     assert model.settings["google_transcription_language_codes"] == ["zh-CN"]
 
 
-def test_gemini_start_sensitivity_defaults_low_and_can_be_left_to_the_provider(
+def test_gemini_start_sensitivity_defaults_auto_and_accepts_explicit_levels(
     monkeypatch,
 ):
     monkeypatch.setattr("suzent.voice.realtime.resolve_api_key", lambda _p: "key")
     _id, model = resolve_realtime_model(
         VoiceSettings(realtime_model="gemini/gemini-3.8-live")
     )
+    assert "google_vad" not in model.settings
+    _id, model = resolve_realtime_model(
+        VoiceSettings(
+            realtime_model="gemini/gemini-3.8-live", realtime_start_sensitivity="low"
+        )
+    )
     assert model.settings["google_vad"] == {"start_sensitivity": "low"}
     _id, model = resolve_realtime_model(
         VoiceSettings(
-            realtime_model="gemini/gemini-3.8-live", realtime_start_sensitivity="auto"
+            realtime_model="gemini/gemini-3.8-live", realtime_start_sensitivity="high"
         )
     )
-    assert "google_vad" not in model.settings
+    assert model.settings["google_vad"] == {"start_sensitivity": "high"}
     _id, model = resolve_realtime_model(
-        VoiceSettings(realtime_model="openai/gpt-realtime")
+        VoiceSettings(
+            realtime_model="openai/gpt-realtime", realtime_start_sensitivity="low"
+        )
     )
     assert "google_vad" not in model.settings
     with pytest.raises(ValueError):
         VoiceSettings(realtime_start_sensitivity="medium")
+
+
+def test_gemini_4_live_inherits_3_8_live_blocking_tool_and_multimodal_return_profile(
+    monkeypatch,
+):
+    from pydantic_ai.tools import ToolDefinition
+    from suzent.core.model_registry import ModelCapabilities, get_model_registry
+
+    reg = get_model_registry()
+    monkeypatch.setitem(
+        reg._capabilities,
+        "gemini/gemini-4-live",
+        ModelCapabilities(
+            mode="chat",
+            supported_endpoints=("/v1/realtime",),
+            supports_function_calling=True,
+        ),
+    )
+    monkeypatch.setitem(
+        reg._capabilities,
+        "gemini/gemini-4-live-extended-thinking",
+        ModelCapabilities(
+            mode="chat",
+            supported_endpoints=("/v1/realtime",),
+            supports_function_calling=True,
+        ),
+    )
+    monkeypatch.setattr("suzent.voice.realtime.resolve_api_key", lambda _p: "key")
+
+    mid, model = resolve_realtime_model(
+        VoiceSettings(realtime_model="gemini/gemini-4-live")
+    )
+    assert mid == "gemini/gemini-4-live"
+    assert model.profile["google_async_tool_calls_by_default"] is True
+    assert model.profile["google_supports_async_tool_call_scheduling"] is True
+    assert model.profile["google_input_cuts_off_reply"] is True
+    assert model.profile["google_supports_affective_dialog"] is False
+    assert "image/jpeg" in model.profile["google_supported_mime_types_in_tool_returns"]
+
+    # Verify wire declaration explicitly sets BLOCKING so Gemini 4 Live does not
+    # default tool calls to NON_BLOCKING and stay silent after desktop_act finishes.
+    cfg = model._config(
+        "hi",
+        [
+            ToolDefinition(
+                name="desktop_act",
+                description="act",
+                parameters_json_schema={"type": "object", "properties": {}},
+            )
+        ],
+        model_settings=None,
+    )
+    decl = cfg.tools[0].function_declarations[0]
+    assert str(decl.behavior).endswith("BLOCKING") and "NON_BLOCKING" not in str(
+        decl.behavior
+    )
+
+    _mid_ext, model_ext = resolve_realtime_model(
+        VoiceSettings(realtime_model="gemini/gemini-4-live-extended-thinking")
+    )
+    assert model_ext.profile["google_thinking_always_enabled"] is True
+    assert model_ext.profile["async_tool_call_mode"] == "always"
+
+
+@pytest.mark.asyncio
+async def test_front_desk_desktop_tools_return_inline_jpeg_when_profile_supports_it():
+    from types import SimpleNamespace
+    from pydantic_ai.messages import BinaryContent, ToolReturn
+    from suzent.desktop.elements import CaptureRegion, DesktopFrame
+    from suzent.voice.realtime import build_front_desk_agent
+
+    frame = DesktopFrame(
+        seq=1,
+        jpeg=b"\xff\xd8\xff\xe0fakejpeg",
+        region=CaptureRegion(0, 0, 800, 600, 800, 600),
+        captured_at=1.0,
+    )
+
+    class _FakeDesktop:
+        chat_id = "c1"
+
+        def denial_reason(self, **_kw):
+            return None
+
+        async def execute_lines(self, lines, **_kw):
+            return f"ok: ran {len(lines)}"
+
+        async def capture_post_action_state(self):
+            return frame, None, '[App] #1 button "Play" @400,300'
+
+        async def observe_for_planner(self, **_kw):
+            return frame, None, '[App] #1 button "Play" @400,300'
+
+    router = SimpleNamespace(
+        chat_id="c1",
+        delegate=lambda req: req,
+        cancel_task=lambda: "cancelled",
+    )
+    pushed_frames = []
+    recorded_frames = []
+
+    agent_inline = build_front_desk_agent(
+        router,
+        _FakeDesktop(),
+        on_desktop_frame=lambda f: pushed_frames.append(f),
+        desktop_enabled=lambda: True,
+        tool_returns_jpeg=True,
+        on_frame_recorded=lambda f: recorded_frames.append(f),
+    )
+    act_fn = agent_inline._function_toolset.tools["desktop_act"].function
+    look_fn = agent_inline._function_toolset.tools["desktop_look"].function
+
+    act_res = await act_fn(lines=['click @"Play"'])
+    assert isinstance(act_res, ToolReturn)
+    assert "ok: ran 1" in act_res.return_value
+    assert '#1 button "Play"' in act_res.return_value
+    assert len(act_res.content) == 1
+    assert isinstance(act_res.content[0], BinaryContent)
+    assert act_res.content[0].media_type == "image/jpeg"
+    assert act_res.content[0].data == frame.jpeg
+    # Should NOT double-send over send_realtime_input when returned inline in FunctionResponse.parts
+    assert pushed_frames == []
+    assert recorded_frames == [frame]
+
+    look_res = await look_fn()
+    assert isinstance(look_res, ToolReturn)
+    assert look_res.content[0].data == frame.jpeg
+    assert len(recorded_frames) == 2
 
 
 def test_realtime_options_say_which_models_stream_captions(monkeypatch):

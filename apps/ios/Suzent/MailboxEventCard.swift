@@ -2,13 +2,21 @@ import SwiftUI
 import SuzentCore
 
 /// Compact unread count shared by navigation and inbox filters.
+/// The one notification count style, shared with desktop: a small ink tile with a light numeral, inverted in dark mode.
+/// `ring` cuts the tile out of whatever it overlaps, such as an icon or the Regent mark, in that surface's colour.
 struct SuzentCountBadge: View {
     let count: Int
+    var minSize: CGFloat = 18
+    var ring: Color? = nil
 
     var body: some View {
-        Text(count > 99 ? "99+" : String(count)).font(.system(size: 10, weight: .bold))
-            .foregroundStyle(Color.black).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-            .background(Color.suzentYellow, in: Capsule()).fixedSize()
+        Text(verbatim: count > 99 ? "99+" : String(count))
+            .font(.system(size: 10, weight: .heavy).monospacedDigit()).foregroundStyle(Color.suzentCountBadgeInk)
+            .padding(.horizontal, 4).frame(minWidth: minSize, minHeight: minSize)
+            .background(Color.suzentCountBadge, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .padding(ring == nil ? 0 : 1.5)
+            .background(ring ?? .clear, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+            .fixedSize()
     }
 }
 
@@ -219,8 +227,10 @@ struct MailboxThreadDetail: View {
                         ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in timelineRow(item, first: index == 0) }
                     }
                 }
-                if !latest.payload.isEmpty && latest.payload != "{}" {
-                    MailboxRawPayload(payload: latest.payload, collapsed: true).padding(.top, 24)
+                if latest.hasRawPayload {
+                    MailboxRawPayload(item: latest, collapsed: true) {
+                        await model.loadMailboxPayload(latest)
+                    }.padding(.top, 24)
                 }
             }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         }
@@ -347,11 +357,16 @@ private struct MailboxBadgeChip: View {
     }
 }
 
-/// The payload as sent, behind a toggle when the summary above already reads it out; it can be copied.
+/// The payload as sent, behind a toggle when the summary above already reads it out; loads on demand when shortened.
 private struct MailboxRawPayload: View {
-    let payload: String
+    let item: MailboxItem
     let collapsed: Bool
+    let loadFull: () async -> String?
     @State private var open: Bool?
+    @State private var fullPayload: String?
+    @State private var loading = false
+
+    private var displayedPayload: String { fullPayload ?? item.payload }
 
     var body: some View {
         let shown = open ?? !collapsed
@@ -359,15 +374,30 @@ private struct MailboxRawPayload: View {
             HStack {
                 Button(shown ? String(localized: "Hide raw payload") : String(localized: "Raw payload")) { open = !shown }
                 Spacer()
-                if shown { Button(String(localized: "Copy")) { UIPasteboard.general.string = payload } }
+                if shown && !loading {
+                    Button(String(localized: "Copy")) { UIPasteboard.general.string = displayedPayload }
+                }
             }.suzentFont(12, design: .monospaced).foregroundStyle(Color.suzentMuted).buttonStyle(.plain).frame(minHeight: 32)
             if shown {
-                ScrollView {
-                    Text(payload).font(.system(size: 12, design: .monospaced)).lineSpacing(3)
-                        .foregroundStyle(Color(presentation: PresentationTokens.text_dark)).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
-                    .background(Color(presentation: PresentationTokens.background_dark))
+                if loading {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 56)
+                        .background(Color(presentation: PresentationTokens.background_dark))
+                } else {
+                    ScrollView {
+                        Text(displayedPayload).font(.system(size: 12, design: .monospaced)).lineSpacing(3)
+                            .foregroundStyle(Color(presentation: PresentationTokens.text_dark)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+                        .background(Color(presentation: PresentationTokens.background_dark))
+                }
+            }
+        }
+        .task(id: "\(item.id):\(shown)") {
+            guard shown, item.needsPayloadFetch, fullPayload == nil else { return }
+            loading = true
+            defer { loading = false }
+            if let loaded = await loadFull() {
+                fullPayload = loaded
             }
         }
     }

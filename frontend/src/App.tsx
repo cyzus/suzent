@@ -1355,9 +1355,13 @@ function BootstrapInstallScreen({
   );
 }
 
+// Session storage only: it survives a reload of this window but not a relaunch
+// of the app, whose backend gets a new port. A port kept across launches sent
+// the new window to the previous backend, still answering /health while it
+// shut down or while it was wedged (issue #1087).
 function hasPersistedBackendPort(): boolean {
   try {
-    return !!sessionStorage.getItem('SUZENT_PORT') || !!localStorage.getItem('SUZENT_PORT');
+    return !!sessionStorage.getItem('SUZENT_PORT');
   } catch {
     return false;
   }
@@ -1371,7 +1375,8 @@ function rememberBackendPort(port: number): void {
     // ignore
   }
   try {
-    localStorage.setItem('SUZENT_PORT', String(port));
+    // Older versions kept the port here across launches.
+    localStorage.removeItem('SUZENT_PORT');
   } catch {
     // ignore
   }
@@ -1381,7 +1386,7 @@ function getRememberedBackendPort(): number | null {
   try {
     const injected = (window as any).__SUZENT_BACKEND_PORT__;
     if (typeof injected === 'number' && Number.isFinite(injected)) return injected;
-    const stored = sessionStorage.getItem('SUZENT_PORT') || localStorage.getItem('SUZENT_PORT');
+    const stored = sessionStorage.getItem('SUZENT_PORT');
     if (!stored) return null;
     const parsed = Number.parseInt(stored, 10);
     return Number.isFinite(parsed) ? parsed : null;
