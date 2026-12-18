@@ -298,7 +298,17 @@ def frame_has_major_layout_shift(
         return True
     if prev.window_id != cur.window_id:
         return True
-    if (prev.region.width, prev.region.height) != (cur.region.width, cur.region.height):
+    if (
+        prev.region.x,
+        prev.region.y,
+        prev.region.width,
+        prev.region.height,
+    ) != (
+        cur.region.x,
+        cur.region.y,
+        cur.region.width,
+        cur.region.height,
+    ):
         return True
     changed, frac, _bbox = frame_change_region(
         prev,

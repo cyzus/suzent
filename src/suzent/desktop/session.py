@@ -1737,8 +1737,6 @@ class DesktopSession:
 
         candidate_indices: list[int] = []
         for idx, cmd in enumerate(parsed):
-            if cmd.verb == "wait":
-                continue
             if (
                 cmd.verb in {"click", "double", "right", "hover"}
                 and cmd.target

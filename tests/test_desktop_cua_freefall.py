@@ -4981,3 +4981,25 @@ async def test_titlebar_only_window_skips_l2_decide_and_batches_multi_target_vis
     assert batch_vision_calls == [["开始游戏", "小盲注"]]
     assert single_vision_calls == ["小盲注"]
     assert clicked == [(500, 760), (260, 540)]
+
+    # 4. Explicit `wait` stops pre-grounding across the wait boundary; window origin translation
+    # invalidates pre-grounded physical points even when size & pixels stay identical!
+    from suzent.desktop.elements import frame_has_major_layout_shift
+
+    moved_region = CaptureRegion(300, 200, 1000, 1000, 1000, 1000, 1.0)
+    f_orig = DesktopFrame(
+        1, b"j", region, 1.0, thumb_luma=luma_hand_base, window_id=855794
+    )
+    f_moved = DesktopFrame(
+        2, b"j", moved_region, 2.0, thumb_luma=luma_hand_base, window_id=855794
+    )
+    assert frame_has_major_layout_shift(f_orig, f_moved) is True
+
+    batch_vision_calls.clear()
+    single_vision_calls.clear()
+    await sess.execute_lines(
+        ["wait 10", 'click @"单张测试"', 'click @"小盲注"'],
+        observe_after=False,
+    )
+    assert batch_vision_calls == []
+    assert single_vision_calls == ["单张测试", "小盲注"]
