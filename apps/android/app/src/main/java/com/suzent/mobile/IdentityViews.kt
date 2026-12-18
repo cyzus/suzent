@@ -334,23 +334,23 @@ private fun PresetTag(preset: IdentityRoster.Preset) {
         color = if (preset == IdentityRoster.Preset.FULL) Color.Black else MaterialTheme.colorScheme.onSurface)
 }
 
-/** Settings' entry to the identity: avatar, the user's name and what this phone may do. */
+/** Settings' entry to the identity, heading the page: a large avatar, the user's name and what this phone may do. */
 @Composable
-internal fun IdentityCard(identity: IdentityRoster, phone: IdentityRoster.Device?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun IdentityProfileHeader(identity: IdentityRoster, phone: IdentityRoster.Device?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(modifier.fillMaxWidth().heightIn(min = 68.dp)
-        .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    Row(modifier.fillMaxWidth()
         .clickable(role = Role.Button, onClickLabel = stringResource(R.string.identity), onClick = onClick)
-        .padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
-        CelestialAvatarView(identity.userKey, 44.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(identity.name, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold,
+        .padding(horizontal = PresentationTokens.spacePage.dp, vertical = 20.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spacePage.dp)) {
+        CelestialAvatarView(identity.userKey, 60.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(identity.name, fontSize = PresentationTokens.typeSection.sp, fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (phone != null) stringResource(R.string.identity_this_phone_preset, presetLabel(phone.preset))
-                else stringResource(R.string.identity_phone_not_member),
-                fontSize = PresentationTokens.typeLabel.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (phone != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.identity_this_phone), fontSize = PresentationTokens.typeCaption.sp, color = muted, maxLines = 1)
+                PresetTag(phone.preset)
+            } else Text(stringResource(R.string.identity_phone_not_member), fontSize = PresentationTokens.typeCaption.sp,
+                color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
     }
