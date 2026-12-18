@@ -5,13 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.33.0] - 2026-12-17
+## [v0.33.0] - 2026-12-18
 
 ### Release notes
 - Saving and restoring a long chat's agent state each turn is several times faster, and tool-batch checkpoints no longer rewrite their tool output on the next save.
 - A reply that stopped to ask for your approval now says it is waiting on you instead of looking finished and empty, and a turn still streaming is no longer saved twice when another Suzent process opens the same data folder.
 - Approving or denying a tool now updates its badge right away instead of after the resumed run gets going.
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
+- Background command results in chat now show a terminal icon, the task and how it ended, and their output without stray color codes, and they line up with the replies around them.
 - Long chats open and save much faster: the chat log now records a snapshot of the conversation from time to time, so reading it no longer replays its whole history.
 - Long chats no longer freeze the app at the end of a turn: opening a chat no longer holds up other chats' saves, and turn-end bookkeeping no longer runs on the server's main loop.
 - In-process cua-driver desktop computer use with Freefall-style 4-tier parallel grounding, click-through Electron cursor/target overlay, and refined realtime voice screen-watch UX.

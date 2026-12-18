@@ -53,6 +53,7 @@
     ".releases/changes/auto-provider-defaults.json",
     ".releases/changes/auto-review-decision-mixture.json",
     ".releases/changes/auto-review-older-brief.json",
+    ".releases/changes/background-command-trigger-row.json",
     ".releases/changes/background-memory-status.json",
     ".releases/changes/background-task-elapsed.json",
     ".releases/changes/background-task-return.json",
