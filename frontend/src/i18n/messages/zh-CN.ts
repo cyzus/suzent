@@ -3076,12 +3076,22 @@ export const zhCN = {
       restart: '已在重启后继续',
       other: '后台事件',
       repliesTo: '回应 {source}',
+      command: {
+        completed: '已完成',
+        completedAfter: '已完成，用时 {elapsed}',
+        failed: '失败',
+        failedAfter: '失败，用时 {elapsed}',
+        failedExit: '失败，退出码 {code}',
+        failedExitAfter: '失败，退出码 {code}，用时 {elapsed}',
+        noOutput: '（没有输出）',
+      },
       count: '×{count}',
       kind: {
         agent: '来自其他会话的消息',
         scheduled: '定时任务',
         goal: '目标模式继续推进',
         restart: 'Suzent 重启后接着完成这一轮',
+        command: '后台命令',
         other: '后台事件',
       },
       state: {

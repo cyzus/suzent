@@ -1,8 +1,9 @@
 import type { Message } from '../types/api';
 import { focalRequestText } from './focalAgent';
 import { isQuietReply } from './quietReply';
+import { stripAnsi } from './ansi';
 
-export type TriggerKind = 'agent' | 'scheduled' | 'goal' | 'restart' | 'other';
+export type TriggerKind = 'agent' | 'scheduled' | 'goal' | 'restart' | 'command' | 'other';
 
 export type TriggerState = 'replied' | 'quiet' | 'pending';
 
@@ -15,6 +16,16 @@ export interface ParsedTrigger {
   body: string;
   /** Rows with the same key come from the same source and can be merged. */
   key: string;
+  /** A background shell command's result, for command triggers. */
+  command?: CommandResult;
+}
+
+export interface CommandResult {
+  status: 'completed' | 'failed';
+  exitCode: string | null;
+  elapsed: string | null;
+  error: string;
+  output: string;
 }
 
 export interface TriggerEntry {
@@ -40,6 +51,43 @@ const AGENT_HEADER = /^\[Agent message from (.+) \(([^)\n]+)\)\]\s*/;
 const SCHEDULED_HEADER = /^\*\*Scheduled Task:\s*(.+?)\*\*\s*/;
 const GOAL_HEADER = /^\[Goal mode\]\s*/;
 const RESTART_HEADER = /^\[Suzent restarted\]\s*/;
+const COMMAND_HEADER = /^Background shell command (\S+) (completed|failed)\.?[ \t]*\n?/;
+const COMMAND_OUTPUT = /^Output \(last \d+ characters\):\n?/m;
+const COMMAND_FOOTER = /\n?Use check_command for the retained full output if needed\.\s*$/;
+
+function parseCommandResult(rest: string): { task: string; result: Omit<CommandResult, 'status'> } {
+  const outputMatch = rest.match(COMMAND_OUTPUT);
+  const head = outputMatch ? rest.slice(0, outputMatch.index) : rest;
+  const output = outputMatch
+    ? rest.slice((outputMatch.index ?? 0) + outputMatch[0].length).replace(COMMAND_FOOTER, '')
+    : '';
+  let task = '';
+  let exitCode: string | null = null;
+  let elapsed: string | null = null;
+  const errorLines: string[] = [];
+  for (const line of head.split('\n')) {
+    const field = line.match(/^(Task|Exit code|Elapsed): ?(.*)$/);
+    if (!field) {
+      if (line.trim()) errorLines.push(line.trim());
+      continue;
+    }
+    const value = field[2].trim();
+    if (field[1] === 'Task') task = value;
+    else if (field[1] === 'Exit code') exitCode = value && value !== 'None' ? value : null;
+    else elapsed = value || null;
+  }
+  return {
+    task,
+    result: {
+      exitCode,
+      elapsed,
+      error: errorLines.join('\n'),
+      output: stripAnsi(output)
+        .replace(/\r\n?/g, '\n')
+        .replace(/^\n+|\s+$/g, ''),
+    },
+  };
+}
 
 export function parseTrigger(content: string | undefined | null): ParsedTrigger {
   const raw = (content ?? '').replace(INBOX_MARKER, '').trim();
@@ -73,6 +121,19 @@ export function parseTrigger(content: string | undefined | null): ParsedTrigger 
       source: '',
       body: raw.replace(RESTART_HEADER, '').trim(),
       key: 'restart',
+    };
+  }
+
+  const command = raw.match(COMMAND_HEADER);
+  if (command) {
+    const { task, result } = parseCommandResult(raw.slice(command[0].length));
+    return {
+      kind: 'command',
+      source: task || command[1],
+      reference: command[1],
+      body: result.output,
+      key: `command:${command[1]}`,
+      command: { status: command[2] as CommandResult['status'], ...result },
     };
   }
 

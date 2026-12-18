@@ -13,12 +13,14 @@ import {
   BoltIcon,
   ChatBubbleLeftRightIcon,
   ClockIcon,
+  CommandLineIcon,
   FlagIcon,
   PaperAirplaneIcon,
 } from '@heroicons/react/24/outline';
 import {
   parseTrigger,
   triggerPreview,
+  type CommandResult,
   type ParsedTrigger,
   type TriggerEntry,
   type TriggerKind,
@@ -186,6 +188,7 @@ const TRIGGER_ICONS: Record<TriggerKind, React.ComponentType<React.SVGProps<SVGS
   scheduled: ClockIcon,
   goal: FlagIcon,
   restart: ArrowPathIcon,
+  command: CommandLineIcon,
   other: BoltIcon,
 };
 
@@ -202,6 +205,55 @@ function linkedTriggerChatId(trigger: ParsedTrigger): string | null {
   return ref;
 }
 
+function hasTriggerDetails(entries: TriggerEntry[]): boolean {
+  return entries.some((entry) => entry.trigger.body || entry.trigger.command);
+}
+
+function commandSummary(
+  command: CommandResult,
+  t: (key: string, params?: Record<string, string>) => string
+): string {
+  const failed = command.status === 'failed';
+  if (failed && command.exitCode) {
+    return command.elapsed
+      ? t('chatMessage.trigger.command.failedExitAfter', {
+          code: command.exitCode,
+          elapsed: command.elapsed,
+        })
+      : t('chatMessage.trigger.command.failedExit', { code: command.exitCode });
+  }
+  const key = failed ? 'failed' : 'completed';
+  return command.elapsed
+    ? t(`chatMessage.trigger.command.${key}After`, { elapsed: command.elapsed })
+    : t(`chatMessage.trigger.command.${key}`);
+}
+
+const CommandResultDetails: React.FC<{ command: CommandResult; showSummary: boolean }> = ({
+  command,
+  showSummary,
+}) => {
+  const { t } = useI18n();
+  return (
+    <div className="min-w-0 space-y-1.5">
+      {showSummary && (
+        <div
+          className={`text-[12px] ${command.status === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400'}`}
+        >
+          {commandSummary(command, t)}
+        </div>
+      )}
+      {command.error && (
+        <div className="text-[12px] text-red-600 dark:text-red-400 break-words">
+          {command.error}
+        </div>
+      )}
+      <pre className="m-0 max-h-60 overflow-auto overscroll-contain whitespace-pre-wrap break-all rounded-xs bg-neutral-100 px-2 py-1.5 font-mono text-[11.5px] leading-[1.55] text-neutral-700 dark:bg-zinc-800 dark:text-neutral-200">
+        {command.output || t('chatMessage.trigger.command.noOutput')}
+      </pre>
+    </div>
+  );
+};
+
 function formatTriggerTime(timestamp: string | undefined, locale: string): string | null {
   if (!timestamp) return null;
   const date = new Date(timestamp);
@@ -209,7 +261,10 @@ function formatTriggerTime(timestamp: string | undefined, locale: string): strin
   return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 }
 
-const TriggerDetails: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) => {
+const TriggerDetails: React.FC<{ entries: TriggerEntry[]; summaryShown?: boolean }> = ({
+  entries,
+  summaryShown = false,
+}) => {
   const { t, locale } = useI18n();
   const showState = entries.length > 1;
   return (
@@ -224,10 +279,17 @@ const TriggerDetails: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) => {
                 {showState && <span>{t(`chatMessage.trigger.state.${entry.state}`)}</span>}
               </div>
             )}
-            {entry.trigger.body && (
-              <div className="text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-300">
-                <MarkdownRenderer content={entry.trigger.body} />
-              </div>
+            {entry.trigger.command ? (
+              <CommandResultDetails
+                command={entry.trigger.command}
+                showSummary={!summaryShown || showState}
+              />
+            ) : (
+              entry.trigger.body && (
+                <div className="text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-300">
+                  <MarkdownRenderer content={entry.trigger.body} />
+                </div>
+              )
             )}
           </div>
         );
@@ -242,7 +304,10 @@ const TriggerDetails: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) => {
  * it is context for the reply rather than part of the conversation; repeats
  * that got no reply arrive here merged as one row.
  */
-export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) => {
+export const TriggerRow: React.FC<{ entries: TriggerEntry[]; className?: string }> = ({
+  entries,
+  className = 'pl-2 md:pl-4',
+}) => {
   const { t, locale } = useI18n();
   const openChat = useOpenChat();
   const [expanded, setExpanded] = React.useState(false);
@@ -251,13 +316,16 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) =
 
   const { trigger } = last;
   const Icon = TRIGGER_ICONS[trigger.kind];
-  const preview = triggerPreview(trigger.body);
+  const preview = trigger.command
+    ? commandSummary(trigger.command, t)
+    : triggerPreview(trigger.body);
+  const failed = trigger.command?.status === 'failed';
   const time = formatTriggerTime(last.timestamp, locale);
-  const hasDetails = entries.some((entry) => entry.trigger.body);
+  const hasDetails = hasTriggerDetails(entries);
   const chatId = openChat ? linkedTriggerChatId(trigger) : null;
 
   return (
-    <div className="w-full max-w-3xl pl-2 md:pl-4">
+    <div className={`w-full max-w-3xl ${className}`}>
       <div className="flex w-full min-w-0 items-center gap-1">
         <button
           type="button"
@@ -273,7 +341,11 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) =
           >
             {triggerSourceLabel(trigger, t)}
           </span>
-          {preview && <span className="min-w-0 truncate">{preview}</span>}
+          {preview && (
+            <span className={`min-w-0 truncate ${failed ? 'text-red-600 dark:text-red-400' : ''}`}>
+              {preview}
+            </span>
+          )}
           <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-[11px] text-neutral-400 dark:text-neutral-500">
             {entries.length > 1 && (
               <span className="font-mono">
@@ -298,7 +370,7 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) =
           </button>
         )}
       </div>
-      {expanded && <TriggerDetails entries={entries} />}
+      {expanded && <TriggerDetails entries={entries} summaryShown />}
     </div>
   );
 };
@@ -316,7 +388,7 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
 
   const { trigger } = last;
   const Icon = TRIGGER_ICONS[trigger.kind];
-  const hasDetails = entries.some((entry) => entry.trigger.body);
+  const hasDetails = hasTriggerDetails(entries);
   const chatId = openChat ? linkedTriggerChatId(trigger) : null;
 
   if (chatId) {
@@ -447,11 +519,17 @@ export const DispatchReference: React.FC<{ chats: LinkedChat[] }> = ({ chats }) 
 };
 
 /** A single trigger row, for a trigger that arrives in the middle of a turn. */
-export const SystemTriggeredMessage: React.FC<{ message: Message }> = ({ message }) => {
+export const SystemTriggeredMessage: React.FC<{ message: Message; className?: string }> = ({
+  message,
+  className,
+}) => {
   const trigger = parseTrigger(message.content);
   if (!trigger.source && !trigger.body && trigger.kind === 'other') return null;
   return (
-    <TriggerRow entries={[{ index: 0, trigger, timestamp: message.timestamp, state: 'replied' }]} />
+    <TriggerRow
+      entries={[{ index: 0, trigger, timestamp: message.timestamp, state: 'replied' }]}
+      className={className}
+    />
   );
 };
 
