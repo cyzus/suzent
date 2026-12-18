@@ -65,9 +65,12 @@ import {
   type MentionCategory,
 } from '../lib/mentionGroups';
 import { useComposerEditorMaxHeight } from '../lib/composerHeight';
-import { isImeComposing } from '../lib/ime';
 import type { VoiceSession } from '../hooks/useVoiceSession';
 import { VoiceBar } from './chat/VoiceBar';
+import { DictationBar } from './chat/DictationBar';
+import { VoiceModeIcon } from './VoiceModeIcon';
+import { useDictation } from '../hooks/useDictation';
+import { isImeComposing } from '../lib/ime';
 import { StreamingPeekButton } from './chat/StreamingPeekButton';
 import { ComposerEnginePicker } from './chat/ComposerEnginePicker';
 import { QuoteCard } from './chat/QuoteCard';
@@ -130,6 +133,8 @@ interface FileMentionSuggestion extends Omit<FileMentionSelection, 'type'> {
   mime_type: string;
 }
 
+const CJK_END = /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]$/;
+const CJK_START = /^[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/;
 const INPUT_TEXT_METRIC_CLASS = 'text-lg leading-7 tracking-normal font-sans font-medium tab-4';
 const PERMISSION_MODES: PermissionMode[] = ['default', 'auto', 'full_access'];
 
@@ -727,6 +732,36 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   const pendingSubmitRef = React.useRef<'send' | 'queue' | null>(null);
   const hasContent = !!input.trim() || quotes.length > 0;
 
+  const inputValueRef = React.useRef(input);
+  inputValueRef.current = input;
+  const dictation = useDictation(
+    React.useCallback((text: string) => {
+      const before = inputValueRef.current;
+      // CJK runs on without a space; other scripts get one between phrases.
+      const joined = !before || /\s$/.test(before) || CJK_END.test(before) || CJK_START.test(text);
+      editorRef.current?.appendText(joined ? text : ` ${text}`);
+    }, [])
+  );
+  const dictating = dictation.status !== 'idle';
+  const cancelDictation = dictation.cancel;
+  React.useEffect(() => {
+    if (dictation.status !== 'recording') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (isImeComposing(event) || event.key !== 'Escape') return;
+      event.preventDefault();
+      cancelDictation();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dictation.status, cancelDictation]);
+  // Voice mode takes the mic; a dictation in progress gives way.
+  React.useEffect(() => {
+    if (voice.active) cancelDictation();
+  }, [voice.active, cancelDictation]);
+  // The composer outlives chat switches; words spoken for one chat must not
+  // land in the next chat's draft.
+  React.useEffect(() => cancelDictation, [currentChatId, cancelDictation]);
+
   React.useEffect(() => setQuotes([]), [currentChatId]);
 
   // Quotes ride in the message as Markdown blockquotes. They join the input
@@ -1061,6 +1096,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         {/* Outside the editor's box: its placeholder and ghost overlays cover
             that box with `absolute inset-0` and would paint over the bar. */}
         {(voice.active || !isAcpRuntime) && <VoiceBar voice={voice} />}
+        {!voice.active && <DictationBar dictation={dictation} />}
         <div className="relative">
           {!input && !ghost && configReady && streamingForCurrentChat && !voice.active && (
             <div
@@ -1450,6 +1486,34 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             />
           )}
 
+          {dictation.supported && !voice.active && (
+            <button
+              type="button"
+              onClick={() =>
+                dictation.status === 'recording' ? void dictation.finish() : void dictation.start()
+              }
+              disabled={!configReady || dictation.status === 'transcribing'}
+              aria-pressed={dictation.status === 'recording'}
+              title={
+                dictation.status === 'recording'
+                  ? t('voice.dictation.done')
+                  : t('voice.dictation.button')
+              }
+              aria-label={
+                dictation.status === 'recording'
+                  ? t('voice.dictation.done')
+                  : t('voice.dictation.button')
+              }
+              className={`w-9 h-9 inline-flex items-center justify-center shrink-0 duration-100 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue ${
+                dictation.status === 'recording'
+                  ? 'border-2 border-brutal-black bg-brutal-red text-white hover:bg-red-600'
+                  : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-zinc-700/60 hover:text-brutal-black dark:hover:text-white'
+              }`}
+            >
+              <MicrophoneIcon className="w-5 h-5 stroke-2" aria-hidden="true" />
+            </button>
+          )}
+
           {/* Action button: redirect (streaming + text) → stop (streaming) →
               send (has text, active voice call, or ACP runtime) → voice (empty native input).
               While a call is live, the voice bar's ✕ is the single way to end it. */}
@@ -1493,16 +1557,39 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
               type="button"
               onClick={() => voice.start(currentChatId ?? null)}
               className="relative w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed text-white uppercase shrink-0 bg-brutal-blue hover:bg-blue-600 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
-              disabled={streamingForCurrentChat || !configReady || !voice.supported}
+              disabled={streamingForCurrentChat || !configReady || !voice.supported || dictating}
               title={micTitle}
               aria-label={voice.supported ? t('voice.micButton') : t('voice.errors.micUnavailable')}
               aria-description={micTitle.split('\n').slice(1).join('. ') || undefined}
             >
-              <MicrophoneIcon className="w-5 h-5 stroke-2" aria-hidden="true" />
+              <VoiceModeIcon className="w-5 h-5 stroke-2" />
             </button>
           )}
         </div>
       </form>
+
+      {dictation.errorKey && !dictating && (
+        <div className="flex items-center justify-end gap-1 px-3 pt-1">
+          <span
+            role="alert"
+            data-testid="dictation-error"
+            className="inline-flex min-w-0 items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"
+          >
+            <MicrophoneIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
+            <span className="truncate" title={t(dictation.errorKey)}>
+              {t(dictation.errorKey)}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={dictation.dismissError}
+            aria-label={t('voice.dictation.dismiss')}
+            className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-500 hover:text-brutal-black dark:hover:text-white"
+          >
+            <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {!isAcpRuntime && voice.supported && wakeProblem && (
         <div className="flex items-center justify-end px-3 pt-1">

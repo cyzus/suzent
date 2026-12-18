@@ -126,7 +126,33 @@ name to jump back to that conversation. Files you put in a project's
 
 ## Talk instead of typing
 
-When the message box is empty, its send button shows a microphone. Click it to
+There are two ways to use your voice, with two buttons at the bottom right of
+the message box:
+
+- **Dictate** (the microphone) turns what you say into text in the message box,
+  so you can fix it before sending. Good for long instructions or anything you
+  want to check first.
+- **Voice mode** (the waveform) is a live spoken conversation. Good when your
+  hands are busy or you want to think out loud.
+
+### Dictate a message
+
+Click the microphone and speak. A bar above the text shows that Suzent is
+listening and for how long. Click **Insert text** (or the red microphone) when
+you're done: the words are added where your text ends, ready to edit and send.
+Press Esc or click **✕** to throw the recording away. A recording stops by
+itself after 3 minutes.
+
+Dictation needs a speech-to-text model. Pick one under **Transcription** in
+[Settings → Model Roles](../04-models/model-roles.md), such as one of OpenAI's
+transcribe models or a Gemini model. If you leave it empty, Suzent uses your
+Cheap or Primary model when that model can hear audio (Gemini can), or a
+speech model you starred; it never guesses one for you.
+The language is detected from what you say, and Chinese and English can mix.
+
+### Voice mode
+
+When the message box is empty, the send button shows a waveform. Click it to
 start voice mode, and just speak. As soon as you type, it turns back into the
 send button. A fast voice model answers you out loud and hands
 anything that needs real work to your agent, which does it in the chat as
@@ -159,7 +185,7 @@ Under **Settings → Voice & audio → Hands-free start**:
   installed: removing it under **Settings → Plugins** stops the listening.
 - **Voice shortcut** (desktop app). Click the box and press a key combination,
   such as Ctrl+Shift+Space (⌘⇧Space on a Mac), to start or end voice mode from
-  any app. **Remove** turns it off. Hovering the microphone button reminds you
+  any app. **Remove** turns it off. Hovering the voice mode button reminds you
   of the shortcut and the wake phrase.
 
 ## When a turn goes wrong

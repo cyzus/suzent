@@ -1,10 +1,12 @@
-"""Realtime voice route."""
+"""Realtime voice and dictation routes."""
 
 from __future__ import annotations
 
 import uuid
 
 import anyio
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket
 
 from suzent.auth_boundary import voice_origin_allowed
@@ -79,3 +81,24 @@ def _discard_if_empty(chat_id: str) -> None:
         return
     db.delete_chat(chat_id)
     logger.debug("Voice call {} sent nothing to Suzent; empty chat removed", chat_id)
+
+
+async def dictation_endpoint(request: Request) -> JSONResponse:
+    """POST /voice/transcribe — a WAV clip in, its text out, for the composer."""
+    from suzent.voice.dictation import MAX_AUDIO_BYTES, DictationError, transcribe
+    from suzent.voice.settings import get_voice_settings
+
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > MAX_AUDIO_BYTES:
+        return JSONResponse({"code": "too_long"}, status_code=413)
+    body = await request.body()
+    if len(body) > MAX_AUDIO_BYTES:
+        return JSONResponse({"code": "too_long"}, status_code=413)
+    if body[:4] != b"RIFF" or body[8:12] != b"WAVE":
+        return JSONResponse({"code": "bad_audio"}, status_code=400)
+    try:
+        text = await transcribe(body, get_voice_settings().realtime_language)
+    except DictationError as exc:
+        status = 409 if exc.code in ("no_model", "no_api_key") else 502
+        return JSONResponse({"code": exc.code, "detail": str(exc)}, status_code=status)
+    return JSONResponse({"text": text})

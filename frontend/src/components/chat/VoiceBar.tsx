@@ -24,7 +24,7 @@ const WAVE_WEIGHTS = [0.32, 0.58, 0.85, 1.0, 1.0, 0.85, 0.58, 0.32];
  * row of 2px micro-ticks; when the mic hears speech it expands symmetrically
  * from the midline without re-rendering React.
  */
-const MicMeter: React.FC<{ level: { readonly current: number } }> = ({ level }) => {
+export const MicMeter: React.FC<{ level: { readonly current: number } }> = ({ level }) => {
   const barsRef = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => {
     let frame = 0;
