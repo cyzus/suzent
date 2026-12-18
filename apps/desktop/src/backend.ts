@@ -241,8 +241,11 @@ export class Backend {
       child = spawn(command, args, {
         cwd,
         env,
-        // The backend watches stdin and exits when this app goes away.
-        stdio: ['pipe', log, log],
+        // On POSIX the backend watches stdin and exits when this app goes away.
+        // On Windows it watches SUZENT_PARENT_PID instead; opening an unused
+        // stdin pipe can deadlock child processes (e.g. Git for Windows) that
+        // inherit it.
+        stdio: backendStdio(platform, log),
         windowsHide: true,
       });
     } finally {
@@ -365,6 +368,13 @@ export function backendCommand(layout: Layout, uv: string): [string, string[], s
   const root = layout.sourceRoot ?? process.cwd();
   if (layout.python) return [layout.python, ['-m', 'suzent.server'], root];
   return [uv, ['run', '--no-sync', 'python', '-m', 'suzent.server'], root];
+}
+
+export function backendStdio(
+  platform: NodeJS.Platform,
+  logFd: number
+): ['ignore' | 'pipe', number, number] {
+  return [platform === 'win32' ? 'ignore' : 'pipe', logFd, logFd];
 }
 
 async function waitForPortFile(
