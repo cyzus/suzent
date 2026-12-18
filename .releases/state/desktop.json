@@ -667,6 +667,7 @@
     ".releases/changes/windows-oauth-storage.json",
     ".releases/changes/windows-powershell-utf8.json",
     ".releases/changes/windows-repo-context.json",
+    ".releases/changes/windows-subprocess-stdin-deadlock.json",
     ".releases/changes/windows-titlebar-hover-feedback.json",
     ".releases/changes/windows-titlebar-native-theme-hover.json",
     ".releases/changes/windows-updater-locked.json",
