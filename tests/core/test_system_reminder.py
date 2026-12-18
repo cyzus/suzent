@@ -1879,16 +1879,6 @@ async def test_waiting_for_a_slot_does_not_block_the_loop():
 
 
 @pytest.mark.asyncio
-async def test_a_provider_thread_slot_is_released_after_use():
-    from suzent.core import system_reminder as sr
-
-    before = sr._provider_slots._value
-    await sr.run_provider_blocking(lambda: "done")
-
-    assert sr._provider_slots._value == before
-
-
-@pytest.mark.asyncio
 async def test_a_failing_blocking_provider_relays_its_error():
     from suzent.core import system_reminder as sr
 

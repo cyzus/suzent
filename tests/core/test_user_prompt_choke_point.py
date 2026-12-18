@@ -24,7 +24,14 @@ HELPER_MODULE = "core/system_reminder.py"
 TARGET = "UserPromptPart"
 
 
-def _construction_sites(root: Path | None = None, include_helper: bool = False):
+def _parse(root: Path) -> dict[Path, ast.Module]:
+    return {
+        path: ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted(root.rglob("*.py"))
+    }
+
+
+def _construction_sites(trees: dict[Path, ast.Module], root: Path) -> list[str]:
     """Find direct constructions by parsing, not by matching source lines.
 
     A line-based scan misses a call split across lines and misses an aliased
@@ -32,16 +39,9 @@ def _construction_sites(root: Path | None = None, include_helper: bool = False):
     guard while constructing an unsanitized prompt. Resolving the import
     bindings and walking Call nodes catches both.
     """
-    root = root or SRC
     hits = []
-    for path in sorted(root.rglob("*.py")):
+    for path, tree in trees.items():
         rel = path.relative_to(root).as_posix()
-        if rel == HELPER_MODULE and not include_helper:
-            continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:  # pragma: no cover - would fail the build elsewhere
-            continue
 
         # Names bound to the class in this module, alias included.
         bound = {
@@ -76,7 +76,7 @@ def test_the_scan_ignores_imports_and_isinstance_checks(tmp_path):
         encoding="utf-8",
     )
 
-    assert _construction_sites(root=tmp_path) == []
+    assert _construction_sites(_parse(tmp_path), tmp_path) == []
 
 
 @pytest.mark.parametrize(
@@ -93,7 +93,7 @@ def test_the_scan_catches_constructions_however_they_are_written(source, tmp_pat
         f"from pydantic_ai.messages import UserPromptPart\n{source}\n", encoding="utf-8"
     )
 
-    assert _construction_sites(root=tmp_path), f"missed: {source!r}"
+    assert _construction_sites(_parse(tmp_path), tmp_path), f"missed: {source!r}"
 
 
 def test_the_scan_catches_an_aliased_import(tmp_path):
@@ -105,24 +105,25 @@ def test_the_scan_catches_an_aliased_import(tmp_path):
         encoding="utf-8",
     )
 
-    assert _construction_sites(root=tmp_path)
+    assert _construction_sites(_parse(tmp_path), tmp_path)
 
 
-def test_the_helper_module_has_exactly_one_construction_site():
+@pytest.fixture(scope="module")
+def source_sites(suzent_source_trees) -> list[str]:
+    return _construction_sites(suzent_source_trees, SRC)
+
+
+def test_the_helper_module_has_exactly_one_construction_site(source_sites):
     """The single exemption is bounded: a second raw site there fails too."""
-    sites = [
-        s
-        for s in _construction_sites(include_helper=True)
-        if s.startswith(HELPER_MODULE)
-    ]
+    sites = [s for s in source_sites if s.startswith(HELPER_MODULE)]
 
     assert len(sites) == 1, (
         "expected only make_user_prompt_part, got:\n  " + "\n  ".join(sites)
     )
 
 
-def test_no_module_builds_a_user_prompt_part_directly():
-    sites = _construction_sites()
+def test_no_module_builds_a_user_prompt_part_directly(source_sites):
+    sites = [s for s in source_sites if not s.startswith(HELPER_MODULE)]
 
     assert not sites, (
         "Construct user prompts with make_user_prompt_part() so the text is "

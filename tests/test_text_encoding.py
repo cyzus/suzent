@@ -7,7 +7,6 @@ without ``encoding="utf-8"`` fails as soon as it holds a non-ASCII byte.
 import ast
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCANNED_DIRS = ("src", "scripts")
@@ -63,14 +62,11 @@ def _python_files() -> list[Path]:
     )
 
 
-@pytest.mark.parametrize(
-    "path", _python_files(), ids=lambda p: p.relative_to(REPO_ROOT).as_posix()
-)
-def test_text_io_names_an_encoding(path: Path) -> None:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+def test_text_io_names_an_encoding() -> None:
     offenders = [
         f"{path.relative_to(REPO_ROOT).as_posix()}:{node.lineno}"
-        for node in ast.walk(tree)
+        for path in _python_files()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.Call) and _missing_encoding(node)
     ]
-    assert not offenders, f'Pass encoding="utf-8" at: {", ".join(offenders)}'
+    assert offenders == [], 'Pass encoding="utf-8" at:\n  ' + "\n  ".join(offenders)
