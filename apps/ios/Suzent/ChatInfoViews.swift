@@ -9,13 +9,21 @@ struct ChatInfoPanel: View {
     var openChat: (String, String) -> Void = { _, _ in }
     @State private var overview: ChatOverview?
     @State private var loaded = false
+    @State private var refreshNonce = 0
 
     private var running: Bool { model.streaming || model.selected?.isRunning == true }
+    private var canManage: Bool { model.device?.permissions.manageChats == true }
+
+    private func reloadNow() async {
+        if let next = await model.overview(chatID) { overview = next }
+        loaded = true
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             // Closing is the sheet's drag or the header toggle, so the title stands alone.
-            Text("Conversation info").suzentFont(PresentationTokens.typeControl, weight: .semibold)
+            Text(model.selected?.isRegent == true ? LocalizedStringKey("Regent") : LocalizedStringKey("Conversation info"))
+                .suzentFont(PresentationTokens.typeControl, weight: .semibold)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.horizontal, PresentationTokens.spacePage).padding(.top, 8)
                 .accessibilityAddTraits(.isHeader)
@@ -23,7 +31,25 @@ struct ChatInfoPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                     if let overview {
-                        if model.selected?.isRegent == true { RegentWorkQueue(rows: overview.workQueue, openChat: openChat) }
+                        if model.selected?.isRegent == true {
+                            RegentWorkQueue(
+                                rows: overview.workQueue,
+                                canManage: canManage,
+                                openChat: openChat,
+                                onResolve: { targetID in
+                                    if await model.resolveQueuedChat(targetID) { await reloadNow() }
+                                }
+                            )
+                            if let wakeups = overview.regentPanel?.wakeups, !wakeups.isEmpty {
+                                RegentWakeupsSection(
+                                    wakeups: wakeups,
+                                    canManage: canManage,
+                                    onCancelWakeup: { jobID in
+                                        if await model.cancelRegentWakeup(jobID) { await reloadNow() }
+                                    }
+                                )
+                            }
+                        }
                         else { PlanSection(overview: overview) }
                         ContextSection(context: overview.context)
                     } else if loaded {
@@ -36,8 +62,8 @@ struct ChatInfoPanel: View {
         }
         .background(Color.suzentBackground)
         .foregroundStyle(Color.suzentText)
-        .task(id: chatID) {
-            overview = nil; loaded = false
+        .task(id: "\(chatID):\(refreshNonce)") {
+            if overview == nil { loaded = false }
             while !Task.isCancelled {
                 let next = await model.overview(chatID)
                 if Task.isCancelled { return }
@@ -47,31 +73,63 @@ struct ChatInfoPanel: View {
                 try? await Task.sleep(for: .seconds(running || model.selected?.isRegent == true ? 4 : 15))
             }
         }
+        .onChange(of: chatID) { _, _ in overview = nil; loaded = false }
     }
 }
 
-/// Desktop's RegentQueue: the chats waiting on you, blocking questions and approvals first, then the ones still
-/// running. Each row opens its chat.
+/// Mobile-first Regent work queue: project filter, waiting chats (blocking first), expandable running chats,
+/// task progress, relative timestamps, and swipe-to-resolve matching the home board.
 private struct RegentWorkQueue: View {
     let rows: [ChatOverview.WorkChat]?
+    let canManage: Bool
     let openChat: (String, String) -> Void
+    let onResolve: (String) async -> Void
+    @State private var selectedProject: String? = nil
     @State private var showAllWaiting = false
+    @State private var showAllRunning = false
+    @State private var resolvingID: String? = nil
     private static let waitingPreview = 4, runningPreview = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-            InfoSectionHeader(title: "Work queue")
+            InfoSectionHeader(title: "Work queue", trailing: rows.map { $0.isEmpty ? nil : "\($0.count)" } ?? nil)
             if let rows {
-                if rows.isEmpty {
+                let projectNames = Array(Set(rows.compactMap { $0.projectName?.isEmpty == false ? $0.projectName : nil })).sorted()
+                let activeProject = selectedProject.flatMap { projectNames.contains($0) ? $0 : nil }
+                if projectNames.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            filterChip(label: String(localized: "All"), count: rows.count, active: activeProject == nil) {
+                                selectedProject = nil
+                            }
+                            ForEach(projectNames, id: \.self) { name in
+                                let count = rows.filter { $0.projectName == name }.count
+                                filterChip(label: name, count: count, active: activeProject == name) {
+                                    selectedProject = activeProject == name ? nil : name
+                                }
+                            }
+                        }
+                    }
+                }
+                let filtered = activeProject == nil ? rows : rows.filter { $0.projectName == activeProject }
+                if filtered.isEmpty {
                     Text("No conversations are waiting or running.").foregroundStyle(Color.suzentMuted)
                 }
-                let waiting = rows.filter { $0.state == "waiting" }
+                let waiting = filtered.filter { $0.state == "waiting" }
                     .sorted { blocking($0) < blocking($1) }
-                let running = rows.filter { $0.state == "running" }
+                let running = filtered.filter { $0.state == "running" }
                 if !waiting.isEmpty {
                     Text("Needs your attention · \(waiting.count)").font(.subheadline.weight(.semibold))
-                    ForEach(showAllWaiting ? waiting : Array(waiting.prefix(Self.waitingPreview))) { row($0) }
-                    if waiting.count > Self.waitingPreview {
+                    ForEach(showAllWaiting || activeProject != nil ? waiting : Array(waiting.prefix(Self.waitingPreview))) { chat in
+                        RegentQueueRow(chat: chat, canManage: canManage, busy: resolvingID == chat.chatId, openChat: openChat) {
+                            resolvingID = chat.chatId
+                            Task {
+                                await onResolve(chat.chatId)
+                                resolvingID = nil
+                            }
+                        }
+                    }
+                    if activeProject == nil && waiting.count > Self.waitingPreview {
                         Button(showAllWaiting ? String(localized: "Show less") : String(localized: "Show \(waiting.count - Self.waitingPreview) more")) {
                             showAllWaiting.toggle()
                         }
@@ -81,7 +139,22 @@ private struct RegentWorkQueue: View {
                 }
                 if !running.isEmpty {
                     Text("Running · \(running.count)").font(.subheadline.weight(.semibold)).padding(.top, 4)
-                    ForEach(Array(running.prefix(Self.runningPreview))) { row($0) }
+                    ForEach(showAllRunning || activeProject != nil ? running : Array(running.prefix(Self.runningPreview))) { chat in
+                        RegentQueueRow(chat: chat, canManage: canManage, busy: resolvingID == chat.chatId, openChat: openChat) {
+                            resolvingID = chat.chatId
+                            Task {
+                                await onResolve(chat.chatId)
+                                resolvingID = nil
+                            }
+                        }
+                    }
+                    if activeProject == nil && running.count > Self.runningPreview {
+                        Button(showAllRunning ? String(localized: "Show less") : String(localized: "Show \(running.count - Self.runningPreview) more")) {
+                            showAllRunning.toggle()
+                        }
+                        .suzentFont(PresentationTokens.typeMeta, weight: .bold).foregroundStyle(Color.suzentMuted)
+                        .buttonStyle(.plain).frame(minHeight: 32)
+                    }
                 }
             } else {
                 Text("Work queue is unavailable. Update the connected desktop to view it.").foregroundStyle(Color.suzentMuted)
@@ -89,10 +162,35 @@ private struct RegentWorkQueue: View {
         }
     }
 
+    private func filterChip(label: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("\(label) · \(count)")
+                .suzentFont(PresentationTokens.typeMeta, weight: active ? .bold : .medium)
+                .monospacedDigit()
+                .foregroundStyle(active ? Color.suzentTabBlockText : Color.suzentText)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(active ? Color.suzentTabBlock : Color.suzentSurface)
+                .overlay(Rectangle().strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
     /// An open question or approval blocks the chat outright, so it comes first.
     private func blocking(_ chat: ChatOverview.WorkChat) -> Int {
-        chat.waitingKind == "question" || chat.waitingKind == "approval" ? 0 : 1
+        chat.blocksChat ? 0 : 1
     }
+}
+
+/// One Regent queue row with trailing swipe-to-resolve and context-menu fallback.
+private struct RegentQueueRow: View {
+    let chat: ChatOverview.WorkChat
+    let canManage: Bool
+    let busy: Bool
+    let openChat: (String, String) -> Void
+    let onResolve: () -> Void
+    @State private var swiped = 0
+
+    private var resolvable: Bool { canManage && !chat.blocksChat && !busy }
 
     private func kindReason(_ kind: String?) -> String? {
         switch kind {
@@ -103,28 +201,171 @@ private struct RegentWorkQueue: View {
         }
     }
 
-    private func row(_ chat: ChatOverview.WorkChat) -> some View {
-        func present(_ text: String?) -> String? { text.flatMap { $0.isEmpty ? nil : $0 } }
-        // Desktop's order: the stated reason, then a blocking kind, then the summary, then any kind at all.
-        let reason = chat.state == "waiting"
+    private func present(_ text: String?) -> String? {
+        text.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private var reason: String? {
+        chat.state == "waiting"
             ? present(chat.waitingReason) ?? kindReason(chat.waitingKind == "reply" ? nil : chat.waitingKind)
                 ?? present(chat.summary) ?? kindReason(chat.waitingKind)
             : present(chat.summary)
-        let detail = [present(chat.projectName), reason].compactMap { $0 }.joined(separator: " · ")
-        return Button { openChat(chat.chatId, chat.title) } label: {
+    }
+
+    private var meta: String {
+        let totalTasks = (chat.openTasks ?? 0) + (chat.doneTasks ?? 0)
+        var parts: [String] = []
+        if let project = present(chat.projectName) { parts.append(project) }
+        if totalTasks > 0 { parts.append(String(localized: "\(chat.doneTasks ?? 0)/\(totalTasks) tasks")) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var stamp: String? {
+        chat.lastActiveAt.flatMap(suzentParseDate).map(mailboxRelativeStamp)
+    }
+
+    var body: some View {
+        Button { openChat(chat.chatId, chat.title) } label: {
             HStack(alignment: .top, spacing: 10) {
                 ChatStatusMark(kind: chat.state == "running" ? "running" : chat.waitingKind ?? "reply").padding(.top, 5)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(chat.title).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(1)
-                    if !detail.isEmpty {
-                        Text(detail).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(chat.title).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let stamp {
+                            Text(stamp).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                                .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                        }
+                    }
+                    if let reason {
+                        Text(reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
+                    }
+                    if !meta.isEmpty {
+                        Text(meta).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                            .foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.vertical, 6).contentShape(Rectangle())
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.vertical, 6)
+            .background(Color.suzentBackground)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opacity(busy ? PresentationTokens.disabledAlpha : 1)
+        .contentShape(.contextMenuPreview, Rectangle())
+        .contextMenu {
+            Button { openChat(chat.chatId, chat.title) } label: { Label("Open chat", systemImage: "bubble.left") }
+            if canManage {
+                Button(action: onResolve) { Label("Mark resolved", systemImage: "checkmark") }
+                    .disabled(!resolvable)
+            }
+        }
+        .directionalSwipe(
+            enabled: resolvable,
+            leading: nil,
+            trailing: resolvable ? SuzentSwipeAction(
+                title: "Resolve",
+                systemImage: "checkmark",
+                tint: Color(presentation: PresentationTokens.green),
+                ink: .black
+            ) {
+                swiped += 1
+                onResolve()
+            } : nil
+        )
+        .suzentFeedback(.success, trigger: swiped)
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if resolvable {
+                Button("Mark resolved", action: onResolve)
+            }
+        }
+    }
+}
+
+/// Scheduled wake-ups shown only when pending, with trailing swipe-to-cancel.
+private struct RegentWakeupsSection: View {
+    let wakeups: [ChatOverview.RegentPanel.Wakeup]
+    let canManage: Bool
+    let onCancelWakeup: (Int) async -> Void
+    @State private var cancellingID: Int? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+            InfoSectionHeader(title: "Wake-ups", trailing: "\(wakeups.count)")
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(wakeups) { wakeup in
+                    RegentWakeupRow(
+                        wakeup: wakeup,
+                        canManage: canManage,
+                        busy: cancellingID == wakeup.id
+                    ) {
+                        cancellingID = wakeup.id
+                        Task {
+                            await onCancelWakeup(wakeup.id)
+                            cancellingID = nil
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct RegentWakeupRow: View {
+    let wakeup: ChatOverview.RegentPanel.Wakeup
+    let canManage: Bool
+    let busy: Bool
+    let onCancel: () -> Void
+    @State private var swiped = 0
+
+    private var cancellable: Bool { canManage && !busy }
+
+    private var stamp: String {
+        if let raw = wakeup.nextRunAt, let date = suzentParseDate(raw) { return date.suzentStamp }
+        return wakeup.schedule
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(stamp).suzentFont(PresentationTokens.typeMeta, weight: .bold, design: .monospaced)
+            Text(wakeup.name).suzentFont(PresentationTokens.typeLabel).lineLimit(2)
+            if let err = wakeup.lastError, !err.isEmpty {
+                Text(err).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentDanger).lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.vertical, 6)
+        .background(Color.suzentBackground)
+        .opacity(busy ? PresentationTokens.disabledAlpha : 1)
+        .contextMenu {
+            if cancellable {
+                Button(role: .destructive, action: onCancel) {
+                    Label("Cancel wake-up", systemImage: "xmark")
+                }
+            }
+        }
+        .directionalSwipe(
+            enabled: cancellable,
+            leading: nil,
+            trailing: cancellable ? SuzentSwipeAction(
+                title: "Cancel",
+                systemImage: "xmark",
+                tint: Color.suzentDanger,
+                ink: .white
+            ) {
+                swiped += 1
+                onCancel()
+            } : nil
+        )
+        .suzentFeedback(.warning, trigger: swiped)
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if cancellable {
+                Button("Cancel wake-up", action: onCancel)
+            }
+        }
     }
 }
 
@@ -276,8 +517,16 @@ private struct PlanTaskRow: View {
 
 private struct ContextSection: View {
     let context: ChatOverview.Context
-    private let palette: [UInt32] = [PresentationTokens.blue, PresentationTokens.green, PresentationTokens.yellow,
-                                     PresentationTokens.muted_light, PresentationTokens.gray]
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: [UInt32] {
+        [
+            PresentationTokens.blue,
+            PresentationTokens.green,
+            colorScheme == .dark ? PresentationTokens.yellow_dark : PresentationTokens.yellow,
+            colorScheme == .dark ? PresentationTokens.muted_dark : PresentationTokens.muted_light,
+            PresentationTokens.gray,
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {

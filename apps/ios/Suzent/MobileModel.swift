@@ -239,6 +239,53 @@ private actor DownloadGate {
         return try? await client.overview(chatID)
     }
 
+    func setRegentHeartbeat(_ enabled: Bool) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        do {
+            try await client.setRegentHeartbeat(enabled)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func cancelRegentWakeup(_ jobID: Int) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        do {
+            try await client.cancelRegentWakeup(jobID)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func markMailboxItemRead(_ id: Int) async -> Bool {
+        guard let client else { return false }
+        do {
+            try await client.readMailbox(ids: [id], all: false)
+            await refreshMailbox()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func resolveQueuedChat(_ chatID: String) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        let current = generation
+        do {
+            try await client.manageChat(chatID, action: "resolve", value: nil)
+            if boardSupported, let rows = try? await client.chatBoard(), generation == current { board = rows }
+            return true
+        } catch {
+            if generation == current { handle(error) }
+            return false
+        }
+    }
+
     @ObservationIgnored private var toolDetails: [String: ToolDetail] = [:]
     @ObservationIgnored private var toolDetailOrder: [String] = []
 
@@ -447,6 +494,7 @@ private actor DownloadGate {
         }
     }
     var liveParts: [MessagePart] = []
+    var liveCitationSources: [CitationSource] = []
     var regentVisible = false
     /// The open conversation is on screen, so its finished replies count as read.
     var chatVisible = false
@@ -1881,6 +1929,12 @@ private actor DownloadGate {
         _ = await submit(draft.trimmingCharacters(in: .whitespacesAndNewlines), outgoing: attachments, fromDraft: true)
     }
 
+    func sendPrompt(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = await submit(trimmed, outgoing: [], fromDraft: false)
+    }
+
     var queued: [QueuedMessage] { queues.of(selected?.id) }
     /// Whether typed text can redirect the running turn here, rather than only wait in the queue.
     var redirectSupported: Bool { steerSupported && device?.permissions.stop == true }
@@ -2038,7 +2092,19 @@ private actor DownloadGate {
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
-            else { self.error = String(localized: "Send could not be confirmed. Check the conversation before trying again.") }
+            else if case ClientError.http(409) = error {
+                // Another run (for example a background Regent wake-up) is already in flight:
+                // attach to it right away instead of stranding the user on a generic error.
+                if var chat = selected, chat.id == id {
+                    chat.isRunning = true
+                    selected = chat
+                    syncRunning(chat)
+                }
+                if foreground { observe(id, client: client, attaching: true) }
+                self.error = String(localized: "A reply is already in progress. Showing live progress.")
+            } else {
+                self.error = String(localized: "Send could not be confirmed. Check the conversation before trying again.")
+            }
             return false
         }
     }
@@ -2047,6 +2113,7 @@ private actor DownloadGate {
         guard !streaming, foreground else { return }
         streaming = true
         liveParts = []
+        liveCitationSources = []
         self.attaching = attaching
         let current = generation
         let buffer = LiveActivityAccumulator()
@@ -2076,6 +2143,7 @@ private actor DownloadGate {
                     syncRunning(saved)
                 }
                 liveParts = []
+                liveCitationSources = []
             } catch {
                 if !Task.isCancelled, generation == current {
                     await publishActivity(from: buffer, generation: current)
@@ -2096,8 +2164,10 @@ private actor DownloadGate {
     private func publishActivity(from buffer: LiveActivityAccumulator, generation current: UUID) async {
         let seen = await buffer.received
         let parts = await buffer.drain()
+        let sources = await buffer.citationSources()
         guard generation == current, foreground, !Task.isCancelled else { return }
         if let parts { liveParts = parts }
+        if liveCitationSources != sources { liveCitationSources = sources }
         // An empty drain can be a snapshot caught between its reset and its events; a quiet
         // tick after it means the run really has nothing to show yet.
         if seen, parts?.isEmpty != true { attaching = false }

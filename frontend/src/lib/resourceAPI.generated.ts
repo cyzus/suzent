@@ -97,6 +97,7 @@ export interface WireApiOverview {
   tasks: Array<Record<string, unknown>>;
   context: Record<string, unknown>;
   workQueue?: Array<Record<string, unknown>> | null;
+  regentPanel?: Record<string, unknown> | null;
 }
 
 export interface WireApiProject {
@@ -227,6 +228,14 @@ export interface WireObserveRequest {
   after_seq?: number | null;
 }
 
+export interface WireRegentHeartbeatRequest {
+  enabled: boolean;
+}
+
+export interface WireRegentWakeupCancelRequest {
+  job_id: number;
+}
+
 export interface WireSendRequest {
   chat_id: string;
   message?: string;
@@ -311,6 +320,8 @@ export const resourceRequests = {
   answerSurface: (body: WireSurfaceAnswerRequest): ResourceRequest => ({path: resourcePath("/api/v1/surface-answer", {}), method: "POST", readOnly: false, body}),
   voice: (): ResourceRequest => ({path: resourcePath("/api/v1/voice", {}), method: "GET", readOnly: true}),
   chatStates: (): ResourceRequest => ({path: resourcePath("/api/v1/chat-states", {}), method: "GET", readOnly: true}),
+  setRegentHeartbeat: (body: WireRegentHeartbeatRequest): ResourceRequest => ({path: resourcePath("/api/v1/regent/heartbeat", {}), method: "POST", readOnly: false, body}),
+  cancelRegentWakeup: (body: WireRegentWakeupCancelRequest): ResourceRequest => ({path: resourcePath("/api/v1/regent/wakeups/cancel", {}), method: "POST", readOnly: false, body}),
   setResolved: (chatId: string, body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/resolved", {chat_id: chatId}), method: "POST", readOnly: false, body}),
   permissionMode: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}), method: "GET", readOnly: true}),
   setPermissionMode: (chatId: string, body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}), method: "PUT", readOnly: false, body}),
@@ -363,6 +374,8 @@ export const resourcePaths = {
   answerSurface: (): string => resourcePath("/api/v1/surface-answer", {}),
   voice: (): string => resourcePath("/api/v1/voice", {}),
   chatStates: (): string => resourcePath("/api/v1/chat-states", {}),
+  setRegentHeartbeat: (): string => resourcePath("/api/v1/regent/heartbeat", {}),
+  cancelRegentWakeup: (): string => resourcePath("/api/v1/regent/wakeups/cancel", {}),
   setResolved: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/resolved", {chat_id: chatId}),
   permissionMode: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}),
   setPermissionMode: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}),
@@ -419,6 +432,8 @@ export class ResourceClient {
   decideApprovals(body: WireApprovalBatch): Promise<WireApiResult> { return this.json(resourceRequests.decideApprovals(body)); }
   answerSurface(body: WireSurfaceAnswerRequest): Promise<WireApiResult> { return this.json(resourceRequests.answerSurface(body)); }
   chatStates(): Promise<WireApiChatStates> { return this.json(resourceRequests.chatStates()); }
+  setRegentHeartbeat(body: WireRegentHeartbeatRequest): Promise<WireApiResult> { return this.json(resourceRequests.setRegentHeartbeat(body)); }
+  cancelRegentWakeup(body: WireRegentWakeupCancelRequest): Promise<WireApiResult> { return this.json(resourceRequests.cancelRegentWakeup(body)); }
   setResolved(chatId: string, body: WireHostFieldsRequest): Promise<WireApiResult> { return this.json(resourceRequests.setResolved(chatId, body)); }
   permissionMode(chatId: string): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.permissionMode(chatId)); }
   setPermissionMode(chatId: string, body: WireHostFieldsRequest): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.setPermissionMode(chatId, body)); }
