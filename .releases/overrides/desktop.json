@@ -1,5 +1,5 @@
 {
-  "baseline": "0.32.1",
-  "version": "0.32.2",
-  "reason": "Release review: ship direct phone-to-computer switching (#1032) and pending desktop refinements as patch v0.32.2 instead of a minor bump"
+  "baseline": "0.33.0",
+  "version": "0.33.1",
+  "reason": "Live dictation text refines the existing dictation feature rather than adding a new capability; ship this round as a maintenance release"
 }
