@@ -270,6 +270,9 @@ export function buildOverlayHtml(): string {
     opacity: 0.20;
     transform: translate3d(0, -8px, 0);
   }
+  #hud.no-companion #voxel-column {
+    display: none;
+  }
 
   #voxel-column {
     display: flex;
@@ -652,6 +655,7 @@ export function buildOverlayHtml(): string {
   let pulseTimer = 0;
   let hudVisible = false;
   let sessionPinned = false;
+  let appForeground = false;
   let cursorDodged = false;
   let targetDodged = false;
   let captionsMuted = false;
@@ -736,6 +740,32 @@ export function buildOverlayHtml(): string {
     };
   }
 
+  function isCompanionAllowed() {
+    return Boolean(sessionPinned && !appForeground);
+  }
+
+  function hasActivePhysicalCua() {
+    return Boolean(
+      cursorVisible ||
+        transientClearTimer ||
+        choreo.locatingActive ||
+        choreo.dragActive ||
+        animRaf
+    );
+  }
+
+  function syncCompanionState() {
+    const allowed = isCompanionAllowed();
+    hudEl.classList.toggle('no-companion', !allowed);
+    if (!allowed) {
+      voxelColumn.classList.remove('hovered');
+      voxelWrap.classList.remove('dragging');
+      isDraggingHud = false;
+    } else if (hudVisible) {
+      startVoxelLoop();
+    }
+  }
+
   function reportInteractiveRects() {
     if (
       !window.suzentOverlay ||
@@ -751,13 +781,13 @@ export function buildOverlayHtml(): string {
       });
       return;
     }
-    const hitRect = plainRect(voxelColumn);
+    const hitRect = isCompanionAllowed() ? plainRect(voxelColumn) : null;
     const cardHidden = hudCard.classList.contains('quiet-rest');
     const cardRect = cardHidden ? null : plainRect(hudCard);
     window.suzentOverlay.reportInteractiveState({
       hitRect,
       cardRect,
-      dragging: isDraggingHud,
+      dragging: isCompanionAllowed() && isDraggingHud,
     });
   }
 
@@ -966,6 +996,12 @@ export function buildOverlayHtml(): string {
         clearTransientPointerVisuals();
         if (!choreo.working && !choreo.locatingActive) {
           hudSummary.textContent = '';
+        }
+        if (appForeground) {
+          hudEl.classList.remove('visible', 'dodged', 'target-dodged');
+          hudVisible = false;
+          reportInteractiveRects();
+          return;
         }
         syncCardVisibility(false);
         scheduleQuietCardRest();
@@ -1375,7 +1411,7 @@ export function buildOverlayHtml(): string {
     let smoothLungeY = 0;
 
     function drawVoxelFrame(nowMs) {
-      if (!hudVisible) {
+      if (!hudVisible || !isCompanionAllowed()) {
         voxelRaf = 0;
         return;
       }
@@ -1792,7 +1828,7 @@ export function buildOverlayHtml(): string {
     }
 
     startVoxelLoop = () => {
-      if (!voxelRaf && hudVisible) {
+      if (!voxelRaf && hudVisible && isCompanionAllowed()) {
         voxelRaf = requestAnimationFrame(drawVoxelFrame);
       }
     };
@@ -1805,6 +1841,7 @@ export function buildOverlayHtml(): string {
         bottom: Math.max(12, Number(inset.bottom) || 20),
       };
     }
+    syncCompanionState();
     applyHudPosition();
     hudEl.classList.add('visible');
     hudVisible = true;
@@ -1948,7 +1985,27 @@ export function buildOverlayHtml(): string {
       return;
     }
     if (cmd.type === 'hover') {
-      voxelColumn.classList.toggle('hovered', Boolean(cmd.active));
+      voxelColumn.classList.toggle('hovered', Boolean(cmd.active) && isCompanionAllowed());
+      return;
+    }
+    if (cmd.type === 'foreground') {
+      appForeground = Boolean(cmd.active);
+      syncCompanionState();
+      if (sessionPinned) {
+        if (appForeground && !hasActivePhysicalCua()) {
+          hudEl.classList.remove('visible', 'dodged', 'target-dodged');
+          hudVisible = false;
+          reportInteractiveRects();
+        } else if (!appForeground) {
+          showHudContainer();
+          syncCardVisibility(false);
+          scheduleQuietCardRest();
+        } else {
+          reportInteractiveRects();
+        }
+      } else {
+        reportInteractiveRects();
+      }
       return;
     }
     if (cmd.type === 'stopped') {
@@ -1969,6 +2026,10 @@ export function buildOverlayHtml(): string {
     if (typeof cmd.sessionActive === 'boolean') {
       sessionPinned = cmd.sessionActive;
     }
+    if (typeof cmd.appForeground === 'boolean') {
+      appForeground = cmd.appForeground;
+    }
+    syncCompanionState();
     if (typeof cmd.watchingScreen === 'boolean') {
       choreo.watchingScreen = cmd.watchingScreen;
       hudWatchPill.classList.toggle('visible', cmd.watchingScreen);
@@ -1984,7 +2045,7 @@ export function buildOverlayHtml(): string {
 
     // Handle live status / transcript / observe / locate updates
     if (cmd.kind === 'status') {
-      showHudContainer(cmd.hudInset);
+      const isCuaPhase = cmd.phase === 'observing' || cmd.phase === 'locating';
       if (cmd.phase) {
         choreo.phase = cmd.phase;
         if (cmd.phase === 'observing') {
@@ -2008,8 +2069,22 @@ export function buildOverlayHtml(): string {
       hudIcon.innerHTML = ACTION_SVGS.status;
       hudTag.textContent = cmd.hudTag || 'LISTENING';
 
-      const hasNewTranscript = typeof cmd.transcript === 'string' && cmd.transcript.length > 0;
-      if (hasNewTranscript) {
+      const hasAccumulatedTranscript =
+        (typeof cmd.userTranscript === 'string' && cmd.userTranscript.length > 0) ||
+        (typeof cmd.assistantTranscript === 'string' && cmd.assistantTranscript.length > 0);
+      if (typeof cmd.userTranscript === 'string' && cmd.userTranscript.length > 0) {
+        renderRichRedacted(trUserText, cmd.userTranscript);
+        trUserRow.classList.add('visible');
+      }
+      if (typeof cmd.assistantTranscript === 'string' && cmd.assistantTranscript.length > 0) {
+        renderRichRedacted(trAgentText, cmd.assistantTranscript);
+        trAgentRow.classList.add('visible');
+      }
+
+      const hasNewTranscript =
+        hasAccumulatedTranscript ||
+        (typeof cmd.transcript === 'string' && cmd.transcript.length > 0);
+      if (typeof cmd.transcript === 'string' && cmd.transcript.length > 0) {
         if (cmd.speaker === 'user') {
           renderRichRedacted(trUserText, cmd.transcript);
           trUserRow.classList.add('visible');
@@ -2030,6 +2105,23 @@ export function buildOverlayHtml(): string {
       ) {
         hudSummary.textContent = '';
       }
+
+      // When voice is active and the user is inside the Suzent window, keep state updated
+      // for instant reveal on Alt-Tab, without showing a duplicate floating voice HUD.
+      if (sessionPinned && appForeground && !isCuaPhase && !hasActivePhysicalCua()) {
+        if (cmd.hudInset) {
+          currentInset = {
+            right: Math.max(12, Number(cmd.hudInset.right) || 20),
+            bottom: Math.max(12, Number(cmd.hudInset.bottom) || 20),
+          };
+        }
+        hudEl.classList.remove('visible', 'dodged', 'target-dodged');
+        hudVisible = false;
+        reportInteractiveRects();
+        return;
+      }
+
+      showHudContainer(cmd.hudInset);
 
       const foregroundActivity = Boolean(
         hasNewTranscript ||
