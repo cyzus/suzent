@@ -34,6 +34,7 @@
     ".releases/changes/anchor-long-press-menus.json",
     ".releases/changes/api-key-sync.json",
     ".releases/changes/appearance-typography-motion.json",
+    ".releases/changes/approval-card-before-explanation.json",
     ".releases/changes/approval-card-height.json",
     ".releases/changes/approval-config-race.json",
     ".releases/changes/approval-context-authorship.json",
