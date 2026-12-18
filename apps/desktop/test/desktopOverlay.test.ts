@@ -710,7 +710,11 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
 
   controlsSent.length = 0;
   elements.get('btn-stop')!.emit('pointerdown', { button: 0 });
+  // Even after a 450ms button hold before release, trailing click is suppressed for the same gesture
+  advanceMs(450);
+  elements.get('btn-stop')!.emit('pointerup', { button: 0 });
   elements.get('btn-stop')!.emit('click', { button: 0 });
+  advanceMs(10);
   assert.deepEqual(controlsSent, ['stop']);
 });
 

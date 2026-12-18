@@ -2022,21 +2022,36 @@ export function buildOverlayHtml(): string {
     // requiring down+up stability during hover transitions) and click (with dedup guard).
     const bindInstantButton = (btn, handler) => {
       if (!btn || typeof btn.addEventListener !== 'function') return;
-      let lastPointerDownMs = -999;
-      const makeHandler = (kind) => (ev) => {
+      let suppressNextClick = false;
+      const clearSuppressionSoon = () => {
+        if (!suppressNextClick) return;
+        setTimeout(() => {
+          suppressNextClick = false;
+        }, 0);
+      };
+      btn.addEventListener('pointerdown', (ev) => {
         if (ev && typeof ev.button === 'number' && ev.button !== 0) return;
         if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-        const now = performance.now();
-        if (kind === 'pointerdown') {
-          lastPointerDownMs = now;
-        } else if (now - lastPointerDownMs < 260) {
+        suppressNextClick = true;
+        handler();
+      });
+      btn.addEventListener('pointerup', clearSuppressionSoon);
+      btn.addEventListener('pointercancel', clearSuppressionSoon);
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('pointerup', clearSuppressionSoon);
+        window.addEventListener('pointercancel', clearSuppressionSoon);
+      }
+      btn.addEventListener('click', (ev) => {
+        if (ev && typeof ev.button === 'number' && ev.button !== 0) return;
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+        if (suppressNextClick) {
+          suppressNextClick = false;
           return;
         }
         handler();
-      };
-      btn.addEventListener('pointerdown', makeHandler('pointerdown'));
-      btn.addEventListener('click', makeHandler('click'));
+      });
     };
 
     bindInstantButton(btnStop, () => {
