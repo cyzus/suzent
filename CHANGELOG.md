@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Saving and restoring a long chat's agent state each turn is several times faster, and tool-batch checkpoints no longer rewrite their tool output on the next save.
 - A reply that stopped to ask for your approval now says it is waiting on you instead of looking finished and empty, and a turn still streaming is no longer saved twice when another Suzent process opens the same data folder.
+- Feed bounded session approval precedents into the Auto Mode permission classifier (with read-only sub-agent inheritance and high-risk red-line exclusions) and recognize same-repository git worktrees as workspace paths to eliminate repeated manual approval prompts.
 - Approving or denying a tool now updates its badge right away instead of after the resumed run gets going.
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
 - Background command results in chat now show a terminal icon, the task and how it ended, and their output without stray color codes, and they line up with the replies around them.

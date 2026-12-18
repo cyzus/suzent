@@ -38,6 +38,7 @@
     ".releases/changes/approval-config-race.json",
     ".releases/changes/approval-context-authorship.json",
     ".releases/changes/approval-pause-visible.json",
+    ".releases/changes/approval-precedents-and-worktree-scope.json",
     ".releases/changes/approval-reason-language-and-denials.json",
     ".releases/changes/approval-shows-at-once.json",
     ".releases/changes/approval-single-badge.json",
