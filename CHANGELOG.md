@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show live visual feedback when the agent browses — animated cursor trajectory, click ripples, target highlight boxes, masked action HUDs, a status bar in the built-in browser and preview pane, and a Release current tab button in the browser extension popup.
 - Long chats open and save much faster: the chat log now records a snapshot of the conversation from time to time, so reading it no longer replays its whole history.
 - Long chats no longer freeze the app at the end of a turn: opening a chat no longer holds up other chats' saves, and turn-end bookkeeping no longer runs on the server's main loop.
+- Fix OpenGL/DirectX window screenshot fallback, skip redundant titlebar-only decision calls, and batch multi-target vision grounding.
 - In-process cua-driver desktop computer use with Freefall-style 4-tier parallel grounding, click-through Electron cursor/target overlay, and refined realtime voice screen-watch UX.
 - Add Freefall-style post-action CUA verification (adaptive UI settle, [NO_CHANGE] & changed-region diagnostics, repeated-step stuck guard, and desktop_check / action='check' verifier) plus draggable 3D voxel overlay micro-controls (Stop, Captions toggle, Dismiss, selective hit-testing, and Ctrl+Shift+. emergency stop).
 - Add an action-choreographed 24^3 WebGL2 Bayer-8 voxel companion and whisper-quiet live transcript & status HUD to the click-through desktop CUA overlay, with OS capture exclusion (setContentProtection) and automatic cursor/target dodge.
