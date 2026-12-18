@@ -165,6 +165,129 @@
     "live": true
   },
   {
+    "name": "running delivery streams partial message from args",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-1",
+        "state": "running",
+        "args": "{\"messages\": [\"Checking the build now"
+      }
+    ],
+    "texts": [
+      "Checking the build now"
+    ],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
+    "name": "running delivery streams multiple messages with escapes",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-2",
+        "state": "running",
+        "args": "{\"messages\": [\"First line\\nDone.\", \"Second \\\"quoted\\\" \\u2713"
+      }
+    ],
+    "texts": [
+      "First line\nDone.",
+      "Second \"quoted\" ✓"
+    ],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
+    "name": "running delivery trims trailing incomplete escape sequence",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-esc",
+        "state": "running",
+        "args": "{\"messages\": [\"Almost done\\u27"
+      }
+    ],
+    "texts": [
+      "Almost done"
+    ],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
+    "name": "running delivery decodes escaped surrogate pair emoji",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-surrogate",
+        "state": "running",
+        "args": "{\"messages\": [\"Hello \\ud83d\\udc4b world"
+      }
+    ],
+    "texts": [
+      "Hello 👋 world"
+    ],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
+    "name": "running delivery retains text before incomplete surrogate pair",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-surrogate-partial",
+        "state": "running",
+        "args": "{\"messages\": [\"Hello \\ud83d\\udc"
+      }
+    ],
+    "texts": [
+      "Hello "
+    ],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
+    "name": "running delivery hides partial quiet token in args",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-quiet",
+        "state": "running",
+        "args": "{\"messages\": [\"HEART"
+      }
+    ],
+    "texts": [],
+    "activities": 0,
+    "reaction": null,
+    "live": true
+  },
+  {
+    "name": "running delivery without live keeps unsent args hidden",
+    "parts": [
+      {
+        "type": "tool",
+        "toolName": "send_message",
+        "toolCallId": "stream-stale",
+        "state": "running",
+        "args": "{\"messages\": [\"unsent\"]}"
+      }
+    ],
+    "texts": [],
+    "activities": 0,
+    "reaction": null,
+    "live": false
+  },
+  {
     "name": "short quiet aside matches desktop",
     "parts": [
       {

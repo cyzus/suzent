@@ -45,6 +45,9 @@ public struct RegentStatus: Decodable, Sendable {
     public let waiting: Int
     public let unread: Int
     public let lastMessageAt: String?
+    public let running: Int?
+    public let lastMessage: String?
+    public let hasBlockingWait: Bool?
 }
 
 public struct Chat: Decodable, Identifiable, Sendable {
@@ -130,14 +133,45 @@ public struct ChatOverview: Decodable, Sendable, Equatable {
     public struct WorkChat: Decodable, Identifiable, Sendable, Equatable {
         public let chatId: String
         public let title: String
+        public let projectId: String?
         public let projectName: String?
         public let state: String
         public let waitingKind: String?
         public let waitingReason: String?
         public let summary: String?
+        public let lastActiveAt: String?
+        public let openTasks: Int?
+        public let doneTasks: Int?
         public var id: String { chatId }
+        public var blocksChat: Bool { waitingKind == "question" || waitingKind == "approval" }
+    }
+    public struct RegentPanel: Decodable, Sendable, Equatable {
+        public struct Heartbeat: Decodable, Sendable, Equatable {
+            public let enabled: Bool
+            public let intervalMinutes: Int?
+            public let running: Bool
+        }
+        public struct Wakeup: Decodable, Identifiable, Sendable, Equatable {
+            public let id: Int
+            public let name: String
+            public let kind: String
+            public let schedule: String
+            public let nextRunAt: String?
+            public let lastError: String?
+        }
+        public struct MailboxItem: Decodable, Identifiable, Sendable, Equatable {
+            public let id: Int
+            public let title: String
+            public let summary: String?
+            public let createdAt: String?
+        }
+        public let heartbeat: Heartbeat?
+        public let wakeups: [Wakeup]
+        public let mailboxUnread: Int
+        public let mailboxPreview: [MailboxItem]
     }
     public let workQueue: [WorkChat]?
+    public let regentPanel: RegentPanel?
 
     public struct Goal: Decodable, Sendable, Equatable {
         public let objective: String

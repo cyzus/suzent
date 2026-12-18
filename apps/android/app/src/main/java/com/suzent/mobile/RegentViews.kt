@@ -7,7 +7,9 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -23,12 +25,15 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -165,13 +170,22 @@ fun RegentMark(working: Boolean = false, waiting: Boolean = false, size: Dp = 32
 }
 
 @Composable
-fun RegentIdentity(working: Boolean = false, waiting: Int = 0, unread: Int = 0, lastMessageAt: String? = null,
-                   expanded: Boolean = false, showStatus: Boolean = true, coronation: Boolean? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RegentMark(working, waiting > 0, if (expanded) 44.dp else 24.dp, lastMessageAt, coronation)
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.regent_name), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            if (showStatus) RegentStatusLine(working, waiting)
+fun RegentIdentity(
+    working: Boolean = false,
+    waiting: Int = 0,
+    running: Int = 0,
+    hasBlockingWait: Boolean = false,
+    unread: Int = 0,
+    lastMessageAt: String? = null,
+    expanded: Boolean = false,
+    showStatus: Boolean = true,
+    coronation: Boolean? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RegentMark(working, waiting > 0, if (expanded) 44.dp else 22.dp, lastMessageAt, coronation)
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.regent_name), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.Bold)
+            if (showStatus) RegentStatusLine(working, waiting, running, hasBlockingWait)
         }
         if (unread > 0) RegentUnreadBadge(unread)
     }
@@ -185,32 +199,89 @@ fun RegentUnreadBadge(count: Int, modifier: Modifier = Modifier, ring: Color? = 
 }
 
 @Composable
-fun RegentGreeting() {
-    Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
+fun RegentGreeting(onQuickPrompt: ((String) -> Unit)? = null) {
+    val prompts = listOf(
+        stringResource(R.string.regent_prompt_attention),
+        stringResource(R.string.regent_prompt_projects),
+        stringResource(R.string.regent_prompt_updates),
+    )
+    Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        RegentMark(size = 64.dp)
-        Text(stringResource(R.string.regent_name), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(stringResource(R.string.regent_greeting), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        RegentMark(size = 56.dp)
+        Text(stringResource(R.string.regent_name), fontSize = PresentationTokens.typeSection.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.regent_greeting), fontSize = PresentationTokens.typeChat.sp,
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onQuickPrompt != null) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                prompts.forEach { prompt ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, suzentLine)
+                        .clickable(role = Role.Button) { onQuickPrompt(prompt) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(prompt, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                        Icon(painterResource(R.drawable.ic_open_external), contentDescription = null,
+                            modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
     }
 }
 
-/** The home list's Regent entry: a centred, tappable mark with the name and status beneath it. */
+/** The home list's Regent entry: a centred, tappable mark with exact counts and latest preview beneath it. */
 @Composable
-fun RegentHero(working: Boolean, waiting: Int, unread: Int, lastMessageAt: String?, coronation: Boolean, modifier: Modifier = Modifier) {
+fun RegentHero(
+    working: Boolean,
+    waiting: Int,
+    unread: Int,
+    lastMessageAt: String?,
+    coronation: Boolean,
+    modifier: Modifier = Modifier,
+    running: Int = 0,
+    hasBlockingWait: Boolean = false,
+    lastMessage: String? = null,
+) {
+    val preview = lastMessage?.replace("**", "")?.replace("`", "")?.trim()?.takeIf(String::isNotEmpty)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation)
-        Text(stringResource(R.string.regent_name), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        RegentStatusLine(working, waiting)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.regent_name), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            lastMessageAt?.let {
+                Text(relativeStamp(it), fontSize = PresentationTokens.typeMeta.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+        RegentStatusLine(working, waiting, running, hasBlockingWait)
+        preview?.let {
+            Text(it, fontSize = PresentationTokens.typeCaption.sp,
+                color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp))
+        }
     }
 }
 
-/** Regent's one-line status. Like desktop's waiting pill, what waits on you is a small yellow square, not coloured text. */
+/** Regent's one-line status with exact counts, matching desktop's FocalAgentCard and RegentHeader. */
 @Composable
-fun RegentStatusLine(working: Boolean, waiting: Int) {
+fun RegentStatusLine(working: Boolean, waiting: Int, running: Int = 0, hasBlockingWait: Boolean = false) {
+    val parts = buildList {
+        if (working) add(stringResource(R.string.regent_working))
+        if (waiting > 0) add(stringResource(R.string.regent_waiting_count, waiting))
+        if (running > 0) add(stringResource(R.string.regent_running_count, running))
+    }
+    val summary = if (parts.isEmpty()) stringResource(R.string.regent_all_clear) else parts.joinToString(" · ")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (waiting > 0 && !working) Box(Modifier.size(8.dp).background(suzentYellow()).border(1.dp, Color.Black.copy(alpha = .25f)))
-        Text(stringResource(if (working) R.string.regent_working else if (waiting > 0) R.string.regent_waiting else R.string.regent_scope),
-            fontSize = PresentationTokens.typeLabel.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when {
+            working -> ChatStatusMark("running")
+            waiting > 0 -> ChatStatusMark(if (hasBlockingWait) "approval" else "reply")
+            running > 0 -> ChatStatusMark("running")
+        }
+        Text(summary, fontSize = PresentationTokens.typeLabel.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -281,6 +352,33 @@ fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: D
         if (unread > 0) {
             RegentUnreadBadge(unread, Modifier.offset(unit * (RegentGeometry.BADGE_X.toFloat() + REGENT_MARGIN) - 10.dp, unit * RegentGeometry.BADGE_Y.toFloat() - 10.dp)
                 .graphicsLayer { rotationZ = shown.badgeRotation.toFloat() }, ring = face)
+        }
+    }
+}
+
+/** Three pulsing dots matching desktop's `.regent-typing` while Regent is thinking or streaming. */
+@Composable
+fun RegentTypingIndicator(modifier: Modifier = Modifier) {
+    val reduced = !ValueAnimator.areAnimatorsEnabled()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var seconds by remember { mutableDoubleStateOf(0.0) }
+    LaunchedEffect(reduced, lifecycle) {
+        if (!reduced) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var previous = 0L
+            while (true) withFrameNanos { now ->
+                if (previous != 0L) seconds += ((now - previous) / 1_000_000_000.0).coerceAtMost(.05)
+                previous = now
+            }
+        }
+    }
+    val label = stringResource(R.string.regent_thinking)
+    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.clearAndSetSemantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (index in 0 until 3) {
+            val pulse = if (reduced) 0.65f else (0.3 + 0.7 * (0.5 + 0.5 * sin(seconds * 4.2 - index * 0.7))).toFloat()
+            Box(Modifier.size(5.dp).graphicsLayer { alpha = pulse }
+                .background(dotColor, androidx.compose.foundation.shape.CircleShape))
         }
     }
 }

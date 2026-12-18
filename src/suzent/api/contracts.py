@@ -123,6 +123,16 @@ class StarModelRequest(BaseModel):
     starred: StrictBool
 
 
+class RegentHeartbeatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+
+
+class RegentWakeupCancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: Annotated[StrictInt, Field(gt=0)]
+
+
 class EmptyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -240,6 +250,7 @@ class ApiOverview(BaseModel):
     tasks: list[dict]
     context: dict
     workQueue: list[dict] | None = None
+    regentPanel: dict | None = None
 
 
 class ApiApprovals(BaseModel):
