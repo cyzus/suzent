@@ -197,3 +197,9 @@ def test_route_reports_missing_model(monkeypatch, fake):
     response = _client().post("/voice/transcribe", content=_wav())
     assert response.status_code == 409
     assert response.json()["code"] == "no_model"
+
+
+async def test_other_speech_adapters_keep_the_transcription_endpoint(monkeypatch, fake):
+    _use_model(monkeypatch, "groq/whisper-large-v3")
+    await dictation.transcribe(_wav())
+    assert fake.calls[0][0] == "transcription"

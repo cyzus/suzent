@@ -49,9 +49,9 @@ _NOT_DICTATION = (
 )
 
 
-# LiteLLM's /audio/transcriptions adapters this module routes to; other
-# providers' speech models (e.g. Gemini's) are reached through chat.
-_SPEECH_API_ROUTES = ("openai/", "azure/")
+# LiteLLM has no /audio/transcriptions adapter for these; their speech
+# models (e.g. gemini-transcribe-1) take audio through generateContent.
+_CHAT_SPEECH_ROUTES = ("gemini/", "vertex_ai/")
 
 
 def uses_transcription_endpoint(model: str) -> bool:
@@ -143,8 +143,8 @@ async def transcribe(wav: bytes, language: str = "") -> str:
         raise DictationError("no_api_key")
     lang = _language_code(language)
     try:
-        if uses_transcription_endpoint(model) and routed_model.startswith(
-            _SPEECH_API_ROUTES
+        if uses_transcription_endpoint(model) and not routed_model.startswith(
+            _CHAT_SPEECH_ROUTES
         ):
             clip = io.BytesIO(wav)
             clip.name = "dictation.wav"
