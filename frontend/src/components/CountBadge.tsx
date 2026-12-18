@@ -1,15 +1,15 @@
 import type { ReactElement } from 'react';
 
 type CountBadgeSize = 'sm' | 'xs';
-type CountBadgeTone = 'ink' | 'attention' | 'inverted';
+type CountBadgeTone = 'ink' | 'inverted';
 
 interface CountBadgeProps {
   count: number;
   /** `xs` fits a corner of a 16px icon; `sm` sits beside a line of text. */
   size?: CountBadgeSize;
   /**
-   * `ink` for something new; `attention` (yellow) only when something waits on the user;
-   * `inverted` on a dark (selected) surface in light mode, where the ink tile would vanish.
+   * `ink` is the universal notification count tile (black in light mode, light ink in dark mode);
+   * `inverted` sits on an ink-filled active surface so the tile stays visible.
    */
   tone?: CountBadgeTone;
   className?: string;
@@ -25,7 +25,6 @@ const SIZE_CLASS: Record<CountBadgeSize, string> = {
 
 const TONE_CLASS: Record<CountBadgeTone, string> = {
   ink: 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900',
-  attention: 'bg-brutal-yellow text-brutal-black',
   inverted: 'bg-white text-neutral-900 dark:bg-neutral-900 dark:text-white',
 };
 
@@ -33,7 +32,7 @@ function formatBadgeCount(count: number): string {
   return count > 99 ? '99+' : String(count);
 }
 
-/** The one notification count style: a small rounded tile, inverted in dark mode. */
+/** The one notification count style: a small rounded ink tile, inverted in dark mode. */
 export function CountBadge({
   count,
   size = 'sm',
@@ -50,5 +49,23 @@ export function CountBadge({
     >
       {formatBadgeCount(count)}
     </span>
+  );
+}
+
+interface UnreadDotProps {
+  className?: string;
+  'aria-label'?: string;
+  'aria-hidden'?: boolean;
+  title?: string;
+}
+
+/** The one unread mark: a small rounded ink square, inverted in dark mode. */
+export function UnreadDot({ className = '', title, ...aria }: UnreadDotProps): ReactElement {
+  return (
+    <span
+      {...aria}
+      title={title}
+      className={`inline-block h-2 w-2 shrink-0 rounded-[2px] bg-neutral-900 dark:bg-neutral-100 ${className}`}
+    />
   );
 }
