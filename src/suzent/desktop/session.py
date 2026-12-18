@@ -1059,7 +1059,7 @@ class DesktopSession:
         settle_s: float = 0.16,
         max_settle_s: float = 0.96,
         poll_interval_s: float = 0.22,
-        max_lines: int = 24,
+        max_lines: int = 60,
     ) -> tuple[DesktopFrame | None, ElementTable | None, str]:
         """Wait boundedly for UI reaction after a mutating action, re-observe, and diagnose `[NO_CHANGE]`."""
         t0 = time.perf_counter()
@@ -3174,9 +3174,19 @@ class DesktopSession:
                 return f"desktop_unavailable: {redact_sensitive_text(str(exc))}"
             except Exception as exc:
                 safe_exc = redact_sensitive_text(str(exc))
-                logger.warning(
-                    "DesktopSession execution error ({})", type(exc).__name__
-                )
+                err_code = getattr(exc, "error_code", None)
+                err_tool = getattr(exc, "tool", None)
+                if isinstance(err_code, str) and err_code:
+                    logger.warning(
+                        "DesktopSession execution error ({}, tool={}, code={})",
+                        type(exc).__name__,
+                        err_tool if isinstance(err_tool, str) and err_tool else "-",
+                        err_code[:64],
+                    )
+                else:
+                    logger.warning(
+                        "DesktopSession execution error ({})", type(exc).__name__
+                    )
                 return self._summarize_partial(done_steps, f"error: {safe_exc}")
 
     async def _resolve_cmd_endpoint(
