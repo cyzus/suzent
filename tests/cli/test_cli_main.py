@@ -2297,7 +2297,7 @@ def test_graceful_stop_posts_the_recorded_token(
 ) -> None:
     posted: list[tuple[int, str]] = []
     _write_control(os.getpid(), "secret-token")
-    monkeypatch.setattr(cli_main, "_listening_port", lambda pid: 8123)
+    monkeypatch.setattr(cli_main, "_listening_ports", lambda pid: [8123])
     monkeypatch.setattr(
         cli_main,
         "_post_service_stop",
@@ -2311,9 +2311,9 @@ def test_graceful_stop_posts_the_recorded_token(
 def test_graceful_stop_waits_for_a_booting_backend_to_listen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ports = iter([None, None, 8123])
+    ports = iter([[], [], [8123]])
     _write_control(os.getpid(), "secret-token")
-    monkeypatch.setattr(cli_main, "_listening_port", lambda pid: next(ports))
+    monkeypatch.setattr(cli_main, "_listening_ports", lambda pid: next(ports))
     monkeypatch.setattr(cli_main, "_post_service_stop", lambda port, token: True)
     monkeypatch.setattr(cli_main.time, "sleep", lambda seconds: None)
 
@@ -2439,3 +2439,83 @@ def test_supervisor_keeps_a_token_the_caller_supplied(
     )
 
     assert launches[0]["SUZENT_SERVICE_CONTROL_TOKEN"] == "from-caller"
+
+
+def test_graceful_stop_tries_every_listener_until_one_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mobile pairing adds a TLS listener that cannot take the HTTP stop request."""
+    posted: list[int] = []
+    _write_control(os.getpid(), "secret-token")
+    monkeypatch.setattr(cli_main, "_listening_ports", lambda pid: [9443, 8123])
+
+    def post(port: int, token: str) -> bool:
+        posted.append(port)
+        return port == 8123
+
+    monkeypatch.setattr(cli_main, "_post_service_stop", post)
+
+    assert _real_request_graceful_stop(os.getpid(), timeout=1.0) is True
+    assert posted == [9443, 8123]
+
+
+class _FakeListener:
+    def __init__(self, port: int):
+        self.status = cli_main.psutil.CONN_LISTEN
+        self.laddr = type("Address", (), {"port": port})()
+
+
+def test_listening_ports_puts_the_recorded_server_port_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Process:
+        def __init__(self, pid: int):
+            pass
+
+        def net_connections(self, kind: str) -> list[_FakeListener]:
+            return [_FakeListener(9443), _FakeListener(8123), _FakeListener(8123)]
+
+    monkeypatch.setattr(cli_main.psutil, "Process", _Process)
+    cli_main.RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    (cli_main.RUNTIME_DIR / "server.port").write_text("8123", encoding="utf-8")
+
+    assert cli_main._listening_ports(4321) == [8123, 9443]
+
+
+class _FakeVictim:
+    def __init__(self, pid: int, status: str):
+        self.pid = pid
+        self._status = status
+
+    def kill(self) -> None:
+        pass
+
+    def status(self) -> str:
+        return self._status
+
+
+def test_kill_process_ignores_zombie_descendants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _FakeVictim(4321, cli_main.psutil.STATUS_ZOMBIE)
+    child = _FakeVictim(4322, cli_main.psutil.STATUS_ZOMBIE)
+    monkeypatch.setattr(cli_main.psutil, "Process", lambda pid: root)
+    monkeypatch.setattr(cli_main, "_children_of", lambda process: [child])
+    monkeypatch.setattr(
+        cli_main.psutil, "wait_procs", lambda procs, timeout: ([], list(procs))
+    )
+
+    cli_main.kill_process(4321)
+
+
+def test_kill_process_reports_a_survivor(monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _FakeVictim(4321, cli_main.psutil.STATUS_ZOMBIE)
+    child = _FakeVictim(4322, cli_main.psutil.STATUS_RUNNING)
+    monkeypatch.setattr(cli_main.psutil, "Process", lambda pid: root)
+    monkeypatch.setattr(cli_main, "_children_of", lambda process: [child])
+    monkeypatch.setattr(
+        cli_main.psutil, "wait_procs", lambda procs, timeout: ([], list(procs))
+    )
+
+    with pytest.raises(RuntimeError, match="4322"):
+        cli_main.kill_process(4321)

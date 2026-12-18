@@ -1376,15 +1376,31 @@ def _data_dir_owner_pid() -> int | None:
     return owner.pid
 
 
-def _listening_port(pid: int) -> int | None:
+def _listening_ports(pid: int) -> list[int]:
+    """Every port `pid` listens on, the one it recorded in ``server.port`` first.
+
+    The backend can hold more than one listener -- mobile pairing adds a TLS
+    one -- so the HTTP control route is not simply the first port found.
+    """
     try:
         connections = psutil.Process(pid).net_connections(kind="tcp")
     except psutil.Error:
-        return None
-    for connection in connections:
-        if connection.status == psutil.CONN_LISTEN:
-            return connection.laddr.port
-    return None
+        return []
+    ports = list(
+        dict.fromkeys(
+            connection.laddr.port
+            for connection in connections
+            if connection.status == psutil.CONN_LISTEN
+        )
+    )
+    try:
+        recorded = int((RUNTIME_DIR / "server.port").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ports
+    if recorded in ports:
+        ports.remove(recorded)
+        ports.insert(0, recorded)
+    return ports
 
 
 def _post_service_stop(port: int, token: str) -> bool:
@@ -1410,8 +1426,10 @@ def _request_graceful_stop(pid: int, timeout: float) -> bool:
     if control is not None and control.pid == pid:
         deadline = time.monotonic() + timeout
         while psutil.pid_exists(pid):
-            port = _listening_port(pid)
-            if port is not None and _post_service_stop(port, control.token):
+            if any(
+                _post_service_stop(port, control.token)
+                for port in _listening_ports(pid)
+            ):
                 return True
             if time.monotonic() >= deadline:
                 break
@@ -1565,9 +1583,21 @@ def kill_process(pid: int) -> None:
         except psutil.NoSuchProcess:
             pass
     _, alive = psutil.wait_procs(victims, timeout=5)
+    # A killed descendant stays a zombie until whoever inherited it reaps it,
+    # which on Linux can take a while; it has stopped all the same.
+    alive = [process for process in alive if not _is_zombie(process)]
     if alive:
         survivors = ", ".join(str(process.pid) for process in alive)
         raise RuntimeError(f"PID {survivors} still running")
+
+
+def _is_zombie(process: psutil.Process) -> bool:
+    try:
+        return process.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+    except psutil.Error:
+        return False
 
 
 def _windows_ancestor_pids() -> set[int]:
