@@ -393,6 +393,17 @@ export interface ChatPermissionState {
   pendingApprovals: PendingPermissionApproval[];
 }
 
+export async function getChatPermissionExplanations(
+  chatId: string
+): Promise<Record<string, string>> {
+  const response = await fetch(`${getApiBase()}${resourcePaths.permissionExplanations(chatId)}`);
+  if (!response.ok) {
+    throw new Error(`Failed to load permission explanations: ${response.status}`);
+  }
+  const body = (await response.json()) as { explanations?: Record<string, string> };
+  return body.explanations ?? {};
+}
+
 export async function getChatPermissionState(chatId: string): Promise<ChatPermissionState> {
   const response = await fetch(`${getApiBase()}${resourcePaths.permissionState(chatId)}`);
   if (!response.ok) {

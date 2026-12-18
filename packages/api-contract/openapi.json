@@ -1762,6 +1762,39 @@
         ]
       }
     },
+    "/api/v1/chats/{chat_id}/permission-explanations": {
+      "get": {
+        "operationId": "permissionExplanations",
+        "x-legacy-path": null,
+        "x-actions": [],
+        "x-chat-scope": "path",
+        "x-host-only": true,
+        "x-transport": "json",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostFieldsRequest"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/chats/{chat_id}/git-status": {
       "get": {
         "operationId": "chatGitStatus",

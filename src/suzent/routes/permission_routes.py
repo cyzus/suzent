@@ -132,6 +132,31 @@ async def get_permissions(request: Request) -> JSONResponse:
     )
 
 
+async def get_chat_permission_explanations(request: Request) -> JSONResponse:
+    """Return the finished explanations saved on this chat's pending approvals.
+
+    Read-only, unlike the permission state: a card can ask while its run is
+    still saving, when pruning against the saved history would drop it.
+    """
+
+    chat_id = str(request.path_params["chat_id"])
+    chat = await asyncio.to_thread(get_database().get_chat_row_metadata, chat_id)
+    if chat is None:
+        return JSONResponse({"error": "Chat not found"}, status_code=404)
+    pending = (chat.config or {}).get("_pending_approvals") or []
+    explanations: dict[str, str] = {}
+    for item in pending if isinstance(pending, list) else []:
+        decision = item.get("decision") if isinstance(item, dict) else None
+        if (
+            isinstance(decision, dict)
+            and (decision.get("metadata") or {}).get("explained") is True
+            and isinstance(decision.get("reason"), str)
+            and item.get("toolCallId")
+        ):
+            explanations[str(item["toolCallId"])] = decision["reason"]
+    return JSONResponse({"chatId": chat_id, "explanations": explanations})
+
+
 async def get_chat_permission_state(request: Request) -> JSONResponse:
     """Return the mode and exact pending approval contracts for one chat."""
 

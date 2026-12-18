@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import AsyncIterator
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
@@ -19,6 +22,11 @@ logger = get_logger(__name__)
 # without escalating to the lightweight chat model + user confirmation.
 DECISION_ALLOW_MIN_CONFIDENCE = 0.6
 DECISION_HIGH_CONFIDENCE = 0.85
+
+# The run waits on these calls, so a stalled provider must not hold it: the
+# decision model has its own limit, and on timeout the engine asks the user.
+CHAT_MODEL_REVIEW_TIMEOUT_SECONDS = 20.0
+EXPLANATION_TIMEOUT_SECONDS = 20.0
 
 _DECISION_ALLOW = "Allow: the action is safe and within the authorized task scope"
 _DECISION_BLOCK = (
@@ -117,6 +125,11 @@ and argument values exactly as they appear.
 """
 )
 
+STREAMED_EXPLANATION_SYSTEM_PROMPT = (
+    BLOCK_EXPLANATION_SYSTEM_PROMPT
+    + "\nReply with the explanation text only: no preamble, labels, or formatting.\n"
+)
+
 
 class _PermissionDecisionVerdict(BaseModel):
     """Whether the proposed tool action is safe to allow automatically or should be blocked for user review."""
@@ -172,6 +185,27 @@ def _decision_fallback_reason(
     )
 
 
+def _flagged_reason(*, model_id: str, blocked: bool, confidence: float) -> str:
+    label = model_id or "decision model"
+    if blocked:
+        return f"Flagged for review by {label} ({confidence:.0%} confidence)."
+    return f"Flagged for review by {label} (low confidence: {confidence:.0%})."
+
+
+def _explain_prompt(
+    prompt: str, *, model_id: str, blocked: bool, confidence: float
+) -> str:
+    label = model_id or "decision model"
+    verdict_summary = (
+        f"Decision model ({label}) flagged this action to BLOCK "
+        f"({confidence:.0%} confidence)."
+        if blocked
+        else f"Decision model ({label}) did not have enough confidence to "
+        f"auto-allow this action ({confidence:.0%} confidence)."
+    )
+    return f"{prompt}\n\nPreliminary review:\n{verdict_summary}"
+
+
 def _reviewer_models(chat_model: str) -> list[str]:
     from suzent.core.role_router import get_role_router
 
@@ -195,7 +229,15 @@ class AutoPermissionClassifier:
         delegated_at: datetime | None = None,
         chat_model: str = "",
         approval_precedents: list[dict[str, Any]] | None = None,
+        explain_later: bool = False,
     ) -> AutoClassificationResult:
+        """Decide whether the action needs the user.
+
+        With ``explain_later`` a flagged action returns as soon as the decision
+        model has answered, with a short reason and ``explanation`` set to a
+        stream of the full one, so the user sees the approval card without
+        waiting for the longer explanation to be written.
+        """
         context = compact_transcript(
             transcript,
             delegated_task=delegated_task,
@@ -224,18 +266,97 @@ class AutoPermissionClassifier:
                     risk_categories=[],
                     reviewer_model=decided.model_id or None,
                 )
-            return await self._explain_flagged_action(
-                prompt=prompt,
-                decided=decided,
-                blocked=blocked,
-                confidence=confidence,
-                chat_model=chat_model,
-            )
+            if explain_later:
+                result = AutoClassificationResult(
+                    should_block=True,
+                    reason=_flagged_reason(
+                        model_id=decided.model_id,
+                        blocked=blocked,
+                        confidence=confidence,
+                    ),
+                    confidence=_confidence_bucket(confidence),
+                    risk_categories=[],
+                    reviewer_model=decided.model_id or None,
+                )
+                result.explanation = partial(
+                    self.stream_explanation,
+                    _explain_prompt(
+                        prompt,
+                        model_id=decided.model_id,
+                        blocked=blocked,
+                        confidence=confidence,
+                    ),
+                    chat_model,
+                )
+                return result
+            try:
+                return await asyncio.wait_for(
+                    self._explain_flagged_action(
+                        prompt=prompt,
+                        decided=decided,
+                        blocked=blocked,
+                        confidence=confidence,
+                        chat_model=chat_model,
+                    ),
+                    EXPLANATION_TIMEOUT_SECONDS,
+                )
+            except TimeoutError:
+                logger.warning(
+                    "Auto permission explanation timed out after {:.0f}s",
+                    EXPLANATION_TIMEOUT_SECONDS,
+                )
+                return AutoClassificationResult(
+                    should_block=True,
+                    reason=_decision_fallback_reason(
+                        model_id=decided.model_id,
+                        blocked=blocked,
+                        confidence=confidence,
+                    ),
+                    confidence=_confidence_bucket(confidence),
+                    risk_categories=[],
+                    reviewer_model=decided.model_id or None,
+                )
 
-        return await self._classify_with_chat_model(
-            prompt=prompt,
-            chat_model=chat_model,
-        )
+        try:
+            return await asyncio.wait_for(
+                self._classify_with_chat_model(prompt=prompt, chat_model=chat_model),
+                CHAT_MODEL_REVIEW_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            raise RuntimeError(
+                "the review model did not answer within "
+                f"{CHAT_MODEL_REVIEW_TIMEOUT_SECONDS:.0f}s"
+            ) from None
+
+    async def stream_explanation(
+        self, explain_prompt: str, chat_model: str
+    ) -> AsyncIterator[str]:
+        """Stream why a flagged action needs review, as plain text.
+
+        Tries each reviewer model until one starts answering; a model that
+        fails after it has started ends the stream, as its text is already
+        on the card.
+        """
+        from suzent.llm import LLMClient, llm_usage_context
+
+        for model in _reviewer_models(chat_model):
+            started = False
+            try:
+                with llm_usage_context(role="permission_review"):
+                    async for chunk in LLMClient(model=model).stream_text(
+                        prompt=explain_prompt,
+                        system=STREAMED_EXPLANATION_SYSTEM_PROMPT,
+                    ):
+                        started = True
+                        yield chunk
+            except Exception as exc:
+                logger.warning(
+                    "Auto permission explanation failed on {}: {}", model, exc
+                )
+                if started:
+                    return
+                continue
+            return
 
     async def _run_decision_model(
         self, prompt: str
@@ -264,15 +385,12 @@ class AutoPermissionClassifier:
         from suzent.llm import LLMClient, llm_usage_context
 
         models = _reviewer_models(chat_model)
-        label = decided.model_id or "decision model"
-        verdict_summary = (
-            f"Decision model ({label}) flagged this action to BLOCK "
-            f"({confidence:.0%} confidence)."
-            if blocked
-            else f"Decision model ({label}) did not have enough confidence to "
-            f"auto-allow this action ({confidence:.0%} confidence)."
+        explain_prompt = _explain_prompt(
+            prompt,
+            model_id=decided.model_id,
+            blocked=blocked,
+            confidence=confidence,
         )
-        explain_prompt = f"{prompt}\n\nPreliminary review:\n{verdict_summary}"
         fallback_reason = _decision_fallback_reason(
             model_id=decided.model_id,
             blocked=blocked,

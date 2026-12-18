@@ -5,9 +5,14 @@ import { useI18n } from '../../i18n';
 import type { AGUIPart, ApprovalRememberScope, PermissionAction } from '../../types/agui';
 import { isImeComposing } from '../../lib/ime';
 import { normalizeToolName } from './toolSummary';
+import {
+  loadSavedExplanation,
+  usePermissionExplanation,
+} from '../../hooks/chat/permissionExplanations';
 
 interface PermissionApprovalDockProps {
   parts: AGUIPart[];
+  chatId?: string | null;
   onDecision: (
     approvalId: string,
     toolCallId: string,
@@ -197,6 +202,7 @@ const ApprovalCard: React.FC<{
   onDecision: PermissionApprovalDockProps['onDecision'];
 }> = ({ approval, onDecision }) => {
   const { t } = useI18n();
+  const explanation = usePermissionExplanation(approval.toolCallId);
   const [feedback, setFeedback] = React.useState('');
   const editingFeedback = feedback.trim().length > 0;
   const [selectedActionId, setSelectedActionId] = React.useState('');
@@ -229,7 +235,8 @@ const ApprovalCard: React.FC<{
   // than the engine's generic reason.
   const reason = script
     ? t('permissionDock.scriptReason', { site: siteHost(script.site) })
-    : approval.reason;
+    : explanation?.text || approval.reason;
+  const explaining = !script && !!explanation && !explanation.done;
   const riskTone = riskToneFor(approval.risk);
   const riskText = approval.risk
     ? t('permissionDock.riskLabel', {
@@ -363,8 +370,17 @@ const ApprovalCard: React.FC<{
               </span>
             )}
           </div>
-          <p className="mt-1.5 whitespace-pre-wrap wrap-break-word text-[12px] leading-5 text-neutral-800 dark:text-neutral-100">
+          <p
+            aria-busy={explaining}
+            className="mt-1.5 whitespace-pre-wrap wrap-break-word text-[12px] leading-5 text-neutral-800 dark:text-neutral-100"
+          >
             {reason}
+            {explaining && (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-neutral-400 align-middle dark:bg-zinc-500"
+              />
+            )}
           </p>
         </div>
       )}
@@ -476,9 +492,14 @@ const ApprovalCard: React.FC<{
 
 export const PermissionApprovalDock: React.FC<PermissionApprovalDockProps> = ({
   parts,
+  chatId,
   onDecision,
 }) => {
   const [approval] = React.useMemo(() => getPendingApprovals(parts), [parts]);
+  const toolCallId = approval?.toolCallId;
+  React.useEffect(() => {
+    if (chatId && toolCallId) void loadSavedExplanation(chatId, toolCallId);
+  }, [chatId, toolCallId]);
   if (!approval) return null;
 
   return (
