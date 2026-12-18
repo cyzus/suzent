@@ -1509,11 +1509,11 @@ def _build_role_suggestions(
 def _transcription_suggestions(
     enabled_models: list[str], registry: Any, configured_providers: set[str]
 ) -> list[str]:
-    """Models that can dictate: the user's audio-capable ones, then catalog STT."""
-    from suzent.voice.dictation import auto_models
+    """Speech-to-text models and enabled models that hear audio."""
+    from suzent.voice.dictation import suggestions
 
-    return auto_models(
-        configured_providers, list(registry._capabilities), [], enabled_models
+    return suggestions(
+        configured_providers, list(registry._capabilities), enabled_models
     )
 
 

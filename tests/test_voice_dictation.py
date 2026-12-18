@@ -51,49 +51,41 @@ def _use_model(monkeypatch, model: str | None) -> None:
     monkeypatch.setattr(dictation, "resolve_model", lambda: model)
 
 
-CATALOG = [
-    "openai/whisper-1",
-    "openai/stt-x-transcribe",
-    "openai/stt-x-transcribe-2031-01-02",
-    "openai/stt-x-transcribe-2030-05-06",
-    "openai/stt-x-transcribe-diarize",
-    "openai/realtime-whisper",
-    "groq/whisper-x",
-]
-
-
-def test_auto_models_prefer_own_listening_models_then_newest_catalog_stt():
-    picked = dictation.auto_models(
-        {"openai", "gemini", "dashscope"},
-        CATALOG,
-        ["openai/chat-x", "gemini/flash-x"],
-        [
-            "gemini/flash-x",
-            "gemini/pro-x",
-            "gemini/flash-x-native-audio-latest",
-            "gemini/flash-x-image",
-            "dashscope/qwen-x-asr-flash",
-            "dashscope/qwen-x-tts-flash",
-            "dashscope/qwen-x-omni-flash-realtime",
-            "openai/omni-moderation-latest",
-        ],
+def test_default_is_only_a_model_the_user_chose():
+    configured = {"openai", "gemini", "dashscope"}
+    # Cheap/Primary that hears audio wins.
+    assert (
+        dictation.pick_default(configured, ["openai/chat-x", "gemini/flash-x"], [])
+        == "gemini/flash-x"
     )
-    assert picked == [
-        "gemini/flash-x",
-        "openai/stt-x-transcribe-2031-01-02",
-        "openai/stt-x-transcribe-2030-05-06",
-        "openai/stt-x-transcribe",
-        "openai/whisper-1",
-        "dashscope/qwen-x-asr-flash",
-        "gemini/pro-x",
-    ]
+    # Otherwise a starred model that can dictate.
+    assert (
+        dictation.pick_default(
+            configured, ["openai/chat-x"], ["openai/chat-y", "openai/stt-transcribe"]
+        )
+        == "openai/stt-transcribe"
+    )
+    # Nothing chosen: ask, never guess from the catalog.
+    assert dictation.pick_default(configured, ["openai/chat-x"], []) is None
+    assert dictation.pick_default({"openai"}, ["gemini/flash-x"], []) is None
 
 
-def test_auto_models_need_a_configured_provider():
-    assert dictation.auto_models({"anthropic"}, CATALOG, ["anthropic/x"], []) == []
+def test_suggestions_list_dictation_models_alphabetically():
+    assert dictation.suggestions(
+        {"openai", "gemini"},
+        [
+            "openai/whisper-1",
+            "openai/stt-transcribe",
+            "openai/stt-transcribe-diarize",
+            "openai/realtime-whisper",
+            "openai/omni-moderation-latest",
+            "groq/whisper-x",
+        ],
+        ["gemini/flash-x", "gemini/flash-x-native-audio", "openai/chat-x"],
+    ) == ["gemini/flash-x", "openai/stt-transcribe", "openai/whisper-1"]
 
 
-def test_role_wins_over_auto_pick(monkeypatch):
+def test_role_wins_over_default(monkeypatch):
     router = SimpleNamespace(get_model_id=lambda role: "openai/whisper-1")
     monkeypatch.setattr(dictation, "get_role_router", lambda: router)
     assert dictation.resolve_model() == "openai/whisper-1"
