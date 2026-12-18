@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Approving or denying a tool now updates its badge right away instead of after the resumed run gets going.
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
 - Background command results in chat now show a terminal icon, the task and how it ended, and their output without stray color codes, and they line up with the replies around them.
+- Show live visual feedback when the agent browses — animated cursor trajectory, click ripples, target highlight boxes, masked action HUDs, a status bar in the built-in browser and preview pane, and a Release current tab button in the browser extension popup.
 - Long chats open and save much faster: the chat log now records a snapshot of the conversation from time to time, so reading it no longer replays its whole history.
 - Long chats no longer freeze the app at the end of a turn: opening a chat no longer holds up other chats' saves, and turn-end bookkeeping no longer runs on the server's main loop.
 - In-process cua-driver desktop computer use with Freefall-style 4-tier parallel grounding, click-through Electron cursor/target overlay, and refined realtime voice screen-watch UX.
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed.
 - On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
 - Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback.
+- Show the desktop 3D voxel companion only while live voice is active and the Suzent window is not in the foreground.
 - On Windows, the window buttons turn see-through while a dialog or the image viewer dims the page, and the image viewer keeps the picture below them.
 - Opening a chat with many file edits is much faster: whole-file snapshots for edit diffs now load when you open a diff instead of with the chat.
 - Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
