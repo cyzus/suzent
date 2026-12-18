@@ -127,6 +127,7 @@ from suzent.routes.config_routes import (
     save_preferences,
     save_global_sandbox_config,
     save_resume_after_restart,
+    save_vector_memory,
     verify_provider,
     refresh_all_provider_models,
     toggle_starred_model,
@@ -1592,6 +1593,7 @@ app = Starlette(
             save_resume_after_restart,
             methods=["POST"],
         ),
+        Route("/config/vector-memory", save_vector_memory, methods=["POST"]),
         Route("/config/api-keys", get_api_keys_status, methods=["GET"]),
         Route("/config/api-keys", save_api_keys, methods=["POST"]),
         Route(

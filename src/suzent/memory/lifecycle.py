@@ -47,6 +47,7 @@ main_event_loop = None  # Store reference to main event loop for async operation
 _watcher_task = None
 _dream_runner = None
 _catch_up_task: asyncio.Task | None = None
+_reindex_task: asyncio.Task | None = None
 _initialization_task: asyncio.Task[bool] | None = None
 
 # Gate that lets the dream runner pause the core-file watcher while it holds the
@@ -378,6 +379,48 @@ async def _core_file_watch_loop(mgr, user_id: str, interval: int = 300) -> None:
             logger.error(f"Core file watcher error: {e}")
 
 
+def resolve_embedding_model() -> str | None:
+    """The embedding model memory search uses, or None when vector search is off."""
+    if not CONFIG.vector_memory_enabled:
+        return None
+    try:
+        from suzent.core.role_router import get_role_router
+
+        return get_role_router().get_model_id("embedding")
+    except Exception:
+        return None
+
+
+def apply_embedding_settings() -> None:
+    """Bring a running memory system in line with the vector search setting and role.
+
+    The search index follows at once: a pass is started right away instead of at
+    the watcher's next tick, and it rebuilds the index when the model changed.
+    """
+    global _reindex_task
+
+    if memory_manager is None:
+        return
+    model = resolve_embedding_model()
+    if model == memory_manager.embedding_gen.model:
+        return
+    memory_manager.set_embedding_model(model)
+    logger.info("Vector memory search {}", f"on ({model})" if model else "off")
+    if memory_manager.markdown_store is None:
+        return
+    if _reindex_task is not None and not _reindex_task.done():
+        _reindex_task.cancel()
+    _reindex_task = asyncio.create_task(
+        memory_manager._core_indexer.check_and_update(
+            markdown_store=memory_manager.markdown_store,
+            lancedb_store=memory_manager.store,
+            embedding_gen=memory_manager.embedding_gen,
+            user_id=CONFIG.user_id,
+        ),
+        name="memory_search_reindex",
+    )
+
+
 async def init_memory_system() -> bool:
     """Initialize memory once and let concurrent callers share the same task."""
     global _initialization_task
@@ -446,14 +489,12 @@ async def _initialize_memory_system() -> bool:
             logger.info(f"Markdown memory store initialized at {shared_memory_dir}")
 
         # Resolve embedding and extraction models from RoleRouter only
+        _embedding_model = resolve_embedding_model()
         try:
             from suzent.core.role_router import get_role_router
 
-            _router = get_role_router()
-            _embedding_model = _router.get_model_id("embedding")
-            _extraction_model = _router.get_model_id("memory_extraction")
+            _extraction_model = get_role_router().get_model_id("memory_extraction")
         except Exception:
-            _embedding_model = None
             _extraction_model = None
 
         # Initialize memory manager
@@ -464,6 +505,9 @@ async def _initialize_memory_system() -> bool:
             llm_for_extraction=_extraction_model,
             markdown_store=markdown_store,
         )
+        # An unset model makes EmbeddingGenerator fall back to the embedding role,
+        # which would turn vectors back on when the setting is off.
+        memory_manager.set_embedding_model(_embedding_model)
 
         # Always-on notebook vault. Use the user's mounted /mnt/notebook host path
         # if they provided one, else the default CONFIG.notebook_dir. The vault is
@@ -508,10 +552,10 @@ async def _initialize_memory_system() -> bool:
                 tool_options.append(tool_name)
                 logger.info(f"Added {tool_name} to config")
 
-        # Start background core-file watcher only when embedding is configured.
-        # The watcher maintains the LanceDB search index, so it cannot do useful
-        # work without vectors.
-        if markdown_store and _embedding_model:
+        # The watcher keeps the LanceDB search index in step with the files. With
+        # vector search off it still runs: rows get placeholder vectors so full-text
+        # search covers new memories too.
+        if markdown_store:
             _watcher_task = asyncio.create_task(
                 _core_file_watch_loop(memory_manager, CONFIG.user_id),
                 name="core_memory_file_watcher",
@@ -555,6 +599,7 @@ async def shutdown_memory_system():
         _watcher_task, \
         _dream_runner, \
         _catch_up_task, \
+        _reindex_task, \
         _initialization_task
 
     if _initialization_task is not None and not _initialization_task.done():
@@ -582,6 +627,10 @@ async def shutdown_memory_system():
     from suzent.memory.extraction_queue import get_extraction_queue
 
     await get_extraction_queue().shutdown()
+
+    if _reindex_task and not _reindex_task.done():
+        _reindex_task.cancel()
+    _reindex_task = None
 
     if _watcher_task and not _watcher_task.done():
         _watcher_task.cancel()

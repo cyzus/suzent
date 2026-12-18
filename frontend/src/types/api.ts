@@ -286,6 +286,7 @@ export interface ConfigOptions {
   sandboxEnabled?: boolean; // global sandbox enable setting
   defaultPermissionMode?: PermissionMode; // default permission mode for new chats
   resumeAfterRestart?: boolean; // continue runs a backend restart interrupted
+  vectorMemoryEnabled?: boolean; // embedding-based memory search on this machine
   contextWindows?: Record<string, number>; // context budget per enabled model id
   modelThinkingSupport?: Record<string, ThinkingSupport>; // thinking control shape per model id
   maxContextTokens?: number; // last-resort fallback when the selected model is unknown

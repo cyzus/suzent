@@ -21,10 +21,10 @@ class FakeManager:
         self.store = object()
 
 
-async def test_dream_reindex_skips_without_embedding_model():
+async def test_dream_reindex_keeps_full_text_index_without_embedding_model():
     manager = FakeManager()
     runner = DreamRunner()
 
     await runner._reindex(manager)
 
-    assert manager._core_indexer.called is False
+    assert manager._core_indexer.called is True

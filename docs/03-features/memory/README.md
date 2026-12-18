@@ -296,6 +296,11 @@ Choose where your memory vault lives in **Settings → Memory System**. Its mode
 uses **Memory Extraction**, and memory search uses **Embedding** (see
 [Model roles](../../04-models/model-roles.md)).
 
+**Vector search** in **Settings → Memory System** is off by default. Off, memory works as
+usual: facts are remembered, the notebook is kept tidy, and search matches words. Turn it on
+to also search by meaning with the **Embedding** model. That costs an embedding call each
+time your memory changes.
+
 How often the organizer runs, where the notebook lives, and other tuning are in
 [Advanced memory settings](./configuration.md).
 
