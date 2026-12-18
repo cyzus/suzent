@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dictate messages: a microphone button turns speech into text in the message box to edit before sending, next to a separate voice mode button for live conversation.
 - Fixed several-second freezes at the start of a turn in long chats and during voice calls.
 - Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback.
+- Fix Windows 11 desktop overlay drag capture, DirectComposition alpha hit-testing, and instant micro-control button clicks.
 - Show the desktop 3D voxel companion only while live voice is active and the Suzent window is not in the foreground.
 - Fixed the app freezing after an agent ran a git command with a long -c option.
 - `suzent stop` now asks the server to shut down cleanly, finds one that is still starting, and ends its child processes too instead of leaving them running.

@@ -201,6 +201,7 @@
     ".releases/changes/fix-first-event-provider-wait.json",
     ".releases/changes/fix-gemini4-live-voice-tools.json",
     ".releases/changes/fix-model-menu-position.json",
+    ".releases/changes/fix-overlay-win32-drag-and-click.json",
     ".releases/changes/focal-acp-dispatch.json",
     ".releases/changes/focal-agent-dispatch.json",
     ".releases/changes/focal-agent.json",
