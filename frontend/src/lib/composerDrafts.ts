@@ -59,4 +59,3 @@ export class ComposerDraftStore<Mention> {
 function isEmpty(draft: ComposerDraft<unknown>): boolean {
   return draft.input.trim() === '' && draft.mentions.length === 0 && draft.files.length === 0;
 }
-
