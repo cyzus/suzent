@@ -177,7 +177,8 @@ async def test_recorded_clip_goes_through_live_model(monkeypatch, fake_genai):
         clip.setframerate(16000)
         clip.writeframes(b"\x00\x00" * 8000)
     assert (await dictation.transcribe(buffer.getvalue())).startswith("今天天气不错。")
-    assert sum(len(c) for c in fake_genai.sessions[0].audio) == 16000
+    # The clip plus trailing silence, so the model finalizes the last words.
+    assert sum(len(c) for c in fake_genai.sessions[0].audio) == 16000 + 48000
 
 
 def _client(monkeypatch, model: str | None, key: str | None = "k") -> TestClient:

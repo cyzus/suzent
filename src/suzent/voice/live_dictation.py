@@ -25,6 +25,7 @@ _FINAL_WAIT_S = 8.0
 _SETTLE_S = 0.4
 # A clip sent faster than real time can take this long to get any answer.
 _FIRST_ANSWER_S = 3.0
+_TRAILING_SILENCE_S = 1.5
 _CJK_CLASS = r"\u3000-\u9fff\uac00-\ud7af\uff00-\uffef"
 _CJK = re.compile(f"[{_CJK_CLASS}]")
 # Streaming text arrives in pieces joined by spaces, even inside Chinese.
@@ -179,9 +180,13 @@ async def _settle(transcript: Transcript, receiver: asyncio.Task) -> None:
 async def transcribe_pcm(model: str, api_key: str, pcm: bytes, language: str) -> str:
     """Transcribe a whole recording through a live model."""
 
+    # Trailing silence tells the model the speaker paused, so it finalizes
+    # instead of leaving the last words as a guess.
+    padded = pcm + b"\x00\x00" * int(SAMPLE_RATE * _TRAILING_SILENCE_S)
+
     async def chunks() -> AsyncIterator[bytes]:
         step = SAMPLE_RATE * 2 // 10
-        for start in range(0, len(pcm), step):
-            yield pcm[start : start + step]
+        for start in range(0, len(padded), step):
+            yield padded[start : start + step]
 
     return await stream_transcript(model, api_key, chunks(), language)
