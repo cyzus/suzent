@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { FocalAgentCardView } from './FocalAgentCard';
+import { FocalAgentCardView, FocalCollapsedStickyBar } from './FocalAgentCard';
 import type { FocalAgentStatus } from '../lib/focalAgent';
 
 vi.mock('../i18n', () => ({
@@ -115,5 +115,17 @@ describe('Regent contact card', () => {
     const html = render(null);
     expect(html).toContain('chatList.focal.name');
     expect(text(html)).toContain('chatList.focal.allClear');
+  });
+
+  it('uses unified monochrome ink count badges for waiting counts', () => {
+    const heroHtml = render(status({ waiting: 3 }), true);
+    expect(heroHtml).not.toContain('bg-brutal-yellow');
+    expect(heroHtml).toContain('bg-neutral-900');
+
+    const stickyHtml = renderToStaticMarkup(
+      <FocalCollapsedStickyBar status={status({ waiting: 3 })} onExpand={() => {}} />
+    );
+    expect(stickyHtml).not.toContain('bg-brutal-yellow');
+    expect(stickyHtml).toContain('bg-neutral-900');
   });
 });
