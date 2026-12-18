@@ -5,9 +5,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,11 +23,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -88,6 +93,7 @@ private fun waitingLabel(row: ChatBoardRow): String? = when (row.waitingKind) {
  * One chat on the home board: its mark and thread spine, title and age, why it waits or where it stands,
  * and its task progress. Swipe to resolve it, or to reopen a resolved one.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatBoardRowView(
     row: ChatBoardRow,
@@ -121,6 +127,7 @@ internal fun ChatBoardRowView(
     val reopenLabel = stringResource(R.string.board_reopen)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    var menuOpen by remember { mutableStateOf(false) }
     val selection = MaterialTheme.colorScheme.onSurface.copy(alpha = .07f)
     SuzentSwipeRow(enableLeading = enabled && canManage && resolved, enableTrailing = enabled && canManage && resolvable,
         leadingColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f), trailingColor = Color(PresentationTokens.green),
@@ -128,12 +135,19 @@ internal fun ChatBoardRowView(
         onTrailing = { view.suzentHaptic(SuzentHaptic.Confirm); resolve(true) },
         leading = { Text(reopenLabel, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
         trailing = { Text(stringResource(R.string.board_resolve), color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 8.dp, vertical = 2.dp)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
                 .background(if (pressed) suzentYellow() else if (selected) selection else Color.Transparent,
                     RoundedCornerShape(PresentationTokens.radiusControl.dp))
-                .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = open)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = open,
+                    onLongClick = { view.suzentHaptic(SuzentHaptic.LongPress); menuOpen = true },
+                )
                 .semantics {
                     stateDescription = stateText
                     if (enabled && canManage) customActions = listOfNotNull(
@@ -163,6 +177,16 @@ internal fun ChatBoardRowView(
                     meta?.let {
                         Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.board_open_chat)) }, onClick = { menuOpen = false; open() })
+                if (canManage) {
+                    if (resolved) {
+                        DropdownMenuItem(text = { Text(reopenLabel) }, onClick = { menuOpen = false; resolve(false) })
+                    } else {
+                        DropdownMenuItem(text = { Text(resolveLabel) }, enabled = resolvable, onClick = { menuOpen = false; resolve(true) })
                     }
                 }
             }

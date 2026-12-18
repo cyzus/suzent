@@ -140,6 +140,7 @@ private fun MobileScreen(model: MobileModel) {
     var repairScanner by remember { mutableStateOf(false) }
     if (repairScanner) PairingScanner(model) { repairScanner = false }
     var showHome by rememberSaveable { mutableStateOf(true) }
+    var returnToRegent by rememberSaveable { mutableStateOf(false) }
     var mailboxWide by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHATS) }
     var settingsSubpage by rememberSaveable { mutableStateOf<SettingsSubpage?>(null) }
@@ -162,7 +163,25 @@ private fun MobileScreen(model: MobileModel) {
             model.regentVisible = (wide || !showHome) && !showSettings && model.selected?.isRegent == true
             model.chatVisible = (wide || !showHome) && !showSettings
         }
-        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); model.open(chat); showSettings = false; settingsSubpage = null; showHome = false }
+        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); returnToRegent = false; model.open(chat); showSettings = false; settingsSubpage = null; showHome = false }
+        val openFromRegent: (String, String) -> Unit = { id, title ->
+            focus.clearFocus()
+            val fromRegent = model.selected?.isRegent == true
+            val target = model.chats.firstOrNull { it.id == id } ?: Chat(id, title, false, emptyList())
+            if (fromRegent && !target.isRegent) returnToRegent = true
+            else if (target.isRegent) returnToRegent = false
+            model.open(target)
+            showSettings = false
+            settingsSubpage = null
+            showHome = false
+        }
+        val returnBackToRegent: () -> Unit = {
+            returnToRegent = false
+            model.chats.firstOrNull { it.isRegent }?.let { regent ->
+                focus.clearFocus()
+                model.open(regent)
+            }
+        }
         val sidebar: @Composable () -> Unit = {
             // On a phone the list is only visible after leaving the chat, so the last-opened row must not stay filled.
             Sidebar(model, showSettings || !wide, tabs = !wide, open = openChat,
@@ -202,9 +221,12 @@ private fun MobileScreen(model: MobileModel) {
         }
         val detail: @Composable (Boolean) -> Unit = { compact ->
             DetailPane(model, showSettings, settingsSubpage, { settingsSubpage = it },
-                back = if (compact) ({ focus.clearFocus(); showHome = true }) else null,
-                newChat = { focus.clearFocus(); model.create(); showSettings = false; settingsSubpage = null },
-                repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true })
+                back = if (compact) ({ focus.clearFocus(); returnToRegent = false; showHome = true }) else null,
+                newChat = { focus.clearFocus(); returnToRegent = false; model.create(); showSettings = false; settingsSubpage = null },
+                repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true },
+                returnToRegent = returnToRegent,
+                onReturnToRegent = returnBackToRegent,
+                onOpenFromRegent = openFromRegent)
         }
         // Back from the results closes search; back from a chat opened there returns to the results.
         androidx.activity.compose.BackHandler(enabled = !wide && searching && showHome) { focus.clearFocus(); searching = false }
@@ -261,16 +283,19 @@ private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
-                       back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit) {
+                       back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit,
+                       returnToRegent: Boolean = false,
+                       onReturnToRegent: () -> Unit = {},
+                       onOpenFromRegent: (String, String) -> Unit = { _, _ -> }) {
     val selected = model.selected
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
         selected != null && selected.id.isNotEmpty()
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     val wide = back == null
-    // A row in Regent's work queue opens that chat in place of Regent's.
+    // A row in Regent's work queue opens that chat in place of Regent's while preserving one-tap return.
     val openQueued: (String, String) -> Unit = { id, title ->
         infoOpen = false
-        model.open(model.chats.firstOrNull { it.id == id } ?: Chat(id, title, false, emptyList()))
+        onOpenFromRegent(id, title)
     }
     if (infoOpen && infoAvailable && !wide && selected != null) ModalBottomSheet(onDismissRequest = { infoOpen = false },
         shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface) {
@@ -289,7 +314,12 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                     if (model.connected && showSettings) {
                         Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     } else if (model.connected && chat != null && chat.id.isNotEmpty()) {
-                        if (chat.isRegent) RegentIdentity(working = model.streaming || chat.running, waiting = chat.regent?.waiting ?: 0)
+                        if (chat.isRegent) RegentIdentity(
+                            working = model.streaming || chat.running,
+                            waiting = chat.regent?.waiting ?: 0,
+                            running = chat.regent?.running ?: 0,
+                            hasBlockingWait = chat.regent?.hasBlockingWait == true,
+                        )
                         else Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             chat.projectName?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -320,10 +350,16 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 showSettings && settingsSubpage != null -> SettingsSubpageView(model, settingsSubpage, back = { openSettingsSubpage(null) }, open = { openSettingsSubpage(it) })
                 showSettings -> SettingsView(model, open = { openSettingsSubpage(it) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
-                    Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        ProvideSurfaceHandler(surfaceHandler(model, selected)) {
+                            Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                        }
+                    }
                     ChatInfoColumn(model, selected.id, openQueued)
                 }
-                selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) }
+                selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) {
+                    Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                }
                 else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     if (model.busy) CircularProgressIndicator() else Text(stringResource(R.string.select_conversation), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -784,12 +820,19 @@ private fun RegentEntry(model: MobileModel, hideSelection: Boolean, open: (Chat)
     val selected = model.selected?.isRegent == true && !hideSelection
     val regentInteraction = remember { MutableInteractionSource() }
     val regentPressed by regentInteraction.collectIsPressedAsState()
-    RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
-        waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
-        lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
+    RegentHero(
+        working = regent.running || (model.selected?.isRegent == true && model.streaming),
+        waiting = regent.regent?.waiting ?: 0,
+        unread = if (selected) 0 else regent.regent?.unread ?: 0,
+        lastMessageAt = regent.regent?.lastMessageAt,
+        coronation = regentPressed,
         modifier = modifier.fillMaxWidth()
             .clickable(interactionSource = regentInteraction, indication = null,
-                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
+                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp),
+        running = regent.regent?.running ?: 0,
+        hasBlockingWait = regent.regent?.hasBlockingWait == true,
+        lastMessage = regent.regent?.lastMessage,
+    )
 }
 
 @Composable
@@ -1434,7 +1477,12 @@ private fun surfaceHandler(model: MobileModel, chat: Chat): SurfaceHandler {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ColumnScope.Conversation(model: MobileModel) {
+private fun ColumnScope.Conversation(
+    model: MobileModel,
+    returnToRegent: Boolean = false,
+    onReturnToRegent: () -> Unit = {},
+    onOpenFromRegent: (String, String) -> Unit = { _, _ -> },
+) {
     DisposableEffect(model) { onDispose { model.voice.stop() } }
     val chat = model.selected ?: return
     val railChoices = remember(chat.id) { RailChoices() }
@@ -1598,6 +1646,20 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     val lastUserLocal = remember(chat.messages) { chat.messages.indexOfLast { it.role == "user" } }
     val lastUser = if (lastUserLocal >= 0) chat.messageOffset + lastUserLocal else -1
     val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
+    if (returnToRegent && !chat.isRegent) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(role = Role.Button, onClick = onReturnToRegent)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.back_to_regent), fontSize = PresentationTokens.typeLabel.sp,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        }
+        HorizontalDivider(thickness = 1.dp, color = suzentLine)
+    }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
         alpha = if (loadingHistory) 1f else historyAlpha.value
     }.pointerInput(Unit) {
@@ -1620,31 +1682,38 @@ private fun ColumnScope.Conversation(model: MobileModel) {
                 }
             }
         }
-        if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) item { RegentGreeting() }
+        if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) item {
+            RegentGreeting(onQuickPrompt = if (model.device?.permissions?.send == true) ({ prompt -> model.sendPrompt(prompt) }) else null)
+        }
         chat.forkedFromId?.let { source -> item(key = "fork-origin") { ForkOrigin(chat.forkedFromTitle.orEmpty()) {
             model.open(model.chats.firstOrNull { it.id == source } ?: Chat(source, chat.forkedFromTitle.orEmpty(), false, emptyList()))
         } } }
+        val lastAssistantIndex = messages.indexOfLast { it.role == "assistant" }
         itemsIndexed(messages, key = { _, message -> "m-${message.messageIndex}" }) { index, message ->
             val newest = index == messages.lastIndex
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
             // Its own layer: when the keyboard slides the list, a message moves without re-recording its content.
             Box(Modifier.graphicsLayer()) {
-            MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(), fallbackModel = chat.model,
+            MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(),
+                showRegentHeader = chat.isRegent && !live && index == lastAssistantIndex,
+                fallbackModel = chat.model,
                 canRetry = canReplay && (message.messageIndex == lastUser || (newest && message.role == "assistant")),
                 canEdit = canReplay && message.role == "user" && message.messageIndex == lastUser,
                 canFork = !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions?.createChats == true,
-                onAction = { action, text -> model.messageAction(message, action, text) })
+                onAction = { action, text -> model.messageAction(message, action, text) },
+                onOpenChat = if (chat.isRegent) onOpenFromRegent else null)
             }
             }
         }
         if (live) item(key = "live") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
+                val isUserTurn = messages.lastOrNull()?.role == "user"
                 val liveTurn = @Composable {
-                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming) else model.liveParts,
-                        live = model.streaming, regent = chat.isRegent)
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming, suppressQuietPrefix = !isUserTurn) else model.liveParts,
+                        live = model.streaming, regent = chat.isRegent, citationSources = model.liveCitationSources)
                 }
-                if (chat.isRegent) RegentReplyRow(liveTurn) else liveTurn()
+                if (chat.isRegent) RegentReplyRow(live = model.streaming, showHeader = true, content = liveTurn) else liveTurn()
                 }
             }
         }
@@ -1679,7 +1748,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         // so a closed composer is exactly one 44dp row and the send button sits centred on it.
         Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (!chat.isRegent && model.attachmentsSupported && model.device?.permissions?.send == true)
+        if (model.attachmentsSupported && model.device?.permissions?.send == true)
             SuzentIconButton(onClick = {
                 attachmentsExpanded = !attachmentsExpanded
                 if (attachmentsExpanded) { focus.clearFocus(); keyboard?.hide() }
@@ -1722,7 +1791,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     }
     }
     // A bottom sheet like the chat info: it covers the conversation instead of pushing it up.
-    if (!chat.isRegent) AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
+    AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
     }
     LaunchedEffect(modelsExpanded) {
         if (modelsExpanded) model.loadModelCatalog()

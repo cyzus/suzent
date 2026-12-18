@@ -403,6 +403,14 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         require(!id.contains('/') && id != "." && id != "..")
         return ChatOverview.parse(json(ResourceRequests.overview(id)))
     }
+
+    override suspend fun setRegentHeartbeat(enabled: Boolean) {
+        json(ResourceRequests.setRegentHeartbeat(WireRegentHeartbeatRequest(enabled)))
+    }
+
+    override suspend fun cancelRegentWakeup(jobId: Int) {
+        json(ResourceRequests.cancelRegentWakeup(WireRegentWakeupCancelRequest(jobId)))
+    }
     override suspend fun chat(id: String): Chat = chat(id, includeModels = true)
     override suspend fun chat(id: String, includeModels: Boolean): Chat =
         (fetchChat(id, includeModels = includeModels) as ChatFetch.Updated).chat

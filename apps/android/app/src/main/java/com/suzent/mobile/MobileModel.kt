@@ -185,6 +185,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     /** The open conversation is on screen, so its finished replies count as read. */
     var chatVisible by mutableStateOf(false)
     var liveParts by mutableStateOf<List<MessagePart>>(emptyList())
+    var liveCitationSources by mutableStateOf<List<CitationSource>>(emptyList())
     var pendingApprovals by mutableStateOf<List<ApprovalRequest>>(emptyList())
     var approvalChoices by mutableStateOf<Map<String, String>>(emptyMap())
     var approvalBusy by mutableStateOf(false)
@@ -277,6 +278,51 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     suspend fun overview(chatId: String): ChatOverview? {
         val api = client?.takeIf { it.supportsChatOverview && chatId.isNotEmpty() } ?: return null
         return try { api.overview(chatId) } catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
+    }
+
+    suspend fun setRegentHeartbeat(enabled: Boolean): Boolean {
+        val api = client?.takeIf { device?.permissions?.manageChats == true } ?: return false
+        return try {
+            api.setRegentHeartbeat(enabled)
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { handle(failure); false }
+    }
+
+    suspend fun cancelRegentWakeup(jobId: Int): Boolean {
+        val api = client?.takeIf { device?.permissions?.manageChats == true } ?: return false
+        return try {
+            api.cancelRegentWakeup(jobId)
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { handle(failure); false }
+    }
+
+    suspend fun markMailboxItemRead(id: Int): Boolean {
+        val api = client ?: return false
+        return try {
+            api.readMailbox(listOf(id), all = false)
+            mailbox = mailbox.copy(
+                items = mailbox.items.map { if (it.id == id) it.copy(readAt = it.readAt ?: "read") else it },
+                unread = (mailbox.unread - 1).coerceAtLeast(0),
+            )
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { handle(failure); false }
+    }
+
+    suspend fun resolveQueuedChat(chatId: String): Boolean {
+        val api = client?.takeIf { device?.permissions?.manageChats == true } ?: return false
+        val current = generation
+        return try {
+            api.manageChat(chatId, "resolve")
+            if (api.supportsChatStates) {
+                val rows = runCatching { api.chatBoard() }.getOrNull()
+                if (rows != null && generation == current) board = rows
+            }
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { if (generation == current) handle(failure); false }
     }
 
     private val mediaDownloads = mutableMapOf<String, kotlinx.coroutines.Deferred<java.io.File?>>()
@@ -1740,6 +1786,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     fun send() = submit(draft.trim(), attachments, fromDraft = true)
 
+    fun sendPrompt(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isNotEmpty()) submit(trimmed, emptyList(), fromDraft = false)
+    }
+
     var queues by mutableStateOf(MessageQueues())
         private set
     val queued: List<QueuedMessage> get() = queues.of(selected?.id)
@@ -1896,6 +1947,18 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 delivered = true
                 if (foreground) observe(id, attaching = false)
             } catch (failure: CancellationException) { throw failure }
+            catch (failure: BackendClient.HttpFailure) {
+                if (current == generation) {
+                    if (failure.code == 409) {
+                        // Another run (e.g. a background Regent wake-up) is already in flight:
+                        // attach to its stream immediately instead of leaving a generic failure.
+                        selected?.takeIf { it.id == id }?.let { selected = it.copy(running = true) }
+                        chats = chats.map { if (it.id == id) it.copy(running = true) else it }
+                        if (foreground) observe(id, attaching = true)
+                        error = text(R.string.send_conflict_attaching)
+                    } else handle(failure, R.string.send_unknown)
+                }
+            }
             catch (failure: Exception) { if (current == generation) handle(failure, R.string.send_unknown) }
             finally { if (current == generation) { busy = false; pairingStatus = null }; done(delivered) }
         }
@@ -1907,6 +1970,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val current = generation
         streaming = true
         liveParts = emptyList()
+        liveCitationSources = emptyList()
         this.attaching = attaching
         streamJob = viewModelScope.launch {
             val buffer = LiveActivityBuffer()
@@ -1914,7 +1978,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             fun publishActivity() {
                 val seen = received.get()
                 val next = buffer.drain()
+                val nextSources = buffer.citationSources()
                 next?.let { liveParts = it }
+                if (liveCitationSources != nextSources) liveCitationSources = nextSources
                 // An empty drain can be a snapshot caught between its reset and its events; a quiet
                 // tick after it means the run really has nothing to show yet.
                 if (seen && next?.isEmpty() != true) this@MobileModel.attaching = false
@@ -1939,12 +2005,16 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 }
                 publisher.cancel()
                 if (current == generation && foreground) publishActivity()
-                // Nothing to watch (the turn ended or has not registered yet): the poll that
-                // brought us here will notice the change, so don't re-download on every retry.
-                if (!received.get() && fetchedWithin(id, 10_000)) return@launch
+                // Only throttle silent background probes (attaching == true). After an explicit
+                // send (attaching == false), a fast turn may finish before /live attaches (204),
+                // so always refresh the transcript immediately.
+                if (attaching && !received.get() && fetchedWithin(id, 10_000)) return@launch
                 when (val fetched = fetchChat(api, id, includeModels = false)) {
                     ChatFetch.NotModified -> {
-                        if (current == generation && selected?.id == id) liveParts = emptyList()
+                        if (current == generation && selected?.id == id) {
+                            liveParts = emptyList()
+                            liveCitationSources = emptyList()
+                        }
                     }
                     is ChatFetch.Updated -> {
                         if (current == generation && selected?.id == id) {
@@ -1952,6 +2022,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                             selected = saved
                             chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = it.unread) else it }
                             liveParts = emptyList()
+                            liveCitationSources = emptyList()
                         }
                     }
                 }

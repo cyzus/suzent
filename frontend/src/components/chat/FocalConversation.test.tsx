@@ -296,3 +296,46 @@ it.each([false, true])(
     expect(html).toBe('');
   }
 );
+
+it('keeps Regent thinking indicator visible outside collapsed grid when empty text/reasoning part starts', () => {
+  const html = renderToStaticMarkup(
+    <AssistantMessage
+      conversational
+      regent
+      message={{ role: 'assistant', content: '' }}
+      aguiParts={[{ type: 'text', text: '' }]}
+      messageIndex={1}
+      isStreaming={true}
+      isLastMessage={true}
+    />
+  );
+  expect(html).toContain('regent-identity');
+  expect(html).toContain('regent-typing');
+  // The identity header must render before the collapsed grid-rows-[0fr] wrapper so it is never clipped to 0px.
+  expect(html.indexOf('regent-identity')).toBeLessThan(html.indexOf('grid-rows-[0fr]'));
+});
+
+it('streams partial send_message arguments as live Regent bubbles before tool completion', () => {
+  const html = renderToStaticMarkup(
+    <AssistantMessage
+      conversational
+      regent
+      message={{ role: 'assistant', content: '' }}
+      aguiParts={[
+        {
+          type: 'tool',
+          toolName: 'send_message',
+          toolCallId: 'call-1',
+          state: 'running',
+          args: '{"messages": ["Checking the tests now',
+        },
+      ]}
+      messageIndex={1}
+      isStreaming={true}
+      isLastMessage={true}
+    />
+  );
+  expect(html).toContain('Checking the tests now');
+  expect(html).toContain('regent-message-bubble');
+  expect(html).not.toContain('grid-rows-[0fr]');
+});

@@ -1542,6 +1542,76 @@
         }
       }
     },
+    "/api/v1/regent/heartbeat": {
+      "post": {
+        "operationId": "setRegentHeartbeat",
+        "x-legacy-path": "/mobile/client/regent/heartbeat",
+        "x-actions": [
+          "manage_chats"
+        ],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegentHeartbeatRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/regent/wakeups/cancel": {
+      "post": {
+        "operationId": "cancelRegentWakeup",
+        "x-legacy-path": "/mobile/client/regent/wakeups/cancel",
+        "x-actions": [
+          "manage_chats"
+        ],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegentWakeupCancelRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chats/{chat_id}/resolved": {
       "post": {
         "operationId": "setResolved",
@@ -2531,6 +2601,19 @@
             ],
             "default": null,
             "title": "Workqueue"
+          },
+          "regentPanel": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Regentpanel"
           }
         },
         "required": [
@@ -3326,6 +3409,35 @@
           "counts"
         ],
         "title": "ApiChatStates",
+        "type": "object"
+      },
+      "RegentHeartbeatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "RegentHeartbeatRequest",
+        "type": "object"
+      },
+      "RegentWakeupCancelRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "exclusiveMinimum": 0,
+            "title": "Job Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "RegentWakeupCancelRequest",
         "type": "object"
       }
     }
