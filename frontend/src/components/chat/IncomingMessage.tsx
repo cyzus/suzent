@@ -12,9 +12,12 @@ import { SystemTriggeredMessage } from './StatusMessages';
 export function IncomingMessage({
   text,
   chatId,
+  className,
 }: {
   text: string;
   chatId?: string;
+  /** The trigger row's inset; inside a plain reply it lines up with the reply's own edge. */
+  className?: string;
 }): React.ReactElement | null {
   const request = parseFocalRequest(text);
   if (request) {
@@ -25,5 +28,10 @@ export function IncomingMessage({
     );
   }
   if (!text.trim()) return null;
-  return <SystemTriggeredMessage message={{ role: 'system_triggered', content: text }} />;
+  return (
+    <SystemTriggeredMessage
+      message={{ role: 'system_triggered', content: text }}
+      className={className}
+    />
+  );
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -20,6 +21,11 @@ _OUTPUT_LIMIT = 8000
 # The completion notice is delivered as a system reminder, whose budget is
 # 6,000 characters in all; the full output stays reachable through check_command.
 _NOTICE_OUTPUT_LIMIT = 4000
+# Colour codes in a test runner's output cost the parent tokens and show up as
+# junk in the chat's trigger row.
+_ANSI = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+)
 _HISTORY_LIMIT = 256
 
 
@@ -291,7 +297,7 @@ class BackgroundCommands:
                             f"Task: {task.description}\nExit code: {task.exit_code}\n"
                             f"Elapsed: {_elapsed(task)}\n"
                             f"{task.error or ''}\nOutput (last {_NOTICE_OUTPUT_LIMIT} characters):\n"
-                            f"{task.result_summary[-_NOTICE_OUTPUT_LIMIT:]}\n"
+                            f"{_ANSI.sub('', task.result_summary)[-_NOTICE_OUTPUT_LIMIT:]}\n"
                             "Use check_command for the retained full output if needed."
                         ),
                         payload={"task_id": task.task_id, "kind": "shell"},
