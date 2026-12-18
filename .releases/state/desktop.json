@@ -1,5 +1,5 @@
 {
-  "version": "0.33.0",
+  "version": "0.33.1",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -135,6 +135,7 @@
     ".releases/changes/cua-canvas-batch-vision.json",
     ".releases/changes/cua-driver-freefall.json",
     ".releases/changes/cua-independent-background-cursor.json",
+    ".releases/changes/cua-prompt-dedup.json",
     ".releases/changes/cua-verify-and-overlay-controls.json",
     ".releases/changes/cua-voxel-overlay-hud.json",
     ".releases/changes/cube-loading-indicators.json",
@@ -401,6 +402,7 @@
     ".releases/changes/online-skills-mcp-registry.json",
     ".releases/changes/page-loading-skeletons.json",
     ".releases/changes/parallel-approval-review-and-nonblocking-inbox.json",
+    ".releases/changes/parallel-backend-tests.json",
     ".releases/changes/per-chat-drafts-steer-images.json",
     ".releases/changes/perf-fork-acp-switching.json",
     ".releases/changes/persist-completed-stream-response.json",
