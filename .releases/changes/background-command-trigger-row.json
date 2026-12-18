@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Background command results in chat now show a terminal icon, the task and how it ended, and their output without stray color codes, and they line up with the replies around them."}
