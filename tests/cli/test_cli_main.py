@@ -15,6 +15,18 @@ from typer.testing import CliRunner
 
 cli_main = importlib.import_module("suzent.cli.main")
 runner = CliRunner()
+_real_request_graceful_stop = cli_main._request_graceful_stop
+
+
+@pytest.fixture(autouse=True)
+def _isolate_backend_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep `stop` off the real data dir owner and away from real PIDs.
+
+    Without this a test would find the developer's own running backend through
+    its owner file, or send SIGTERM to whatever fake PID the test made up.
+    """
+    monkeypatch.setattr(cli_main, "RUNTIME_DIR", tmp_path / "isolated-runtime")
+    monkeypatch.setattr(cli_main, "_request_graceful_stop", lambda pid, timeout: False)
 
 
 @pytest.mark.skipif(os.name == "nt" or not shutil.which("lsof"), reason="Requires lsof")
@@ -2168,3 +2180,262 @@ def test_migrate_to_desktop_resolves_latest_version_and_passes_env_to_popen(
     assert "--update" in command
     assert "--target" in command and "v0.29.2" in command
     assert kwargs["env"]["SUZENT_MIGRATE_INSTALLER"] == "1"
+
+
+def _write_owner(runtime: Path, pid: int, started_at: str) -> None:
+    runtime.mkdir(parents=True, exist_ok=True)
+    (runtime / "backend.owner.json").write_text(
+        json.dumps(
+            {
+                "pid": pid,
+                "version": "0.0.0",
+                "run_mode": "standalone",
+                "source_root": None,
+                "executable": "python",
+                "started_at": started_at,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_data_dir_owner_pid_finds_a_backend_without_a_port() -> None:
+    from datetime import datetime, timezone
+
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    _write_owner(cli_main.RUNTIME_DIR, os.getpid(), started)
+
+    assert cli_main._data_dir_owner_pid() == os.getpid()
+
+
+def test_data_dir_owner_pid_rejects_a_recycled_pid() -> None:
+    _write_owner(cli_main.RUNTIME_DIR, os.getpid(), "2000-01-01T00:00:00+00:00")
+
+    assert cli_main._data_dir_owner_pid() is None
+
+
+def test_stop_finds_a_booting_backend_through_the_data_dir_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = typer.Typer()
+    cli_main.register_commands(app)
+    monkeypatch.setattr(cli_main, "_data_dir_owner_pid", lambda: 4321)
+    monkeypatch.setattr(
+        cli_main, "_is_suzent_server_running", lambda *args, **kwargs: False
+    )
+    monkeypatch.setattr(cli_main, "_stop_frontend", lambda: False)
+    monkeypatch.setattr(cli_main, "_request_graceful_stop", lambda pid, timeout: True)
+    monkeypatch.setattr(cli_main, "_wait_for_process_exit", lambda pid, timeout: True)
+    monkeypatch.setattr(
+        cli_main,
+        "kill_process",
+        lambda pid: pytest.fail("a backend that shut down must not be killed"),
+    )
+
+    result = runner.invoke(app, ["stop"])
+
+    assert result.exit_code == 0
+    assert "PID 4321" in result.output
+    assert "Server stopped." in result.output
+
+
+def test_stop_kills_the_tree_when_shutdown_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    killed: list[int] = []
+    monkeypatch.setattr(cli_main, "_data_dir_owner_pid", lambda: 4321)
+    monkeypatch.setattr(cli_main, "_request_graceful_stop", lambda pid, timeout: True)
+    monkeypatch.setattr(cli_main, "_wait_for_process_exit", lambda pid, timeout: False)
+    monkeypatch.setattr(cli_main, "kill_process", killed.append)
+
+    assert cli_main._stop_backend(cli_main.DEFAULT_PORT) is True
+    assert killed == [4321]
+
+
+def test_stop_kills_at_once_when_no_graceful_route_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    killed: list[int] = []
+    monkeypatch.setattr(cli_main, "_data_dir_owner_pid", lambda: 4321)
+    monkeypatch.setattr(
+        cli_main,
+        "_wait_for_process_exit",
+        lambda pid, timeout: pytest.fail("nothing was asked to exit"),
+    )
+    monkeypatch.setattr(cli_main, "kill_process", killed.append)
+
+    assert cli_main._stop_backend(cli_main.DEFAULT_PORT) is True
+    assert killed == [4321]
+
+
+def test_stop_records_the_request_for_the_supervisor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli_main, "_data_dir_owner_pid", lambda: os.getpid())
+    monkeypatch.setattr(cli_main, "kill_process", lambda pid: None)
+
+    cli_main._stop_backend(cli_main.DEFAULT_PORT)
+
+    record = json.loads(
+        (cli_main.RUNTIME_DIR / cli_main.STOP_REQUEST_FILE_NAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert record["pids"][0] == os.getpid()
+    assert os.getppid() in record["pids"]
+
+
+def _write_control(pid: int, token: str) -> None:
+    cli_main.RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    (cli_main.RUNTIME_DIR / "backend.control.json").write_text(
+        json.dumps({"pid": pid, "token": token}), encoding="utf-8"
+    )
+
+
+def test_graceful_stop_posts_the_recorded_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posted: list[tuple[int, str]] = []
+    _write_control(os.getpid(), "secret-token")
+    monkeypatch.setattr(cli_main, "_listening_port", lambda pid: 8123)
+    monkeypatch.setattr(
+        cli_main,
+        "_post_service_stop",
+        lambda port, token: posted.append((port, token)) is None,
+    )
+
+    assert _real_request_graceful_stop(os.getpid(), timeout=1.0) is True
+    assert posted == [(8123, "secret-token")]
+
+
+def test_graceful_stop_waits_for_a_booting_backend_to_listen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ports = iter([None, None, 8123])
+    _write_control(os.getpid(), "secret-token")
+    monkeypatch.setattr(cli_main, "_listening_port", lambda pid: next(ports))
+    monkeypatch.setattr(cli_main, "_post_service_stop", lambda port, token: True)
+    monkeypatch.setattr(cli_main.time, "sleep", lambda seconds: None)
+
+    assert _real_request_graceful_stop(os.getpid(), timeout=60.0) is True
+
+
+def test_graceful_stop_ignores_a_token_for_another_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_control(os.getpid() + 1, "secret-token")
+    monkeypatch.setattr(cli_main, "IS_WINDOWS", True)
+    monkeypatch.setattr(
+        cli_main,
+        "_post_service_stop",
+        lambda port, token: pytest.fail("the token belongs to another process"),
+    )
+
+    assert _real_request_graceful_stop(os.getpid(), timeout=1.0) is False
+
+
+def test_graceful_stop_falls_back_to_sigterm_off_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(cli_main, "IS_WINDOWS", False)
+    monkeypatch.setattr(cli_main.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+
+    assert _real_request_graceful_stop(4321, timeout=1.0) is True
+    assert sent == [(4321, cli_main.signal.SIGTERM)]
+
+
+def test_kill_process_ends_the_whole_tree() -> None:
+    script = (
+        "import subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "print(child.pid, flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    parent = subprocess.Popen(
+        [cli_main.sys.executable, "-c", script], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert parent.stdout is not None
+        child_pid = int(parent.stdout.readline())
+
+        cli_main.kill_process(parent.pid)
+
+        parent.wait(timeout=10)
+        assert not cli_main.psutil.pid_exists(child_pid) or (
+            cli_main.psutil.Process(child_pid).status() == cli_main.psutil.STATUS_ZOMBIE
+        )
+    finally:
+        parent.kill()
+
+
+def test_kill_process_ignores_a_process_that_is_gone() -> None:
+    process = subprocess.Popen([cli_main.sys.executable, "-c", "pass"])
+    process.wait(timeout=10)
+
+    cli_main.kill_process(process.pid)
+
+
+class _ServeProcessKilled:
+    """Process double for a backend that `suzent stop` ended."""
+
+    def __init__(self, pid: int):
+        self.pid = pid
+
+    def wait(self) -> int:
+        return 1
+
+
+def test_supervisor_treats_a_requested_stop_as_clean_exit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    launches: list[dict[str, str]] = []
+
+    def fake_popen(cmd, cwd=None, env=None):
+        launches.append(env)
+        return _ServeProcessKilled(os.getpid())
+
+    cli_main._record_stop_request(os.getpid())
+    monkeypatch.setattr(cli_main.subprocess, "Popen", fake_popen)
+
+    code = cli_main._run_backend_supervised(["python"], {})
+
+    assert code == 0
+    assert len(launches) == 1
+    assert launches[0]["SUZENT_SERVICE_CONTROL_TOKEN"]
+    assert not (cli_main.RUNTIME_DIR / cli_main.STOP_REQUEST_FILE_NAME).exists()
+
+
+def test_supervisor_reports_a_crash_despite_a_stale_stop_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cli_main._record_stop_request(os.getpid())
+    path = cli_main.RUNTIME_DIR / cli_main.STOP_REQUEST_FILE_NAME
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["requested_at"] -= cli_main.STOP_REQUEST_MAX_AGE_SECONDS + 1
+    path.write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.setattr(
+        cli_main.subprocess,
+        "Popen",
+        lambda cmd, cwd=None, env=None: _ServeProcessKilled(os.getpid()),
+    )
+
+    assert cli_main._run_backend_supervised(["python"], {}) == 1
+
+
+def test_supervisor_keeps_a_token_the_caller_supplied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    launches: list[dict[str, str]] = []
+
+    def fake_popen(cmd, cwd=None, env=None):
+        launches.append(env)
+        return _ServeProcessSuccess()
+
+    monkeypatch.setattr(cli_main.subprocess, "Popen", fake_popen)
+
+    cli_main._run_backend_supervised(
+        ["python"], {"SUZENT_SERVICE_CONTROL_TOKEN": "from-caller"}
+    )
+
+    assert launches[0]["SUZENT_SERVICE_CONTROL_TOKEN"] == "from-caller"
