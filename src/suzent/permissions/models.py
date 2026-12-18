@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from uuid import uuid4
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 
 class PermissionMode(str, Enum):
@@ -128,6 +129,16 @@ class PermissionDecision(BaseModel):
     source: PermissionDecisionSource = PermissionDecisionSource.POLICY
     actions: list[PermissionAction] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    # A flagged call's full reason, written while the user already sees the card.
+    _explanation: Callable[[], AsyncIterator[str]] | None = PrivateAttr(default=None)
+
+    @property
+    def explanation(self) -> Callable[[], AsyncIterator[str]] | None:
+        return self._explanation
+
+    @explanation.setter
+    def explanation(self, stream: Callable[[], AsyncIterator[str]] | None) -> None:
+        self._explanation = stream
 
 
 class PermissionMatcher(BaseModel):

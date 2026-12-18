@@ -565,6 +565,33 @@ The `tool_approval_request` custom event contains:
 
 The frontend renders `decision.actions` in order, including feedback inputs and rule explanations declared by the backend. Pending contracts are persisted in `_pending_approvals` so the same prompt can be restored after refresh.
 
+When the Auto classifier flags a call in an interactive chat, the request goes
+out as soon as the decision model has answered, with a short reason such as
+"Flagged for review by gemini/gemini-decision-1 (90% confidence)." The
+`permission_review` model then writes the full reason after the run has
+paused (`suzent.permissions.auto.explanations`). It streams over the event bus,
+not the chat stream, so it never holds the run open:
+
+```json
+{
+  "event": "permission_explanation",
+  "chat_id": "chat-id",
+  "tool_call_id": "tool-call-id",
+  "text": "Pushing to main skips review.",
+  "done": true
+}
+```
+
+Each event carries the whole text so far. The finished text replaces
+`decision.reason` in `_pending_approvals`, with `metadata.explained` set, so a
+card restored after a reload can show it. Any new turn in the chat, the user's
+answer included, cancels an explanation still being written. The explanation
+only informs: it never changes the decision. Headless runs have no card, so
+they still wait for the full reason, which becomes the denial message the
+agent sees. Both the explanation and the full classification used when the
+decision model fails are limited to 20 seconds. A classification that runs out
+of time asks the user.
+
 After a user acts on an approval prompt, Suzent streams
 `tool_permission_resolution` with the selected action and scope. Older clients
 can ignore provenance events and still rely on `tool_approval_request`.

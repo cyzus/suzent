@@ -4737,6 +4737,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         {hasPendingTransientApprovals && (
                           <PermissionApprovalDock
                             parts={streamingParts}
+                            chatId={currentChatId}
                             onDecision={handleToolApproval}
                           />
                         )}
