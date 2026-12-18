@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.15.3] - 2026-12-17
+## [mobile-v0.15.3] - 2026-12-18
 
 ### Release notes
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
