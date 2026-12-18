@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Fix desktop CUA click/drag screenshot_context_missing failure after UIA-only or screen-watch observations and expand post-action element preview."
+}
