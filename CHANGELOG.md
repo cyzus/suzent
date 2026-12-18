@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix desktop CUA click/drag screenshot_context_missing failure after UIA-only or screen-watch observations and expand post-action element preview.
 - Dictation shows your words while you speak when the Transcription model is a live one, such as Gemini's transcribe-live models.
 - A phone that was removed from your devices can join again: it asks with a new key, and the computer says why an approval failed instead of pointing at the connection.
+- Desktop notifications, unread marks, and Regent waiting badges now share a monochrome ink style, with Inbox unread dots aligned on the right, borderless Inbox source icons, and centered sidebar status marks.
 - On Windows, chats no longer stop loading after the backend has run for a while, caused by git status checks hanging on an inherited input pipe.
 
 ## [v0.33.0] - 2026-12-18
