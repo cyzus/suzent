@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getApiBase } from '../lib/api';
+import { getApiBase, getWebSocketUrl } from '../lib/api';
 import { float32ToInt16, StreamingLinearResampler } from '../lib/voice/pcm';
 import { encodeWav } from '../lib/voice/wav';
 import { frameLevel, voiceSupported } from './useVoiceSession';
@@ -10,6 +10,91 @@ const SAMPLE_RATE = 16000;
 /** The server takes about 3 minutes of 16 kHz audio; stop there and transcribe. */
 export const MAX_DICTATION_MS = 3 * 60 * 1000;
 const ERROR_CODES = new Set(['no_model', 'no_api_key', 'too_long', 'failed']);
+/** How long to wait for a live model to finalize the last words after stop. */
+const LIVE_DONE_TIMEOUT_MS = 15000;
+
+type LiveMessage = { type: 'ready' | 'text' | 'done' | 'error'; text?: string; code?: string };
+
+/**
+ * A live transcription session: audio goes out as it's recorded and the text
+ * so far comes back, so the words show while the user speaks.
+ */
+export class LiveDictation {
+  private socket: WebSocket;
+  private ready = false;
+  private stopping = false;
+  private queued: Int16Array[] = [];
+  private settle: ((text: string | null) => void) | null = null;
+  private finalText: string | null = null;
+  private closed = false;
+
+  constructor(onText: (text: string) => void) {
+    this.socket = new WebSocket(getWebSocketUrl('/ws/dictate'));
+    this.socket.binaryType = 'arraybuffer';
+    this.socket.onmessage = (event: MessageEvent<string>) => {
+      let message: LiveMessage;
+      try {
+        message = JSON.parse(event.data) as LiveMessage;
+      } catch {
+        return;
+      }
+      if (message.type === 'ready') {
+        this.ready = true;
+        this.flush();
+      } else if (message.type === 'text') {
+        onText(message.text ?? '');
+      } else if (message.type === 'done') {
+        this.finish(message.text ?? '');
+      } else if (message.type === 'error') {
+        this.finish(null);
+      }
+    };
+    this.socket.onclose = () => this.finish(null);
+    this.socket.onerror = () => this.finish(null);
+  }
+
+  send(chunk: Int16Array): void {
+    if (this.closed) return;
+    this.queued.push(chunk);
+    this.flush();
+  }
+
+  /** The whole transcript, or null when the session failed. */
+  stop(): Promise<string | null> {
+    if (this.closed) return Promise.resolve(this.finalText);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.finish(null), LIVE_DONE_TIMEOUT_MS);
+      this.settle = (text) => {
+        clearTimeout(timer);
+        resolve(text);
+      };
+      this.stopping = true;
+      this.flush();
+    });
+  }
+
+  /** Sends what the server is ready for; the stop goes after the last audio. */
+  private flush(): void {
+    if (!this.ready || this.socket.readyState !== WebSocket.OPEN) return;
+    this.queued.forEach((chunk) => this.socket.send(chunk));
+    this.queued = [];
+    if (this.stopping) this.socket.send(JSON.stringify({ type: 'stop' }));
+  }
+
+  close(): void {
+    this.finish(null);
+  }
+
+  private finish(text: string | null): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.finalText = text;
+    this.queued = [];
+    if (this.socket.readyState <= WebSocket.OPEN) this.socket.close();
+    this.settle?.(text);
+    this.settle = null;
+  }
+}
 
 export function dictationErrorKey(code: string): string {
   return `voice.dictation.errors.${ERROR_CODES.has(code) ? code : 'failed'}`;
@@ -23,6 +108,9 @@ export function useDictation(onText: (text: string) => void) {
   const [status, setStatus] = useState<DictationStatus>('idle');
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  /** Words heard so far, when the model transcribes live. */
+  const [liveText, setLiveText] = useState('');
+  const liveRef = useRef<LiveDictation | null>(null);
   const micLevelRef = useRef(0);
   const chunksRef = useRef<Int16Array[]>([]);
   const releaseRef = useRef<(() => void) | null>(null);
@@ -41,13 +129,20 @@ export function useDictation(onText: (text: string) => void) {
     micLevelRef.current = 0;
   }, []);
 
+  const closeLive = useCallback(() => {
+    liveRef.current?.close();
+    liveRef.current = null;
+    setLiveText('');
+  }, []);
+
   const cancel = useCallback(() => {
     generationRef.current += 1;
     release();
+    closeLive();
     chunksRef.current = [];
     setStatus('idle');
     setStartedAt(null);
-  }, [release]);
+  }, [closeLive, release]);
 
   const finish = useCallback(async () => {
     // Still waiting on the mic prompt: nothing recorded yet, so just stop.
@@ -60,11 +155,27 @@ export function useDictation(onText: (text: string) => void) {
     const chunks = chunksRef.current;
     chunksRef.current = [];
     setStartedAt(null);
+    const live = liveRef.current;
+    liveRef.current = null;
     if (!chunks.some((chunk) => chunk.length)) {
+      live?.close();
+      setLiveText('');
       setStatus('idle');
       return;
     }
     setStatus('transcribing');
+    if (live) {
+      const text = await live.stop();
+      if (generation !== generationRef.current) return;
+      setLiveText('');
+      if (text !== null) {
+        if (text.trim()) onTextRef.current(text.trim());
+        else setErrorKey('voice.dictation.errors.empty');
+        setStatus('idle');
+        return;
+      }
+      // The live session dropped: send the recording in one piece instead.
+    }
     try {
       const response = await fetch(`${getApiBase()}/voice/transcribe`, {
         method: 'POST',
@@ -95,12 +206,12 @@ export function useDictation(onText: (text: string) => void) {
     setStatus('recording');
     setStartedAt(Date.now());
     // Asked every time: the model can change in Model Roles or Models at any point.
-    const model = await fetch(`${getApiBase()}/config/voice`)
+    const config = await fetch(`${getApiBase()}/config/voice`)
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { dictation_model?: string } | null) => data?.dictation_model ?? null)
+      .then((data: { dictation_model?: string; dictation_live?: boolean } | null) => data)
       .catch(() => null);
     if (cancelled()) return;
-    if (model === '') {
+    if (config?.dictation_model === '') {
       setStatus('idle');
       setStartedAt(null);
       setErrorKey(dictationErrorKey('no_model'));
@@ -151,6 +262,11 @@ export function useDictation(onText: (text: string) => void) {
       return;
     }
     releaseRef.current = releaseOwn;
+    if (config?.dictation_live) {
+      liveRef.current = new LiveDictation((text) => {
+        if (!cancelled()) setLiveText(text);
+      });
+    }
     const source = context.createMediaStreamSource(stream);
     const worklet = new AudioWorkletNode(context, 'voice-capture');
     const resampler = new StreamingLinearResampler(context.sampleRate, SAMPLE_RATE);
@@ -160,13 +276,16 @@ export function useDictation(onText: (text: string) => void) {
       const frame = new Float32Array(event.data);
       micLevelRef.current = frameLevel(frame);
       const samples = resampler.process(frame);
-      if (samples.length) chunksRef.current.push(float32ToInt16(samples));
+      if (!samples.length) return;
+      const chunk = float32ToInt16(samples);
+      chunksRef.current.push(chunk);
+      liveRef.current?.send(chunk);
     };
     source.connect(worklet);
     worklet.connect(context.destination);
     await context.resume();
     limitRef.current = setTimeout(() => void finish(), MAX_DICTATION_MS);
-  }, [finish, release, status]);
+  }, [finish, status]);
 
   useEffect(() => () => cancel(), [cancel]);
 
@@ -174,6 +293,7 @@ export function useDictation(onText: (text: string) => void) {
     status,
     /** When the current recording started (ms), for the elapsed timer. */
     startedAt,
+    liveText,
     errorKey,
     dismissError: useCallback(() => setErrorKey(null), []),
     micLevel: micLevelRef as { readonly current: number },
