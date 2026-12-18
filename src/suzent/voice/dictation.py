@@ -5,17 +5,21 @@ Two ways in, picked by model name:
 - speech-to-text endpoints (``/audio/transcriptions``) for Whisper and the
   OpenAI ``*-transcribe`` models;
 - a chat request with the clip as ``input_audio`` for models that listen,
-  such as Gemini Flash and Qwen3-ASR (DashScope serves ASR only that way).
+  such as Gemini Flash and Qwen3-ASR (DashScope serves ASR only that way);
+- a Live API session for Gemini's live transcription models, which the
+  composer normally streams to (see ``live_dictation``).
 """
 
 from __future__ import annotations
 
 import base64
 import io
+import wave
 
 from suzent.core.role_router import ModelRole, get_role_router
 from suzent.llm import _litellm, _litellm_model_and_kwargs
 from suzent.logger import get_logger
+from suzent.voice.live_dictation import is_live_transcription, transcribe_pcm
 
 logger = get_logger(__name__)
 
@@ -72,6 +76,8 @@ def _hears_audio(model: str) -> bool:
 
 
 def can_dictate(model: str) -> bool:
+    if is_live_transcription(model):
+        return True
     if any(word in model.lower() for word in _NOT_DICTATION):
         return False
     return uses_transcription_endpoint(model) or _hears_audio(model)
@@ -143,7 +149,11 @@ async def transcribe(wav: bytes, language: str = "") -> str:
         raise DictationError("no_api_key")
     lang = _language_code(language)
     try:
-        if uses_transcription_endpoint(model) and not routed_model.startswith(
+        if is_live_transcription(model):
+            with wave.open(io.BytesIO(wav)) as clip:
+                pcm = clip.readframes(clip.getnframes())
+            text = await transcribe_pcm(model, auth["api_key"], pcm, language)
+        elif uses_transcription_endpoint(model) and not routed_model.startswith(
             _CHAT_SPEECH_ROUTES
         ):
             clip = io.BytesIO(wav)
