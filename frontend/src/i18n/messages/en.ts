@@ -1,5 +1,24 @@
 export const en = {
   voice: {
+    dictation: {
+      button: 'Dictate',
+      done: 'Insert text',
+      cancel: 'Discard recording',
+      dismiss: 'Dismiss',
+      recording: 'Dictating',
+      transcribing: 'Transcribing…',
+      hint: 'Text goes in the box to edit before sending · Esc discards',
+      errors: {
+        micDenied: 'Microphone permission was denied.',
+        micUnavailable: 'The microphone is not available here.',
+        no_model:
+          'No speech-to-text model. Add an OpenAI, Gemini or Qwen (DashScope) key, or pick one in Model Roles → Transcription.',
+        no_api_key: 'The transcription model has no API key. Add one in Models.',
+        too_long: 'That recording is too long. Keep it under 3 minutes.',
+        failed: 'Could not transcribe that. Try again.',
+        empty: 'Didn’t catch any words.',
+      },
+    },
     micButton: 'Start voice mode',
     stopSpeaking: 'Stop speaking',
     end: 'End voice mode',
@@ -2112,6 +2131,9 @@ export const en = {
       imageGenerationDesc: 'Text-to-image generation.',
       tts: 'TTS',
       ttsDesc: 'Text-to-speech synthesis.',
+      transcription: 'Transcription',
+      transcriptionDesc:
+        'Speech-to-text for dictation. Empty picks one from your OpenAI, Gemini or Qwen keys.',
       decisionModel: 'Decision model',
       decisionModelDesc:
         'Optional. A fast model that picks from fixed choices (OpenAI or Gemini Decisions), used to route new kinds of Mailbox events. Without one, the Decision model above does it.',

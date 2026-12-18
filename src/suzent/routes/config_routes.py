@@ -1496,11 +1496,38 @@ def _build_role_suggestions(
             model for model, cap in caps.items() if cap.mode == "video_generation"
         ),
         "tts": sorted(model for model, cap in caps.items() if cap.mode == "tts"),
+        "transcription": _transcription_suggestions(
+            enabled_models, registry, configured_providers
+        ),
         "decision_model": sorted(
             model for model in caps if registry.supports_decisions(model)
         ),
         "_unregistered": unregistered_models,
     }
+
+
+def _transcription_suggestions(
+    enabled_models: list[str], registry: Any, configured_providers: set[str]
+) -> list[str]:
+    """Known speech-to-text models, then enabled models that accept audio."""
+    from suzent.voice.dictation import auto_models, uses_transcription_endpoint
+
+    stt = [
+        model
+        for model in registry._capabilities
+        if model.partition("/")[0] in configured_providers
+        and uses_transcription_endpoint(model)
+        and "realtime" not in model
+    ]
+    listeners = [
+        model
+        for model in enabled_models
+        if model.partition("/")[0] in ("gemini", "vertex_ai")
+        or "asr" in model.partition("/")[2]
+    ]
+    return list(
+        dict.fromkeys([*auto_models(configured_providers), *sorted(stt), *listeners])
+    )
 
 
 async def get_role_suggestions(request: Request) -> JSONResponse:
@@ -1638,6 +1665,7 @@ async def delete_custom_provider(request: Request) -> JSONResponse:
 
 async def voice_settings(request: Request) -> JSONResponse:
     """Speech defaults and the existing TTS role are edited together."""
+    from suzent.voice.dictation import resolve_model as resolve_dictation_model
     from suzent.voice.realtime import list_realtime_options
     from suzent.voice.settings import VoiceSettingsUpdate, get_voice_settings
     from suzent.core.role_router import get_role_router
@@ -1650,6 +1678,8 @@ async def voice_settings(request: Request) -> JSONResponse:
                 "tts_models": router.get_model_ids("tts"),
                 # Checking providers can import litellm cold; keep it off the loop.
                 "realtime_options": await asyncio.to_thread(list_realtime_options),
+                "dictation_model": await asyncio.to_thread(resolve_dictation_model)
+                or "",
             }
         )
     try:
@@ -1672,6 +1702,8 @@ async def voice_settings(request: Request) -> JSONResponse:
                 "tts_models": router.get_model_ids("tts"),
                 # Checking providers can import litellm cold; keep it off the loop.
                 "realtime_options": await asyncio.to_thread(list_realtime_options),
+                "dictation_model": await asyncio.to_thread(resolve_dictation_model)
+                or "",
             }
         )
     except ValueError as exc:

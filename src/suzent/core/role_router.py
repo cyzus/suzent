@@ -43,6 +43,8 @@ class ModelRole(StrEnum):
     DREAM = "dream"
     VISION = "vision"
     TTS = "tts"
+    # Speech-to-text for dictation; empty picks one from the configured providers.
+    TRANSCRIPTION = "transcription"
     EMBEDDING = "embedding"
     IMAGE_GENERATION = "image_generation"
     IMAGE_EDIT = "image_edit"

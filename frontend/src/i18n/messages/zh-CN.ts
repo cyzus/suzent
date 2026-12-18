@@ -1,5 +1,24 @@
 export const zhCN = {
   voice: {
+    dictation: {
+      button: '听写',
+      done: '插入文字',
+      cancel: '丢弃录音',
+      dismiss: '关闭',
+      recording: '听写中',
+      transcribing: '正在转文字…',
+      hint: '文字进输入框，改好再发 · Esc 丢弃',
+      errors: {
+        micDenied: '麦克风权限被拒绝。',
+        micUnavailable: '这里无法使用麦克风。',
+        no_model:
+          '没有语音转文字模型。添加 OpenAI、Gemini 或通义千问（DashScope）的密钥，或在模型角色 → 语音转文字里选一个。',
+        no_api_key: '语音转文字模型缺少 API 密钥，请在模型页添加。',
+        too_long: '录音太长了，请控制在 3 分钟以内。',
+        failed: '没能转成文字，请再试一次。',
+        empty: '没听到说话内容。',
+      },
+    },
     micButton: '开启语音模式',
     stopSpeaking: '停止播放',
     end: '结束语音模式',
@@ -2145,6 +2164,8 @@ export const zhCN = {
       imageGenerationDesc: '文生图。',
       tts: '语音合成',
       ttsDesc: '文字转语音。',
+      transcription: '语音转文字',
+      transcriptionDesc: '听写用的语音识别。留空则按已配置的 OpenAI、Gemini 或通义千问自动选择。',
       decisionModel: '快速决策模型',
       decisionModelDesc:
         '可选。只从固定选项中做选择的快速模型（OpenAI 或 Gemini Decisions），用于判断 Mailbox 中新类型事件的去向。不设置时由上面的「决策」模型完成。',

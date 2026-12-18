@@ -23,6 +23,7 @@ small, cheap model while your conversations use the best one you have.
 | **Vision** | Reading images and video when the chat's own model can't. A chat model that can see them reads them itself. | Primary, if it can see images |
 | **Embedding** | Memory search. | Nothing; assign one to use memory search |
 | **Image Generation**, **Image Editing**, **Video generation**, **TTS** | The [creative tools](../03-features/tools/media.md). Clicking **TTS** opens **Settings → Voice & audio**. | Nothing; assign one to use the tool |
+| **Transcription** | Turning your speech into text when you [dictate](../02-using/conversations.md#dictate-a-message). | Picked from your keys: OpenAI `gpt-4o-mini-transcribe`, then Gemini Flash-Lite, then Qwen3-ASR (DashScope) |
 | **Decision model** | Optional. A [decision model](#decision-models) that routes new kinds of [Mailbox](../03-features/mailbox.md) events. | Decision does it |
 
 ## Decision models

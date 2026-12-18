@@ -87,6 +87,12 @@ const ROLES: { key: string; labelKey: string; descKey: string; fallback: Fallbac
   },
   { key: 'tts', labelKey: 'roles.tts', descKey: 'roles.ttsDesc', fallback: 'none' },
   {
+    key: 'transcription',
+    labelKey: 'roles.transcription',
+    descKey: 'roles.transcriptionDesc',
+    fallback: 'none',
+  },
+  {
     key: 'decision_model',
     labelKey: 'roles.decisionModel',
     descKey: 'roles.decisionModelDesc',
@@ -569,6 +575,7 @@ export function ModelRolesTab({
         'image_edit',
         'video_generation',
         'tts',
+        'transcription',
         'decision_model',
       ],
     },
