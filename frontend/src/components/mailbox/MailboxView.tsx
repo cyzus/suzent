@@ -65,7 +65,7 @@ import { BrutalIconButton } from '../BrutalButton';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { BrutalSelect } from '../BrutalSelect';
 import { RefreshButton } from '../RefreshButton';
-import { CountBadge } from '../CountBadge';
+import { CountBadge, UnreadDot } from '../CountBadge';
 
 interface RuleInstructionsProps {
   value: string | null;
@@ -183,14 +183,12 @@ function SourceMark({ item, muted }: { item: MailboxItem; muted: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={`flex h-8 w-8 shrink-0 items-center justify-center border ${
-        muted
-          ? 'border-neutral-200 text-neutral-300 dark:border-zinc-700 dark:text-zinc-600'
-          : 'border-brutal-black bg-white text-brutal-black dark:border-zinc-400 dark:bg-zinc-900 dark:text-neutral-100'
+      className={`flex h-8 w-8 shrink-0 items-center justify-center ${
+        muted ? 'text-neutral-300 dark:text-zinc-600' : 'text-neutral-600 dark:text-neutral-300'
       }`}
     >
       {KindIcon ? (
-        <KindIcon className="h-4 w-4 stroke-2" />
+        <KindIcon className="h-4 w-4 stroke-[1.75]" />
       ) : item.source_name === 'github' ? (
         <svg viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor">
           <path d={GITHUB_MARK} />
@@ -208,19 +206,29 @@ interface StatusPillProps {
   status: MailboxItem['route_status'];
   isUnrouted: boolean;
   targetLabel: string;
+  unread?: boolean;
+  unreadLabel?: string;
   onOpen?: () => void;
 }
 
 const PILL = 'flex h-7 w-full items-center gap-1.5 px-2 font-mono text-[11px]';
 
 /** Where an inbox thread went, styled by what happened to it. */
-function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps) {
+export function StatusPill({
+  status,
+  isUnrouted,
+  targetLabel,
+  unread = false,
+  unreadLabel,
+  onOpen,
+}: StatusPillProps) {
   const { t } = useI18n();
   if (status === 'error') {
     return (
       <span className={`${PILL} border border-brutal-red text-brutal-red`}>
         <span className="h-1.5 w-1.5 shrink-0 bg-brutal-red" />
         <span className="truncate">{t('mailboxView.status.error')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
@@ -231,16 +239,22 @@ function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps
       >
         <QueueListIcon className="h-3 w-3 shrink-0 stroke-2" />
         <span className="truncate">{t('mailboxRules.queued')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
   if (status === 'notified') {
     return (
       <span
-        className={`${PILL} border border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-500/60 dark:bg-sky-500/10 dark:text-sky-200`}
+        className={`${PILL} border ${
+          unread
+            ? 'border-brutal-black bg-white font-semibold text-brutal-black dark:border-zinc-200 dark:bg-zinc-900 dark:text-white'
+            : 'border-neutral-300 bg-white text-neutral-500 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-400'
+        }`}
       >
         <BellIcon className="h-3 w-3 shrink-0 stroke-2" />
         <span className="truncate">{t('mailboxRules.notified')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
@@ -250,6 +264,7 @@ function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps
         className={`${PILL} border border-dashed border-neutral-300 text-neutral-400 dark:border-zinc-600 dark:text-zinc-500`}
       >
         <span className="truncate">{t('mailboxView.status.unrouted')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
@@ -262,11 +277,16 @@ function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps
     >
       <span
         className={`h-1.5 w-1.5 shrink-0 ${
-          targetLabel === 'Regent' ? 'bg-brutal-yellow' : 'bg-neutral-400 dark:bg-zinc-500'
+          targetLabel === 'Regent'
+            ? 'bg-neutral-900 dark:bg-neutral-100'
+            : 'bg-neutral-400 dark:bg-zinc-500'
         }`}
       />
       <span className="truncate">{targetLabel}</span>
-      <ArrowTopRightOnSquareIcon className="ml-auto h-3 w-3 shrink-0 text-neutral-400" />
+      {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
+      <ArrowTopRightOnSquareIcon
+        className={`${unread ? '' : 'ml-auto'} h-3 w-3 shrink-0 text-neutral-400`}
+      />
     </button>
   );
 }
@@ -1501,7 +1521,7 @@ export function MailboxView({
                     }}
                     className={
                       isHighlighted
-                        ? 'bg-brutal-yellow/20 dark:bg-amber-500/15 transition-colors'
+                        ? 'bg-neutral-100 shadow-[inset_3px_0_0_#171717] transition-colors dark:bg-zinc-700/50 dark:shadow-[inset_3px_0_0_#f5f5f5]'
                         : ''
                     }
                   >
@@ -1525,19 +1545,13 @@ export function MailboxView({
                       <div className="min-w-0">
                         <div
                           className={`flex items-center gap-1.5 truncate text-[13px] leading-snug ${
-                            thread.unreadIds.length > 0 ? 'font-semibold' : ''
-                          } ${
                             thread.isUnrouted
                               ? 'text-neutral-500 dark:text-neutral-400'
-                              : 'font-medium text-brutal-black dark:text-neutral-100'
+                              : thread.unreadIds.length > 0
+                                ? 'font-semibold text-brutal-black dark:text-white'
+                                : 'font-medium text-brutal-black dark:text-neutral-100'
                           }`}
                         >
-                          {thread.unreadIds.length > 0 && (
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 border border-brutal-black bg-brutal-yellow dark:border-zinc-300"
-                              aria-label={t('mailboxView.unread')}
-                            />
-                          )}
                           <span className="truncate">
                             {plainPreview(latest.presentation?.title || latest.summary)}
                           </span>
@@ -1564,6 +1578,8 @@ export function MailboxView({
                           status={latest.route_status}
                           isUnrouted={thread.isUnrouted || !thread.primaryChatId}
                           targetLabel={thread.targetLabel}
+                          unread={thread.unreadIds.length > 0}
+                          unreadLabel={t('mailboxView.unread')}
                           onOpen={
                             thread.primaryChatId
                               ? () => onOpenChat(thread.primaryChatId!)
@@ -1599,11 +1615,11 @@ export function MailboxView({
                                       aria-hidden="true"
                                       className={`absolute left-[-1.1rem] top-2 h-2 w-2 border ${
                                         stepUnread
-                                          ? 'border-brutal-black bg-brutal-yellow dark:border-zinc-200'
+                                          ? 'rounded-[2px] border-neutral-900 bg-neutral-900 dark:border-neutral-100 dark:bg-neutral-100'
                                           : step.route_status === 'error'
                                             ? 'border-brutal-red bg-brutal-red'
                                             : index === 0
-                                              ? 'border-brutal-black bg-brutal-black dark:border-zinc-200 dark:bg-zinc-200'
+                                              ? 'border-brutal-black bg-white dark:border-zinc-200 dark:bg-zinc-900'
                                               : 'border-neutral-400 bg-white dark:border-zinc-500 dark:bg-zinc-900'
                                       }`}
                                     />
@@ -1620,7 +1636,13 @@ export function MailboxView({
                                             : ''
                                         }`}
                                       />
-                                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-neutral-800 dark:text-neutral-200">
+                                      <span
+                                        className={`min-w-0 flex-1 truncate text-xs ${
+                                          stepUnread
+                                            ? 'font-semibold text-brutal-black dark:text-white'
+                                            : 'font-medium text-neutral-800 dark:text-neutral-200'
+                                        }`}
+                                      >
                                         {step.presentation?.activity
                                           ? t(`mailboxView.activity.${step.presentation.activity}`)
                                           : plainPreview(step.presentation?.title || step.summary)}
@@ -1844,11 +1866,7 @@ export function MailboxView({
                         <span className="font-mono text-xs font-semibold group-hover:underline">
                           {job.name}
                         </span>
-                        {job.unread_count > 0 && (
-                          <span className="border border-brutal-black bg-brutal-yellow px-1 font-mono text-[10px] text-brutal-black">
-                            {job.unread_count}
-                          </span>
-                        )}
+                        {job.unread_count > 0 && <CountBadge count={job.unread_count} />}
                         {job.is_running && (
                           <span className="h-2 w-2 rounded-full bg-brutal-blue animate-pulse" />
                         )}
@@ -1913,11 +1931,7 @@ export function MailboxView({
                     <span className="truncate font-mono text-xs font-semibold group-hover:underline">
                       {session.title || session.chat_id}
                     </span>
-                    {session.unread_count > 0 && (
-                      <span className="border border-brutal-black bg-brutal-yellow px-1 font-mono text-[10px] text-brutal-black">
-                        {session.unread_count}
-                      </span>
-                    )}
+                    {session.unread_count > 0 && <CountBadge count={session.unread_count} />}
                     {session.is_running && (
                       <span className="h-2 w-2 rounded-full bg-brutal-blue animate-pulse" />
                     )}

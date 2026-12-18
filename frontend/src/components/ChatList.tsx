@@ -243,7 +243,7 @@ const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
             : chatKind === 'scheduled'
               ? 'border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
               : isUnreadRow
-                ? 'bg-white border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_#000] dark:shadow-[inset_4px_0_0_var(--brutal-yellow)] hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
+                ? 'bg-white border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_#171717] dark:shadow-[inset_4px_0_0_#f5f5f5] hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
                 : 'border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80 hover:border-neutral-300 dark:hover:border-zinc-600';
     const acpAgent =
       chat.acpAgentName ||
@@ -301,12 +301,14 @@ const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
         </button>
       ) : null;
     const trailing = (
-      <span className="relative flex shrink-0 items-center justify-end gap-1.5 min-w-6">
+      <span className="relative flex h-5 shrink-0 items-center justify-end gap-1.5 min-w-6">
         <span
-          className={`flex items-center gap-1.5 transition-opacity ${menuOpen ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'}`}
+          className={`flex items-center justify-end gap-1.5 transition-opacity ${menuOpen ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'}`}
         >
           {status ? (
-            <ChatStatusMark status={status} />
+            <span className="flex h-5 w-6 items-center justify-center">
+              <ChatStatusMark status={status} />
+            </span>
           ) : (
             <span
               className={`text-[10px] font-medium uppercase tabular-nums ${isActive ? 'text-neutral-600 dark:text-neutral-300' : 'text-neutral-400 dark:text-neutral-500'}`}
@@ -325,7 +327,7 @@ const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
             e.preventDefault();
             onOpenRowMenu(chat.id, e);
           }}
-          className={`absolute right-0 top-1/2 -translate-y-1/2 p-1 flex items-center justify-center transition-opacity text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-zinc-600 ${
+          className={`absolute right-0 top-1/2 -translate-y-1/2 flex h-5 w-6 items-center justify-center transition-opacity text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-zinc-600 ${
             menuOpen
               ? 'opacity-100 bg-neutral-200 dark:bg-zinc-600 text-brutal-black dark:text-white'
               : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
