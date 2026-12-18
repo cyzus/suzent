@@ -282,6 +282,43 @@ def frame_has_visual_change(
     return changed
 
 
+def frame_has_major_layout_shift(
+    prev: DesktopFrame | None,
+    cur: DesktopFrame | None,
+    *,
+    tile_threshold: float = 22.0,
+    min_changed_fraction: float = 0.35,
+) -> bool:
+    """Return True when a screen transition or dialog replaced >=35% of the viewport.
+
+    Local state toggles (a card popping up 15px, a checkbox ticking, or a subtle background
+    shader animation) stay well below this threshold so pre-grounded batch targets remain valid.
+    """
+    if prev is None or cur is None:
+        return True
+    if prev.window_id != cur.window_id:
+        return True
+    if (
+        prev.region.x,
+        prev.region.y,
+        prev.region.width,
+        prev.region.height,
+    ) != (
+        cur.region.x,
+        cur.region.y,
+        cur.region.width,
+        cur.region.height,
+    ):
+        return True
+    changed, frac, _bbox = frame_change_region(
+        prev,
+        cur,
+        global_threshold=18.0,
+        tile_threshold=tile_threshold,
+    )
+    return bool(changed and frac >= min_changed_fraction)
+
+
 def element_table_signature(
     table: ElementTable | None, *, limit: int = 120
 ) -> tuple[object, ...] | None:
