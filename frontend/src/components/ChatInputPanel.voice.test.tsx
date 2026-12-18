@@ -31,6 +31,7 @@ vi.mock('./chat/MentionTextArea', () => ({
 const dictationState = vi.hoisted(() => ({
   status: 'idle' as 'idle' | 'recording' | 'transcribing',
   errorKey: null as string | null,
+  liveText: '',
   supported: true,
 }));
 vi.mock('../hooks/useDictation', () => ({
@@ -47,7 +48,12 @@ vi.mock('../hooks/useDictation', () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  Object.assign(dictationState, { status: 'idle', errorKey: null, supported: true });
+  Object.assign(dictationState, {
+    status: 'idle',
+    errorKey: null,
+    liveText: '',
+    supported: true,
+  });
 });
 
 const makeVoice = (
@@ -365,6 +371,15 @@ describe('dictation beside voice mode', () => {
     expect(html).toContain('voice.dictation.recording');
     expect(button(html, 'voice.dictation.done')).not.toMatch(DISABLED);
     expect(button(html, 'voice.micButton')).toMatch(DISABLED);
+  });
+
+  it('shows the words heard so far in place of the hint', () => {
+    dictationState.status = 'recording';
+    dictationState.liveText = '今天天气不错';
+    const html = render(makeVoice('idle'), '');
+    expect(html).toContain('data-testid="dictation-live-text"');
+    expect(html).toContain('今天天气不错');
+    expect(html).not.toContain('voice.dictation.hint');
   });
 
   it('hides dictation during a call and shows its errors under the composer', () => {

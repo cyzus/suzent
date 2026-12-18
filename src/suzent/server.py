@@ -324,6 +324,7 @@ from suzent.routes.browser_routes import (
 )
 from suzent.routes.voice_routes import (
     dictation_endpoint,
+    live_dictation_websocket,
     voice_websocket_endpoint,
 )
 from suzent.routes.node_routes import (
@@ -1856,6 +1857,7 @@ app = Starlette(
         Route("/browser/preview-tab", browser_preview_tab_endpoint, methods=["POST"]),
         WebSocketRoute("/ws/browser", browser_websocket_endpoint),
         WebSocketRoute("/ws/voice", voice_websocket_endpoint),
+        WebSocketRoute("/ws/dictate", live_dictation_websocket),
         WebSocketRoute("/ws/node", node_websocket_endpoint),
         Route("/nodes", list_nodes, methods=["GET"]),
         # Specific paths must precede /nodes/{node_id} so they aren't captured

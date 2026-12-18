@@ -1675,9 +1675,16 @@ async def delete_custom_provider(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+def _dictation_fields() -> dict:
+    from suzent.voice.dictation import resolve_model
+    from suzent.voice.live_dictation import is_live_transcription
+
+    model = resolve_model() or ""
+    return {"dictation_model": model, "dictation_live": is_live_transcription(model)}
+
+
 async def voice_settings(request: Request) -> JSONResponse:
     """Speech defaults and the existing TTS role are edited together."""
-    from suzent.voice.dictation import resolve_model as resolve_dictation_model
     from suzent.voice.realtime import (
         list_realtime_options,
         resolve_default_realtime_model,
@@ -1693,8 +1700,7 @@ async def voice_settings(request: Request) -> JSONResponse:
                 "tts_models": router.get_model_ids("tts"),
                 # Checking providers can import litellm cold; keep it off the loop.
                 "realtime_options": await asyncio.to_thread(list_realtime_options),
-                "dictation_model": await asyncio.to_thread(resolve_dictation_model)
-                or "",
+                **await asyncio.to_thread(_dictation_fields),
                 "default_realtime_model": await asyncio.to_thread(
                     resolve_default_realtime_model
                 ),
@@ -1720,8 +1726,7 @@ async def voice_settings(request: Request) -> JSONResponse:
                 "tts_models": router.get_model_ids("tts"),
                 # Checking providers can import litellm cold; keep it off the loop.
                 "realtime_options": await asyncio.to_thread(list_realtime_options),
-                "dictation_model": await asyncio.to_thread(resolve_dictation_model)
-                or "",
+                **await asyncio.to_thread(_dictation_fields),
                 "default_realtime_model": await asyncio.to_thread(
                     resolve_default_realtime_model
                 ),
