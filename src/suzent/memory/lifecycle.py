@@ -47,6 +47,7 @@ main_event_loop = None  # Store reference to main event loop for async operation
 _watcher_task = None
 _dream_runner = None
 _catch_up_task: asyncio.Task | None = None
+_reindex_task: asyncio.Task | None = None
 _initialization_task: asyncio.Task[bool] | None = None
 
 # Gate that lets the dream runner pause the core-file watcher while it holds the
@@ -390,41 +391,33 @@ def resolve_embedding_model() -> str | None:
         return None
 
 
-def _sync_core_file_watcher() -> None:
-    """Run the core-file watcher exactly when there are vectors to maintain.
-
-    The watcher keeps the LanceDB search index in step with the files, so it cannot
-    do useful work without an embedding model.
-    """
-    global _watcher_task
-
-    running = _watcher_task is not None and not _watcher_task.done()
-    wanted = bool(
-        memory_manager
-        and memory_manager.markdown_store
-        and memory_manager.embedding_gen.model
-    )
-    if wanted and not running:
-        _watcher_task = asyncio.create_task(
-            _core_file_watch_loop(memory_manager, CONFIG.user_id),
-            name="core_memory_file_watcher",
-        )
-    elif running and not wanted:
-        _watcher_task.cancel()
-        _watcher_task = None
-
-
 def apply_embedding_settings() -> None:
-    """Bring a running memory system in line with the vector search setting and role."""
+    """Bring a running memory system in line with the vector search setting and role.
+
+    The search index follows at once: a pass is started right away instead of at
+    the watcher's next tick, and it rebuilds the index when the model changed.
+    """
+    global _reindex_task
+
     if memory_manager is None:
         return
-    memory_manager.set_embedding_model(resolve_embedding_model())
-    _sync_core_file_watcher()
-    logger.info(
-        "Vector memory search {}",
-        f"on ({memory_manager.embedding_gen.model})"
-        if memory_manager.embedding_gen.model
-        else "off",
+    model = resolve_embedding_model()
+    if model == memory_manager.embedding_gen.model:
+        return
+    memory_manager.set_embedding_model(model)
+    logger.info("Vector memory search {}", f"on ({model})" if model else "off")
+    if memory_manager.markdown_store is None:
+        return
+    if _reindex_task is not None and not _reindex_task.done():
+        _reindex_task.cancel()
+    _reindex_task = asyncio.create_task(
+        memory_manager._core_indexer.check_and_update(
+            markdown_store=memory_manager.markdown_store,
+            lancedb_store=memory_manager.store,
+            embedding_gen=memory_manager.embedding_gen,
+            user_id=CONFIG.user_id,
+        ),
+        name="memory_search_reindex",
     )
 
 
@@ -559,7 +552,14 @@ async def _initialize_memory_system() -> bool:
                 tool_options.append(tool_name)
                 logger.info(f"Added {tool_name} to config")
 
-        _sync_core_file_watcher()
+        # The watcher keeps the LanceDB search index in step with the files. With
+        # vector search off it still runs: rows get placeholder vectors so full-text
+        # search covers new memories too.
+        if markdown_store:
+            _watcher_task = asyncio.create_task(
+                _core_file_watch_loop(memory_manager, CONFIG.user_id),
+                name="core_memory_file_watcher",
+            )
 
         # Start the autonomous dream consolidation runner whenever markdown memory
         # is available. Dream writes the notebook source of truth; vector reindexing
@@ -599,6 +599,7 @@ async def shutdown_memory_system():
         _watcher_task, \
         _dream_runner, \
         _catch_up_task, \
+        _reindex_task, \
         _initialization_task
 
     if _initialization_task is not None and not _initialization_task.done():
@@ -626,6 +627,10 @@ async def shutdown_memory_system():
     from suzent.memory.extraction_queue import get_extraction_queue
 
     await get_extraction_queue().shutdown()
+
+    if _reindex_task and not _reindex_task.done():
+        _reindex_task.cancel()
+    _reindex_task = None
 
     if _watcher_task and not _watcher_task.done():
         _watcher_task.cancel()

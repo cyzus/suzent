@@ -100,7 +100,8 @@ lancedb_uri: <data-dir>/memory
 ```
 
 Vector search is off until you turn on **Vector search** in **Settings → Memory System**.
-It takes effect right away. Then pick the **Embedding** model in **Settings → Model Roles** — the list is
+It takes effect right away. Turning it on, or changing the Embedding model while it is on,
+rebuilds the search index once, which embeds your whole memory. Then pick the **Embedding** model in **Settings → Model Roles** — the list is
 filtered to what your configured providers actually offer, so it stays correct
 as you add or remove keys.
 

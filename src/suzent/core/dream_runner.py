@@ -836,11 +836,6 @@ class DreamRunner(BaseBrain):
         idempotent and the next reconcile picks up whatever was missed.
         """
         embedding_gen = getattr(mgr, "embedding_gen", None)
-        if not getattr(embedding_gen, "model", None):
-            logger.info(
-                "[dream] skipping search reindex: no embedding model configured"
-            )
-            return
 
         try:
             await self._retire_superseded(mgr)
