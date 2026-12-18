@@ -252,6 +252,9 @@
     <string name="search_results">搜索结果</string>
     <string name="load_more_chats">加载更多</string>
     <string name="connection_section">连接</string>
+    <string name="app_section">应用</string>
+    <string name="desktop_state_connected">已连接</string>
+    <string name="desktop_state_offline">未连接</string>
     <string name="forget_warning">此手机将与桌面端断开连接。如需重新连接，请再次配对。</string>
     <string name="message_share">分享</string>
     <string name="message_actions">消息操作</string>
@@ -495,7 +498,6 @@
     <string name="preset_chat">仅聊天</string>
     <string name="preset_read">只读</string>
     <string name="identity_this_phone">这台手机</string>
-    <string name="identity_this_phone_preset">这台手机 · %1$s</string>
     <string name="identity_phone_not_member">这台手机还不是你的设备</string>
     <string name="identity_origin_first">第一台设备</string>
     <string name="identity_origin_phrase">用恢复短语加入</string>

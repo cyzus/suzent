@@ -253,6 +253,9 @@
     <string name="search_results">Search results</string>
     <string name="load_more_chats">Load more</string>
     <string name="connection_section">Connection</string>
+    <string name="app_section">App</string>
+    <string name="desktop_state_connected">Connected</string>
+    <string name="desktop_state_offline">Not connected</string>
     <string name="forget_warning">This phone will disconnect from your desktop. Pair again to reconnect.</string>
     <string name="message_share">Share</string>
     <string name="message_actions">Message actions</string>
@@ -497,7 +500,6 @@
     <string name="preset_chat">Chat only</string>
     <string name="preset_read">Read only</string>
     <string name="identity_this_phone">This phone</string>
-    <string name="identity_this_phone_preset">This phone · %1$s</string>
     <string name="identity_phone_not_member">This phone is not one of your devices</string>
     <string name="identity_origin_first">First device</string>
     <string name="identity_origin_phrase">Joined with the recovery phrase</string>

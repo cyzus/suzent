@@ -299,29 +299,32 @@ private struct PresetTag: View {
     }
 }
 
-/// Settings' entry to the identity: avatar, the user's name and what this phone may do.
-struct IdentityCard: View {
+/// Settings' entry to the identity, heading the page: a large avatar, the user's name and what this phone may do.
+struct IdentityProfileHeader: View {
     let identity: IdentityRoster
     let phone: IdentityRoster.Device?
 
     var body: some View {
-        HStack(spacing: PresentationTokens.spaceMedium) {
-            CelestialAvatarView(userKey: identity.userKey, size: 44)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(identity.name).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+        HStack(spacing: PresentationTokens.spacePage) {
+            CelestialAvatarView(userKey: identity.userKey, size: 60)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(identity.name).suzentFont(PresentationTokens.typeSection, weight: .bold)
                     .foregroundStyle(Color.suzentText).lineLimit(1)
-                Group {
-                    if let phone { Text("This phone · \(Text(phone.preset.label))") }
-                    else { Text("This phone is not one of your devices") }
-                }.suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                if let phone {
+                    HStack(spacing: 8) {
+                        Text("This phone").suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                        PresetTag(preset: phone.preset)
+                    }
+                } else {
+                    Text("This phone is not one of your devices").suzentFont(PresentationTokens.typeCaption)
+                        .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.suzentMuted)
         }
-        .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .background(Color.suzentSurface)
-        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+        .padding(.horizontal, PresentationTokens.spacePage).padding(.vertical, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
