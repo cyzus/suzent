@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 
 from suzent.core.role_router import ModelRole, get_role_router
 from suzent.llm import _litellm, _litellm_model_and_kwargs
@@ -21,13 +22,6 @@ logger = get_logger(__name__)
 
 # 3 minutes of 16 kHz mono PCM16 is ~5.8 MB; DashScope caps the base64 at 10 MB.
 MAX_AUDIO_BYTES = 8 * 1024 * 1024
-
-# Picked in this order when the Transcription role is empty.
-_AUTO_MODELS: tuple[tuple[str, str], ...] = (
-    ("openai", "openai/gpt-4o-mini-transcribe"),
-    ("gemini", "gemini/gemini-flash-lite-latest"),
-    ("dashscope", "dashscope/qwen3-asr-flash"),
-)
 
 _PROMPT = (
     "Transcribe this recording exactly as spoken, in the language spoken. "
@@ -44,26 +38,101 @@ class DictationError(Exception):
         self.code = code
 
 
-def auto_models(configured_providers: set[str]) -> list[str]:
-    return [
-        model for provider, model in _AUTO_MODELS if provider in configured_providers
-    ]
-
-
-def resolve_model() -> str | None:
-    """The Transcription role's model, else one picked from the configured providers."""
-    chosen = get_role_router().get_model_id(ModelRole.TRANSCRIPTION)
-    if chosen:
-        return chosen
-    from suzent.core.providers.helpers import get_configured_provider_ids
-
-    picked = auto_models(get_configured_provider_ids())
-    return picked[0] if picked else None
+_DATE_SUFFIX = re.compile(r"(\d{4}-\d{2}-\d{2})$")
+# Speech models that this module can't drive: live sessions, speaker
+# labelling, and speech output.
+_NOT_DICTATION = (
+    "realtime",
+    "diarize",
+    "tts",
+    "live",
+    "native-audio",
+    "moderation",
+)
 
 
 def uses_transcription_endpoint(model: str) -> bool:
     name = model.partition("/")[2].lower()
     return "whisper" in name or "transcribe" in name
+
+
+def _hears_audio(model: str) -> bool:
+    """A chat model that takes audio input, judged by provider and name."""
+    provider, _, name = model.partition("/")
+    name = name.lower()
+    if any(word in name for word in _NOT_DICTATION) or "image" in name:
+        return False
+    return provider in ("gemini", "vertex_ai") or any(
+        word in name for word in ("omni", "asr", "audio")
+    )
+
+
+def _newest_first(models: list[str]) -> list[str]:
+    """Dated snapshots newest first, then undated names, keeping order otherwise."""
+    dated = [m for m in models if _DATE_SUFFIX.search(m)]
+    dated.sort(key=lambda m: _DATE_SUFFIX.search(m).group(1), reverse=True)
+    return dated + [m for m in models if m not in dated]
+
+
+def auto_models(
+    configured_providers: set[str],
+    catalog_models: list[str],
+    role_models: list[str],
+    enabled_models: list[str],
+) -> list[str]:
+    """Dictation candidates with no model names written in.
+
+    First the Cheap/Primary models if they already hear audio, then the
+    catalog's speech-to-text models for the user's providers, then other
+    enabled models that hear audio; snapshots newest first.
+    """
+
+    def usable(model: str) -> bool:
+        return model.partition("/")[0] in configured_providers
+
+    roles = [m for m in role_models if usable(m) and _hears_audio(m)]
+    stt = _newest_first(
+        sorted(
+            m
+            for m in catalog_models
+            if usable(m)
+            and uses_transcription_endpoint(m)
+            and not any(word in m.lower() for word in _NOT_DICTATION)
+        )
+    )
+    others = _newest_first(
+        sorted(m for m in enabled_models if usable(m) and _hears_audio(m))
+    )
+    return list(dict.fromkeys([*roles, *stt, *others]))
+
+
+def candidate_models() -> list[str]:
+    """auto_models() over this install's providers, roles and catalog."""
+    from suzent.core.model_registry import get_model_registry
+    from suzent.core.providers.helpers import (
+        get_configured_provider_ids,
+        get_enabled_models_from_db,
+    )
+
+    router = get_role_router()
+    return auto_models(
+        get_configured_provider_ids(),
+        list(get_model_registry()._capabilities),
+        [
+            *router.get_model_ids(ModelRole.CHEAP),
+            *router.get_model_ids(ModelRole.PRIMARY),
+        ],
+        get_enabled_models_from_db(),
+    )
+
+
+def resolve_model() -> str | None:
+    """The Transcription role's model, else the best candidate this install has."""
+    chosen = get_role_router().get_model_id(ModelRole.TRANSCRIPTION)
+    if chosen:
+        return chosen
+    picked = candidate_models()
+    return picked[0] if picked else None
 
 
 def _language_code(language: str) -> str:

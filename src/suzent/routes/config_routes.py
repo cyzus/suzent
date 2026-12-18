@@ -1509,24 +1509,11 @@ def _build_role_suggestions(
 def _transcription_suggestions(
     enabled_models: list[str], registry: Any, configured_providers: set[str]
 ) -> list[str]:
-    """Known speech-to-text models, then enabled models that accept audio."""
-    from suzent.voice.dictation import auto_models, uses_transcription_endpoint
+    """Models that can dictate: the user's audio-capable ones, then catalog STT."""
+    from suzent.voice.dictation import auto_models
 
-    stt = [
-        model
-        for model in registry._capabilities
-        if model.partition("/")[0] in configured_providers
-        and uses_transcription_endpoint(model)
-        and "realtime" not in model
-    ]
-    listeners = [
-        model
-        for model in enabled_models
-        if model.partition("/")[0] in ("gemini", "vertex_ai")
-        or "asr" in model.partition("/")[2]
-    ]
-    return list(
-        dict.fromkeys([*auto_models(configured_providers), *sorted(stt), *listeners])
+    return auto_models(
+        configured_providers, list(registry._capabilities), [], enabled_models
     )
 
 

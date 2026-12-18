@@ -2133,7 +2133,7 @@ export const en = {
       ttsDesc: 'Text-to-speech synthesis.',
       transcription: 'Transcription',
       transcriptionDesc:
-        'Speech-to-text for dictation. Empty picks one from your OpenAI, Gemini or Qwen keys.',
+        'Speech-to-text for dictation. Empty uses a model you already have that can hear audio, or your provider’s newest speech-to-text model.',
       decisionModel: 'Decision model',
       decisionModelDesc:
         'Optional. A fast model that picks from fixed choices (OpenAI or Gemini Decisions), used to route new kinds of Mailbox events. Without one, the Decision model above does it.',

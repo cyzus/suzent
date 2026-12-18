@@ -2165,7 +2165,8 @@ export const zhCN = {
       tts: '语音合成',
       ttsDesc: '文字转语音。',
       transcription: '语音转文字',
-      transcriptionDesc: '听写用的语音识别。留空则按已配置的 OpenAI、Gemini 或通义千问自动选择。',
+      transcriptionDesc:
+        '听写用的语音识别。留空则用你已有的能听音频的模型，或服务商最新的语音转文字模型。',
       decisionModel: '快速决策模型',
       decisionModelDesc:
         '可选。只从固定选项中做选择的快速模型（OpenAI 或 Gemini Decisions），用于判断 Mailbox 中新类型事件的去向。不设置时由上面的「决策」模型完成。',

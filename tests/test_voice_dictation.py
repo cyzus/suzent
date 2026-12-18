@@ -51,12 +51,46 @@ def _use_model(monkeypatch, model: str | None) -> None:
     monkeypatch.setattr(dictation, "resolve_model", lambda: model)
 
 
-def test_auto_models_follow_configured_providers():
-    assert dictation.auto_models({"anthropic"}) == []
-    assert dictation.auto_models({"dashscope", "gemini"}) == [
-        "gemini/gemini-flash-lite-latest",
-        "dashscope/qwen3-asr-flash",
+CATALOG = [
+    "openai/whisper-1",
+    "openai/stt-x-transcribe",
+    "openai/stt-x-transcribe-2031-01-02",
+    "openai/stt-x-transcribe-2030-05-06",
+    "openai/stt-x-transcribe-diarize",
+    "openai/realtime-whisper",
+    "groq/whisper-x",
+]
+
+
+def test_auto_models_prefer_own_listening_models_then_newest_catalog_stt():
+    picked = dictation.auto_models(
+        {"openai", "gemini", "dashscope"},
+        CATALOG,
+        ["openai/chat-x", "gemini/flash-x"],
+        [
+            "gemini/flash-x",
+            "gemini/pro-x",
+            "gemini/flash-x-native-audio-latest",
+            "gemini/flash-x-image",
+            "dashscope/qwen-x-asr-flash",
+            "dashscope/qwen-x-tts-flash",
+            "dashscope/qwen-x-omni-flash-realtime",
+            "openai/omni-moderation-latest",
+        ],
+    )
+    assert picked == [
+        "gemini/flash-x",
+        "openai/stt-x-transcribe-2031-01-02",
+        "openai/stt-x-transcribe-2030-05-06",
+        "openai/stt-x-transcribe",
+        "openai/whisper-1",
+        "dashscope/qwen-x-asr-flash",
+        "gemini/pro-x",
     ]
+
+
+def test_auto_models_need_a_configured_provider():
+    assert dictation.auto_models({"anthropic"}, CATALOG, ["anthropic/x"], []) == []
 
 
 def test_role_wins_over_auto_pick(monkeypatch):
