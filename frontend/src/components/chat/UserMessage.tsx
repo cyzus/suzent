@@ -60,8 +60,8 @@ function LazyImage({
     img.onload = () => {
       if (cancelled) return;
       const scale = Math.min(1, IMG_MAX_W / img.naturalWidth, IMG_MAX_H / img.naturalHeight);
-      const w = Math.round(img.naturalWidth * scale);
-      const h = Math.round(img.naturalHeight * scale);
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
 
       const canvas = document.createElement('canvas');
       canvas.width = w;
@@ -103,9 +103,7 @@ function LazyImage({
   }, [data, mimeType]);
 
   if (!src) {
-    return (
-      <div className="w-24 h-16 bg-neutral-200 dark:bg-zinc-700 border-2 border-brutal-black animate-pulse" />
-    );
+    return <div className="w-24 h-16 bg-neutral-200 dark:bg-zinc-700 animate-pulse" />;
   }
 
   return (
@@ -161,7 +159,7 @@ interface UserImage {
  * Renders a user's image attachment(s). A single image shows as one thumbnail;
  * multiple images become a slideshow with prev/next controls and a counter.
  */
-function UserImageGallery({
+export function UserImageGallery({
   images,
   onImageClick,
 }: {
@@ -192,19 +190,19 @@ function UserImageGallery({
         data={img.data}
         mimeType={img.mimeType}
         alt={img.filename}
-        className="max-w-sm max-h-64 border-2 border-brutal-black object-contain bg-white"
+        className="block max-w-full max-h-64 object-contain"
         title={img.filename}
         onClick={() => openImage?.(img.fullSrc)}
-        style={{ cursor: onImageClick ? 'pointer' : 'default' }}
+        style={{ cursor: openImage ? 'zoom-in' : 'default' }}
       />
     ) : (
       <img
         src={img.fullSrc}
         alt={img.filename}
-        className="max-w-sm max-h-64 border-2 border-brutal-black object-contain bg-white"
+        className="block max-w-full max-h-64 object-contain"
         title={img.filename}
         onClick={() => openImage?.(img.fullSrc)}
-        style={{ cursor: onImageClick ? 'pointer' : 'default' }}
+        style={{ cursor: openImage ? 'zoom-in' : 'default' }}
         loading="lazy"
         decoding="async"
       />
@@ -215,13 +213,13 @@ function UserImageGallery({
   if (images.length === 1) {
     return (
       <div ref={gallery.ref} className="flex flex-wrap gap-3 justify-end">
-        <div onContextMenu={imageMenu} className="relative group animate-brutal-pop">
-          {renderThumb(current)}
-          {current.filename && (
-            <div className="absolute bottom-0 left-0 right-0 bg-brutal-black text-brutal-white text-xs px-2 py-1 font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-100">
-              {current.filename}
-            </div>
-          )}
+        <div
+          onContextMenu={imageMenu}
+          className="inline-flex max-w-sm flex-col overflow-hidden border-2 border-brutal-black bg-white animate-brutal-pop dark:border-zinc-500 dark:bg-zinc-900"
+        >
+          <div className="flex min-h-[56px] min-w-[96px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60">
+            {renderThumb(current)}
+          </div>
         </div>
       </div>
     );
@@ -229,49 +227,40 @@ function UserImageGallery({
 
   return (
     <div ref={gallery.ref} className="flex justify-end">
-      <div className="relative group animate-brutal-pop inline-block">
-        <div onContextMenu={imageMenu}>{renderThumb(current)}</div>
-
-        {/* Prev / next controls */}
-        <button
-          type="button"
-          onClick={go(-1)}
-          className="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 bg-brutal-white border-2 border-brutal-black text-brutal-black flex items-center justify-center shadow-brutal-sm hover:bg-brutal-yellow opacity-0 group-hover:opacity-100 transition-opacity"
-          aria-label="Previous image"
+      <div className="inline-flex max-w-sm min-w-[220px] flex-col overflow-hidden border-2 border-brutal-black bg-white animate-brutal-pop dark:border-zinc-500 dark:bg-zinc-900">
+        <div
+          onContextMenu={imageMenu}
+          className="flex min-h-[72px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60"
         >
-          <ChevronLeftIcon className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={go(1)}
-          className="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 bg-brutal-white border-2 border-brutal-black text-brutal-black flex items-center justify-center shadow-brutal-sm hover:bg-brutal-yellow opacity-0 group-hover:opacity-100 transition-opacity"
-          aria-label="Next image"
-        >
-          <ChevronRightIcon className="w-4 h-4" />
-        </button>
-
-        {/* Counter + filename */}
-        <div className="absolute bottom-0 left-0 right-0 bg-brutal-black text-brutal-white text-xs px-2 py-1 font-bold flex items-center justify-between gap-2">
-          <span className="truncate">{current.filename}</span>
-          <span className="shrink-0">
-            {safeIndex + 1} / {images.length}
-          </span>
+          {renderThumb(current)}
         </div>
 
-        {/* Dot indicators */}
-        <div className="absolute top-1 left-1/2 -translate-x-1/2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          {images.map((img, i) => (
+        {/* Caption & navigation sit below the image so slim/tall images are never obscured. */}
+        <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-white px-2 py-1 font-mono text-[11px] text-neutral-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-neutral-200">
+          <span className="min-w-0 truncate" title={current.filename}>
+            {current.filename}
+          </span>
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
-              key={img.key}
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIndex(i);
-              }}
-              className={`w-2 h-2 border border-brutal-black ${i === safeIndex ? 'bg-brutal-yellow' : 'bg-brutal-white'}`}
-              aria-label={`Go to image ${i + 1}`}
-            />
-          ))}
+              onClick={go(-1)}
+              className="flex h-5 w-5 items-center justify-center text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+              aria-label="Previous image"
+            >
+              <ChevronLeftIcon className="h-3.5 w-3.5 stroke-2" />
+            </button>
+            <span className="px-1 text-[10px] font-bold tabular-nums text-neutral-600 dark:text-neutral-300">
+              {safeIndex + 1} / {images.length}
+            </span>
+            <button
+              type="button"
+              onClick={go(1)}
+              className="flex h-5 w-5 items-center justify-center text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+              aria-label="Next image"
+            >
+              <ChevronRightIcon className="h-3.5 w-3.5 stroke-2" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

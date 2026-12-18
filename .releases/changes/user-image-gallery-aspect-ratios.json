@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "User image attachments with wide or tall aspect ratios are no longer covered by overlaid captions or arrows; multi-image controls now sit in a footer below a framed image stage."}
