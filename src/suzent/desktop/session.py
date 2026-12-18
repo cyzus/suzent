@@ -42,6 +42,7 @@ from suzent.desktop.elements import (
     TrackedElement,
     element_table_signature,
     frame_change_region,
+    frame_has_major_layout_shift,
     frame_has_visual_change,
 )
 from suzent.desktop.resolver import DecideFn, DesktopResolver, ResolvedTarget
@@ -1691,6 +1692,145 @@ class DesktopSession:
             frame=self.store.latest_frame,
         )
 
+    async def _preground_visual_pointer_prefix(
+        self,
+        parsed: list[DesktopCommand],
+        *,
+        app: str | None,
+        window_id: int | None,
+        mode: PermissionMode,
+    ) -> tuple[dict[int, ResolvedTarget], DesktopFrame | None]:
+        """Pre-ground >=2 leading visual pointer commands in one ``ModelRole.VISION`` call.
+
+        Activates only on canvas/game/chrome-only windows (``not resolver.can_decide_table``)
+        where each semantic click would otherwise pay a separate sequential Vision round-trip.
+        """
+        if mode in {PermissionMode.PLAN, PermissionMode.STRICT_READONLY}:
+            return {}, None
+        if not hasattr(self.driver, "observe"):
+            return {}, None
+
+        explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
+        if explicit_app and (
+            is_blocked_shell_identity(explicit_app)
+            or await self._is_blocked_shell_target(explicit_app)
+        ):
+            return {}, None
+
+        # Never capture screenshots or invoke vision models if any command in the batch
+        # triggers a Tier-0 hard block (passwords, secrets, blocked shortcuts, or shells).
+        for c in parsed:
+            if (c.target and _PASSWORD_LABEL_RE.search(c.target)) or (
+                c.to_target and _PASSWORD_LABEL_RE.search(c.to_target)
+            ):
+                return {}, None
+            if c.verb == "type" and c.text and _SENSITIVE_TEXT_RE.search(c.text):
+                return {}, None
+            if c.verb == "press" and c.combo and _is_tier0_blocked_combo(c.combo):
+                return {}, None
+            if (
+                c.verb in {"open", "focus"}
+                and c.target
+                and await self._is_blocked_shell_target(c.target)
+            ):
+                return {}, None
+
+        candidate_indices: list[int] = []
+        for idx, cmd in enumerate(parsed):
+            if (
+                cmd.verb in {"click", "double", "right", "hover"}
+                and cmd.target
+                and cmd.coords is None
+                and not _NUMBERED_REF_RE.fullmatch(cmd.target.strip())
+                and not _PASSWORD_LABEL_RE.search(cmd.target)
+            ):
+                candidate_indices.append(idx)
+                continue
+            break
+
+        if len(candidate_indices) < 2:
+            return {}, None
+
+        try:
+            explicit_win = await self._require_explicit_app_window(
+                explicit_app, window_id
+            )
+        except (PermissionError, _TargetWindowNotFoundError):
+            return {}, None
+        scoped_win = (
+            explicit_win
+            if explicit_win is not None
+            else await self._resolve_active_scope_window(None)
+        )
+        effective_app = (
+            (scoped_win.app_name or explicit_app)
+            if scoped_win is not None
+            else (explicit_app or self._active_app_hint)
+        )
+
+        table = self.store.latest_table
+        age = (time.monotonic() - table.captured_at) if table is not None else 999.0
+        window_mismatch = bool(
+            scoped_win is not None
+            and table is not None
+            and scoped_win.window_id != table.window_id
+        )
+        cached_frame = self.store.latest_frame
+        frame_stale = (
+            cached_frame is None
+            or (table is not None and cached_frame.seq != table.frame_seq)
+            or (time.monotonic() - cached_frame.captured_at) > 2.2
+        )
+        if table is None or age > 1.0 or window_mismatch or frame_stale:
+            obs_wid = scoped_win.window_id if scoped_win is not None else None
+            fire_desktop_overlay(
+                "status",
+                phase="observing",
+                step=f"Observing {effective_app or 'screen'}",
+            )
+            await self.driver.observe(
+                self.store,
+                app=None if obs_wid is not None else effective_app,
+                window_id=obs_wid,
+                full_desktop_frame=not bool(obs_wid is not None or effective_app),
+                include_screenshot=True,
+            )
+
+        fresh_table = self.store.latest_table
+        fresh_frame = self.store.latest_frame
+        if fresh_table is not None and is_blocked_shell_identity(fresh_table.app_name):
+            return {}, None
+        if fresh_frame is None or self.resolver.can_decide_table(fresh_table):
+            return {}, None
+
+        pre_grounded: dict[int, ResolvedTarget] = {}
+        vision_indices: list[int] = []
+        vision_targets: list[str] = []
+        for idx in candidate_indices:
+            t_str = parsed[idx].target or ""
+            fast = self.resolver.resolve_fast(t_str, table=fresh_table)
+            if fast is not None:
+                pre_grounded[idx] = fast
+            else:
+                vision_indices.append(idx)
+                vision_targets.append(t_str)
+
+        if len(vision_targets) < 2:
+            return {}, None
+
+        fire_desktop_overlay(
+            "status",
+            phase="locating",
+            step=f"Locating {len(vision_targets)} targets",
+        )
+        batch_resolved = await self.resolver.resolve_batch_vision(
+            vision_targets, frame=fresh_frame
+        )
+        for idx, res in zip(vision_indices, batch_resolved, strict=False):
+            if res is not None:
+                pre_grounded[idx] = res
+        return pre_grounded, fresh_frame
+
     def _expose_single_found_element(self, el: TrackedElement) -> tuple[str, list[int]]:
         """Expose a single found element's ``#N`` ref without overwriting existing exposed refs."""
         table = self.store.latest_table
@@ -2513,7 +2653,24 @@ class DesktopSession:
                         self.store.latest_table.captured_at = 0.0
                     self.store.latest_frame = None
 
-                for cmd in parsed:
+                (
+                    pre_grounded,
+                    pre_grounded_base_frame,
+                ) = await self._preground_visual_pointer_prefix(
+                    parsed,
+                    app=batch_app,
+                    window_id=batch_window_id,
+                    mode=mode,
+                )
+                if (
+                    pre_frame is None
+                    and pre_grounded_base_frame is not None
+                    and len(pre_grounded_base_frame.thumb_luma)
+                    == THUMB_WIDTH * THUMB_HEIGHT
+                ):
+                    pre_frame = pre_grounded_base_frame
+
+                for step_idx, cmd in enumerate(parsed):
                     if self._aborted_since(batch_abort_epoch):
                         return self._summarize_partial(
                             done_steps,
@@ -2621,17 +2778,62 @@ class DesktopSession:
                             reused_focus = True
                         else:
                             if ui_mutated_since_observe:
-                                await asyncio.sleep(0.12)
-                                if self.store.latest_table is not None:
-                                    self.store.latest_table.captured_at = 0.0
-                                self.store.latest_frame = None
-                                ui_mutated_since_observe = False
-                            resolved = await self._resolve_cmd_endpoint(
-                                cmd.target,
-                                cmd.coords,
-                                app=batch_app,
-                                window_id=batch_window_id,
-                            )
+                                if step_idx in pre_grounded and hasattr(
+                                    self.driver, "observe"
+                                ):
+                                    await asyncio.sleep(0.08)
+                                    chk_wid = (
+                                        batch_window_id
+                                        if batch_window_id is not None
+                                        else (
+                                            pre_grounded_base_frame.window_id
+                                            if pre_grounded_base_frame is not None
+                                            else self._active_window_id
+                                        )
+                                    )
+                                    chk_eff_app = (
+                                        batch_app
+                                        or (
+                                            pre_grounded_base_frame.app_name
+                                            if pre_grounded_base_frame is not None
+                                            and pre_grounded_base_frame.app_name
+                                            != "desktop"
+                                            else None
+                                        )
+                                        or self._active_app_hint
+                                    )
+                                    chk_frame, _chk_table = await self.driver.observe(
+                                        self.store,
+                                        app=None
+                                        if chk_wid is not None
+                                        else chk_eff_app,
+                                        window_id=chk_wid,
+                                        full_desktop_frame=not bool(
+                                            chk_wid is not None or chk_eff_app
+                                        ),
+                                        include_screenshot=True,
+                                    )
+                                    ui_mutated_since_observe = False
+                                    if frame_has_major_layout_shift(
+                                        pre_grounded_base_frame, chk_frame
+                                    ):
+                                        pre_grounded.clear()
+                                else:
+                                    await asyncio.sleep(0.12)
+                                    if self.store.latest_table is not None:
+                                        self.store.latest_table.captured_at = 0.0
+                                    self.store.latest_frame = None
+                                    ui_mutated_since_observe = False
+
+                            if step_idx in pre_grounded:
+                                resolved = pre_grounded.pop(step_idx)
+                            else:
+                                resolved = await self._resolve_cmd_endpoint(
+                                    cmd.target,
+                                    cmd.coords,
+                                    app=batch_app,
+                                    window_id=batch_window_id,
+                                )
                         if resolved is None:
                             is_stale_num = bool(
                                 cmd.target

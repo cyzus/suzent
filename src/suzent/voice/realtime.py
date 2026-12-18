@@ -270,6 +270,10 @@ _FRONT_DESK_HEADER = """You are the voice of Suzent. Suzent is a capable agent w
 window the user is looking at; you are its live spoken and visual interface.
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
+- TOOL-FIRST EXECUTION (NO PRE-ACTION CHATTER): Whenever the user asks you to perform a desktop action \
+(`desktop_act`) or hand work to Suzent (`delegate`), emit the tool call IMMEDIATELY first — do NOT speak \
+a multi-sentence preamble before calling the tool (long spoken preambles get interrupted by VAD before \
+the tool call fires). Speak a crisp confirmation or status right after emitting the tool call.
 """
 
 _FRONT_DESK_DESKTOP_SECTION = """- When live screen sharing or screen watching is active, you receive real-time screenshots; OTHERWISE \

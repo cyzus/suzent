@@ -17,6 +17,7 @@ from suzent.desktop.elements import (
     element_table_signature,
     frame_change_mad,
     frame_change_region,
+    frame_has_major_layout_shift,
     frame_has_visual_change,
 )
 from suzent.desktop.resolver import DesktopResolver, ResolvedTarget
@@ -40,6 +41,7 @@ __all__ = [
     "element_table_signature",
     "frame_change_mad",
     "frame_change_region",
+    "frame_has_major_layout_shift",
     "frame_has_visual_change",
     "parse_command_line",
     "resolve_installed_app",
