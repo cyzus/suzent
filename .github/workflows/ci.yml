@@ -116,7 +116,7 @@ jobs:
     - name: Run tests
       run: |
         source .venv/bin/activate
-        pytest tests/ -m "not sandbox"
+        pytest tests/ -m "not sandbox" -n auto
 
   frontend:
     name: Frontend

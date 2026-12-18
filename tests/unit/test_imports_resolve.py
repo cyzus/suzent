@@ -46,10 +46,9 @@ _IGNORED = {
 }
 
 
-def _imported_top_level_modules() -> dict[str, str]:
+def _imported_top_level_modules(trees: dict[Path, ast.Module]) -> dict[str, str]:
     found: dict[str, str] = {}
-    for path in SRC.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for path, tree in trees.items():
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
@@ -62,11 +61,11 @@ def _imported_top_level_modules() -> dict[str, str]:
     return found
 
 
-def test_every_imported_module_is_installed():
+def test_every_imported_module_is_installed(suzent_source_trees):
     stdlib = set(sys.stdlib_module_names)
     missing = {
         module: where
-        for module, where in _imported_top_level_modules().items()
+        for module, where in _imported_top_level_modules(suzent_source_trees).items()
         if module not in stdlib
         and module not in _IGNORED
         and module != "suzent"

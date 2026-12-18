@@ -83,7 +83,11 @@ def test_out_of_range_splice_is_rejected() -> None:
         apply_splice([1], {"start": 1, "delete": 1, "insert": []})
 
 
-@pytest.mark.parametrize("raw", [None, b"", b"\x80not json", _state(2)])
+@pytest.mark.parametrize(
+    "raw",
+    [None, b"", b"\x80not json", _state(2)],
+    ids=["none", "empty", "not-json", "state"],
+)
 def test_agent_state_bytes_round_trip(raw) -> None:
     assert state_bytes(project_state(raw)) == raw
 
