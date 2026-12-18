@@ -36,7 +36,7 @@ class SpeechOutput:
         self,
         audio_sink: AudioSink,
         tts_model: str,
-        tts_voice: str = "alloy",
+        tts_voice: str = "",
         on_audio_chunk: Optional[Callable[[bytes], None]] = None,
         output_rate: int = DEFAULT_OUTPUT_RATE,
     ):

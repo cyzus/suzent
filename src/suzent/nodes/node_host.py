@@ -149,11 +149,15 @@ async def handle_speaker_speak(params: dict[str, Any]) -> dict[str, Any]:
     from suzent.voice.speech import SpeechOutput
 
     voice_settings = get_voice_settings()
-    tts_model = (
-        get_role_router().get_model_id("tts") or CONFIG.tts_model or "openai/tts-1"
-    )
+    role_tts_model = get_role_router().get_model_id("tts")
+    tts_model = role_tts_model or CONFIG.tts_model or "openai/tts-1"
     api_voice = voice_settings.voice if voice_settings.engine == "api" else ""
-    tts_voice = api_voice or CONFIG.tts_voice or "alloy"
+    if role_tts_model:
+        # Leave empty when unset so synthesize_api_tts applies the provider's default
+        # (e.g. "Kore" for Gemini, "alloy" for OpenAI).
+        tts_voice = api_voice
+    else:
+        tts_voice = api_voice or CONFIG.tts_voice or ""
 
     sink = SoundDeviceSink(sample_rate=24000)
     try:

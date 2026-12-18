@@ -177,13 +177,14 @@ async def test_speaker_speak_uses_api_voice_only_for_api_engine(monkeypatch):
     )
     monkeypatch.setattr("suzent.config.CONFIG.tts_voice", "nova")
 
-    # System engine stores a browser voiceURI; speaker.speak must ignore it.
+    # System engine stores a browser voiceURI; with a TTS role set, leave voice empty
+    # so provider-specific defaults (e.g. Gemini's Kore or OpenAI's alloy) apply.
     monkeypatch.setattr(
         "suzent.voice.settings.get_voice_settings",
         lambda: VoiceSettings(engine="system", voice="Microsoft Xiaoxiao"),
     )
     await handle_speaker_speak({"text": "hi"})
-    assert captured[-1] == ("openai/gpt-4o-mini-tts", "nova")
+    assert captured[-1] == ("openai/gpt-4o-mini-tts", "")
 
     # API engine voice should be used.
     monkeypatch.setattr(
@@ -192,6 +193,19 @@ async def test_speaker_speak_uses_api_voice_only_for_api_engine(monkeypatch):
     )
     await handle_speaker_speak({"text": "hi"})
     assert captured[-1] == ("openai/gpt-4o-mini-tts", "shimmer")
+
+    # Without a TTS role, fall back to legacy CONFIG.tts_model / CONFIG.tts_voice.
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router",
+        lambda: SimpleNamespace(get_model_id=lambda _role: None),
+    )
+    monkeypatch.setattr("suzent.config.CONFIG.tts_model", "openai/tts-1")
+    monkeypatch.setattr(
+        "suzent.voice.settings.get_voice_settings",
+        lambda: VoiceSettings(engine="system", voice="Microsoft Xiaoxiao"),
+    )
+    await handle_speaker_speak({"text": "hi"})
+    assert captured[-1] == ("openai/tts-1", "nova")
 
 
 @pytest.mark.asyncio
