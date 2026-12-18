@@ -2994,6 +2994,12 @@ class CuaDesktopDriver:
         bounds: dict[str, float] | None = None,
         window_target: tuple[int, int] | None = None,
     ) -> str:
+        if window_target is not None and not _is_win32_hwnd_foreground(
+            window_target[1]
+        ):
+            await self._focus_window_handle(
+                window_target[0], window_target[1], restore=True
+            )
         clamped_x, clamped_y, on_primary = await self._clamp_virtual_point(
             px, py, bounds=bounds, window_target=window_target
         )

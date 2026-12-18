@@ -3021,12 +3021,12 @@ class DesktopSession:
                             window_focused_in_batch = True
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()
-                    elif cmd.verb == "drag":
+                    elif cmd.verb in {"drag", "hover"}:
                         focused_target = None
                         window_focused_in_batch = True
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()
-                    elif cmd.verb in {"hover", "scroll"}:
+                    elif cmd.verb == "scroll":
                         focused_target = None
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()
@@ -3339,7 +3339,7 @@ class DesktopSession:
                 out = await self.driver.hover_element(resolved.element)
             else:
                 hover_wt = await _focus_scoped_or_element_window(
-                    None, require_foreground=False
+                    None, require_foreground=True
                 )
                 out = await self.driver.hover_phys_point(
                     resolved.phys_x,
