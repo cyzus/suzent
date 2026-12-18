@@ -208,6 +208,7 @@ def _frontend_config() -> dict[str, Any]:
         "sandboxEnabled": sandbox_enabled,
         "defaultPermissionMode": CONFIG.default_permission_mode,
         "resumeAfterRestart": CONFIG.resume_after_restart,
+        "vectorMemoryEnabled": CONFIG.vector_memory_enabled,
         # The context budget per model, so the panel can follow the model selector
         # immediately instead of waiting for a turn to report one. `default_model`
         # is only the last-resort fallback — it is not the chat's chosen model.
@@ -479,6 +480,29 @@ async def save_resume_after_restart(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=500)
     CONFIG.resume_after_restart = enabled
     return JSONResponse({"success": True, "resumeAfterRestart": enabled})
+
+
+async def save_vector_memory(request: Request) -> JSONResponse:
+    """Turn embedding-based memory search on or off, on this machine."""
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    enabled = payload.get("enabled") if isinstance(payload, dict) else None
+    if not isinstance(enabled, bool):
+        return JSONResponse({"error": "enabled_must_be_boolean"}, status_code=400)
+    try:
+        config_data = _load_local_config_file()
+        config_data["vector_memory_enabled"] = enabled
+        _save_local_config_file(config_data)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    CONFIG.vector_memory_enabled = enabled
+
+    from suzent.memory import lifecycle
+
+    lifecycle.apply_embedding_settings()
+    return JSONResponse({"success": True, "vectorMemoryEnabled": enabled})
 
 
 # Providers that work without a VPN from mainland China, in the order a new
@@ -1424,6 +1448,7 @@ async def save_role_models(request: Request) -> JSONResponse:
             lifecycle.memory_manager.set_extraction_model(
                 router.get_model_id("memory_extraction")
             )
+            lifecycle.apply_embedding_settings()
 
         return JSONResponse({"success": True, "roles": router.list_roles()})
     except Exception as e:

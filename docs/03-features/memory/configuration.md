@@ -92,13 +92,15 @@ sandbox_volumes:
 ## Search
 
 ```yaml
+vector_memory_enabled: false     # Search by meaning with embeddings; off = word matching only
 embedding_model: gemini/gemini-embedding-001
 embedding_dimension: 3072        # Must match the model; 0 = detect from it
 embedding_timeout: 30            # Seconds before a slow provider is given up on
 lancedb_uri: <data-dir>/memory
 ```
 
-Pick the **Embedding** model in **Settings → Model Roles** — the list is
+Vector search is off until you turn on **Vector search** in **Settings → Memory System**.
+It takes effect right away. Then pick the **Embedding** model in **Settings → Model Roles** — the list is
 filtered to what your configured providers actually offer, so it stays correct
 as you add or remove keys.
 

@@ -378,6 +378,56 @@ async def _core_file_watch_loop(mgr, user_id: str, interval: int = 300) -> None:
             logger.error(f"Core file watcher error: {e}")
 
 
+def resolve_embedding_model() -> str | None:
+    """The embedding model memory search uses, or None when vector search is off."""
+    if not CONFIG.vector_memory_enabled:
+        return None
+    try:
+        from suzent.core.role_router import get_role_router
+
+        return get_role_router().get_model_id("embedding")
+    except Exception:
+        return None
+
+
+def _sync_core_file_watcher() -> None:
+    """Run the core-file watcher exactly when there are vectors to maintain.
+
+    The watcher keeps the LanceDB search index in step with the files, so it cannot
+    do useful work without an embedding model.
+    """
+    global _watcher_task
+
+    running = _watcher_task is not None and not _watcher_task.done()
+    wanted = bool(
+        memory_manager
+        and memory_manager.markdown_store
+        and memory_manager.embedding_gen.model
+    )
+    if wanted and not running:
+        _watcher_task = asyncio.create_task(
+            _core_file_watch_loop(memory_manager, CONFIG.user_id),
+            name="core_memory_file_watcher",
+        )
+    elif running and not wanted:
+        _watcher_task.cancel()
+        _watcher_task = None
+
+
+def apply_embedding_settings() -> None:
+    """Bring a running memory system in line with the vector search setting and role."""
+    if memory_manager is None:
+        return
+    memory_manager.set_embedding_model(resolve_embedding_model())
+    _sync_core_file_watcher()
+    logger.info(
+        "Vector memory search {}",
+        f"on ({memory_manager.embedding_gen.model})"
+        if memory_manager.embedding_gen.model
+        else "off",
+    )
+
+
 async def init_memory_system() -> bool:
     """Initialize memory once and let concurrent callers share the same task."""
     global _initialization_task
@@ -446,14 +496,12 @@ async def _initialize_memory_system() -> bool:
             logger.info(f"Markdown memory store initialized at {shared_memory_dir}")
 
         # Resolve embedding and extraction models from RoleRouter only
+        _embedding_model = resolve_embedding_model()
         try:
             from suzent.core.role_router import get_role_router
 
-            _router = get_role_router()
-            _embedding_model = _router.get_model_id("embedding")
-            _extraction_model = _router.get_model_id("memory_extraction")
+            _extraction_model = get_role_router().get_model_id("memory_extraction")
         except Exception:
-            _embedding_model = None
             _extraction_model = None
 
         # Initialize memory manager
@@ -464,6 +512,9 @@ async def _initialize_memory_system() -> bool:
             llm_for_extraction=_extraction_model,
             markdown_store=markdown_store,
         )
+        # An unset model makes EmbeddingGenerator fall back to the embedding role,
+        # which would turn vectors back on when the setting is off.
+        memory_manager.set_embedding_model(_embedding_model)
 
         # Always-on notebook vault. Use the user's mounted /mnt/notebook host path
         # if they provided one, else the default CONFIG.notebook_dir. The vault is
@@ -508,14 +559,7 @@ async def _initialize_memory_system() -> bool:
                 tool_options.append(tool_name)
                 logger.info(f"Added {tool_name} to config")
 
-        # Start background core-file watcher only when embedding is configured.
-        # The watcher maintains the LanceDB search index, so it cannot do useful
-        # work without vectors.
-        if markdown_store and _embedding_model:
-            _watcher_task = asyncio.create_task(
-                _core_file_watch_loop(memory_manager, CONFIG.user_id),
-                name="core_memory_file_watcher",
-            )
+        _sync_core_file_watcher()
 
         # Start the autonomous dream consolidation runner whenever markdown memory
         # is available. Dream writes the notebook source of truth; vector reindexing

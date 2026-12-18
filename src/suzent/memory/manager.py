@@ -116,6 +116,10 @@ class MemoryManager:
             f"markdown: {'enabled' if markdown_store else 'disabled'}"
         )
 
+    def set_embedding_model(self, model: str | None) -> None:
+        """Switch vector search to *model*, or off with None, without a restart."""
+        self.embedding_gen.model = model
+
     def set_extraction_model(self, model: str | None) -> None:
         """Apply role changes without rebuilding stores or background workers."""
         if model == self.llm_extraction_model:

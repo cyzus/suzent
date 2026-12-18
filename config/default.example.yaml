@@ -63,8 +63,12 @@ TTS_VOICE: "Zephyr"
 # Image Generation
 IMAGE_GENERATION_MODEL: "gemini/gemini-3.1-flash-image-preview"
 
-# Memory System (requires PostgreSQL with pgvector - see .env for connection)
+# Memory System (markdown vault + local LanceDB search index)
 MEMORY_ENABLED: true
+# Embedding-based (vector) search over memory. Off by default; search then uses
+# local full-text matching. Turn it on in Settings > Memory, which also needs an
+# Embedding model in Settings > Model Roles.
+VECTOR_MEMORY_ENABLED: false
 EMBEDDING_MODEL: gemini/gemini-embedding-001
 EMBEDDING_DIMENSION: 3072
 # Declarative cron job presets — created/updated idempotently on startup.

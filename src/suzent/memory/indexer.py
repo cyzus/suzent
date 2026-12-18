@@ -22,6 +22,13 @@ from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
+_EMPTY_STATS: dict[str, int] = {
+    "files_checked": 0,
+    "files_updated": 0,
+    "chunks_indexed": 0,
+    "errors": 0,
+}
+
 
 # A vault backed by a cloud file provider (OneDrive, iCloud Drive) can accept the
 # open() and then block the first read() indefinitely while it hydrates the file.
@@ -245,6 +252,8 @@ class CoreMemoryFileIndexer:
         user_id: str,
     ) -> dict:
         """Locked wrapper — serializes against per-turn reindex and the dream reconcile."""
+        if not getattr(embedding_gen, "model", None):
+            return dict(_EMPTY_STATS)
         async with self._lock:
             return await self._check_and_update_impl(
                 markdown_store, lancedb_store, embedding_gen, user_id
@@ -267,12 +276,7 @@ class CoreMemoryFileIndexer:
             # Same file provider, same hazard: the state file lives in the vault.
             await asyncio.to_thread(self._load_state, markdown_store)
 
-        stats = {
-            "files_checked": 0,
-            "files_updated": 0,
-            "chunks_indexed": 0,
-            "errors": 0,
-        }
+        stats = dict(_EMPTY_STATS)
 
         # Build list of (path, label, filename) for all files to check
         entries: list[tuple[Path, str, str]] = []
@@ -378,6 +382,10 @@ class CoreMemoryFileIndexer:
         redundantly re-index it. Delete-then-add makes this idempotent and race-free
         with the watcher. Used by the per-turn write path (label="archive").
         """
+        # Without vectors nothing is indexed, and the file's mtime stays unrecorded so
+        # the watcher picks it up once vector search is turned on.
+        if not getattr(embedding_gen, "model", None):
+            return 0
         async with self._lock:
             if self._state_path is None:
                 await asyncio.to_thread(self._load_state, markdown_store)
@@ -428,6 +436,9 @@ class CoreMemoryFileIndexer:
         """Wipe the user's LanceDB rows and rebuild the index from files (core +
         notebook + post-watermark archives). Used by the reindex route / migration.
         """
+        # Wiping first and then failing every embedding would empty the index.
+        if not getattr(embedding_gen, "model", None):
+            return dict(_EMPTY_STATS)
         async with self._lock:
             await lancedb_store.delete_all_memories(user_id=user_id)
             self._mtimes = {}
