@@ -655,3 +655,54 @@ async def test_desktop_tool_honors_explicit_window_id_for_act_and_find(
     )
     assert shell_deny.success is False
     assert shell_deny.error_code == ToolErrorCode.PERMISSION_DENIED
+
+
+def test_cua_prompt_budgets_and_rule_ownership() -> None:
+    """Keep CUA prompts concise, single-sourced, and free of forced skill-load round-trips."""
+    import typing
+
+    from suzent.voice.realtime import FRONT_DESK_INSTRUCTIONS, build_front_desk_agent
+
+    guidance = DesktopTool.session_guidance or ""
+    assert len(guidance) < 340, len(guidance)
+    assert "suzent-desktop" not in guidance
+    assert "lines=[" not in guidance
+
+    hints = typing.get_type_hints(DesktopTool.forward, include_extras=True)
+    lines_meta = getattr(hints["lines"], "__metadata__", ())
+    lines_desc = " ".join(getattr(m, "description", "") or "" for m in lines_meta)
+    all_verbs = (
+        "open",
+        "focus",
+        "click",
+        "double",
+        "right",
+        "hover",
+        "drag",
+        "type",
+        "press",
+        "scroll",
+        "wait",
+    )
+    for verb in all_verbs:
+        assert verb in lines_desc, f"Missing verb '{verb}' in DesktopTool.lines schema"
+
+    router = SimpleNamespace(
+        chat_id="budget-check",
+        delegate=lambda req: req,
+        cancel_task=lambda: "cancelled",
+    )
+    sess = DesktopSession("budget-check", driver=_FakeDriver())
+    ag = build_front_desk_agent(router, desktop=sess, desktop_enabled=lambda: True)  # type: ignore[arg-type]
+    tool_docs = "\n".join(
+        (t.description or "") for t in ag._function_toolset.tools.values()
+    )
+    act_doc = ag._function_toolset.tools["desktop_act"].description or ""
+    for verb in all_verbs:
+        assert verb in act_doc, f"Missing verb '{verb}' in desktop_act tool schema"
+
+    assert len(FRONT_DESK_INSTRUCTIONS) < 2600, len(FRONT_DESK_INSTRUCTIONS)
+    assert len(FRONT_DESK_INSTRUCTIONS) + len(tool_docs) < 4000, (
+        len(FRONT_DESK_INSTRUCTIONS),
+        len(tool_docs),
+    )

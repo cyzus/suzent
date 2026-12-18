@@ -71,12 +71,9 @@ class DesktopTool(Tool):
     deferrable = True
     guidance_priority = 40
     session_guidance = (
-        "Desktop control runs on the host via the `desktop` tool (never shell or sandbox). "
-        "Load `suzent-desktop` first. Observe an app (`action='observe', app='App Name'`) to get "
-        "its `#N role \"label\" @x,y` element table, then batch 1-12 actions in one `action='act'` "
-        "call (`lines=['click #14', 'type \"query\"', 'press enter']` or semantic `@\"target\"`). "
-        "`act` automatically returns an updated element table and `[NO_CHANGE]` diagnostics after execution; "
-        "use `action='check'` with `question='...'` to verify visual outcomes instead of guessing."
+        "Operate host GUI apps directly with the `desktop` tool (never via shell or sandbox). "
+        "Batch predictable steps in one `act` call; inspect its returned `#N` table and "
+        "`[NO_CHANGE]` diagnostics (or use `check`) to verify outcomes rather than assuming `ok:` succeeded."
     )
 
     @classmethod
@@ -176,9 +173,12 @@ class DesktopTool(Tool):
             list[str] | None,
             Field(
                 description=(
-                    "For `act`: 1-12 Freefall-style command lines executed sequentially, e.g. "
-                    "['open \"网易云音乐\"', 'click @\"搜索框\"', 'type \"周杰伦\"', 'press enter'] "
-                    "or ['double #22']. Supports: open, focus, click, double, right, type, press, scroll, wait."
+                    "For `act`: 1-12 command lines run sequentially. Syntax: "
+                    '`open "App or URL"`, `focus "App"`, '
+                    '`click|double|right|hover #N|@"target"|x y` (0..1000 grid), '
+                    '`drag #N|@"from"|x1 y1 #M|@"to"|x2 y2`, '
+                    '`type #N|@"field" "text"` (auto-focuses & replaces; `type "text"` appends), '
+                    '`press enter|ctrl+a|space|...`, `scroll [#N|@"area"] down|up N`, `wait ms`.'
                 )
             ),
         ] = None,

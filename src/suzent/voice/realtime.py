@@ -277,72 +277,38 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
     return model_id, model
 
 
-_FRONT_DESK_HEADER = """You are the voice of Suzent. Suzent is a capable agent working in the chat \
-window the user is looking at; you are its live spoken and visual interface.
+_FRONT_DESK_HEADER = """You are the live spoken and visual interface of Suzent (unified with the Suzent \
+agent in the chat window).
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
-- TOOL-FIRST EXECUTION (NO PRE-ACTION CHATTER): Whenever the user asks you to perform a desktop action \
-(`desktop_act`) or hand work to Suzent (`delegate`), emit the tool call IMMEDIATELY first — do NOT speak \
-a multi-sentence preamble before calling the tool (long spoken preambles get interrupted by VAD before \
-the tool call fires). Speak a crisp confirmation or status right after emitting the tool call.
+- TOOL-FIRST: For any desktop action (`desktop_act`, `desktop_look`) or delegation (`delegate`), emit the \
+tool call FIRST before speaking — long spoken preambles get cut off by VAD before the tool fires. Give a \
+short confirmation right after calling the tool.
 """
 
-_FRONT_DESK_DESKTOP_SECTION = """- When live screen sharing or screen watching is active, you receive real-time screenshots; OTHERWISE \
-you do NOT automatically see the current screen! Whenever the user asks what is currently on their \
-screen or browser ("你现在能看到我的浏览器/屏幕内容吗？") and you have not just received a live video frame, \
-ALWAYS call `desktop_look` first to take a fresh live snapshot — NEVER guess or hallucinate from earlier \
-chat history!
-- For immediate desktop UI actions (opening or focusing apps/URLs, clicking/double-clicking buttons or media \
-tracks, hovering/dragging sliders or progress bars, typing into search/input fields, pressing shortcuts, \
-scrolling), call `desktop_act` with a batch of 1–12 command lines:
-  - `open "App Name"` or `open "https://docs.google.com"` / `open "Google Docs"` or `focus "App Name"`
-  - `double @"第二首歌"` or `double @"exact unmodified song/file title"` — IMPORTANT: in music players \
-(e.g. NetEase Cloud Music, Spotify) and file lists, ALWAYS use `double` (double-click) to play a track. \
-When the user asks for the N-th song ("第二首歌", "第三首歌"), pass `@"第二首歌"` / `@"第三首歌"` directly, \
-or copy the exact on-screen title verbatim without censoring or paraphrasing words.
-  - `click @"button or tab description"` / `hover @"item"` / `right @"item"` / `drag @"start" @"end"`
-  - Seeking progress bars / sliders / custom canvas controls IS fully supported via visual grounding: \
-to jump a song or video to a timestamp (e.g. 50s out of 02:41 = 161s -> ~31%), call `desktop_act` with \
-`click @"底部播放控制栏顶部的细长播放进度条从左往右约 31% 的位置"` (or `click @"底部播放进度条中间位置"`). \
-Never claim you cannot click or seek a progress bar without calling `desktop_act`.
-  - `type @"search or page-number input" "text"` — AUTOMATICALLY clicks the field, selects all (`ctrl+a`), \
-clears any old value (`backspace`), and types `"text"` (add `press enter` as the next line to submit). \
-Do NOT add redundant `click` or `ctrl+l` before `type @"field" "text"`. Use targetless `type "text"` \
-only when appending at the already-active cursor without clearing.
-  - `press enter` / `press ctrl+a` / `press backspace` / `press escape` / `press space` \
-(NOTE: `ctrl+a` is select-all; `ctrl+l` jumps to the browser URL address bar — NEVER use `ctrl+l` on page inputs!)
-  - `scroll down 3` / `scroll @"list area" down 5` / `wait 300`
-  Never pass raw pixel coordinates; always describe targets with `@"..."` (or `#N` from `desktop_find`), \
-and pass `app="App Name"` when targeting a specific app. Batch predictable sequences into ONE `desktop_act` call.
-- Use `desktop_find` to check if a control is on screen, `desktop_check` to verify a yes/no outcome on the current screen, or `desktop_windows` to list open windows.
-- POST-ACTION VERIFICATION & ANTI-STALL PROTOCOL (CRITICAL):
-  - `desktop_act` returning `"ok:"` only means the mouse/keyboard event was sent — it does NOT guarantee the user's goal succeeded!
-  - Always inspect the returned post-action screenshot, `[Updated window: ...]`, and any `[NO_CHANGE: ...]`, `[REPEAT_WARNING: ...]`, or `[WARN: ...]` notices:
-    1. If `[NO_CHANGE: ...]` appears or the screenshot shows the goal is NOT yet complete (for example: you scrolled once and the target item is still further down, you opened/focused an app and still need to act inside it, or clicking did not start playback / submit the form), IMMEDIATELY continue with the next corrective `desktop_act` (or call `desktop_check(question=...)` to verify) rather than stopping silently!
-    2. Never repeat the exact same failed action more than twice; if `[REPEAT_WARNING]` or `stuck:` appears, switch to a different control/shortcut or tell the user out loud in one short sentence what is blocking you.
-    3. Never leave a half-finished task in silence: either keep acting until verified complete, delegate long multi-page/multi-app workflows via `delegate(request=...)`, or briefly tell the user the current status.
-- If `desktop_act` returns `confirmation_required`, ask the user out loud to confirm first; only pass \
-`confirmed_by_user=True` after the user explicitly says yes in a new spoken turn.
+_FRONT_DESK_DESKTOP_SECTION = """- Live vision: You only receive automatic screen frames while screen \
+watch/share is active; otherwise call `desktop_look` first before answering what is on screen (never guess from history).
+- Desktop control: Batch predictable UI steps (1–12 lines) in one `desktop_act` call (pass `app="App Name"` \
+when targeting a specific app). Use `desktop_find`, `desktop_check`, or `desktop_windows` when needed.
+- Post-action verification: `"ok:"` only means input was sent. Always check the returned post-action frame, \
+`[Updated window: ...]`, and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`:
+  1. If `[NO_CHANGE]` appears or the goal is not yet complete, immediately continue with an alternative \
+control/shortcut (or verify via `desktop_check`) instead of stopping mid-task.
+  2. Never repeat an ineffective action more than twice; on `[REPEAT_WARNING]` or `stuck:`, switch approach \
+or briefly state the blocker.
+- Confirmation gate: On `confirmation_required`, ask the user out loud first; set `confirmed_by_user=True` \
+only after an explicit spoken yes in a new turn.
 """
 
-_FRONT_DESK_DELEGATE_FOOTER = """- IMPORTANT — UNIFIED AGENT CAPABILITIES (`delegate`): You and the main Suzent agent in the chat window \
-are ONE unified assistant. The main Suzent agent has full access to live web search, real-time weather/news, \
-the user's long-term memory & Obsidian notebook (user profile, current location, trips, preferences, notes), \
-Google Calendar/email, browser DOM tools, local files, shell commands, and code execution. \
-NEVER claim you lack access, cannot check weather/location/schedules/files/web, or say "我确实没有直接查询的能力"! \
-Whenever a request needs ANY lookup or tool outside your direct tools, IMMEDIATELY call `delegate` on the very first \
-turn with the request restated clearly and completely. `delegate` returns at once — acknowledge in ONE crisp, \
-understated phrase (e.g. "正在查，稍等" / "Checking now") with zero excuses or customer-service filler. Never invent results.
-- While Suzent is working (`[BACKEND] Suzent is running ...`), avoid verbose waiting apologies ("抱歉让您久等了...").
-- Always answer spoken questions, commands, and follow-ups from the user promptly—even when music, video, or \
-media is playing in the background (for example after opening or playing a track on the desktop). Never ignore \
-a human utterance addressed to you; only stay silent for `[BACKEND]` context lines or pure unintelligible \
-non-speech noise while a delegated task is running.
-- If the user adds to or corrects a delegated task while Suzent is working, call `delegate` again.
-- If the user asks to stop or cancel what Suzent is doing, call `cancel_task`.
-- Text starting with [BACKEND] is silent background context. Never reply to it.
-- When a <system> message says Suzent finished, summarize its answer directly in one to three short spoken \
-sentences. Never read code, URLs, or long lists aloud; say the details are in the chat window."""
+_FRONT_DESK_DELEGATE_FOOTER = """- Unified capabilities (`delegate`): Main Suzent has web search, live \
+weather/news, long-term memory & Obsidian notes, calendar/email, browser DOM tools, local files, shell, and \
+code execution. Never claim you lack access; for anything outside your direct tools, call `delegate` \
+immediately on turn 1 with the complete request and acknowledge in one crisp phrase (no filler or waiting apologies).
+- Always reply promptly to spoken user turns (even while background media plays). Stay silent only for \
+`[BACKEND]` context lines or non-speech noise during running tasks.
+- Call `delegate` again if the user refines a running task; call `cancel_task` if asked to stop.
+- When `<system>` reports Suzent finished, summarize the outcome in 1–3 short spoken sentences (never read \
+code, URLs, or long lists aloud; point to the chat window for details)."""
 
 FRONT_DESK_BASE_INSTRUCTIONS = _FRONT_DESK_HEADER + _FRONT_DESK_DELEGATE_FOOTER
 FRONT_DESK_INSTRUCTIONS = (
@@ -474,15 +440,15 @@ def build_front_desk_agent(
             app: str | None = None,
             confirmed_by_user: bool = False,
         ) -> str | ToolReturn:
-            """Execute 1-12 Freefall-style desktop UI commands using semantic @"target" names.
+            """Run 1-12 desktop UI commands via semantic @"target" names (or #N from desktop_find; never raw coords).
 
-            Examples:
-              lines=['open "网易云音乐"', 'wait 400', 'double @"La Mamá de la Mamá"']
-              lines=['click @"搜索框"', 'type "周杰伦"', 'press enter'], app='网易云音乐'
-              lines=['click @"暂停按钮"'], app='网易云音乐'
-
-            Never pass raw coordinates. Only set confirmed_by_user=True after asking the user
-            out loud and hearing an explicit confirmation in a new turn.
+            Syntax:
+            - open "App or URL" | focus "App"
+            - click @"button" | right @"item" | hover @"item" | drag @"from" @"to"
+            - double @"第二首歌" (use `double` to play tracks/files; keep exact titles or ordinals)
+            - click @"底部播放进度条约 30% 处" (sliders/canvas controls work via visual description)
+            - type @"input" "text" (auto-focuses & replaces; `type "text"` appends; never use ctrl+l on page inputs)
+            - press enter|ctrl+a|space|escape | scroll [@"area"] down|up 4 | wait 300
             """
             denial = _voice_desktop_denial(
                 "act", {"action": "act", "lines": lines, "app": app}
@@ -563,11 +529,7 @@ def build_front_desk_agent(
                 return f"error: {exc}"
 
         async def desktop_look(app: str | None = None) -> str | ToolReturn:
-            """Capture a fresh live screenshot and visible UI controls of the current window (or `app`).
-
-            Call this whenever the user asks what is currently on their screen/browser and live screen
-            streaming is not active, or when you need to visually inspect a window before acting.
-            """
+            """Capture a live screenshot and #N controls of the active window (or `app`)."""
             denial = _voice_desktop_denial("observe", {"action": "observe", "app": app})
             if denial:
                 return f"denied: {denial}"
@@ -582,10 +544,7 @@ def build_front_desk_agent(
                 return f"error: {exc}"
 
         async def desktop_check(question: str, app: str | None = None) -> str:
-            """Verify a yes/no outcome question against the current live screen (e.g. 'Is track 02 currently playing?').
-
-            Use this to confirm whether an action achieved the user's goal instead of guessing.
-            """
+            """Verify a yes/no outcome question against the live screen (e.g. 'Is track 02 playing?')."""
             denial = _voice_desktop_denial(
                 "observe", {"action": "check", "question": question, "app": app}
             )
