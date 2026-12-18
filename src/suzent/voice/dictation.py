@@ -49,7 +49,13 @@ _NOT_DICTATION = (
 )
 
 
+# LiteLLM has no /audio/transcriptions adapter for these; their speech
+# models (e.g. gemini-transcribe-1) take audio through generateContent.
+_CHAT_SPEECH_ROUTES = ("gemini/", "vertex_ai/")
+
+
 def uses_transcription_endpoint(model: str) -> bool:
+    """A dedicated speech-to-text model, judged by name."""
     name = model.partition("/")[2].lower()
     return "whisper" in name or "transcribe" in name
 
@@ -137,7 +143,9 @@ async def transcribe(wav: bytes, language: str = "") -> str:
         raise DictationError("no_api_key")
     lang = _language_code(language)
     try:
-        if uses_transcription_endpoint(model):
+        if uses_transcription_endpoint(model) and not routed_model.startswith(
+            _CHAT_SPEECH_ROUTES
+        ):
             clip = io.BytesIO(wav)
             clip.name = "dictation.wav"
             options = {"language": lang} if lang else {}
@@ -172,6 +180,12 @@ async def _transcribe_by_chat(
         extra["extra_body"] = {
             "asr_options": {"enable_itn": True, **({"language": lang} if lang else {})}
         }
+    elif uses_transcription_endpoint(model):
+        # A dedicated speech model (e.g. Gemini's transcribe) takes only the
+        # audio and transcribes it verbatim; a text prompt is not an input.
+        content = [
+            {"type": "input_audio", "input_audio": {"data": encoded, "format": "wav"}}
+        ]
     else:
         prompt = _PROMPT + (
             f" The speaker uses language code '{lang}'." if lang else ""
