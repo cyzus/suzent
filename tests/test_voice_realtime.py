@@ -194,6 +194,51 @@ async def test_speaker_speak_uses_api_voice_only_for_api_engine(monkeypatch):
     assert captured[-1] == ("openai/gpt-4o-mini-tts", "shimmer")
 
 
+@pytest.mark.asyncio
+async def test_speech_output_routes_custom_provider_through_synthesis(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from suzent.voice.speech import SpeechOutput
+    from suzent.voice.synthesis import pcm16_to_wav
+
+    wav = pcm16_to_wav(b"\x00\x01" * 64, sample_rate=16000)
+    aspeech = AsyncMock(return_value=wav)
+    pushed: list[bytes] = []
+
+    class _Sink:
+        def push_sample(self, chunk: bytes) -> None:
+            pushed.append(chunk)
+
+    monkeypatch.setattr(
+        "suzent.voice.synthesis._litellm_model_and_kwargs",
+        lambda model: (
+            "openai/tts-1",
+            {"api_key": "relay-key", "api_base": "https://relay.example/v1"},
+        ),
+    )
+    monkeypatch.setattr(
+        "suzent.voice.synthesis._litellm",
+        lambda: SimpleNamespace(aspeech=aspeech),
+    )
+
+    speech = SpeechOutput(
+        audio_sink=_Sink(),
+        tts_model="my_relay/tts-1",
+        tts_voice="alloy",
+        output_rate=16000,
+    )
+    await speech.speak("hello", prompt="Warm")
+    assert aspeech.await_count == 1
+    kwargs = aspeech.await_args.kwargs
+    assert kwargs["model"] == "openai/tts-1"
+    assert kwargs["api_key"] == "relay-key"
+    assert kwargs["api_base"] == "https://relay.example/v1"
+    assert kwargs["voice"] == "alloy"
+    assert kwargs["instructions"] == "Warm"
+    assert pushed
+
+
 def test_realtime_model_mapping_and_errors(monkeypatch):
     monkeypatch.setattr(
         "suzent.voice.realtime.resolve_api_key",

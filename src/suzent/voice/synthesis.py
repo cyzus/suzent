@@ -46,10 +46,8 @@ async def synthesize_api_tts(
     model: str,
     text: str,
     settings: VoiceSettings,
-    litellm_fn: Callable[[], Any] = _litellm,
-    route_model_fn: Callable[[str], tuple[str, dict[str, Any]]] = (
-        _litellm_model_and_kwargs
-    ),
+    litellm_fn: Callable[[], Any] | None = None,
+    route_model_fn: Callable[[str], tuple[str, dict[str, Any]]] | None = None,
     timeout: int = 120,
 ) -> tuple[bytes, str]:
     """Synthesize speech via the configured API TTS model.
@@ -57,7 +55,9 @@ async def synthesize_api_tts(
     Returns ``(audio_bytes, audio_format)`` where ``audio_format`` is one of
     ``wav``, ``mp3``, ``opus``, ``aac``, or ``flac``.
     """
-    routed_model, auth = route_model_fn(model)
+    resolve_model = route_model_fn or _litellm_model_and_kwargs
+    get_litellm = litellm_fn or _litellm
+    routed_model, auth = resolve_model(model)
     is_gemini = (
         routed_model.startswith(("gemini/", "vertex_ai/")) and "gemini" in routed_model
     )
@@ -91,7 +91,7 @@ async def synthesize_api_tts(
 
     if is_gemini:
         # aspeech's bridge loses explicit credentials and leaks audio response_format into chat.
-        response = await litellm_fn().acompletion(
+        response = await get_litellm().acompletion(
             model=routed_model,
             messages=[{"role": "user", "content": speech_input}],
             modalities=["audio"],
@@ -108,7 +108,7 @@ async def synthesize_api_tts(
             raise ValueError("Gemini returned invalid PCM16 audio.")
         content = pcm16_to_wav(pcm, sample_rate=24000)
     else:
-        response = await litellm_fn().aspeech(
+        response = await get_litellm().aspeech(
             model=routed_model,
             input=speech_input,
             **options,

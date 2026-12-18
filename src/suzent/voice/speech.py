@@ -61,18 +61,19 @@ class SpeechOutput:
         self._stop_requested = False
 
         try:
-            import litellm
+            from suzent.voice.settings import VoiceSettings
+            from suzent.voice.synthesis import synthesize_api_tts
 
-            text = f"<TRANSCRIPT> {text} </TRANSCRIPT>"
-            response = await litellm.aspeech(
-                model=self._tts_model,
-                input=text,
+            settings = VoiceSettings(
+                engine="api",
                 voice=self._tts_voice,
-                prompt=prompt
-                or "Speak the following text in a playful and engaging manner.",
+                instructions=prompt,
             )
-
-            audio_bytes = self._extract_audio_bytes(response)
+            audio_bytes, _audio_format = await synthesize_api_tts(
+                model=self._tts_model,
+                text=text,
+                settings=settings,
+            )
             if not audio_bytes:
                 logger.error("TTS returned empty audio")
                 return
