@@ -95,8 +95,10 @@ so far and continues with your correction.
 If it isn't a correction, just the next thing to do, press Cmd+Enter (Ctrl+Enter
 on Windows and Linux) instead. The message waits under **Queued messages** and
 is sent when the turn ends. You can drag queued messages—or use the Up/Down
-arrow keys on the handle—to reorder them, cancel a message, click **Cancel all**
-to clear the queue, or click **Send now** to send one right away as a redirect.
+arrow keys on the handle—to reorder them, edit one (click the pencil or
+double-click its text, then Enter to save or Esc to cancel; the queue waits while
+you edit), cancel a message, click **Cancel all** to clear the queue, or click
+**Send now** to send one right away as a redirect.
 You can redirect or stop a single sub-agent the same way, from its box in the
 chat.
 

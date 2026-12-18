@@ -103,6 +103,7 @@ import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { SubAgentChatFooter } from './chat/SubAgentChatFooter';
 import { isSubAgentTerminal } from './chat/subAgentStatus';
+import { sendSubAgentSteer } from '../hooks/useSubAgentSteer';
 import { useSubAgentActivity } from '../hooks/useSubAgentActivity';
 import { useSubAgentStatus, watchSubAgentTask } from '../hooks/useSubAgentStatus';
 import {
@@ -2750,13 +2751,57 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     [loadChat]
   );
 
-  const handleStopSubAgent = useCallback(async (taskId: string) => {
+  const handleStopSubAgent = useCallback(async (taskId: string): Promise<boolean> => {
     try {
-      await fetch(`${getApiBase()}/subagents/${taskId}/stop`, { method: 'POST' });
+      const res = await fetch(`${getApiBase()}/subagents/${taskId}/stop`, { method: 'POST' });
+      return res.ok;
     } catch {
-      /* ignore */
+      return false;
     }
   }, []);
+
+  // While a sub-agent runs, its chat keeps the regular composer: Enter injects
+  // a redirect into the live run and the stop button stops the run, the same
+  // gestures a running turn of your own takes.
+  const subAgentLive = !!childTaskId && !isSubAgentTerminal(childTask?.status);
+  const [subAgentSteerError, setSubAgentSteerError] = useState<string | null>(null);
+  const [stoppingSubAgentId, setStoppingSubAgentId] = useState<string | null>(null);
+  useEffect(() => setSubAgentSteerError(null), [childTaskId]);
+  const steerSubAgentFromComposer = async () => {
+    const submitted = input;
+    const message = submitted.trim();
+    if (!childTaskId || !message || sendInFlightRef.current) return;
+    sendInFlightRef.current = true;
+    setSubAgentSteerError(null);
+    // The editor stays live while the redirect is in flight, so clear only the
+    // text that was sent, in the chat it was sent from.
+    const key = draftKeyRef.current;
+    try {
+      if (await sendSubAgentSteer(childTaskId, message)) {
+        if (draftKeyRef.current === key) {
+          setInputState((current) => {
+            if (current !== submitted) return current;
+            drafts.write(key, { input: '' });
+            return '';
+          });
+        } else if (drafts.read(key).input === submitted) {
+          drafts.write(key, { input: '' });
+        }
+      } else setSubAgentSteerError(t('subAgents.steerFailed'));
+    } catch {
+      setSubAgentSteerError(t('subAgents.steerFailed'));
+    } finally {
+      sendInFlightRef.current = false;
+    }
+  };
+  const stopSubAgentFromComposer = async () => {
+    if (!childTaskId) return;
+    const taskId = childTaskId;
+    setStoppingSubAgentId(taskId);
+    if (!(await handleStopSubAgent(taskId))) {
+      setStoppingSubAgentId((current) => (current === taskId ? null : current));
+    }
+  };
 
   // Auto-scroll
   // Depend on the message count, not the array identity: `safeMessages` is a
@@ -3463,7 +3508,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const queueMessage = () => {
     const prompt = input.trim();
     if (!prompt || !configReady) return;
-    if (!currentChatId || !(streamingForCurrentChat || hasPendingTransientApprovals)) {
+    if (
+      !currentChatId ||
+      !(streamingForCurrentChat || hasPendingTransientApprovals || subAgentLive)
+    ) {
       void send();
       return;
     }
@@ -3518,6 +3566,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }));
   };
 
+  const editQueuedMessage = (id: string, text: string) => {
+    if (!currentChatId) return;
+    setMessageQueues((prev) => ({
+      ...prev,
+      [currentChatId]: (prev[currentChatId] ?? []).map((item) =>
+        item.id === id
+          ? { ...item, text, fileMentions: extractSelectedFileMentions(text, item.fileMentions) }
+          : item
+      ),
+    }));
+  };
+
+  // While a queued message is open for editing, the queue holds: releasing it
+  // would send the text as it was before the edit.
+  const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
+
   const clearQueuedMessages = () => {
     if (!currentChatId) return;
     setMessageQueues((prev) => ({ ...prev, [currentChatId]: [] }));
@@ -3527,6 +3591,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const steerQueuedMessage = (id: string) => {
     const item = currentQueue?.find((queued) => queued.id === id);
     if (!item || sendInFlightRef.current) return;
+    if (subAgentLive && childTaskId) {
+      // A running sub-agent takes a redirect by injection into its live run.
+      void sendSubAgentSteer(childTaskId, item.text)
+        .catch(() => false)
+        .then((ok) => {
+          if (ok) removeQueuedMessage(id);
+          else setSubAgentSteerError(t('subAgents.steerFailed'));
+        });
+      return;
+    }
     removeQueuedMessage(id);
     void send(item, true);
   };
@@ -3541,7 +3615,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   useEffect(() => {
     if (!currentChatId || !currentQueue?.length || !configReady) return;
     if (entrySettledChatId !== currentChatId) return;
-    if (isStreaming || busStreamingHere || hasPendingTransientApprovals || sendInFlightRef.current)
+    if (
+      isStreaming ||
+      busStreamingHere ||
+      hasPendingTransientApprovals ||
+      sendInFlightRef.current ||
+      subAgentLive ||
+      currentQueue.some((item) => item.id === editingQueuedId)
+    )
       return;
     const next = currentQueue[0];
     // By id, not by slicing this render's copy, which would drop anything queued
@@ -3560,6 +3641,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     isStreaming,
     busStreamingHere,
     hasPendingTransientApprovals,
+    editingQueuedId,
+    subAgentLive,
   ]);
 
   const sendTurn = async (queued?: QueuedMessage, steerNow = false) => {
@@ -4724,12 +4807,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       taskId={childTaskId}
                       task={childTask}
                       streamingForCurrentChat={streamingForCurrentChat}
-                      onStop={(taskId) => void handleStopSubAgent(taskId)}
+                      steerError={subAgentLive ? subAgentSteerError : null}
                     />
                   )}
-                  {(childTaskId
-                    ? isSubAgentTerminal(childTask?.status)
-                    : safeMessages.length > 0 || showTransientAssistant) && (
+                  {(childTaskId || safeMessages.length > 0 || showTransientAssistant) && (
                     <div
                       className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
                     >
@@ -4755,6 +4836,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             onRemove={removeQueuedMessage}
                             onClear={clearQueuedMessages}
                             onMove={moveQueuedMessage}
+                            onEdit={editQueuedMessage}
+                            onEditingChange={setEditingQueuedId}
                           />
                         )}
                         <ChatInputPanel
@@ -4766,7 +4849,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           uploadProgress={uploadProgress}
                           isUploading={isUploading}
                           fileError={fileError}
-                          send={send}
+                          send={subAgentLive ? () => void steerSubAgentFromComposer() : send}
                           queue={queueMessage}
                           config={safeConfig}
                           setConfig={setConfig}
@@ -4774,9 +4857,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           fileInputRef={fileInputRef}
                           textareaRef={textareaRef}
                           configReady={configReady}
-                          streamingForCurrentChat={streamingForCurrentChat}
-                          stopStreaming={stopStreaming}
-                          stopInFlight={isStopping}
+                          streamingForCurrentChat={subAgentLive || streamingForCurrentChat}
+                          stopStreaming={
+                            subAgentLive ? () => void stopSubAgentFromComposer() : stopStreaming
+                          }
+                          stopInFlight={
+                            subAgentLive ? stoppingSubAgentId === childTaskId : isStopping
+                          }
                           modelSelectDropUp={true}
                           modelValue={safeConfig.model}
                           onModelChange={handleInputModelChange}
