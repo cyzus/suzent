@@ -134,6 +134,8 @@ async def test_vault_pages_are_scored_and_logs_are_not(tmp_path):
             captured.append((kw["content"], kw["importance"], kw["metadata"]))
 
     class _Emb:
+        model = "fake/embedding"
+
         async def generate(self, text):
             return [0.1, 0.2, 0.3]
 
@@ -209,6 +211,8 @@ async def test_an_unstamped_core_file_is_unchanged(tmp_path):
             captured.append((kw["content"], kw["importance"], kw["metadata"]))
 
     class _Emb:
+        model = "fake/embedding"
+
         async def generate(self, text):
             return [0.1, 0.2, 0.3]
 

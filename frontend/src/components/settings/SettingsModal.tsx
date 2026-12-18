@@ -575,7 +575,12 @@ export function SettingsModal({
         </SettingsPage>
       )}
 
-      {activeCategory === 'memory' && <MemoryTab />}
+      {activeCategory === 'memory' && (
+        <MemoryTab
+          vectorMemoryEnabled={backendConfig?.vectorMemoryEnabled ?? false}
+          onVectorMemorySaved={refreshBackendConfig}
+        />
+      )}
 
       {activeCategory === 'security' && (
         <SecurityTab

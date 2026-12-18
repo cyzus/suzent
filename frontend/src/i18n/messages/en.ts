@@ -1554,6 +1554,10 @@ export const en = {
       systemConfigTitle: 'System Configuration',
       systemConfigDesc: 'Configure the notebook mount path for your workspace.',
       dreamTitle: 'Memory organizing',
+      vectorSearchTitle: 'Vector search',
+      vectorSearchDesc:
+        'Search memory by meaning with an embedding model, not just matching words. Off by default: memory still works without it. Uses the Embedding model role, and each memory change costs embedding calls.',
+      vectorSearchFailed: 'Could not save this setting: {error}',
       statusBarIdle: 'Memory idle',
       openMemorySettings: 'Open memory settings',
       statusBarNeedsReview: 'Memory needs a look',

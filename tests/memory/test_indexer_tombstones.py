@@ -14,6 +14,8 @@ from suzent.memory.indexer import CoreMemoryFileIndexer
 
 
 class _FixedEmb:
+    model = "fake/embedding"
+
     async def generate(self, text):
         return [0.1, 0.2, 0.3]
 

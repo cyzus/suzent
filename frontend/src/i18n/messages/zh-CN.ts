@@ -1617,6 +1617,10 @@ export const zhCN = {
       systemConfigTitle: '系统配置',
       systemConfigDesc: '配置工作区的笔记目录挂载路径。',
       dreamTitle: '记忆整理',
+      vectorSearchTitle: '向量检索',
+      vectorSearchDesc:
+        '用嵌入模型按语义搜索记忆，而不只是匹配字词。默认关闭，关掉后记忆照常可用。使用「嵌入」模型角色，每次记忆变动都会产生嵌入调用费用。',
+      vectorSearchFailed: '无法保存此设置：{error}',
       statusBarIdle: '记忆空闲',
       openMemorySettings: '打开记忆设置',
       statusBarNeedsReview: '记忆需要看一下',

@@ -22,6 +22,36 @@ from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
+_UNKNOWN_MODEL = object()
+
+
+def _model_of(embedding_gen) -> Optional[str]:
+    return getattr(embedding_gen, "model", None) or None
+
+
+def _can_index(embedding_gen, lancedb_store) -> bool:
+    """Rows need a vector: a real one, or a placeholder of the table's width."""
+    return bool(_model_of(embedding_gen) or getattr(lancedb_store, "embedding_dim", 0))
+
+
+async def _vector_for(embedding_gen, lancedb_store, text: str) -> List[float]:
+    """The row's embedding, or a zero placeholder while vector search is off.
+
+    Placeholders are never searched by similarity: switching vectors on rebuilds
+    the index first (see ``_match_index_model``).
+    """
+    if _model_of(embedding_gen):
+        return await embedding_gen.generate(text)
+    return [0.0] * lancedb_store.embedding_dim
+
+
+_EMPTY_STATS: dict[str, int] = {
+    "files_checked": 0,
+    "files_updated": 0,
+    "chunks_indexed": 0,
+    "errors": 0,
+}
+
 
 # A vault backed by a cloud file provider (OneDrive, iCloud Drive) can accept the
 # open() and then block the first read() indefinitely while it hydrates the file.
@@ -141,6 +171,10 @@ class CoreMemoryFileIndexer:
         # even for a file this indexer has no memory of ever having indexed.
         self._swept: set = set()
         self._state_path: Optional[Path] = None
+        # The embedding model the indexed rows were written with (None: placeholder
+        # vectors, written while vector search is off). Unknown for state saved before
+        # this was recorded, which is taken to match whatever model is in use now.
+        self._index_model: Optional[str] | object = _UNKNOWN_MODEL
         # Serializes all index mutations (per-turn reindex_file_now, the background
         # watcher's check_and_update, and the dream's reconcile).
         self._lock = asyncio.Lock()
@@ -183,6 +217,7 @@ class CoreMemoryFileIndexer:
                     self._mtimes = mtimes if isinstance(mtimes, dict) else {}
                     swept = payload.get("swept")
                     self._swept = set(swept) if isinstance(swept, list) else set()
+                    self._index_model = payload.get("embedding_model", _UNKNOWN_MODEL)
                     logger.debug(f"Loaded index state: {len(self._mtimes)} entries")
                 else:
                     self._mtimes = {}
@@ -223,19 +258,40 @@ class CoreMemoryFileIndexer:
         try:
             import json as _json
 
+            payload: dict = {
+                "version": self.STATE_VERSION,
+                "mtimes": self._mtimes,
+                "swept": sorted(self._swept),
+            }
+            if self._index_model is not _UNKNOWN_MODEL:
+                payload["embedding_model"] = self._index_model
             self._state_path.write_text(
-                _json.dumps(
-                    {
-                        "version": self.STATE_VERSION,
-                        "mtimes": self._mtimes,
-                        "swept": sorted(self._swept),
-                    },
-                    indent=2,
-                ),
-                encoding="utf-8",
+                _json.dumps(payload, indent=2), encoding="utf-8"
             )
         except Exception as e:
             logger.warning(f"Failed to save index state: {e}")
+
+    async def _match_index_model(
+        self, lancedb_store, embedding_gen, user_id: str
+    ) -> None:
+        """Start the index over when vectors from another model would be searched.
+
+        Rows written with placeholder vectors (vector search off) or with a different
+        embedding model sit in a different vector space from the queries, so they
+        are dropped and every file is indexed again. Going the other way, to vector
+        search off, keeps the rows: full-text search reads them as they are.
+        Caller must hold ``self._lock``.
+        """
+        model = _model_of(embedding_gen)
+        if model == self._index_model:
+            return
+        if self._index_model is not _UNKNOWN_MODEL and model is not None:
+            logger.info(f"Rebuilding the memory search index for {model}")
+            await lancedb_store.delete_all_memories(user_id=user_id)
+            self._mtimes = {}
+            self._swept = set()
+        self._index_model = model
+        await asyncio.to_thread(self._save_state)
 
     async def check_and_update(
         self,
@@ -245,6 +301,8 @@ class CoreMemoryFileIndexer:
         user_id: str,
     ) -> dict:
         """Locked wrapper — serializes against per-turn reindex and the dream reconcile."""
+        if not _can_index(embedding_gen, lancedb_store):
+            return dict(_EMPTY_STATS)
         async with self._lock:
             return await self._check_and_update_impl(
                 markdown_store, lancedb_store, embedding_gen, user_id
@@ -266,13 +324,9 @@ class CoreMemoryFileIndexer:
         if self._state_path is None:
             # Same file provider, same hazard: the state file lives in the vault.
             await asyncio.to_thread(self._load_state, markdown_store)
+        await self._match_index_model(lancedb_store, embedding_gen, user_id)
 
-        stats = {
-            "files_checked": 0,
-            "files_updated": 0,
-            "chunks_indexed": 0,
-            "errors": 0,
-        }
+        stats = dict(_EMPTY_STATS)
 
         # Build list of (path, label, filename) for all files to check
         entries: list[tuple[Path, str, str]] = []
@@ -378,9 +432,12 @@ class CoreMemoryFileIndexer:
         redundantly re-index it. Delete-then-add makes this idempotent and race-free
         with the watcher. Used by the per-turn write path (label="archive").
         """
+        if not _can_index(embedding_gen, lancedb_store):
+            return 0
         async with self._lock:
             if self._state_path is None:
                 await asyncio.to_thread(self._load_state, markdown_store)
+            await self._match_index_model(lancedb_store, embedding_gen, user_id)
 
             if label == "archive":
                 path = markdown_store.archive_dir / filename
@@ -428,10 +485,13 @@ class CoreMemoryFileIndexer:
         """Wipe the user's LanceDB rows and rebuild the index from files (core +
         notebook + post-watermark archives). Used by the reindex route / migration.
         """
+        if not _can_index(embedding_gen, lancedb_store):
+            return dict(_EMPTY_STATS)
         async with self._lock:
             await lancedb_store.delete_all_memories(user_id=user_id)
             self._mtimes = {}
             self._swept = set()
+            self._index_model = _model_of(embedding_gen)
             if self._state_path is None:
                 self._state_path = (
                     markdown_store.local_state_dir / self.INDEX_STATE_FILENAME
@@ -538,7 +598,9 @@ class CoreMemoryFileIndexer:
         #    on failure (e.g. embedding backend unreachable) — letting it propagate here
         #    leaves the existing index untouched and the file gets retried next pass,
         #    instead of deleting rows and replacing them with poisoned zero vectors.
-        embeddings = [await embedding_gen.generate(text) for text, _, _ in rows]
+        embeddings = [
+            await _vector_for(embedding_gen, lancedb_store, text) for text, _, _ in rows
+        ]
 
         # 4. Replace: clear this file's old rows, then add the freshly-embedded ones.
         #    Reached only after every embedding succeeded. Archive logs may also carry
@@ -629,7 +691,7 @@ class CoreMemoryFileIndexer:
         for key, (text, metadata, importance) in wanted.items():
             if key in indexed:
                 continue
-            embedding = await embedding_gen.generate(text)
+            embedding = await _vector_for(embedding_gen, lancedb_store, text)
             await lancedb_store.add_memory(
                 content=text,
                 embedding=embedding,

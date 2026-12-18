@@ -2499,6 +2499,15 @@ export async function saveResumeAfterRestart(enabled: boolean): Promise<void> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
+export async function saveVectorMemory(enabled: boolean): Promise<void> {
+  const res = await fetch(`${getApiBase()}/config/vector-memory`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
 // -----------------------------------------------------------------------------
 // Cost Tracking
 // -----------------------------------------------------------------------------
