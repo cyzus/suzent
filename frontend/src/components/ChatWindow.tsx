@@ -3563,6 +3563,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }));
   };
 
+  const editQueuedMessage = (id: string, text: string) => {
+    if (!currentChatId) return;
+    setMessageQueues((prev) => ({
+      ...prev,
+      [currentChatId]: (prev[currentChatId] ?? []).map((item) =>
+        item.id === id
+          ? { ...item, text, fileMentions: extractSelectedFileMentions(text, item.fileMentions) }
+          : item
+      ),
+    }));
+  };
+
+  // While a queued message is open for editing, the queue holds: releasing it
+  // would send the text as it was before the edit.
+  const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
+
   const clearQueuedMessages = () => {
     if (!currentChatId) return;
     setMessageQueues((prev) => ({ ...prev, [currentChatId]: [] }));
@@ -3586,7 +3602,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   useEffect(() => {
     if (!currentChatId || !currentQueue?.length || !configReady) return;
     if (entrySettledChatId !== currentChatId) return;
-    if (isStreaming || busStreamingHere || hasPendingTransientApprovals || sendInFlightRef.current)
+    if (
+      isStreaming ||
+      busStreamingHere ||
+      hasPendingTransientApprovals ||
+      sendInFlightRef.current ||
+      currentQueue.some((item) => item.id === editingQueuedId)
+    )
       return;
     const next = currentQueue[0];
     // By id, not by slicing this render's copy, which would drop anything queued
@@ -3605,6 +3627,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     isStreaming,
     busStreamingHere,
     hasPendingTransientApprovals,
+    editingQueuedId,
   ]);
 
   const sendTurn = async (queued?: QueuedMessage, steerNow = false) => {
@@ -4798,6 +4821,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             onRemove={removeQueuedMessage}
                             onClear={clearQueuedMessages}
                             onMove={moveQueuedMessage}
+                            onEdit={editQueuedMessage}
+                            onEditingChange={setEditingQueuedId}
                           />
                         )}
                         <ChatInputPanel

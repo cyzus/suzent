@@ -21,18 +21,21 @@ export const SubAgentSentSteers: React.FC<{ taskId: string }> = ({ taskId }) => 
     // as heard: an injected message waits for the child's next model request,
     // which cannot happen until whatever tool it is running returns, so each
     // row says whether the run has taken it yet.
-    <div className="px-1 flex flex-col gap-1" role="list">
+    <div className="flex flex-col gap-1.5" role="list">
       {sent.map((steer) => (
         <div
           key={steer.enqueueId}
           role="listitem"
-          className="flex items-start gap-2 min-w-0 px-2 py-1 bg-white dark:bg-zinc-800 border-2 border-dashed border-neutral-300 dark:border-zinc-600"
+          className="flex items-start gap-2 min-w-0 pl-1.5 pr-2 py-1 bg-white dark:bg-zinc-800 border-2 border-neutral-300 dark:border-zinc-600"
         >
-          <span className="shrink-0 font-mono text-xs leading-5 text-neutral-400" aria-hidden>
+          <span
+            className="shrink-0 inline-flex h-6 w-6 items-center justify-center font-mono text-xs text-neutral-400"
+            aria-hidden
+          >
             &rarr;
           </span>
           <div
-            className={`min-w-0 flex-1 text-sm leading-5 whitespace-pre-wrap wrap-break-word line-clamp-3 ${
+            className={`min-w-0 flex-1 py-0.5 text-sm leading-5 whitespace-pre-wrap wrap-break-word line-clamp-3 ${
               steer.absorbed
                 ? 'text-neutral-400 dark:text-neutral-500'
                 : 'text-neutral-700 dark:text-neutral-200'
@@ -41,7 +44,7 @@ export const SubAgentSentSteers: React.FC<{ taskId: string }> = ({ taskId }) => 
             {steer.text}
           </div>
           <span
-            className="shrink-0 text-[10px] leading-5 font-mono font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400"
+            className="shrink-0 text-[10px] leading-6 font-mono font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400"
             title={steer.absorbed ? undefined : t('subAgents.steerQueuedHint')}
           >
             {steer.absorbed ? t('subAgents.steerTaken') : t('subAgents.steerQueued')}

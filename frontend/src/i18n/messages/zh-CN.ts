@@ -2883,6 +2883,8 @@ export const zhCN = {
     placeholderRedirectOnly: 'Enter 重定向',
     queuedLabel: '排队中的消息',
     queuedCount: '{count} 条排队中 · 本轮结束后发送',
+    editQueued: '编辑这条消息',
+    editQueuedHint: 'Enter 保存 · Esc 取消',
     removeQueued: '取消这条消息',
     cancelAllQueued: '全部取消',
     reorderQueued: '调整第 {position} 条（共 {count} 条）的顺序',

@@ -3047,6 +3047,8 @@ export const en = {
     placeholderRedirectOnly: 'Enter to redirect',
     queuedLabel: 'Queued messages',
     queuedCount: '{count} queued · sent when this turn ends',
+    editQueued: 'Edit this message',
+    editQueuedHint: 'Enter to save · Esc to cancel',
     removeQueued: 'Cancel this message',
     cancelAllQueued: 'Cancel all',
     reorderQueued: 'Reorder message {position} of {count}',
