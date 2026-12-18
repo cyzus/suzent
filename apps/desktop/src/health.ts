@@ -39,7 +39,7 @@ function canonical(dir: string): string {
   }
 }
 
-function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
+export function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
   const left = canonical(a);
   const right = canonical(b);
   return platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;

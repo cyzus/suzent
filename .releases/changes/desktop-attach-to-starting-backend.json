@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "The desktop app now waits for and connects to a Suzent backend that is still starting (for example one launched with suzent serve) instead of failing with \"Another Suzent backend is already using\"."}

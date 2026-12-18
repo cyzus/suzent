@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { fetchHealth, identityProblem, mayAttach, SERVICE_PORT } from './health';
+import { fetchHealth, identityProblem, mayAttach, samePath, SERVICE_PORT } from './health';
 import { bundledPythonEnv, type Layout } from './layout';
 
 export interface StartupError {
@@ -46,7 +46,7 @@ export const RESTART_EXIT_CODE = 75;
 /** The exit code a backend uses when another live backend already holds its data dir. */
 export const DATA_DIR_IN_USE_EXIT_CODE = 73;
 
-interface DataDirOwner {
+export interface DataDirOwner {
   pid?: number;
   version?: string;
   run_mode?: string;
@@ -54,14 +54,63 @@ interface DataDirOwner {
   executable?: string;
 }
 
+function readDataDirOwner(runtimeDir: string): DataDirOwner | null {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(runtimeDir, 'backend.owner.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function readPortFile(runtimeDir: string): number | null {
+  try {
+    const port = Number.parseInt(
+      fs.readFileSync(path.join(runtimeDir, 'server.port'), 'utf8').trim(),
+      10
+    );
+    return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: it exists but belongs to someone else.
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Whether the backend holding the data dir is one this app would attach to
+ * once it answers: the same version, and the same checkout (or, bundled, no
+ * checkout at all).
+ */
+export function holderIsShareable(
+  owner: DataDirOwner | null,
+  layout: Layout,
+  appVersion: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (!owner?.pid || owner.version !== appVersion) return false;
+  const root = owner.source_root ?? null;
+  if (layout.mode === 'bundled') return root === null;
+  return root !== null && layout.sourceRoot !== null && samePath(root, layout.sourceRoot, platform);
+}
+
+/** A start refused because another backend holds the data dir. */
+export class DataDirInUseFailure extends StartupFailure {
+  constructor(message: string) {
+    super(message, false);
+  }
+}
+
 /** Explains a refused start from the holder that backend.owner.json names. */
 export function dataDirInUseMessage(runtimeDir: string, dataDir: string): string {
-  let owner: DataDirOwner | null = null;
-  try {
-    owner = JSON.parse(fs.readFileSync(path.join(runtimeDir, 'backend.owner.json'), 'utf8'));
-  } catch {
-    // The holder left no details.
-  }
+  const owner = readDataDirOwner(runtimeDir);
   const holder = owner?.pid
     ? `PID ${owner.pid}, version ${owner.version ?? 'unknown'}, ${owner.run_mode ?? 'standalone'}, from ${owner.source_root ?? owner.executable ?? 'an unknown install'}`
     : 'a process that left no details';
@@ -236,10 +285,60 @@ export class Backend {
         false
       );
     }
-    const attached = await Backend.attachIfMatching(configured || SERVICE_PORT, options);
+    const port = configured || SERVICE_PORT;
+    const attached = await Backend.attachIfMatching(port, options);
     if (attached) return attached;
-    console.log(`No backend to attach to on ${configured || SERVICE_PORT}; starting one`);
-    return Backend.start(configured, options);
+    const runtimeDir = path.join(options.layout.dataDir, 'runtime');
+    // `start` clears server.port, which a backend still starting may already have written.
+    const recordedPort = readPortFile(runtimeDir);
+    console.log(`No backend to attach to on ${port}; starting one`);
+    try {
+      return await Backend.start(configured, options);
+    } catch (error) {
+      if (!(error instanceof DataDirInUseFailure)) throw error;
+      const holder = await Backend.attachToStartingHolder(
+        [...new Set([port, ...(recordedPort ? [recordedPort] : [])])],
+        options
+      );
+      if (holder) return holder;
+      throw error;
+    }
+  }
+
+  /**
+   * Waits for the backend that holds the data dir, when it is one this app
+   * may share, to answer on one of `ports`, then attaches to it. Covers a
+   * backend started by hand (`suzent serve`) moments before this app, which
+   * holds the lock long before it serves /health. Returns null when the holder
+   * is not shareable, exits, or never answers.
+   */
+  static async attachToStartingHolder(
+    ports: number[],
+    options: BackendOptions,
+    timeoutMs = HEALTH_TIMEOUT_MS
+  ): Promise<Backend | null> {
+    const runtimeDir = path.join(options.layout.dataDir, 'runtime');
+    const owner = readDataDirOwner(runtimeDir);
+    if (
+      !owner?.pid ||
+      !holderIsShareable(owner, options.layout, options.appVersion, options.platform)
+    ) {
+      return null;
+    }
+    console.log(`Backend (pid ${owner.pid}) holds the data dir; waiting for it to answer`);
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline && !options.signal?.aborted) {
+      const candidates = new Set(ports);
+      const recorded = readPortFile(runtimeDir);
+      if (recorded) candidates.add(recorded);
+      for (const port of candidates) {
+        const attached = await Backend.attachIfMatching(port, options);
+        if (attached) return attached;
+      }
+      if (!processAlive(owner.pid)) return null;
+      await sleep(500);
+    }
+    return null;
   }
 }
 
@@ -283,7 +382,7 @@ async function waitForPortFile(
       // Not written yet.
     }
     if (child.exitCode === DATA_DIR_IN_USE_EXIT_CODE) {
-      throw new StartupFailure(dataDirInUse(), false);
+      throw new DataDirInUseFailure(dataDirInUse());
     }
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new StartupFailure(
