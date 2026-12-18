@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Feed bounded session approval precedents into the Auto Mode permission classifier (with read-only sub-agent inheritance and high-risk red-line exclusions) and recognize same-repository git worktrees as workspace paths to eliminate repeated manual approval prompts.
 - Approving or denying a tool now updates its badge right away instead of after the resumed run gets going.
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
+- The server now exits as soon as its shutdown finishes, instead of sometimes lingering until it was force-killed.
 - Background command results in chat now show a terminal icon, the task and how it ended, and their output without stray color codes, and they line up with the replies around them.
 - Show live visual feedback when the agent browses — animated cursor trajectory, click ripples, target highlight boxes, masked action HUDs, a status bar in the built-in browser and preview pane, and a Release current tab button in the browser extension popup.
 - Long chats open and save much faster: the chat log now records a snapshot of the conversation from time to time, so reading it no longer replays its whole history.
@@ -29,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback.
 - Show the desktop 3D voxel companion only while live voice is active and the Suzent window is not in the foreground.
 - Fixed the app freezing after an agent ran a git command with a long -c option.
+- `suzent stop` now asks the server to shut down cleanly, finds one that is still starting, and ends its child processes too instead of leaving them running.
 - On Windows, the window buttons turn see-through while a dialog or the image viewer dims the page, and the image viewer keeps the picture below them.
 - Opening a chat with many file edits is much faster: whole-file snapshots for edit diffs now load when you open a diff instead of with the chat.
 - Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
