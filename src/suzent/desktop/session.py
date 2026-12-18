@@ -3174,11 +3174,19 @@ class DesktopSession:
                 return f"desktop_unavailable: {redact_sensitive_text(str(exc))}"
             except Exception as exc:
                 safe_exc = redact_sensitive_text(str(exc))
-                logger.warning(
-                    "DesktopSession execution error ({}): {}",
-                    type(exc).__name__,
-                    safe_exc[:200],
-                )
+                err_code = getattr(exc, "error_code", None)
+                err_tool = getattr(exc, "tool", None)
+                if isinstance(err_code, str) and err_code:
+                    logger.warning(
+                        "DesktopSession execution error ({}, tool={}, code={})",
+                        type(exc).__name__,
+                        err_tool if isinstance(err_tool, str) and err_tool else "-",
+                        err_code[:64],
+                    )
+                else:
+                    logger.warning(
+                        "DesktopSession execution error ({})", type(exc).__name__
+                    )
                 return self._summarize_partial(done_steps, f"error: {safe_exc}")
 
     async def _resolve_cmd_endpoint(
