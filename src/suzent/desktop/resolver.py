@@ -683,24 +683,16 @@ async def default_vision_grounder(
     if is_browser_app_name(frame.app_name) and not _BROWSER_CHROME_TARGET_RE.search(
         target
     ):
-        browser_scope_note = (
-            " The screenshot shows a web browser window: locate the target INSIDE the "
-            "webpage content viewport, and ignore the browser's own outer chrome "
-            "(top titlebar, address bar, browser toolbar icons such as Copilot/chat, "
-            "and the browser tab strip)."
-        )
+        browser_scope_note = " Browser window: locate inside the webpage viewport; ignore outer tabs/address bar/toolbar."
 
     agent = Agent(
         model,
         output_type=_VisionGroundingOutput,
         instructions=(
-            "You are a fast, precise GUI grounding model. Given a screenshot, locate a "
-            "clickable point on the requested UI control or visual item on a 0..1000 normalized grid "
-            "(x=0 left edge, x=1000 right edge; y=0 top edge, y=1000 bottom edge). "
-            "For partially overlapped items (such as fanned playing cards, stacked tabs, or layered tiles), "
-            "return a point inside the target's visible, uncovered region rather than an occluded center "
-            "covered by a neighboring item. "
-            "Set found=False if the target is not visible." + browser_scope_note
+            "Locate a clickable point for the requested UI item on the 0..1000 grid "
+            "(0,0=top-left; 1000,1000=bottom-right). "
+            "On overlapped items (cards, tabs, tiles), pick an uncovered visible point rather than an occluded center. "
+            "Set found=False if not visible." + browser_scope_note
         ),
     )
     payload = [
@@ -759,27 +751,18 @@ async def default_batch_vision_grounder(
     if is_browser_app_name(frame.app_name) and not any(
         _BROWSER_CHROME_TARGET_RE.search(t) for t in targets
     ):
-        browser_scope_note = (
-            " The screenshot shows a web browser window: locate targets INSIDE the "
-            "webpage content viewport, ignoring outer browser chrome and tabs."
-        )
+        browser_scope_note = " Browser window: locate inside the webpage viewport; ignore outer tabs/toolbar."
 
     numbered_lines = "\n".join(f"{idx}: {t}" for idx, t in enumerate(targets))
     agent = Agent(
         model,
         output_type=_BatchVisionGroundingOutput,
         instructions=(
-            "You are a fast, precise multi-target GUI grounding model. Given one screenshot and "
-            "a numbered list of targets (0..N-1), return one item per index on the 0..1000 normalized grid "
-            "(x=0 left edge, x=1000 right edge; y=0 top edge, y=1000 bottom edge). "
-            "1) When multiple targets refer to distinct items of the same kind or rank (e.g. two Aces, "
-            "multiple cards, or ordinal items), assign each target index to a DISTINCT visible instance "
-            "left-to-right or top-to-bottom—never assign the exact same instance twice unless asked to click "
-            "the same button again. "
-            "2) For partially overlapped items (such as fanned playing cards or stacked tabs), return a point "
-            "inside each target's visible, uncovered region rather than an occluded center. "
-            "3) Set found=False for any target not currently visible on this screen."
-            + browser_scope_note
+            "Locate one clickable point per target (0..N-1) on the 0..1000 grid (0,0=top-left; 1000,1000=bottom-right). "
+            "1) When multiple targets name distinct items of the same kind/rank (e.g. two Aces), assign distinct visible "
+            "instances left-to-right or top-to-bottom. "
+            "2) On overlapped items (fanned cards, tabs), pick an uncovered visible point. "
+            "3) Set found=False if a target is not visible." + browser_scope_note
         ),
     )
     payload = [
@@ -807,17 +790,12 @@ async def default_batch_vision_grounder(
     return results
 
 
-_CHOICE_INSTRUCTIONS = """You match a user's spoken or written UI target description to one numbered \
-accessibility element from the current window on screen (listed in top-to-bottom reading order, \
-with @x,y showing its 0..1000 position on the screen).
-Targets frequently come from live speech recognition (ASR) and may contain Chinese homophones or \
-phonetic near-matches (e.g. '前沿科技' spoken for '潜影科技', or slight English spelling differences). \
-In a web browser window, elements tagged [browser-tab] or [browser-chrome] belong to the browser's \
-outer tab strip or toolbar, NOT the webpage content. Never pick a [browser-tab] or [browser-chrome] \
-element when the user is looking for a button, card, input, or item inside the webpage itself \
-(return 'none' so vision grounding can click it on the webpage). \
-Select the matching element ID string (without #) when an element is a clear semantic, translated, \
-or phonetic match; return 'none' if none of the listed elements plausibly correspond."""
+_CHOICE_INSTRUCTIONS = """Match the requested UI target to one numbered accessibility element (top-to-bottom \
+reading order; @x,y is 0..1000 position).
+- Targets may come from ASR speech and contain Chinese homophones or phonetic near-matches.
+- In browser windows, [browser-tab] and [browser-chrome] belong to outer browser UI, not the webpage; return 'none' \
+when the target is webpage content so vision grounding handles it.
+- Return the matching element ID (without #), or 'none' if nothing plausibly matches."""
 
 
 def _is_active_browser_tab_hijack(

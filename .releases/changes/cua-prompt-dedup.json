@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Deduplicate and slim CUA prompts across realtime voice, DesktopTool schema/guidance, and vision/choice grounders."
+}

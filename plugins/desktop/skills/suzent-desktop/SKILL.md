@@ -1,48 +1,22 @@
 ---
 name: suzent-desktop
-description: Drive native desktop applications with Suzent's in-process CUA driver, projected #N element tables, and 3-tier UI grounding. Use when asked to open, inspect, or operate any desktop app on this computer.
+description: Setup, OS accessibility/screen-recording troubleshooting, and custom canvas/game reference for Suzent's desktop CUA plugin. Routine `desktop` tool calls do not need this skill because the `desktop` tool schema is self-contained.
 ---
 
-# Desktop computer use
+# Desktop CUA troubleshooting & advanced recipes
 
-Use the `desktop` tool. Every call runs directly on the host desktop via in-process native bindings (`cua-driver`) — never shell out and never run GUI automation inside the Docker sandbox.
+## Setup & permission diagnostics
 
-If the tool reports `cua-driver` is not installed, tell the user to install/enable the **Desktop** plugin in **Settings → Plugins** (or `suzent plugin install desktop`).
+- If `desktop` reports `cua-driver` is unavailable, tell the user to install/enable the **Desktop** plugin in **Settings → Plugins** (or run `suzent plugin install desktop`).
+- On macOS, `denied:` on `observe` or `act` indicates missing **Accessibility** or **Screen Recording** permission for the host terminal / Suzent app in **System Settings → Privacy & Security**.
 
-## Core workflow (1-2 turns, not 6+)
+## Custom canvas, game, and non-UIA surfaces
 
-1. **Observe once** (or open + act directly when you already know the visible label):
-   - `desktop(action="observe", app="网易云音乐")` returns the active window's numbered element table projected onto a `0..1000` coordinate grid:
-     ```
-     #3 textfield "搜索音乐、视频、歌词" @285,52
-     #14 button "播放全部" @180,240
-     #22 statictext "La Mamá de la Mamá" @240,365
-     ```
-   - `desktop(action="windows")` lists all open windows (`window_id`, `pid`, `app`, `title`, `minimized`).
-2. **Batch predictable steps into ONE `act` call**:
-   - `desktop(action="act", app="网易云音乐", lines=['click #3', 'type "周杰伦"', 'press enter'])`
-   - Or use semantic `@"target"` grounding (resolved automatically through **Tier 1 AX fuzzy/ordinal -> Tier 2 Choice model -> Tier 3 Vision grounder**):
-     `desktop(action="act", lines=['open "网易云音乐"', 'wait 400', 'double @"La Mamá de la Mamá"'])`
-   - `act` automatically appends `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]` diagnostics plus the updated `#N` element table (`observe_after=True`), so you do NOT need a separate `observe` call after acting.
-3. **Verify & never stall half-done**:
-   - Never assume `"ok:"` alone means the user's goal succeeded. Check the updated `#N` controls (or call `desktop(action="check", app="...", question="Is track 02 currently playing?")` when visual pixel verification is needed).
-   - If `[NO_CHANGE: ...]` appears, try an alternative control or shortcut immediately; never repeat the exact same ineffective action 3 times (`stuck:`), and never stop without either finishing the task or reporting the specific blocker.
+- DirectX / OpenGL / SDL / Canvas apps often expose `0` in-app UIA controls. Batch semantic `@"visual target"` lines in one `desktop(action="act", app="...", lines=[...])` call so multiple targets on the same screen are grounded together in a single vision pass.
+- For overlapped items (fanned cards, stacked tabs) or continuous sliders, describe the visible region or percentage directly (e.g. `click @"底部进度条约 30% 处"`).
+- Supported `lines` verbs (1–12 per call): `open`, `focus`, `click`, `double`, `right`, `hover`, `drag`, `type`, `press`, `scroll`, `wait`.
 
-## Command line syntax (`lines`)
+## Guardrails
 
-Each entry in `lines` (up to 12 per call) is one concise command:
-
-- `open "App Name"` — focus running app (restoring from minimized/tray) or launch installed app
-- `focus "App Name"` — bring an existing window to the foreground
-- `click #14` | `click @"搜索框"` | `click 285 52` (0..1000 grid)
-- `double #22` | `double @"La Mamá de la Mamá"`
-- `right #22` | `right @"文件名"`
-- `type #3 "search text"` | `type @"搜索框" "search text"` | `type "text"` (single line; follow with `press enter` to submit)
-- `press enter` | `press space` | `press ctrl+l` | `press alt+left`
-- `scroll down 4` | `scroll up 3` | `scroll @"歌单列表" down 6`
-- `wait 300` (milliseconds, 0..5000)
-
-## Safety & guardrails
-
-- Password fields, terminal/shell launches (`cmd`, `powershell`, `bash`, `Terminal`), and system run shortcuts (`Win+R`, `Alt+F2`) are unconditionally blocked.
-- Stop and ask the user before clicking buttons that send messages, delete files, make purchases, or alter system/account security.
+- Password inputs, shell/terminal apps (`cmd`, `powershell`, `bash`, `Terminal`), and OS run launchers (`Win+R`, `Alt+F2`) are hard-blocked.
+- Ask the user before clicking controls that send external messages, delete data, complete purchases, or alter security settings.
