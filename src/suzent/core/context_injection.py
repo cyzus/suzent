@@ -78,7 +78,10 @@ def build_agent_deps(
     try:
         from suzent.database import get_database as _gdb
 
-        _chat_obj = _gdb().get_chat(chat_id)
+        # Only the row's columns are read below. get_chat also loaded and
+        # copied every message, which froze the event loop for seconds at the
+        # start of each turn in a long chat.
+        _chat_obj = _gdb().get_chat_row_metadata(chat_id)
         _chat_perm = (
             (_chat_obj.config or {}).get("permission_policies") if _chat_obj else None
         )

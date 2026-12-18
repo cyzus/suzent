@@ -827,14 +827,16 @@ class ChatProcessor:
             try:
                 from suzent.skills.manager import get_skill_manager_for_chat
 
-                config["_skills_enabled"] = bool(
-                    get_skill_manager_for_chat(
-                        chat_id,
-                        config.get("cwd"),
-                        custom_volumes=config.get("sandbox_volumes"),
-                        sandbox_enabled=config.get("sandbox_enabled", True),
-                    ).has_enabled_skills()
+                # Resolves skill folders on disk, some of them on synced
+                # drives that took seconds to answer on the event loop.
+                skill_manager = await asyncio.to_thread(
+                    get_skill_manager_for_chat,
+                    chat_id,
+                    config.get("cwd"),
+                    custom_volumes=config.get("sandbox_volumes"),
+                    sandbox_enabled=config.get("sandbox_enabled", True),
                 )
+                config["_skills_enabled"] = bool(skill_manager.has_enabled_skills())
             except Exception as e:
                 logger.debug(f"Could not read skill enablement for {chat_id}: {e}")
                 config["_skills_enabled"] = False
