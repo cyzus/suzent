@@ -245,11 +245,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         private set
     var identity by mutableStateOf(runCatching { IdentityRoster.parse(identityStore.roster()) }.getOrNull())
         private set
-    /** Where this phone stands in the identity on the connected desktop ("joined", "pending", "declined", "none"); null until it answers. */
+    /** Where this phone stands in the identity on the connected desktop ("joined", "pending", "declined", "none", "revoked"); null until it answers. */
     var identityStatus by mutableStateOf<String?>(null)
         private set
     /** This phone's device key, to find it in the roster. */
-    val phoneKey: String? = runCatching { identityStore.key().publicHex }.getOrNull()
+    var phoneKey by mutableStateOf(runCatching { identityStore.key().publicHex }.getOrNull())
+        private set
     private var identityMembers by mutableStateOf<Map<String, String>>(emptyMap())
     private var desktopKeys by mutableStateOf<Map<String, String>>(emptyMap())
     var desktops by mutableStateOf(SavedDesktops())
@@ -1033,6 +1034,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     }
                     "none" -> if (identityStore.shouldAskToJoin(desktopId)) {
                         answer = client.joinIdentity(identityStore.key(), deviceId).status
+                        // Renewing would drop this phone from identities that still list the old key.
+                        if (answer == "revoked" && !identityStore.memberElsewhere(desktopId)) {
+                            val renewed = identityStore.renewKey()
+                            phoneKey = renewed.publicHex
+                            answer = client.joinIdentity(renewed, deviceId).status
+                        }
                         identityStore.markAskedToJoin(desktopId)
                     }
                 }

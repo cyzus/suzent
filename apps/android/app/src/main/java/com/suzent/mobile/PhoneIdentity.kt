@@ -143,6 +143,23 @@ class PhoneIdentityStore(context: Context) {
         return key
     }
 
+    /**
+     * A fresh device key, for a phone whose old one the identity removed: a removed key can never be
+     * listed again. What the old key was told or announced goes with it.
+     */
+    @Synchronized
+    fun renewKey(): PhoneKey {
+        val key = PhoneKey.generate()
+        val editor = preferences.edit().putString("key", seal(key.seed())).remove("roster")
+        preferences.all.keys.filter { it.startsWith("pq-announced:") }.forEach(editor::remove)
+        check(editor.commit())
+        return key
+    }
+
+    /** Whether a computer other than [desktopId] last said this phone is in its identity. */
+    fun memberElsewhere(desktopId: String): Boolean =
+        preferences.all.keys.any { it.startsWith("member:") && it != "member:$desktopId" }
+
     /** Keeps a roster only when it is newer than the one already saved. */
     @Synchronized
     fun saveRoster(roster: JSONObject) {

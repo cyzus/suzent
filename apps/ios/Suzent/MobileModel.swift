@@ -56,7 +56,7 @@ private actor DownloadGate {
     /// "declined", "none", "unavailable"); nil until that desktop answers.
     private(set) var identityStatus: String?
     /// This phone's device key, to find it in the roster.
-    let phoneKey = (try? PhoneIdentityStore.key())?.publicHex
+    private(set) var phoneKey = (try? PhoneIdentityStore.key())?.publicHex
     private var identityRevision = 0
     private var identitySupported = false
     private var pqKeySupported = false
@@ -1070,7 +1070,13 @@ private actor DownloadGate {
                 }
             case "none" where PhoneIdentityStore.shouldAskToJoin(desktopID):
                 guard let key = try? PhoneIdentityStore.key(),
-                      let asked = try? await client.joinIdentity(key: key, deviceID: deviceID) else { break }
+                      var asked = try? await client.joinIdentity(key: key, deviceID: deviceID) else { break }
+                // Renewing would drop this phone from identities that still list the old key.
+                if asked.status == "revoked", !PhoneIdentityStore.memberElsewhere(desktopID),
+                   let renewed = try? PhoneIdentityStore.renewKey() {
+                    phoneKey = renewed.publicHex
+                    if let again = try? await client.joinIdentity(key: renewed, deviceID: deviceID) { asked = again }
+                }
                 PhoneIdentityStore.markAskedToJoin(desktopID)
                 answer = asked.status
             default:

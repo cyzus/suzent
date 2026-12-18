@@ -246,6 +246,65 @@ def test_a_paired_phone_asks_to_join_and_the_user_approves(setup) -> None:
     assert joined["device_key"] == phone.key
 
 
+def _keyless_phone(client, phones) -> tuple[str, str]:
+    token = _pair(client, phones, None, PRESET_PERMISSIONS["full"])["token"]
+    return token, phones.verify(token).device_id
+
+
+def _ask_to_join(client, token: str, device_id: str, phone: Phone):
+    return client.post(
+        "/mobile/client/identity/join",
+        headers=_auth(token),
+        json={"device_key": phone.key, "key_proof": phone.proof("join", device_id)},
+    )
+
+
+def test_a_phone_asking_with_a_removed_key_is_told_to_renew_it(setup) -> None:
+    identity, phones, client = setup
+    removed = Phone()
+    _pair(client, phones, removed, PRESET_PERMISSIONS["full"])
+    identity.revoke(removed.key)
+    token, device_id = _keyless_phone(client, phones)
+
+    asked = _ask_to_join(client, token, device_id, removed)
+    assert asked.status_code == 200
+    assert asked.json() == {"status": "revoked"}
+    assert client.get("/mobile/identity/requests").json()["requests"] == []
+
+    assert _ask_to_join(client, token, device_id, Phone()).status_code == 202
+
+
+def test_approving_a_key_removed_meanwhile_says_why(setup) -> None:
+    identity, phones, client = setup
+    token, device_id = _keyless_phone(client, phones)
+    phone = Phone()
+    assert _ask_to_join(client, token, device_id, phone).status_code == 202
+    _pair(client, phones, phone, PRESET_PERMISSIONS["full"])
+    identity.revoke(phone.key)
+
+    decided = client.post(
+        f"/mobile/identity/requests/{device_id}/decide", json={"approve": True}
+    )
+    assert decided.status_code == 409
+    assert decided.json()["reason"] == "revoked"
+    assert client.get("/mobile/identity/requests").json()["requests"] == []
+
+
+def test_a_join_this_computer_cannot_sign_stays_listed(setup, monkeypatch) -> None:
+    _, phones, client = setup
+    token, device_id = _keyless_phone(client, phones)
+    assert _ask_to_join(client, token, device_id, Phone()).status_code == 202
+    monkeypatch.setattr(routes, "link_phone", lambda *args: None)
+
+    decided = client.post(
+        f"/mobile/identity/requests/{device_id}/decide", json={"approve": True}
+    )
+    assert decided.status_code == 409
+    assert decided.json()["reason"] == "cannot_link"
+    (request,) = client.get("/mobile/identity/requests").json()["requests"]
+    assert request["device_id"] == device_id
+
+
 def test_the_phone_routes_refuse_without_a_credential(setup) -> None:
     _, _, client = setup
     assert client.get("/mobile/client/identity").status_code == 401

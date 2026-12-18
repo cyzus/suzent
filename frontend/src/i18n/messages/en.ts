@@ -889,6 +889,10 @@ export const en = {
     readOnly: 'Read only',
     loadError: 'Could not load mobile access. Refresh to retry.',
     actionError: 'Could not complete the action. Check the address and connection, then retry.',
+    joinRevoked:
+      'This phone was removed from your devices before, so it cannot join with its old key. It asks again with a new key after its app updates, or after you clear its app data.',
+    joinCannotLink:
+      'This computer cannot add phones to your devices. Approve the request on a computer with full control.',
   },
   console: {
     nav: {
