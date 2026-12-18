@@ -38,7 +38,7 @@ def test_agent_deps_read_the_chat_row_without_its_messages(
     assert deps.permission_mode == "plan"
 
 
-def test_a_voice_call_rechecks_the_desktop_plugin_at_most_every_few_seconds(
+def test_a_voice_call_rechecks_the_desktop_plugin_at_most_once_a_second(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from suzent.voice import realtime
@@ -52,11 +52,11 @@ def test_a_voice_call_rechecks_the_desktop_plugin_at_most_every_few_seconds(
         calls.append(now[0])
         return next(answers)
 
-    enabled = realtime._rechecked_at_most_every(discover, seconds=5.0)
+    enabled = realtime._rechecked_at_most_every(discover)
 
     assert [enabled() for _ in range(50)] == [True] * 50
-    now[0] += 4.9
+    now[0] += 0.9
     assert enabled() is True
     now[0] += 0.1
     assert enabled() is False
-    assert calls == [100.0, 105.0]
+    assert calls == pytest.approx([100.0, 101.0])

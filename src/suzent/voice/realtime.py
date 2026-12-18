@@ -352,7 +352,8 @@ def is_desktop_plugin_enabled() -> bool:
     return False
 
 
-_DESKTOP_RECHECK_SECONDS = 5.0
+# Short enough that turning the plugin off stops screen watching within a second.
+_DESKTOP_RECHECK_SECONDS = 1.0
 
 
 def _rechecked_at_most_every(
