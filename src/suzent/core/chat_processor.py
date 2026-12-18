@@ -36,6 +36,7 @@ from suzent.permissions.loader import upsert_permission_rule
 from suzent.permissions.actions import get_offered_action, resolve_action
 from suzent.permissions.models import PermissionRule
 from suzent.permissions.audit import record_permission_audit
+from suzent.permissions.auto.precedents import record_approval_precedents
 
 from suzent.core.context_injection import build_agent_deps
 from suzent.core.heartbeat import is_quiet_reply
@@ -1601,6 +1602,34 @@ class ChatProcessor:
                             chat_id,
                             permission_updates,
                             getattr(deps, "permission_rules", None),
+                        )
+
+                resolved_for_precedents = [
+                    {
+                        **app,
+                        "args": _coerce_approval_args(app.get("args")),
+                    }
+                    for app in resume_approvals
+                    if (app.get("tool_call_id") or app.get("request_id"))
+                    in approvals_dict
+                ]
+                if resolved_for_precedents:
+                    try:
+                        updated_precedents = await asyncio.to_thread(
+                            record_approval_precedents,
+                            chat_id,
+                            resolved_for_precedents,
+                            database=get_database(),
+                            fallback_existing=getattr(
+                                deps, "approval_precedents", None
+                            ),
+                        )
+                        deps.approval_precedents = list(updated_precedents)
+                    except Exception as prec_err:
+                        logger.warning(
+                            "Failed to record approval precedents for chat {}: {}",
+                            chat_id,
+                            prec_err,
                         )
         else:
             # New user turn (not resume): clear any stale cached auto approvals.

@@ -32,6 +32,10 @@ from suzent.core.citation_codec import (
     rewrite_citation_ids,
     truncate_citation_text,
 )
+from suzent.permissions.auto.precedents import (
+    APPROVAL_PRECEDENTS_CONFIG_KEY,
+    parse_approval_precedents,
+)
 
 logger = get_logger(__name__)
 
@@ -534,6 +538,7 @@ _INHERITED_PERMISSION_KEYS = (
     "permission_rules",
     "permission_policies",
     "tool_approval_policy",
+    APPROVAL_PRECEDENTS_CONFIG_KEY,
 )
 
 
@@ -546,6 +551,11 @@ def inherited_permission_grants(parent_config: dict) -> dict:
             continue
         # Defensive copy: each agent's deps must own their policy structures so
         # a decision recorded by one run cannot mutate another's.
+        if key == APPROVAL_PRECEDENTS_CONFIG_KEY:
+            precedents = parse_approval_precedents(value)
+            if precedents:
+                grants[key] = [dict(item) for item in precedents]
+            continue
         grants[key] = list(value) if isinstance(value, list) else dict(value)
     return grants
 
