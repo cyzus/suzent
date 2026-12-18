@@ -152,7 +152,8 @@ async def handle_speaker_speak(params: dict[str, Any]) -> dict[str, Any]:
     tts_model = (
         get_role_router().get_model_id("tts") or CONFIG.tts_model or "openai/tts-1"
     )
-    tts_voice = voice_settings.voice or CONFIG.tts_voice or "alloy"
+    api_voice = voice_settings.voice if voice_settings.engine == "api" else ""
+    tts_voice = api_voice or CONFIG.tts_voice or "alloy"
 
     sink = SoundDeviceSink(sample_rate=24000)
     try:

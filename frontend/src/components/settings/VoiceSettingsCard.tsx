@@ -36,6 +36,7 @@ interface VoiceSettings {
   realtime_voice: string;
   realtime_instructions: string;
   realtime_speed: number;
+  realtime_language?: string;
   realtime_start_sensitivity?: 'auto' | 'low' | 'high';
   wake_word?: boolean;
   wake_phrases?: string[];
@@ -186,6 +187,7 @@ export function VoiceSettingsCard({
           default_realtime_model?: string;
         };
         const data: VoiceSettings = {
+          ...rawData,
           autoplay: rawData.autoplay !== false,
           engine: rawData.engine ?? 'system',
           voice: rawData.voice ?? '',
@@ -200,10 +202,6 @@ export function VoiceSettingsCard({
           realtime_instructions: rawData.realtime_instructions ?? '',
           realtime_speed: rawData.realtime_speed ?? 1,
           realtime_start_sensitivity: rawData.realtime_start_sensitivity ?? 'auto',
-          wake_word: rawData.wake_word,
-          wake_phrases: rawData.wake_phrases,
-          wake_sensitivity: rawData.wake_sensitivity,
-          voice_hotkey: rawData.voice_hotkey,
         };
         if (!cancelled) {
           const compatible =

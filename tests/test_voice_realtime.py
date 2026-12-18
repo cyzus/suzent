@@ -148,6 +148,52 @@ async def test_synthesize_realtime_preview_wraps_pcm_in_wav(monkeypatch):
     assert b"WAVE" in wav_bytes[:16]
 
 
+@pytest.mark.asyncio
+async def test_speaker_speak_uses_api_voice_only_for_api_engine(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from suzent.nodes.node_host import handle_speaker_speak
+
+    captured: list[tuple[str, str]] = []
+
+    class _FakeSink:
+        def __init__(self, **_kw):
+            pass
+
+        def close(self):
+            pass
+
+    class _FakeSpeech:
+        def __init__(self, *, tts_model: str, tts_voice: str, **_kw):
+            captured.append((tts_model, tts_voice))
+            self.speak = AsyncMock()
+
+    monkeypatch.setattr("suzent.voice.audio_io.SoundDeviceSink", _FakeSink)
+    monkeypatch.setattr("suzent.voice.speech.SpeechOutput", _FakeSpeech)
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router",
+        lambda: SimpleNamespace(get_model_id=lambda _role: "openai/gpt-4o-mini-tts"),
+    )
+    monkeypatch.setattr("suzent.config.CONFIG.tts_voice", "nova")
+
+    # System engine stores a browser voiceURI; speaker.speak must ignore it.
+    monkeypatch.setattr(
+        "suzent.voice.settings.get_voice_settings",
+        lambda: VoiceSettings(engine="system", voice="Microsoft Xiaoxiao"),
+    )
+    await handle_speaker_speak({"text": "hi"})
+    assert captured[-1] == ("openai/gpt-4o-mini-tts", "nova")
+
+    # API engine voice should be used.
+    monkeypatch.setattr(
+        "suzent.voice.settings.get_voice_settings",
+        lambda: VoiceSettings(engine="api", voice="shimmer"),
+    )
+    await handle_speaker_speak({"text": "hi"})
+    assert captured[-1] == ("openai/gpt-4o-mini-tts", "shimmer")
+
+
 def test_realtime_model_mapping_and_errors(monkeypatch):
     monkeypatch.setattr(
         "suzent.voice.realtime.resolve_api_key",
