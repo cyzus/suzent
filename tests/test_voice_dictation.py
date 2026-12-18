@@ -126,6 +126,16 @@ async def test_gemini_gets_prompt_and_wav_audio(monkeypatch, fake):
     assert "extra_body" not in kwargs
 
 
+async def test_gemini_speech_model_goes_through_chat_with_audio_only(monkeypatch, fake):
+    _use_model(monkeypatch, "gemini/gemini-transcribe-1")
+    assert await dictation.transcribe(_wav(), "zh-CN") == "你好，世界"
+    kind, kwargs = fake.calls[0]
+    assert kind == "completion"
+    (part,) = kwargs["messages"][0]["content"]
+    assert part["type"] == "input_audio"
+    assert part["input_audio"]["format"] == "wav"
+
+
 async def test_qwen_asr_gets_data_url_and_asr_options(monkeypatch, fake):
     _use_model(monkeypatch, "dashscope/qwen3-asr-flash")
     await dictation.transcribe(_wav(), "en-US")
