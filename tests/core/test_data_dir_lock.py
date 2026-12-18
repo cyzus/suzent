@@ -222,3 +222,34 @@ def test_refused_server_leaves_the_holders_log_alone(tmp_path):
         "server.log",
     ]
     assert not (data_dir / "chats.db").exists()
+
+
+def test_acquire_records_the_control_token_for_stop(runtime_dir, monkeypatch):
+    monkeypatch.setenv(data_dir_lock.CONTROL_TOKEN_ENV, "secret-token")
+    lock = _lock(runtime_dir)
+
+    lock.acquire()
+    try:
+        control = lock.read_control()
+        assert control == data_dir_lock.BackendControl(
+            pid=os.getpid(), token="secret-token"
+        )
+    finally:
+        lock.release()
+
+    assert lock.read_control() is None
+
+
+def test_acquire_without_a_token_drops_a_stale_one(runtime_dir, monkeypatch):
+    monkeypatch.delenv(data_dir_lock.CONTROL_TOKEN_ENV, raising=False)
+    runtime_dir.mkdir(parents=True)
+    (runtime_dir / data_dir_lock.CONTROL_FILE_NAME).write_text(
+        '{"pid": 1, "token": "old"}', encoding="utf-8"
+    )
+    lock = _lock(runtime_dir)
+
+    lock.acquire()
+    try:
+        assert lock.read_control() is None
+    finally:
+        lock.release()

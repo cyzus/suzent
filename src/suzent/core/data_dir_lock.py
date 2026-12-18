@@ -9,7 +9,9 @@ Every backend therefore holds an operating-system lock on
 ``<data dir>/runtime/backend.lock`` for its whole life. The OS drops the lock
 when the process ends, however it ends, so a crashed backend never leaves a
 stale lock behind. A small JSON file next to it names the holder, so a refused
-start can say which process to quit.
+start can say which process to quit. When the backend was given a control
+token, a second, owner-only file records it, so ``suzent stop`` can ask the
+holder to shut down through ``/service/stop`` instead of killing it.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ logger = get_logger(__name__)
 
 LOCK_FILE_NAME = "backend.lock"
 OWNER_FILE_NAME = "backend.owner.json"
+CONTROL_FILE_NAME = "backend.control.json"
+CONTROL_TOKEN_ENV = "SUZENT_SERVICE_CONTROL_TOKEN"
 # The desktop app reads this exit code as "another backend owns the data dir"
 # and shows the holder from the owner file instead of a generic failure.
 DATA_DIR_IN_USE_EXIT_CODE = 73
@@ -55,6 +59,14 @@ class DataDirOwner:
             f"PID {self.pid}, version {self.version}, {self.run_mode}, "
             f"started {self.started_at}, from {origin}"
         )
+
+
+@dataclass(frozen=True)
+class BackendControl:
+    """The token the holder accepts on ``/service/stop``."""
+
+    pid: int
+    token: str
 
 
 class DataDirInUse(RuntimeError):
@@ -122,6 +134,7 @@ class DataDirLock:
         self.data_dir = data_dir
         self.lock_path = runtime_dir / LOCK_FILE_NAME
         self.owner_path = runtime_dir / OWNER_FILE_NAME
+        self.control_path = runtime_dir / CONTROL_FILE_NAME
         self._fd: int | None = None
 
     @property
@@ -133,6 +146,13 @@ class DataDirLock:
             raw = json.loads(self.owner_path.read_text(encoding="utf-8"))
             return DataDirOwner(**raw)
         except (OSError, ValueError, TypeError):
+            return None
+
+    def read_control(self) -> BackendControl | None:
+        try:
+            raw = json.loads(self.control_path.read_text(encoding="utf-8"))
+            return BackendControl(pid=int(raw["pid"]), token=str(raw["token"]))
+        except (OSError, ValueError, TypeError, KeyError):
             return None
 
     def acquire(self, wait_seconds: float = 0.0) -> DataDirOwner:
@@ -158,7 +178,23 @@ class DataDirLock:
             self._write_owner(owner)
         except OSError as error:
             logger.warning(f"Could not record the data dir lock holder: {error}")
+        self._write_control(owner.pid)
         return owner
+
+    def _write_control(self, pid: int) -> None:
+        token = os.environ.get(CONTROL_TOKEN_ENV, "")
+        if not token:
+            # A token left by an earlier holder would name a process that is gone.
+            self.control_path.unlink(missing_ok=True)
+            return
+        temporary = self.control_path.with_name(f".{CONTROL_FILE_NAME}.{pid}.tmp")
+        try:
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({"pid": pid, "token": token}, handle)
+            temporary.replace(self.control_path)
+        except OSError as error:
+            logger.warning(f"Could not record the backend control token: {error}")
 
     def _write_owner(self, owner: DataDirOwner) -> None:
         temporary = self.owner_path.with_name(f".{OWNER_FILE_NAME}.{owner.pid}.tmp")
@@ -173,6 +209,9 @@ class DataDirLock:
         owner = self.read_owner()
         if owner is not None and owner.pid == os.getpid():
             self.owner_path.unlink(missing_ok=True)
+        control = self.read_control()
+        if control is not None and control.pid == os.getpid():
+            self.control_path.unlink(missing_ok=True)
         try:
             _unlock(fd)
         except OSError:
