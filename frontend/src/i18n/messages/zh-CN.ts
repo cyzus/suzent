@@ -830,6 +830,9 @@ export const zhCN = {
     readOnly: '只读',
     loadError: '无法加载移动端访问，请刷新重试。',
     actionError: '操作未完成，请检查地址和连接后重试。',
+    joinRevoked:
+      '这台手机之前被移出过你的设备，不能再用旧密钥加入。手机应用更新或清除应用数据后，会用新密钥重新申请。',
+    joinCannotLink: '这台电脑不能把手机加入你的设备，请在有完全控制权的电脑上批准。',
   },
   console: {
     nav: {

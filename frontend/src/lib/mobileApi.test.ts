@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { mobilePairingPayload, mobilePairingOrigins } from './mobileApi';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  MobileRequestError,
+  mobilePairingPayload,
+  mobilePairingOrigins,
+  mobileRequest,
+} from './mobileApi';
 
 const invitation = { pairing_id: 'a'.repeat(32), invitation: 'b'.repeat(43), expires_at: 12345 };
 
@@ -105,4 +110,27 @@ it('uses only device-verified HTTPS candidates for local TLS invitations', () =>
   expect(payload.origins).toEqual(['https://desktop.local:25443']);
   expect(payload.tls_fingerprint).toBe('fixture');
   expect(payload).not.toHaveProperty('tls');
+});
+
+describe('mobile requests', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('carries the reason a refused request gives', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ error: 'removed', reason: 'revoked' }, { status: 409 }))
+    );
+    const failure = await mobileRequest('identity/requests/x/decide', {}).catch((e) => e);
+    expect(failure).toBeInstanceOf(MobileRequestError);
+    expect(failure).toMatchObject({ status: 409, reason: 'revoked' });
+  });
+
+  it('has no reason when the body is not JSON', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('down', { status: 502 }))
+    );
+    const failure = await mobileRequest('devices').catch((e) => e);
+    expect(failure).toMatchObject({ status: 502, reason: undefined });
+  });
 });
