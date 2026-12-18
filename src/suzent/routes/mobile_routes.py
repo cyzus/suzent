@@ -20,6 +20,7 @@ from suzent.mobile.identity import (
     check_key_proof,
     follow_roster,
     identity_payload,
+    is_revoked,
     link_phone,
     preset_for,
 )
@@ -402,19 +403,30 @@ async def decide_join(request: Request) -> JSONResponse:
         body = JoinDecision.model_validate(await request.json())
     except (ValidationError, ValueError):
         return reply({"error": "Invalid decision"}, 400)
-    join = get_join_requests(request).pop(request.path_params["device_id"])
+    requests = get_join_requests(request)
+    join = requests.get(request.path_params["device_id"])
     if join is None:
         return reply({"error": "Request unavailable"}, 404)
     if not body.approve:
-        get_join_requests(request).declined.add(join.device_id)
+        requests.pop(join.device_id)
+        requests.declined.add(join.device_id)
         return reply({"ok": True})
     store = get_mobile_store(request)
     grant = store.grant(join.device_id)
     identity = identity_store()
     if grant is None or identity is None:
+        requests.pop(join.device_id)
         return reply({"error": "Request unavailable"}, 404)
+    if is_revoked(identity.roster(), join.device_key):
+        # The phone asks again with a new key once it hears its old one was removed.
+        requests.pop(join.device_id)
+        return reply({"error": "Device key was removed", "reason": "revoked"}, 409)
     if link_phone(identity, store, grant, join.device_key) is None:
-        return reply({"error": "This computer cannot add the phone"}, 409)
+        return reply(
+            {"error": "This computer cannot add the phone", "reason": "cannot_link"},
+            409,
+        )
+    requests.pop(join.device_id)
     return reply({"ok": True})
 
 
@@ -470,8 +482,11 @@ async def client_identity_join(request: Request) -> JSONResponse:
             "join", grant.device_id, body.device_key, body.key_proof
         )
         identity = identity_store()
-        if identity is None or identity.roster() is None:
+        signed = identity.roster() if identity else None
+        if signed is None:
             return reply({"status": "unavailable"}, 409)
+        if is_revoked(signed, device_key):
+            return reply({"status": "revoked"})
         get_join_requests(request).add(grant, device_key)
     except (ValidationError, ValueError) as exc:
         return reply({"error": str(exc) or "Invalid request"}, 400)
