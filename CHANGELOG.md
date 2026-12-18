@@ -5,11 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.33.1] - 2026-12-18
+## [v0.34.0] - 2026-12-18
 
 ### Release notes
 - Deduplicate and slim CUA prompts across realtime voice, DesktopTool schema/guidance, and vision/choice grounders.
 - Fix desktop CUA click/drag screenshot_context_missing failure after UIA-only or screen-watch observations and expand post-action element preview.
+- Dictation shows your words while you speak when the Transcription model is a live one, such as Gemini's transcribe-live models.
 - A phone that was removed from your devices can join again: it asks with a new key, and the computer says why an approval failed instead of pointing at the connection.
 
 ## [v0.33.0] - 2026-12-18
