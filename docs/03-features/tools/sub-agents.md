@@ -106,6 +106,10 @@ message box as any other chat, and while the helper runs you can:
 - **Redirect it.** Type a message and press Enter. The message is **Queued**
   and applies after its current step, then shows **Picked up**. The helper's
   block in the parent chat lists the same messages.
+- **Queue a follow-up.** Press Cmd+Enter (Ctrl+Enter on Windows and Linux)
+  to hold a message until the helper finishes, then send it as the next turn
+  in its chat. Queued messages can be edited, reordered, or sent now as a
+  redirect, the same as in any other chat.
 - **Stop it** with the red stop button in the message box.
 
 Once the helper finishes, the same box sends a normal follow-up message.

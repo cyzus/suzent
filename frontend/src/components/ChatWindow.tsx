@@ -3508,7 +3508,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const queueMessage = () => {
     const prompt = input.trim();
     if (!prompt || !configReady) return;
-    if (!currentChatId || !(streamingForCurrentChat || hasPendingTransientApprovals)) {
+    if (
+      !currentChatId ||
+      !(streamingForCurrentChat || hasPendingTransientApprovals || subAgentLive)
+    ) {
       void send();
       return;
     }
@@ -3588,6 +3591,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const steerQueuedMessage = (id: string) => {
     const item = currentQueue?.find((queued) => queued.id === id);
     if (!item || sendInFlightRef.current) return;
+    if (subAgentLive && childTaskId) {
+      // A running sub-agent takes a redirect by injection into its live run.
+      void sendSubAgentSteer(childTaskId, item.text)
+        .catch(() => false)
+        .then((ok) => {
+          if (ok) removeQueuedMessage(id);
+          else setSubAgentSteerError(t('subAgents.steerFailed'));
+        });
+      return;
+    }
     removeQueuedMessage(id);
     void send(item, true);
   };
@@ -3607,6 +3620,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       busStreamingHere ||
       hasPendingTransientApprovals ||
       sendInFlightRef.current ||
+      subAgentLive ||
       currentQueue.some((item) => item.id === editingQueuedId)
     )
       return;
@@ -3628,6 +3642,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     busStreamingHere,
     hasPendingTransientApprovals,
     editingQueuedId,
+    subAgentLive,
   ]);
 
   const sendTurn = async (queued?: QueuedMessage, steerNow = false) => {
@@ -4835,7 +4850,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           isUploading={isUploading}
                           fileError={fileError}
                           send={subAgentLive ? () => void steerSubAgentFromComposer() : send}
-                          queue={subAgentLive ? undefined : queueMessage}
+                          queue={queueMessage}
                           config={safeConfig}
                           setConfig={setConfig}
                           backendConfig={safeBackendConfig}
