@@ -327,3 +327,36 @@ async def test_stream_text_yields_text_and_records_usage(
     assert sent["stream"] is True
     assert sent["messages"][0] == {"role": "system", "content": "explain"}
     assert recorded == [{"prompt_tokens": 10, "completion_tokens": 4}]
+
+
+@pytest.mark.asyncio
+async def test_saved_explanations_lookup_never_prunes_pending_approvals(
+    chat_with_pending_approval: tuple[Any, str, list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from starlette.requests import Request
+
+    from suzent.routes import permission_routes
+
+    db, chat_id, _events = chat_with_pending_approval
+    monkeypatch.setattr(permission_routes, "get_database", lambda: db)
+    explained = _pending_approval("call-2")
+    explained["decision"]["reason"] = "Pushing to main skips review."
+    explained["decision"]["metadata"]["explained"] = True
+    db.merge_chat_config(
+        chat_id, {"_pending_approvals": [_pending_approval("call-1"), explained]}
+    )
+    request = Request(
+        {"type": "http", "method": "GET", "path_params": {"chat_id": chat_id}}
+    )
+
+    response = await permission_routes.get_chat_permission_explanations(request)
+
+    assert json.loads(response.body)["explanations"] == {
+        "call-2": "Pushing to main skips review."
+    }
+    # The saved history holds neither call, which the permission state would prune.
+    pending = db.get_chat_row_metadata(chat_id).config["_pending_approvals"]
+    assert [item["toolCallId"] for item in pending] == ["call-1", "call-2"]

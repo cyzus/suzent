@@ -583,8 +583,11 @@ not the chat stream, so it never holds the run open:
 ```
 
 Each event carries the whole text so far. The finished text replaces
-`decision.reason` in `_pending_approvals`, with `metadata.explained` set, so a
-card restored after a reload can show it. Any new turn in the chat, the user's
+`decision.reason` in `_pending_approvals`, with `metadata.explained` set. A
+card restored after a reload reads it from
+`GET /chats/{chat_id}/permission-explanations`. That lookup is read-only on
+purpose: `/permission-state` prunes pending approvals against the saved
+history, which may not yet include a run that is still saving. Any new turn in the chat, the user's
 answer included, cancels an explanation still being written. The explanation
 only informs: it never changes the decision. Headless runs have no card, so
 they still wait for the full reason, which becomes the denial message the

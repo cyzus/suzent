@@ -8,7 +8,7 @@
  * the finished reason from the chat's saved pending approvals instead.
  */
 import { useSyncExternalStore } from 'react';
-import { getChatPermissionState } from '../../lib/api';
+import { getChatPermissionExplanations } from '../../lib/api';
 import { subscribeToBusPayloads } from '../useEventBus';
 
 export interface PermissionExplanation {
@@ -71,18 +71,12 @@ export async function loadSavedExplanation(chatId: string, toolCallId: string): 
   if (checkedToolCalls.has(toolCallId) || explanations.has(toolCallId)) return;
   checkedToolCalls.add(toolCallId);
   try {
-    const state = await getChatPermissionState(chatId);
-    for (const approval of state.pendingApprovals) {
-      const reason = approval.decision?.reason;
-      if (
-        approval.toolCallId &&
-        approval.decision?.metadata?.explained === true &&
-        typeof reason === 'string' &&
-        reason &&
-        !explanations.get(approval.toolCallId)
-      ) {
-        setExplanation(approval.toolCallId, { text: reason, done: true });
-      }
+    // Its own read-only lookup: the permission state prunes pending approvals
+    // against the saved history, which may not include this run's yet.
+    const saved = await getChatPermissionExplanations(chatId);
+    const reason = saved[toolCallId];
+    if (reason && !explanations.get(toolCallId)) {
+      setExplanation(toolCallId, { text: reason, done: true });
     }
   } catch {
     checkedToolCalls.delete(toolCallId);

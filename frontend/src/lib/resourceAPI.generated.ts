@@ -326,6 +326,7 @@ export const resourceRequests = {
   permissionMode: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}), method: "GET", readOnly: true}),
   setPermissionMode: (chatId: string, body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}), method: "PUT", readOnly: false, body}),
   permissionState: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/permission-state", {chat_id: chatId}), method: "GET", readOnly: true}),
+  permissionExplanations: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/permission-explanations", {chat_id: chatId}), method: "GET", readOnly: true}),
   chatGitStatus: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/git-status", {chat_id: chatId}), method: "GET", readOnly: true}),
   forkChat: (chatId: string, body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/fork", {chat_id: chatId}), method: "POST", readOnly: false, body}),
   compactChat: (body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/compact", {}), method: "POST", readOnly: false, body}),
@@ -380,6 +381,7 @@ export const resourcePaths = {
   permissionMode: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}),
   setPermissionMode: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/permission-mode", {chat_id: chatId}),
   permissionState: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/permission-state", {chat_id: chatId}),
+  permissionExplanations: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/permission-explanations", {chat_id: chatId}),
   chatGitStatus: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/git-status", {chat_id: chatId}),
   forkChat: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/fork", {chat_id: chatId}),
   compactChat: (): string => resourcePath("/api/v1/compact", {}),
@@ -438,6 +440,7 @@ export class ResourceClient {
   permissionMode(chatId: string): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.permissionMode(chatId)); }
   setPermissionMode(chatId: string, body: WireHostFieldsRequest): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.setPermissionMode(chatId, body)); }
   permissionState(chatId: string): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.permissionState(chatId)); }
+  permissionExplanations(chatId: string): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.permissionExplanations(chatId)); }
   chatGitStatus(chatId: string): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.chatGitStatus(chatId)); }
   forkChat(chatId: string, body: WireHostFieldsRequest): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.forkChat(chatId, body)); }
   compactChat(body: WireHostFieldsRequest): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.compactChat(body)); }
