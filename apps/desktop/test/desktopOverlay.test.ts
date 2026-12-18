@@ -443,6 +443,7 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
 
   const controlsSent: string[] = [];
   const winListeners = new Map<string, Array<(ev: any) => void>>();
+  const interactiveReports: Array<Record<string, unknown>> = [];
   const win: Record<string, any> = {
     innerWidth: 1440,
     innerHeight: 900,
@@ -460,7 +461,9 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
       sendControl(action: string) {
         controlsSent.push(action);
       },
-      reportInteractiveState() {},
+      reportInteractiveState(state: Record<string, unknown>) {
+        interactiveReports.push(state);
+      },
     },
   };
   const ctx = vm.createContext({
@@ -686,6 +689,29 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
   dispatch({ type: 'foreground', active: true });
   assert.equal(elements.get('hud')!.classList.contains('visible'), false);
   assert.equal(elements.get('hud')!.classList.contains('no-companion'), true);
+
+  // 10. Pointer capture & instant pointerdown micro-controls on WS_EX_NOACTIVATE windows:
+  //     pointerdown locks `dragging: true` immediately before pointermove, and pointerdown+click on
+  //     a micro-button fires at once without double-dispatching!
+  dispatch({ type: 'foreground', active: false });
+  assert.equal(elements.get('hud')!.classList.contains('visible'), true);
+  interactiveReports.length = 0;
+  let capturedPtr: number | null = null;
+  (elements.get('voxel-wrap') as any).setPointerCapture = (pid: number) => {
+    capturedPtr = pid;
+  };
+  elements.get('voxel-wrap')!.emit('pointerdown', { button: 0, pointerId: 7, clientX: 1380, clientY: 840 });
+  assert.equal(capturedPtr, 7);
+  assert.equal(interactiveReports.at(-1)?.dragging, true);
+  win.emit('pointermove', { clientX: 300, clientY: 300 });
+  assert.equal(elements.get('hud')!.classList.contains('left-docked'), true);
+  win.emit('pointerup', { pointerId: 7 });
+  assert.equal(interactiveReports.at(-1)?.dragging, false);
+
+  controlsSent.length = 0;
+  elements.get('btn-stop')!.emit('pointerdown', { button: 0 });
+  elements.get('btn-stop')!.emit('click', { button: 0 });
+  assert.deepEqual(controlsSent, ['stop']);
 });
 
 test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {

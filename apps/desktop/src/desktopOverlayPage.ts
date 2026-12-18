@@ -270,8 +270,16 @@ export function buildOverlayHtml(): string {
     opacity: 0.20;
     transform: translate3d(0, -8px, 0);
   }
-  #hud.no-companion #voxel-column {
+  #hud.no-companion #voxel-wrap,
+  #hud.no-companion #btn-captions {
     display: none;
+  }
+  #hud.no-companion #hud-card {
+    pointer-events: auto;
+    cursor: grab;
+  }
+  #hud.no-companion #hud-card.dragging {
+    cursor: grabbing;
   }
 
   #voxel-column {
@@ -280,6 +288,11 @@ export function buildOverlayHtml(): string {
     align-items: center;
     gap: 2px;
     flex-shrink: 0;
+    border-radius: 10px;
+    /* Non-zero alpha (~1.2%) prevents Windows 11 DirectComposition per-pixel alpha
+       hit-testing from treating Bayer-8 dither holes and control gaps as click-through. */
+    background: rgba(128, 128, 128, 0.012);
+    pointer-events: auto;
   }
 
   #voxel-wrap {
@@ -290,7 +303,10 @@ export function buildOverlayHtml(): string {
     display: flex;
     align-items: center;
     justify-content: center;
+    border-radius: 10px;
+    background: rgba(128, 128, 128, 0.012);
     pointer-events: auto;
+    touch-action: none;
     cursor: grab;
   }
   #voxel-wrap.dragging {
@@ -301,8 +317,8 @@ export function buildOverlayHtml(): string {
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    height: 22px;
-    padding: 0 3px;
+    height: 26px;
+    padding: 0 4px;
     border-radius: 6px;
     background: var(--sz-card-bg);
     backdrop-filter: blur(14px);
@@ -310,12 +326,13 @@ export function buildOverlayHtml(): string {
     border: 1px solid var(--sz-rule);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
     opacity: 0;
-    transform: translate3d(0, -3px, 0);
+    transform: translate3d(0, -2px, 0);
     pointer-events: none;
-    transition: opacity 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   #voxel-column.hovered #hud-controls,
-  #voxel-column:hover #hud-controls {
+  #voxel-column:hover #hud-controls,
+  #hud.hovered #hud-controls {
     opacity: 1;
     transform: translate3d(0, 0, 0);
     pointer-events: auto;
@@ -324,10 +341,10 @@ export function buildOverlayHtml(): string {
   .hud-btn {
     appearance: none;
     border: none;
-    background: transparent;
+    background: rgba(128, 128, 128, 0.015);
     color: var(--sz-muted);
-    width: 22px;
-    height: 18px;
+    width: 26px;
+    height: 22px;
     padding: 0;
     border-radius: 4px;
     display: inline-flex;
@@ -335,6 +352,7 @@ export function buildOverlayHtml(): string {
     justify-content: center;
     cursor: pointer;
     pointer-events: auto;
+    touch-action: none;
     transition: color 120ms ease, background 120ms ease, transform 80ms ease;
   }
   .hud-btn:hover {
@@ -660,6 +678,7 @@ export function buildOverlayHtml(): string {
   let targetDodged = false;
   let captionsMuted = false;
   let isDraggingHud = false;
+  let isPointerCaptured = false;
   let customAnchor = null; // { rightRatio, bottomRatio } when user drags HUD
   let currentInset = { right: 20, bottom: 20 };
 
@@ -758,12 +777,21 @@ export function buildOverlayHtml(): string {
     const allowed = isCompanionAllowed();
     hudEl.classList.toggle('no-companion', !allowed);
     if (!allowed) {
-      voxelColumn.classList.remove('hovered');
       voxelWrap.classList.remove('dragging');
-      isDraggingHud = false;
+      // Keep voxelRaf stopped when 3D companion is hidden
     } else if (hudVisible) {
       startVoxelLoop();
     }
+  }
+
+  function unionRects(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    const x0 = Math.min(a.x, b.x);
+    const y0 = Math.min(a.y, b.y);
+    const x1 = Math.max(a.x + a.width, b.x + b.width);
+    const y1 = Math.max(a.y + a.height, b.y + b.height);
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
   }
 
   function reportInteractiveRects() {
@@ -781,13 +809,14 @@ export function buildOverlayHtml(): string {
       });
       return;
     }
-    const hitRect = isCompanionAllowed() ? plainRect(voxelColumn) : null;
     const cardHidden = hudCard.classList.contains('quiet-rest');
     const cardRect = cardHidden ? null : plainRect(hudCard);
+    const colRect = plainRect(voxelColumn);
+    const hitRect = isCompanionAllowed() ? colRect : unionRects(colRect, cardRect);
     window.suzentOverlay.reportInteractiveState({
       hitRect,
-      cardRect,
-      dragging: isCompanionAllowed() && isDraggingHud,
+      cardRect: isCompanionAllowed() ? cardRect : null,
+      dragging: isPointerCaptured || isDraggingHud,
     });
   }
 
@@ -1870,7 +1899,7 @@ export function buildOverlayHtml(): string {
     }
   }
 
-  // Interactive Drag-to-Reposition & Hover Micro-Controls on 3D Voxel Companion
+  // Interactive Drag-to-Reposition & Hover Micro-Controls on 3D Voxel Companion / Active HUD
   (() => {
     if (!voxelWrap || typeof voxelWrap.addEventListener !== 'function') return;
     let dragStartX = 0;
@@ -1878,14 +1907,46 @@ export function buildOverlayHtml(): string {
     let startRight = 20;
     let startBottom = 20;
     let pointerDown = false;
+    let activePointerId = null;
+    let activeDragEl = null;
+
+    const beginDrag = (ev, handleEl) => {
+      if (typeof ev.button === 'number' && ev.button !== 0) return;
+      if (handleEl === hudCard && isCompanionAllowed()) return;
+      if (ev.target && ev.target.closest && ev.target.closest('#hud-controls')) return;
+      ev.preventDefault();
+      pointerDown = true;
+      isPointerCaptured = true;
+      activeDragEl = handleEl;
+      dragStartX = ev.clientX;
+      dragStartY = ev.clientY;
+      const anchor = currentHudAnchorPx();
+      startRight = anchor.right;
+      startBottom = anchor.bottom;
+      if (
+        typeof ev.pointerId === 'number' &&
+        handleEl &&
+        typeof handleEl.setPointerCapture === 'function'
+      ) {
+        activePointerId = ev.pointerId;
+        try {
+          handleEl.setPointerCapture(ev.pointerId);
+        } catch {
+          activePointerId = null;
+        }
+      }
+      // Lock main-process setIgnoreMouseEvents(false) immediately on press before movement!
+      reportInteractiveRects();
+    };
 
     const onMove = (ev) => {
       if (!pointerDown) return;
       const dx = ev.clientX - dragStartX;
       const dy = ev.clientY - dragStartY;
-      if (!isDraggingHud && Math.hypot(dx, dy) >= 4) {
+      if (!isDraggingHud && Math.hypot(dx, dy) >= 3) {
         isDraggingHud = true;
         voxelWrap.classList.add('dragging');
+        if (hudCard) hudCard.classList.add('dragging');
         updateDodgeClass();
       }
       if (!isDraggingHud) return;
@@ -1901,35 +1962,53 @@ export function buildOverlayHtml(): string {
       reportInteractiveRects();
     };
 
-    const onUp = () => {
-      if (!pointerDown) return;
+    const onUp = (ev) => {
+      if (!pointerDown && !isPointerCaptured) return;
       pointerDown = false;
+      isPointerCaptured = false;
+      if (
+        activePointerId !== null &&
+        activeDragEl &&
+        typeof activeDragEl.releasePointerCapture === 'function'
+      ) {
+        try {
+          activeDragEl.releasePointerCapture(activePointerId);
+        } catch {
+          // Ignore if capture was already released.
+        }
+      }
+      activePointerId = null;
+      activeDragEl = null;
       if (isDraggingHud) {
         isDraggingHud = false;
         voxelWrap.classList.remove('dragging');
+        if (hudCard) hudCard.classList.remove('dragging');
         updateDodgeClass();
-        reportInteractiveRects();
       }
+      reportInteractiveRects();
     };
 
-    voxelWrap.addEventListener('mousedown', (ev) => {
-      if (ev.button !== 0) return;
-      ev.preventDefault();
-      pointerDown = true;
-      dragStartX = ev.clientX;
-      dragStartY = ev.clientY;
-      const anchor = currentHudAnchorPx();
-      startRight = anchor.right;
-      startBottom = anchor.bottom;
-    });
-    voxelWrap.addEventListener('dblclick', (ev) => {
-      ev.preventDefault();
-      customAnchor = null;
-      applyHudPosition();
-      reportInteractiveRects();
-    });
+    for (const handle of [voxelWrap, hudCard]) {
+      if (!handle || typeof handle.addEventListener !== 'function') continue;
+      handle.addEventListener('pointerdown', (ev) => beginDrag(ev, handle));
+      handle.addEventListener('mousedown', (ev) => {
+        if (!pointerDown) beginDrag(ev, handle);
+      });
+      handle.addEventListener('lostpointercapture', onUp);
+      handle.addEventListener('dblclick', (ev) => {
+        if (handle === hudCard && isCompanionAllowed()) return;
+        ev.preventDefault();
+        customAnchor = null;
+        applyHudPosition();
+        reportInteractiveRects();
+      });
+    }
+
     if (typeof window.addEventListener === 'function') {
+      window.addEventListener('pointermove', onMove);
       window.addEventListener('mousemove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
       window.addEventListener('mouseup', onUp);
       window.addEventListener('resize', () => {
         if (hudVisible) {
@@ -1939,42 +2018,53 @@ export function buildOverlayHtml(): string {
       });
     }
 
-    if (btnStop && typeof btnStop.addEventListener === 'function') {
-      btnStop.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
-          window.suzentOverlay.sendControl('stop');
+    // Bind both pointerdown (instant response on WS_EX_NOACTIVATE windows without
+    // requiring down+up stability during hover transitions) and click (with dedup guard).
+    const bindInstantButton = (btn, handler) => {
+      if (!btn || typeof btn.addEventListener !== 'function') return;
+      let lastPointerDownMs = -999;
+      const makeHandler = (kind) => (ev) => {
+        if (ev && typeof ev.button === 'number' && ev.button !== 0) return;
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+        const now = performance.now();
+        if (kind === 'pointerdown') {
+          lastPointerDownMs = now;
+        } else if (now - lastPointerDownMs < 260) {
+          return;
         }
-        applyLocalStopVisual();
-      });
-    }
-    if (btnCaptions && typeof btnCaptions.addEventListener === 'function') {
-      btnCaptions.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        captionsMuted = !captionsMuted;
-        btnCaptions.classList.toggle('captions-muted', captionsMuted);
-        if (captionsMuted) {
-          hudCard.classList.add('quiet-rest');
-          reportInteractiveRects();
-        } else {
-          hudCard.classList.remove('quiet-rest');
-          syncCardVisibility(true);
-          if (sessionPinned) scheduleQuietCardRest();
-        }
-      });
-    }
-    if (btnClose && typeof btnClose.addEventListener === 'function') {
-      btnClose.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
-          window.suzentOverlay.sendControl('close');
-        }
-        hideAllImmediate();
-      });
-    }
+        handler();
+      };
+      btn.addEventListener('pointerdown', makeHandler('pointerdown'));
+      btn.addEventListener('click', makeHandler('click'));
+    };
+
+    bindInstantButton(btnStop, () => {
+      if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
+        window.suzentOverlay.sendControl('stop');
+      }
+      applyLocalStopVisual();
+    });
+
+    bindInstantButton(btnCaptions, () => {
+      captionsMuted = !captionsMuted;
+      btnCaptions.classList.toggle('captions-muted', captionsMuted);
+      if (captionsMuted) {
+        hudCard.classList.add('quiet-rest');
+        reportInteractiveRects();
+      } else {
+        hudCard.classList.remove('quiet-rest');
+        syncCardVisibility(true);
+        if (sessionPinned) scheduleQuietCardRest();
+      }
+    });
+
+    bindInstantButton(btnClose, () => {
+      if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
+        window.suzentOverlay.sendControl('close');
+      }
+      hideAllImmediate();
+    });
   })();
 
   function dispatchCommand(cmd) {
@@ -1985,7 +2075,9 @@ export function buildOverlayHtml(): string {
       return;
     }
     if (cmd.type === 'hover') {
-      voxelColumn.classList.toggle('hovered', Boolean(cmd.active) && isCompanionAllowed());
+      const hovered = Boolean(cmd.active);
+      voxelColumn.classList.toggle('hovered', hovered);
+      hudEl.classList.toggle('hovered', hovered);
       return;
     }
     if (cmd.type === 'foreground') {
