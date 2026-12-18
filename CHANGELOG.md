@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.33.2] - 2026-12-18
+
+### Release notes
+- User image attachments with wide or tall aspect ratios are no longer covered by overlaid captions or arrows; multi-image controls now sit in a footer below a framed image stage.
+
 ## [v0.33.1] - 2026-12-18
 
 ### Release notes

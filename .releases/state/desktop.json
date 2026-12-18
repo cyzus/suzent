@@ -1,5 +1,5 @@
 {
-  "version": "0.33.1",
+  "version": "0.33.2",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -636,6 +636,7 @@
     ".releases/changes/usage-unified-activity-chart.json",
     ".releases/changes/use-suzent-identity-package.json",
     ".releases/changes/user-config-in-data-dir.json",
+    ".releases/changes/user-image-gallery-aspect-ratios.json",
     ".releases/changes/vault-browser-declutter.json",
     ".releases/changes/vault-git-remote.json",
     ".releases/changes/vault-note-editor.json",
