@@ -20,6 +20,7 @@ from suzent.permissions.models import (
     PermissionRisk,
 )
 from suzent.permissions.rules import find_rule
+from suzent.permissions.worktree import is_same_repo_worktree_path
 
 if TYPE_CHECKING:
     from suzent.database.inbox import AgentBrief
@@ -244,6 +245,7 @@ class PermissionEngine:
                 delegated_task=brief.content if brief else "",
                 delegated_at=brief.created_at if brief else None,
                 chat_model=context.model_id,
+                approval_precedents=context.approval_precedents,
             )
         except Exception as exc:
             if context.interaction_profile == "interactive":
@@ -499,10 +501,18 @@ class PermissionEngine:
         try:
             resolved = Path(resolver.resolve(file_path)).resolve()
             workspace = Path(resolver.get_base_dir()).resolve()
-            resolved.relative_to(workspace)
-            return True, "Path is inside the workspace"
         except (OSError, ValueError):
             return False, "This action writes outside the approved workspace"
+        try:
+            resolved.relative_to(workspace)
+            return True, "Path is inside the workspace"
+        except ValueError:
+            pass
+        if not context.sandbox_enabled and is_same_repo_worktree_path(
+            resolved, workspace
+        ):
+            return True, "Path is inside a same-repository git worktree"
+        return False, "This action writes outside the approved workspace"
 
     @staticmethod
     def _is_plan_file(file_path: str, context: PermissionContext) -> bool:
