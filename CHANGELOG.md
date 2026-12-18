@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed.
 - On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
 - Dictate messages: a microphone button turns speech into text in the message box to edit before sending, next to a separate voice mode button for live conversation.
+- Queued messages have a cleaner look, can be dragged by the whole row, and can be edited before they are sent.
 - Fixed several-second freezes at the start of a turn in long chats and during voice calls.
 - Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback.
 - Fix Windows 11 desktop overlay drag capture, DirectComposition alpha hit-testing, and instant micro-control button clicks.
@@ -43,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long chats no longer freeze the app at the start and end of each turn: checks that only need a chat's settings no longer load and re-serialize its whole history, which made the chat time out while loading.
 - A finished reply now stops showing as running, and sends your queued messages, as soon as it is saved instead of after background cleanup.
 - Unread and waiting counts on desktop and phone now share one badge style: a small dark tile that turns light in dark mode.
+- A running sub-agent's chat now uses the same message box as every other chat: press Enter to redirect it and use the stop button to stop it.
 - Vector search over memory is now off by default and has its own switch in Settings → Memory System; memory keeps working without it.
 - Add provider preset voice selectors, custom voice ID support, speaking style instructions, OpenAI realtime speed control, and live voice preview to Voice & audio settings.
 
