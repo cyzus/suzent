@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
 - Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback.
 - Show the desktop 3D voxel companion only while live voice is active and the Suzent window is not in the foreground.
+- Fixed the app freezing after an agent ran a git command with a long -c option.
 - On Windows, the window buttons turn see-through while a dialog or the image viewer dims the page, and the image viewer keeps the picture below them.
 - Opening a chat with many file edits is much faster: whole-file snapshots for edit diffs now load when you open a diff instead of with the chat.
 - Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
