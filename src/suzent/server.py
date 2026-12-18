@@ -2293,6 +2293,9 @@ if __name__ == "__main__":
         threading.Thread(target=watch, name="loop-watchdog", daemon=True).start()
 
     async def main():
+        from suzent.core.default_executor import install_non_joining_default_executor
+
+        install_non_joining_default_executor(asyncio.get_running_loop())
         watch_event_loop(asyncio.get_running_loop())
         from suzent.core.executor_watchdog import watch_default_executor
 
