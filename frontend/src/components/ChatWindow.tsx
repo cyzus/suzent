@@ -2751,11 +2751,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     [loadChat]
   );
 
-  const handleStopSubAgent = useCallback(async (taskId: string) => {
+  const handleStopSubAgent = useCallback(async (taskId: string): Promise<boolean> => {
     try {
-      await fetch(`${getApiBase()}/subagents/${taskId}/stop`, { method: 'POST' });
+      const res = await fetch(`${getApiBase()}/subagents/${taskId}/stop`, { method: 'POST' });
+      return res.ok;
     } catch {
-      /* ignore */
+      return false;
     }
   }, []);
 
@@ -2767,13 +2768,26 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [stoppingSubAgentId, setStoppingSubAgentId] = useState<string | null>(null);
   useEffect(() => setSubAgentSteerError(null), [childTaskId]);
   const steerSubAgentFromComposer = async () => {
-    const message = input.trim();
+    const submitted = input;
+    const message = submitted.trim();
     if (!childTaskId || !message || sendInFlightRef.current) return;
     sendInFlightRef.current = true;
     setSubAgentSteerError(null);
+    // The editor stays live while the redirect is in flight, so clear only the
+    // text that was sent, in the chat it was sent from.
+    const key = draftKeyRef.current;
     try {
-      if (await sendSubAgentSteer(childTaskId, message)) setInput('');
-      else setSubAgentSteerError(t('subAgents.steerFailed'));
+      if (await sendSubAgentSteer(childTaskId, message)) {
+        if (draftKeyRef.current === key) {
+          setInputState((current) => {
+            if (current !== submitted) return current;
+            drafts.write(key, { input: '' });
+            return '';
+          });
+        } else if (drafts.read(key).input === submitted) {
+          drafts.write(key, { input: '' });
+        }
+      } else setSubAgentSteerError(t('subAgents.steerFailed'));
     } catch {
       setSubAgentSteerError(t('subAgents.steerFailed'));
     } finally {
@@ -2782,8 +2796,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   };
   const stopSubAgentFromComposer = async () => {
     if (!childTaskId) return;
-    setStoppingSubAgentId(childTaskId);
-    await handleStopSubAgent(childTaskId);
+    const taskId = childTaskId;
+    setStoppingSubAgentId(taskId);
+    if (!(await handleStopSubAgent(taskId))) {
+      setStoppingSubAgentId((current) => (current === taskId ? null : current));
+    }
   };
 
   // Auto-scroll
