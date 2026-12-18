@@ -4685,3 +4685,299 @@ async def test_targeted_and_vision_type_abort_before_clear_or_type_when_click_fo
     )
     assert res_vis.startswith("denied:")
     assert raw_ops == ["click_pt:350,260"]
+
+
+@pytest.mark.asyncio
+async def test_opengl_window_empty_or_black_printwindow_falls_back_to_dwm_desktop_crop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+    import io
+    from types import SimpleNamespace
+    from PIL import Image
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import WindowSummary
+
+    def _png_b64(w: int, h: int, color: tuple[int, int, int]) -> str:
+        buf = io.BytesIO()
+        Image.new("RGB", (w, h), color).save(buf, format="PNG")
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    black_win_b64 = _png_b64(800, 600, (0, 0, 0))
+    desktop_b64 = _png_b64(1920, 1080, (42, 130, 88))
+
+    class _FakeCuaMod:
+        class GetDesktopStateInput:
+            def __init__(self, **kw):
+                self.kw = kw
+
+    fg_state = {"fg": True}
+    monkeypatch.setattr(
+        drv_mod,
+        "_is_win32_hwnd_foreground",
+        lambda wid: fg_state["fg"] and wid == 855794,
+    )
+
+    ws_mode = {"images": []}
+
+    class _RawOpenGLDriver:
+        async def get_desktop_state(self, _inp):
+            return SimpleNamespace(
+                images=[SimpleNamespace(data_base64=desktop_b64)],
+            )
+
+    class _OpenGLTestDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawOpenGLDriver())
+
+        def _load_cua_module(self):
+            return _FakeCuaMod
+
+        async def screen_geometry(self):
+            return (1920.0, 1080.0, 1.0)
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            return WindowSummary(
+                pid=28720,
+                window_id=855794,
+                app_name="Balatro.exe",
+                title="Balatro",
+                x=100.0,
+                y=80.0,
+                width=800.0,
+                height=600.0,
+            )
+
+        async def _fetch_window_state_with_electron_wakeup(
+            self, win, *, include_screenshot: bool
+        ):
+            return SimpleNamespace(
+                snapshot_id="gl-snap",
+                window_bounds=SimpleNamespace(
+                    x=100.0, y=80.0, width=800.0, height=600.0
+                ),
+                screenshot_width=800,
+                screenshot_height=600,
+                screenshot_scale=1.0,
+                images=list(ws_mode["images"]),
+                elements=[],
+            )
+
+    store = ElementStore()
+    d = _OpenGLTestDriver()
+
+    # 1. Empty PrintWindow `images=[]` on foreground OpenGL game -> DWM crop fallback populates frame!
+    frm1, tbl1 = await d.observe(store, window_id=855794, include_screenshot=True)
+    assert frm1 is not None and tbl1 is not None
+    assert (frm1.region.x, frm1.region.y, frm1.region.width, frm1.region.height) == (
+        100.0,
+        80.0,
+        800.0,
+        600.0,
+    )
+    assert max(frm1.thumb_luma) > 50
+
+    # 2. All-zero 0x000000 PrintWindow swapchain buffer -> also falls back to DWM crop!
+    ws_mode["images"] = [SimpleNamespace(data_base64=black_win_b64)]
+    frm2, _tbl2 = await d.observe(store, window_id=855794, include_screenshot=True)
+    assert frm2 is not None
+    assert max(frm2.thumb_luma) > 50
+
+    # 3. Background (non-foreground) window with empty PrintWindow does NOT leak foreground desktop pixels
+    ws_mode["images"] = []
+    fg_state["fg"] = False
+    if drv_mod.os.name == "nt":
+        frm3, _tbl3 = await d.observe(store, window_id=855794, include_screenshot=True)
+        assert frm3 is None
+
+
+@pytest.mark.asyncio
+async def test_titlebar_only_window_skips_l2_decide_and_batches_multi_target_vision_with_layout_shift_guard() -> (
+    None
+):
+    import time
+    from suzent.desktop.driver import WindowSummary
+    from suzent.desktop.elements import THUMB_HEIGHT, THUMB_WIDTH
+    from suzent.desktop.resolver import DesktopResolver
+
+    region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+    luma_hand_base = bytes([60] * (THUMB_WIDTH * THUMB_HEIGHT))
+    # Local card selection pops up 1 card (~3% of screen tiles) -> < 35% major layout shift
+    luma_card_pop = bytearray(luma_hand_base)
+    for idx in range(36 * THUMB_WIDTH, 40 * THUMB_WIDTH):
+        luma_card_pop[idx] = 150
+    luma_card_pop_bytes = bytes(luma_card_pop)
+    # Full scene transition (Title -> Blind Selection) changes 85% of screen pixels
+    luma_new_scene = bytes([195] * (THUMB_WIDTH * THUMB_HEIGHT))
+
+    chrome_els = {
+        1: TrackedElement(
+            1,
+            "c1",
+            28720,
+            855794,
+            "s-gl",
+            "button",
+            "最小化",
+            "",
+            ("click",),
+            False,
+            False,
+            True,
+            (880.0, 8.0, 32.0, 24.0),
+            (896, 20),
+        ),
+        2: TrackedElement(
+            2,
+            "c2",
+            28720,
+            855794,
+            "s-gl",
+            "button",
+            "最大化",
+            "",
+            ("click",),
+            False,
+            False,
+            True,
+            (920.0, 8.0, 32.0, 24.0),
+            (936, 20),
+        ),
+        3: TrackedElement(
+            3,
+            "c3",
+            28720,
+            855794,
+            "s-gl",
+            "button",
+            "关闭",
+            "",
+            ("click",),
+            False,
+            False,
+            True,
+            (960.0, 8.0, 32.0, 24.0),
+            (976, 20),
+        ),
+    }
+
+    clicked: list[tuple[int, int]] = []
+    luma_queue: list[bytes] = [luma_hand_base]
+
+    class _BalatroDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return WindowSummary(
+                28720, 855794, "Balatro.exe", "Balatro", 0, 0, 1000, 1000
+            )
+
+        async def observe(self, store, *, include_screenshot: bool = True, **_kw):
+            seq = store.next_seq()
+            tbl = ElementTable(
+                f"s-{seq}",
+                seq,
+                28720,
+                855794,
+                "Balatro.exe",
+                "Balatro",
+                region,
+                dict(chrome_els),
+            )
+            if not include_screenshot:
+                store.update(frame=None, table=tbl)
+                return None, tbl
+            cur_luma = luma_queue.pop(0) if len(luma_queue) > 1 else luma_queue[0]
+            frm = DesktopFrame(
+                seq,
+                b"jpeg",
+                region,
+                time.monotonic(),
+                thumb_luma=cur_luma,
+                window_id=855794,
+                app_name="Balatro.exe",
+                window_title="Balatro",
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked.append(el.click_phys_point())
+            return f"ok: clicked #{el.num}"
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            clicked.append((px, py))
+            return f"ok: clicked ({px},{py})"
+
+    decide_calls = 0
+    single_vision_calls: list[str] = []
+    batch_vision_calls: list[list[str]] = []
+
+    async def _decide_spy(*_a, **_kw):
+        nonlocal decide_calls
+        decide_calls += 1
+        return None
+
+    async def _single_vision(target: str, _frame: DesktopFrame):
+        single_vision_calls.append(target)
+        return {"小盲注": (260, 540), "单张测试": (400, 600)}.get(target)
+
+    async def _batch_vision(targets: list[str], _frame: DesktopFrame):
+        batch_vision_calls.append(list(targets))
+        coords_map = {
+            "第一张 A": (320, 620),
+            "第二张 A": (410, 620),
+            "出牌": (480, 830),
+            "开始游戏": (500, 760),
+            "小盲注": (999, 999),  # stale pre-transition guess that must be discarded!
+        }
+        return [coords_map.get(t) for t in targets]
+
+    resolver = DesktopResolver(
+        decide_fn=_decide_spy,
+        vision_grounder=_single_vision,
+        batch_vision_grounder=_batch_vision,
+    )
+    sess = DesktopSession(
+        "balatro-batch-vision",
+        driver=_BalatroDriver(),
+        resolver=resolver,
+        decide_fn=_decide_spy,
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. Chrome synonym ("关闭") still hits Tier-1 resolve_fast in <2ms without decide or vision
+    out_close = await sess.execute_lines(['click @"关闭"'], observe_after=False)
+    assert "ok:" in out_close
+    assert decide_calls == 0
+    assert single_vision_calls == []
+    assert batch_vision_calls == []
+
+    # 2. Multi-card selection + Play Hand on same screen: 0 L2 decide calls, 1 batch Vision call for all 3 clicks!
+    clicked.clear()
+    luma_queue[:] = [luma_hand_base, luma_card_pop_bytes, luma_card_pop_bytes]
+    out_play = await sess.execute_lines(
+        ['click @"第一张 A"', 'click @"第二张 A"', 'click @"出牌"'],
+        observe_after=False,
+    )
+    assert "ok:" in out_play
+    assert decide_calls == 0
+    assert batch_vision_calls == [["第一张 A", "第二张 A", "出牌"]]
+    assert single_vision_calls == []
+    assert clicked == [(320, 620), (410, 620), (480, 830)]
+
+    # 3. Major layout shift (>=35% pixels changed after clicking "开始游戏") invalidates pre-grounded step 2
+    # and re-grounds "小盲注" freshly via single_vision on the new screen!
+    clicked.clear()
+    batch_vision_calls.clear()
+    luma_queue[:] = [luma_hand_base, luma_new_scene]
+    out_nav = await sess.execute_lines(
+        ['click @"开始游戏"', 'click @"小盲注"'],
+        observe_after=False,
+    )
+    assert "ok:" in out_nav
+    assert decide_calls == 0
+    assert batch_vision_calls == [["开始游戏", "小盲注"]]
+    assert single_vision_calls == ["小盲注"]
+    assert clicked == [(500, 760), (260, 540)]

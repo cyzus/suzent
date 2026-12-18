@@ -1320,18 +1320,33 @@ def resolve_installed_app(query: str) -> InstalledAppSpec | None:
 
 
 def encode_screenshot_jpeg_and_thumb(
-    raw_image_bytes: bytes, *, quality: int = 70, max_dim: int = 1280
+    raw_image_bytes: bytes,
+    *,
+    quality: int = 70,
+    max_dim: int = 1280,
+    crop_phys_box: tuple[float, float, float, float, float, float] | None = None,
 ) -> tuple[bytes, int, int, bytes]:
     """Decode PNG/JPEG screenshot bytes into downscaled JPEG + 96x60 luma thumbnail.
 
     Downscaling is performed here in Python rather than passing ``max_image_dimension``
     to ``cua_driver``, so ``cua_driver`` never alters its internal coordinate scale
-    away from 1:1 physical screen pixels.
+    away from 1:1 physical screen pixels. When ``crop_phys_box=(x0, y0, x1, y1, screen_w, screen_h)``
+    is supplied, crops the full-desktop capture to that physical rectangle first.
     """
     from PIL import Image
 
     with Image.open(io.BytesIO(raw_image_bytes)) as im:
         rgb = im.convert("RGB")
+        if crop_phys_box is not None:
+            x0, y0, x1, y1, sw, sh = crop_phys_box
+            if sw > 0 and sh > 0 and x1 > x0 and y1 > y0:
+                sx = rgb.width / sw
+                sy = rgb.height / sh
+                px0 = max(0, min(rgb.width - 1, round(x0 * sx)))
+                py0 = max(0, min(rgb.height - 1, round(y0 * sy)))
+                px1 = max(px0 + 1, min(rgb.width, round(x1 * sx)))
+                py1 = max(py0 + 1, min(rgb.height, round(y1 * sy)))
+                rgb = rgb.crop((px0, py0, px1, py1))
         if max_dim > 0 and max(rgb.size) > max_dim:
             rgb.thumbnail((max_dim, max_dim), Image.Resampling.BILINEAR)
         width, height = rgb.size
@@ -1339,6 +1354,11 @@ def encode_screenshot_jpeg_and_thumb(
         out = io.BytesIO()
         rgb.save(out, format="JPEG", quality=quality, optimize=True)
         return out.getvalue(), width, height, thumb
+
+
+def _is_blank_swapchain_luma(thumb: bytes) -> bool:
+    """Return True when Win32 PrintWindow returned a completely zeroed 0x000000 hardware buffer."""
+    return bool(thumb) and max(thumb) == 0
 
 
 def _restore_win32_hwnd_if_minimized(window_id: int) -> None:
@@ -2357,27 +2377,82 @@ class CuaDesktopDriver:
             jpeg, iw2, ih2, thumb = await asyncio.to_thread(
                 encode_screenshot_jpeg_and_thumb, raw_bytes
             )
-            region = CaptureRegion(
-                x=wx,
-                y=wy,
-                width=max(1.0, ww),
-                height=max(1.0, wh),
-                image_width=iw2,
-                image_height=ih2,
-                scale_factor=region.scale_factor,
-            )
-            frame = DesktopFrame(
-                seq=seq,
-                jpeg=jpeg,
-                region=region,
-                captured_at=time.monotonic(),
-                thumb_luma=thumb,
-                window_pid=target_win.pid,
-                window_id=target_win.window_id,
-                app_name=target_win.app_name,
-                window_title=target_win.title,
-                capture_id=getattr(ws, "snapshot_id", None),
-            )
+            if not _is_blank_swapchain_luma(thumb):
+                region = CaptureRegion(
+                    x=wx,
+                    y=wy,
+                    width=max(1.0, ww),
+                    height=max(1.0, wh),
+                    image_width=iw2,
+                    image_height=ih2,
+                    scale_factor=region.scale_factor,
+                )
+                frame = DesktopFrame(
+                    seq=seq,
+                    jpeg=jpeg,
+                    region=region,
+                    captured_at=time.monotonic(),
+                    thumb_luma=thumb,
+                    window_pid=target_win.pid,
+                    window_id=target_win.window_id,
+                    app_name=target_win.app_name,
+                    window_title=target_win.title,
+                    capture_id=getattr(ws, "snapshot_id", None),
+                )
+
+        # OpenGL / DirectX / Vulkan / SDL2 / LOVE2D windows often return `images=[]` or a
+        # zeroed 0x000000 swapchain from Win32 PrintWindow (`get_window_state`). When the
+        # target window currently owns unoccluded foreground focus, fall back to DWM desktop
+        # capture cropped to the window's visible primary-monitor bounds so L3 Vision works.
+        if (
+            include_screenshot
+            and frame is None
+            and not target_win.minimized
+            and hasattr(drv, "get_desktop_state")
+            and (os.name != "nt" or _is_win32_hwnd_foreground(target_win.window_id))
+        ):
+            cx0 = max(0.0, wx)
+            cy0 = max(0.0, wy)
+            cx1 = min(screen_w, wx + max(1.0, ww))
+            cy1 = min(screen_h, wy + max(1.0, wh))
+            if (cx1 - cx0) >= 32.0 and (cy1 - cy0) >= 32.0:
+                ds_fb = await drv.get_desktop_state(
+                    cd.GetDesktopStateInput(
+                        session=self._session_name,
+                        screenshot_out_file=None,
+                        max_image_dimension=None,
+                    )
+                )
+                ds_imgs = getattr(ds_fb, "images", None) or []
+                if ds_imgs:
+                    ds_raw = base64.b64decode(ds_imgs[0].data_base64)
+                    jpeg_fb, iw_fb, ih_fb, thumb_fb = await asyncio.to_thread(
+                        encode_screenshot_jpeg_and_thumb,
+                        ds_raw,
+                        crop_phys_box=(cx0, cy0, cx1, cy1, screen_w, screen_h),
+                    )
+                    region = CaptureRegion(
+                        x=cx0,
+                        y=cy0,
+                        width=cx1 - cx0,
+                        height=cy1 - cy0,
+                        image_width=iw_fb,
+                        image_height=ih_fb,
+                        scale_factor=region.scale_factor,
+                    )
+                    frame = DesktopFrame(
+                        seq=seq,
+                        jpeg=jpeg_fb,
+                        region=region,
+                        captured_at=time.monotonic(),
+                        thumb_luma=thumb_fb,
+                        window_pid=target_win.pid,
+                        window_id=target_win.window_id,
+                        app_name=target_win.app_name,
+                        window_title=target_win.title,
+                        capture_id=getattr(ws, "snapshot_id", None),
+                    )
+
         table = self._build_element_table(ws, target_win, region, frame_seq=seq)
         store.update(frame=frame, table=table)
         return frame, table
