@@ -1075,7 +1075,9 @@ private actor DownloadGate {
                 if asked.status == "revoked", !PhoneIdentityStore.memberElsewhere(desktopID),
                    let renewed = try? PhoneIdentityStore.renewKey() {
                     phoneKey = renewed.publicHex
-                    if let again = try? await client.joinIdentity(key: renewed, deviceID: deviceID) { asked = again }
+                    // Without the cooldown the next sync asks again with the renewed key.
+                    guard let again = try? await client.joinIdentity(key: renewed, deviceID: deviceID) else { break }
+                    asked = again
                 }
                 PhoneIdentityStore.markAskedToJoin(desktopID)
                 answer = asked.status
