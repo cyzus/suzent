@@ -1513,6 +1513,97 @@ def _os_virtual_screen_rect(
     return (min_x, min_y, max_x, max_y)
 
 
+class _Win32Point(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+def _get_os_cursor_phys() -> tuple[int, int] | None:
+    """Read the real OS hardware cursor position without touching cua-driver."""
+    if os.name == "nt":
+        try:
+            pt = _Win32Point()
+            if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                return (int(pt.x), int(pt.y))
+        except Exception:
+            pass
+    return None
+
+
+def _set_os_cursor_phys(x: int, y: int) -> bool:
+    """Restore the real OS hardware cursor position after a foreground fallback."""
+    if os.name == "nt":
+        try:
+            return bool(ctypes.windll.user32.SetCursorPos(int(x), int(y)))
+        except Exception:
+            return False
+    return False
+
+
+def _extract_action_error_text(res: Any) -> str | None:
+    """Return error text from either a cua-driver ``ToolResult`` or ``ActionResult``."""
+    if res is None:
+        return None
+    if bool(getattr(res, "is_error", False)):
+        return str(
+            getattr(res, "text", None)
+            or getattr(res, "error_code", None)
+            or "action failed"
+        )
+    act_err = getattr(res, "error", None)
+    if act_err is not None:
+        code = str(getattr(act_err, "code", "") or "")
+        hint = str(getattr(act_err, "hint", "") or "")
+        msg = f"{code}: {hint}".strip(": ") if (code or hint) else str(act_err)
+        return msg or "action failed"
+    effect_name = str(getattr(getattr(res, "effect", None), "name", "") or "").upper()
+    if effect_name == "REFUSED":
+        summary = str(getattr(res, "summary", "") or getattr(res, "hint", "") or "")
+        return summary or "action refused"
+    return None
+
+
+def _action_needs_foreground_escalation(
+    res: Any = None, exc: BaseException | None = None
+) -> bool:
+    """Return True when a ``BACKGROUND`` action asks to escalate to ``FOREGROUND``."""
+    if exc is not None:
+        err_code = str(getattr(exc, "error_code", "") or "").lower()
+        msg = str(exc).lower()
+        return any(
+            tok in err_code or tok in msg
+            for tok in (
+                "background_unavailable",
+                "foreground",
+                "no on-screen window",
+                "element_token",
+                "stale",
+            )
+        )
+    if res is None:
+        return False
+    esc = getattr(res, "escalation", None)
+    if esc is not None:
+        target_name = str(
+            getattr(getattr(esc, "target", None), "name", "") or ""
+        ).upper()
+        if target_name in ("FOREGROUND", "PIXEL"):
+            return True
+    effect_name = str(getattr(getattr(res, "effect", None), "name", "") or "").upper()
+    if effect_name in ("REFUSED", "SUSPECTED_NOOP"):
+        return True
+    act_err = getattr(res, "error", None)
+    if act_err is not None:
+        code = str(getattr(act_err, "code", "") or "").lower()
+        if "background" in code or "unavailable" in code or "stale" in code:
+            return True
+    if bool(getattr(res, "is_error", False)):
+        err_code = str(getattr(res, "error_code", "") or "").lower()
+        txt = str(getattr(res, "text", "") or "").lower()
+        if "background_unavailable" in err_code or "background_unavailable" in txt:
+            return True
+    return False
+
+
 class CuaDesktopDriver:
     """High-level async desktop driver backed by in-process ``cua_driver.CuaDriver``."""
 
@@ -1530,6 +1621,7 @@ class CuaDesktopDriver:
             tuple[int, int], tuple[float, float, float, float, int, int]
         ] = {}
         self._cursor_initialized = False
+        self._virtual_cursor_pos: tuple[float, float] | None = None
         self._launch_window_timeout_s = 8.0
 
     def _load_cua_module(self) -> Any:
@@ -1550,9 +1642,11 @@ class CuaDesktopDriver:
         if not self._cursor_initialized:
             self._cursor_initialized = True
             try:
+                # Suzent renders its own click-through DesktopOverlay pointer; keep
+                # cua-driver's native comet cursor off so two virtual arrows don't overlap.
                 await self._call_tool_json(
                     "set_agent_cursor_enabled",
-                    {"enabled": True, "session": self._session_name},
+                    {"enabled": False, "session": self._session_name},
                 )
             except Exception:
                 pass
@@ -2586,53 +2680,78 @@ class CuaDesktopDriver:
                 )
         return None
 
+    def _snapshot_real_cursor(
+        self, *, force_os: bool = False
+    ) -> tuple[int, int] | None:
+        if not self._owns_driver and not force_os:
+            return None
+        return _get_os_cursor_phys()
+
+    def _restore_real_cursor(
+        self,
+        saved: tuple[int, int] | None,
+        *,
+        target_xy: tuple[int, int] | None = None,
+    ) -> None:
+        """Snap the OS hardware cursor back to ``saved`` after a foreground injection.
+
+        If the user actively moved their physical mouse away from ``target_xy`` during
+        the action (> 24 px), leave the user's hand in control.
+        """
+        if saved is None:
+            return
+        cur = _get_os_cursor_phys()
+        if cur is not None and target_xy is not None:
+            dist_from_target = (
+                (cur[0] - target_xy[0]) ** 2 + (cur[1] - target_xy[1]) ** 2
+            ) ** 0.5
+            if dist_from_target > 24.0:
+                return
+        _set_os_cursor_phys(saved[0], saved[1])
+
     async def _glide_pointer_to(
-        self, px: int, py: int, *, on_primary: bool = True
+        self,
+        px: int,
+        py: int,
+        *,
+        on_primary: bool = True,
+        window_target: tuple[int, int] | None = None,
     ) -> tuple[float | None, float | None]:
-        """Smoothly glide the OS pointer to physical ``(px, py)`` in ~90 ms for visible feedback."""
-        start = await self._current_cursor_phys()
-        fx = start[0] if start else None
-        fy = start[1] if start else None
-        try:
-            drv = await self.ensure_driver()
-            cd = self._load_cua_module()
-            if not hasattr(drv, "move_cursor"):
-                return fx, fy
-            move_target = cd.ActionTarget.DESKTOP("primary") if on_primary else None
-            move_scope = None if on_primary else cd.DesktopScope.DESKTOP
-            if start is not None:
-                dx = px - start[0]
-                dy = py - start[1]
-                dist = (dx * dx + dy * dy) ** 0.5
-                if dist > 24.0:
-                    for frac in (0.35, 0.72, 1.0):
-                        # Smooth cubic ease-out
-                        ease = 1.0 - (1.0 - frac) ** 3
-                        mx = start[0] + dx * ease
-                        my = start[1] + dy * ease
-                        await drv.move_cursor(
-                            cd.MoveCursorInput(
-                                x=float(mx),
-                                y=float(my),
-                                target=move_target,
-                                scope=move_scope,
-                                session=self._session_name,
-                            )
+        """Advance the independent virtual agent cursor to ``(px, py)`` without moving the real OS mouse."""
+        _ = on_primary
+        prev = self._virtual_cursor_pos
+        if prev is None:
+            prev = await self._current_cursor_phys()
+            if prev is None and self._owns_driver:
+                os_pt = _get_os_cursor_phys()
+                if os_pt is not None:
+                    prev = (float(os_pt[0]), float(os_pt[1]))
+        fx = prev[0] if prev is not None else None
+        fy = prev[1] if prev is not None else None
+        self._virtual_cursor_pos = (float(px), float(py))
+
+        # Update cua-driver's window-scoped agent cursor state only (scope=None with
+        # ActionTarget.WINDOW never moves the real OS pointer; desktop scope is avoided).
+        win_local = self._resolve_window_local_point(
+            px, py, window_target=window_target
+        )
+        if win_local is not None:
+            w_pid, w_id, lx, ly = win_local
+            try:
+                drv = await self.ensure_driver()
+                cd = self._load_cua_module()
+                if hasattr(drv, "move_cursor"):
+                    await drv.move_cursor(
+                        cd.MoveCursorInput(
+                            x=float(lx),
+                            y=float(ly),
+                            target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
+                            scope=None,
+                            session=self._session_name,
                         )
-                        if frac < 1.0:
-                            await asyncio.sleep(0.028)
-                    return fx, fy
-            await drv.move_cursor(
-                cd.MoveCursorInput(
-                    x=float(px),
-                    y=float(py),
-                    target=move_target,
-                    scope=move_scope,
-                    session=self._session_name,
-                )
-            )
-        except Exception:
-            pass
+                    )
+            except Exception:
+                pass
         return fx, fy
 
     async def click_element(
@@ -2641,14 +2760,21 @@ class CuaDesktopDriver:
         *,
         count: int = 1,
         button: str = "left",
+        for_typing: bool = False,
     ) -> str:
-        """Click/double-click/right-click ``el`` with visible cursor + NeoBrutalist overlay."""
+        """Click/double-click/right-click ``el`` preferring independent background delivery."""
         px, py = el.click_phys_point()
-        # Chromium/Electron & text/row surfaces silently ignore background UIA InvokePattern;
-        # bring to front if not already foreground (skipping redundant SetForegroundWindow
-        # preserves focus inside iframes, PDF viewers, and open dropdowns).
-        if not _is_win32_hwnd_foreground(el.window_id):
-            await self._focus_window_handle(el.pid, el.window_id, restore=True)
+        token = (
+            el.token
+            if (
+                el.token
+                and button == "left"
+                and count == 1
+                and not for_typing
+                and not el.in_web_content
+            )
+            else None
+        )
         return await self.click_phys_point(
             px,
             py,
@@ -2657,6 +2783,8 @@ class CuaDesktopDriver:
             label=f"#{el.num} ({el.describe()})",
             bounds=el.bounds_dict(),
             window_target=(el.pid, el.window_id),
+            element_token=token,
+            force_foreground=for_typing,
         )
 
     async def click_phys_point(
@@ -2669,6 +2797,8 @@ class CuaDesktopDriver:
         label: str | None = None,
         bounds: dict[str, float] | None = None,
         window_target: tuple[int, int] | None = None,
+        element_token: str | None = None,
+        force_foreground: bool = False,
     ) -> str:
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
@@ -2677,7 +2807,10 @@ class CuaDesktopDriver:
         )
 
         fx, fy = await self._glide_pointer_to(
-            clamped_x, clamped_y, on_primary=on_primary
+            clamped_x,
+            clamped_y,
+            on_primary=on_primary,
+            window_target=window_target,
         )
         await emit_desktop_overlay(
             "click",
@@ -2699,64 +2832,119 @@ class CuaDesktopDriver:
             "middle": cd.ClickButton.MIDDLE,
         }.get(button, cd.ClickButton.LEFT)
 
-        # Secondary-monitor coordinates lie outside ActionTarget.DESKTOP("primary"):
-        # prefer window-scoped ActionTarget.WINDOW(pid, window_id) when the target window
-        # is known, falling back to unscoped virtual-desktop coordinates ("scope": "desktop").
-        win_local = (
-            None
-            if on_primary
-            else self._resolve_window_local_point(
-                clamped_x, clamped_y, window_target=window_target
-            )
+        # Resolve window-local coordinates on BOTH primary and secondary monitors so
+        # window-scoped BACKGROUND delivery (UIA Invoke / PostMessage, zero real mouse
+        # movement and zero focus steal) is always tried first before FOREGROUND fallback.
+        win_local = self._resolve_window_local_point(
+            clamped_x, clamped_y, window_target=window_target
         )
-        if win_local is not None:
-            w_pid, w_id, lx, ly = win_local
-            res = await drv.click(
-                cd.ClickInput(
-                    target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
-                    position=cd.ClickPosition.COORDINATES(lx, ly),
-                    delivery_mode=cd.InputDeliveryMode.FOREGROUND,
-                    session=self._session_name,
-                    button=btn_enum,
-                    count=count,
-                )
-            )
-        elif on_primary:
-            res = await drv.click(
-                cd.ClickInput(
-                    target=cd.ActionTarget.DESKTOP("primary"),
-                    position=cd.ClickPosition.COORDINATES(
-                        float(clamped_x), float(clamped_y)
-                    ),
-                    delivery_mode=cd.InputDeliveryMode.FOREGROUND,
-                    session=self._session_name,
-                    button=btn_enum,
-                    count=count,
-                )
-            )
-        else:
-            tool_out = await self._call_tool_json(
-                "click",
-                {
-                    "scope": "desktop",
-                    "x": float(clamped_x),
-                    "y": float(clamped_y),
-                    "button": button,
-                    "count": count,
-                    "session": self._session_name,
-                },
-            )
-            if not tool_out["ok"]:
-                err_txt = tool_out["text"] or "click failed"
-                if (
-                    "foreground_unavailable" not in err_txt
-                    or "after the click" not in err_txt
-                ):
-                    raise RuntimeError(err_txt)
-            res = None
+        delivery_enum = getattr(cd, "InputDeliveryMode", None)
+        bg_mode = getattr(delivery_enum, "BACKGROUND", None)
+        fg_mode = getattr(delivery_enum, "FOREGROUND", None)
 
-        if res is not None and getattr(res, "is_error", False):
-            err_txt = str(getattr(res, "text", "click failed") or "click failed")
+        delivered_in_bg = False
+        res: Any = None
+        if win_local is not None and bg_mode is not None and not force_foreground:
+            w_pid, w_id, lx, ly = win_local
+            bg_positions: list[Any] = []
+            if element_token and hasattr(cd.ClickPosition, "ELEMENT"):
+                bg_positions.append(cd.ClickPosition.ELEMENT(element_token))
+            bg_positions.append(cd.ClickPosition.COORDINATES(lx, ly))
+
+            for pos in bg_positions:
+                try:
+                    bg_res = await drv.click(
+                        cd.ClickInput(
+                            target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
+                            position=pos,
+                            delivery_mode=bg_mode,
+                            session=self._session_name,
+                            button=btn_enum,
+                            count=count,
+                        )
+                    )
+                except Exception as bg_exc:
+                    if _action_needs_foreground_escalation(None, bg_exc):
+                        continue
+                    raise
+                if _action_needs_foreground_escalation(bg_res, None):
+                    continue
+                err_txt = _extract_action_error_text(bg_res)
+                if err_txt is not None:
+                    raise RuntimeError(err_txt)
+                res = bg_res
+                delivered_in_bg = True
+                break
+
+        if not delivered_in_bg:
+            saved_cursor = self._snapshot_real_cursor()
+            try:
+                if win_local is not None:
+                    w_pid, w_id, lx, ly = win_local
+                    if not _is_win32_hwnd_foreground(w_id):
+                        await self._focus_window_handle(w_pid, w_id, restore=True)
+                    res = await drv.click(
+                        cd.ClickInput(
+                            target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
+                            position=cd.ClickPosition.COORDINATES(lx, ly),
+                            delivery_mode=fg_mode,
+                            session=self._session_name,
+                            button=btn_enum,
+                            count=count,
+                        )
+                    )
+                elif on_primary:
+                    if window_target is not None and not _is_win32_hwnd_foreground(
+                        window_target[1]
+                    ):
+                        await self._focus_window_handle(
+                            window_target[0], window_target[1], restore=True
+                        )
+                    res = await drv.click(
+                        cd.ClickInput(
+                            target=cd.ActionTarget.DESKTOP("primary"),
+                            position=cd.ClickPosition.COORDINATES(
+                                float(clamped_x), float(clamped_y)
+                            ),
+                            delivery_mode=fg_mode,
+                            session=self._session_name,
+                            button=btn_enum,
+                            count=count,
+                        )
+                    )
+                else:
+                    if window_target is not None and not _is_win32_hwnd_foreground(
+                        window_target[1]
+                    ):
+                        await self._focus_window_handle(
+                            window_target[0], window_target[1], restore=True
+                        )
+                    tool_out = await self._call_tool_json(
+                        "click",
+                        {
+                            "scope": "desktop",
+                            "x": float(clamped_x),
+                            "y": float(clamped_y),
+                            "button": button,
+                            "count": count,
+                            "session": self._session_name,
+                        },
+                    )
+                    if not tool_out["ok"]:
+                        err_txt = tool_out["text"] or "click failed"
+                        if (
+                            "foreground_unavailable" not in err_txt
+                            or "after the click" not in err_txt
+                        ):
+                            raise RuntimeError(err_txt)
+                    res = None
+            finally:
+                self._restore_real_cursor(
+                    saved_cursor, target_xy=(clamped_x, clamped_y)
+                )
+
+        err_txt = _extract_action_error_text(res)
+        if err_txt is not None:
             # Clicking a taskbar button (explorer.exe Shell_TrayWnd) transfers focus to the
             # launched/switched app window *after* the click; cua-driver's post-click HWND
             # assertion reports foreground_unavailable even though the click succeeded.
@@ -2775,8 +2963,6 @@ class CuaDesktopDriver:
 
     async def hover_element(self, el: TrackedElement) -> str:
         px, py = el.click_phys_point()
-        if not _is_win32_hwnd_foreground(el.window_id):
-            await self._focus_window_handle(el.pid, el.window_id, restore=True)
         return await self.hover_phys_point(
             px,
             py,
@@ -2798,7 +2984,10 @@ class CuaDesktopDriver:
             px, py, bounds=bounds, window_target=window_target
         )
         fx, fy = await self._glide_pointer_to(
-            clamped_x, clamped_y, on_primary=on_primary
+            clamped_x,
+            clamped_y,
+            on_primary=on_primary,
+            window_target=window_target,
         )
         await emit_desktop_overlay(
             "move",
@@ -2840,7 +3029,9 @@ class CuaDesktopDriver:
         )
         both_primary = from_primary and to_primary
 
-        await self._glide_pointer_to(fx, fy, on_primary=from_primary)
+        await self._glide_pointer_to(
+            tx, ty, on_primary=to_primary, window_target=window_target
+        )
         await emit_desktop_overlay(
             "drag",
             x=float(tx),
@@ -2852,54 +3043,52 @@ class CuaDesktopDriver:
             space="physical",
         )
 
-        win_from = (
-            None
-            if both_primary
-            else self._resolve_window_local_point(fx, fy, window_target=window_target)
-        )
-        win_to = (
-            None
-            if both_primary
-            else self._resolve_window_local_point(tx, ty, window_target=window_target)
-        )
-        if (
-            win_from is not None
-            and win_to is not None
-            and (win_from[0], win_from[1]) == (win_to[0], win_to[1])
-        ):
-            res = await drv.drag(
-                cd.DragInput(
-                    from_x=win_from[2],
-                    from_y=win_from[3],
-                    to_x=win_to[2],
-                    to_y=win_to[3],
-                    target=cd.ActionTarget.WINDOW(
-                        pid=win_from[0], window_id=win_from[1]
-                    ),
-                    scope=None,
-                    session=self._session_name,
-                    duration_ms=260,
-                    steps=12,
-                    button=cd.ClickButton.LEFT,
-                    modifier=None,
+        win_from = self._resolve_window_local_point(fx, fy, window_target=window_target)
+        win_to = self._resolve_window_local_point(tx, ty, window_target=window_target)
+        saved_cursor = self._snapshot_real_cursor()
+        try:
+            if (
+                win_from is not None
+                and win_to is not None
+                and (win_from[0], win_from[1]) == (win_to[0], win_to[1])
+            ):
+                res = await drv.drag(
+                    cd.DragInput(
+                        from_x=win_from[2],
+                        from_y=win_from[3],
+                        to_x=win_to[2],
+                        to_y=win_to[3],
+                        target=cd.ActionTarget.WINDOW(
+                            pid=win_from[0], window_id=win_from[1]
+                        ),
+                        scope=None,
+                        session=self._session_name,
+                        duration_ms=260,
+                        steps=12,
+                        button=cd.ClickButton.LEFT,
+                        modifier=None,
+                    )
                 )
-            )
-        else:
-            res = await drv.drag(
-                cd.DragInput(
-                    from_x=float(fx),
-                    from_y=float(fy),
-                    to_x=float(tx),
-                    to_y=float(ty),
-                    target=cd.ActionTarget.DESKTOP("primary") if both_primary else None,
-                    scope=None if both_primary else cd.DesktopScope.DESKTOP,
-                    session=self._session_name,
-                    duration_ms=260,
-                    steps=12,
-                    button=cd.ClickButton.LEFT,
-                    modifier=None,
+            else:
+                res = await drv.drag(
+                    cd.DragInput(
+                        from_x=float(fx),
+                        from_y=float(fy),
+                        to_x=float(tx),
+                        to_y=float(ty),
+                        target=cd.ActionTarget.DESKTOP("primary")
+                        if both_primary
+                        else None,
+                        scope=None if both_primary else cd.DesktopScope.DESKTOP,
+                        session=self._session_name,
+                        duration_ms=260,
+                        steps=12,
+                        button=cd.ClickButton.LEFT,
+                        modifier=None,
+                    )
                 )
-            )
+        finally:
+            self._restore_real_cursor(saved_cursor, target_xy=(tx, ty))
         if getattr(res, "is_error", False):
             raise RuntimeError(getattr(res, "text", "drag failed"))
         return f"ok: dragged ({fx},{fy}) -> ({tx},{ty})"
@@ -2944,7 +3133,12 @@ class CuaDesktopDriver:
             if element.is_password:
                 return "denied: Refusing to type into a password field."
             if not already_focused:
-                await self.click_element(element, count=1, button="left")
+                try:
+                    await self.click_element(
+                        element, count=1, button="left", for_typing=True
+                    )
+                except TypeError:
+                    await self.click_element(element, count=1, button="left")
                 await asyncio.sleep(0.05)
 
         await self._validate_live_typing_focus()
@@ -3056,16 +3250,8 @@ class CuaDesktopDriver:
         win: WindowSummary | None = None,
         window_target: tuple[int, int] | None = None,
     ) -> str:
-        if win is not None and (
-            win.minimized or not _is_win32_hwnd_foreground(win.window_id)
-        ):
+        if win is not None and win.minimized:
             win = await self.bring_to_front(win)
-        elif window_target is not None and not _is_win32_hwnd_foreground(
-            window_target[1]
-        ):
-            await self._focus_window_handle(
-                window_target[0], window_target[1], restore=True
-            )
 
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
@@ -3076,6 +3262,7 @@ class CuaDesktopDriver:
             "right": cd.ScrollDirection.RIGHT,
         }
         d_enum = dir_map.get(direction.lower(), cd.ScrollDirection.DOWN)
+        clamped_amt = max(1, min(40, amount))
         if point is not None:
             sx, sy = float(point[0]), float(point[1])
         elif win is not None and win.is_visible_geometry:
@@ -3090,25 +3277,87 @@ class CuaDesktopDriver:
             x=sx,
             y=sy,
             direction=direction.lower(),
-            count=max(1, min(40, amount)),
+            count=clamped_amt,
             label=win.title or win.app_name if win is not None else None,
             space="physical",
         )
 
-        res = await drv.scroll(
-            cd.ScrollInput(
-                x=sx,
-                y=sy,
-                direction=d_enum,
-                target=None,
-                scope=cd.DesktopScope.DESKTOP,
-                session=self._session_name,
-                by=cd.ScrollBy.LINE,
-                amount=max(1, min(40, amount)),
-            )
+        # Prefer window-scoped BACKGROUND scroll (WM_VSCROLL / WM_HSCROLL / SLEventPostToPid,
+        # zero real mouse movement and zero focus steal) before falling back to DESKTOP scroll.
+        resolved_wt = window_target or (
+            (win.pid, win.window_id) if win is not None else None
         )
-        if getattr(res, "is_error", False):
-            raise RuntimeError(getattr(res, "text", "scroll failed"))
+        win_local = self._resolve_window_local_point(
+            round(sx), round(sy), window_target=resolved_wt
+        )
+        if win_local is None and win is not None and win.is_visible_geometry:
+            win_local = (
+                win.pid,
+                win.window_id,
+                max(1.0, min(win.width - 1.0, sx - win.x)),
+                max(1.0, min(win.height - 1.0, sy - win.y)),
+            )
+
+        delivery_enum = getattr(cd, "InputDeliveryMode", None)
+        bg_mode = getattr(delivery_enum, "BACKGROUND", None)
+        if (
+            win_local is not None
+            and bg_mode is not None
+            and hasattr(cd, "ActionTarget")
+        ):
+            w_pid, w_id, lx, ly = win_local
+            try:
+                bg_res = await drv.scroll(
+                    cd.ScrollInput(
+                        x=lx,
+                        y=ly,
+                        direction=d_enum,
+                        target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
+                        scope=None,
+                        session=self._session_name,
+                        by=cd.ScrollBy.LINE,
+                        amount=clamped_amt,
+                        delivery_mode=bg_mode,
+                    )
+                )
+                if (
+                    not _action_needs_foreground_escalation(bg_res, None)
+                    and _extract_action_error_text(bg_res) is None
+                ):
+                    return f"ok: scrolled {direction} ({amount})"
+            except TypeError:
+                # Older mock ScrollInput signature without delivery_mode
+                pass
+            except Exception as bg_exc:
+                if not _action_needs_foreground_escalation(None, bg_exc):
+                    raise
+
+        if win is not None and not _is_win32_hwnd_foreground(win.window_id):
+            win = await self.bring_to_front(win)
+        elif resolved_wt is not None and not _is_win32_hwnd_foreground(resolved_wt[1]):
+            await self._focus_window_handle(
+                resolved_wt[0], resolved_wt[1], restore=True
+            )
+
+        saved_cursor = self._snapshot_real_cursor()
+        try:
+            res = await drv.scroll(
+                cd.ScrollInput(
+                    x=sx,
+                    y=sy,
+                    direction=d_enum,
+                    target=None,
+                    scope=cd.DesktopScope.DESKTOP,
+                    session=self._session_name,
+                    by=cd.ScrollBy.LINE,
+                    amount=clamped_amt,
+                )
+            )
+        finally:
+            self._restore_real_cursor(saved_cursor, target_xy=(round(sx), round(sy)))
+        err_txt = _extract_action_error_text(res)
+        if err_txt is not None:
+            raise RuntimeError(err_txt)
         return f"ok: scrolled {direction} ({amount})"
 
 

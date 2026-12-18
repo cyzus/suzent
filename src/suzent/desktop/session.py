@@ -3275,6 +3275,8 @@ class DesktopSession:
 
         async def _focus_scoped_or_element_window(
             el_wt: tuple[int, int] | None = None,
+            *,
+            require_foreground: bool = True,
         ) -> tuple[int, int] | None:
             win = await self._resolve_active_scope_window(
                 explicit_app, explicit_window_id
@@ -3288,7 +3290,9 @@ class DesktopSession:
                     None, window_id=el_wt[1], include_minimized=True
                 )
             if win is not None:
-                if win.minimized or not await self._is_window_foreground(win):
+                if win.minimized or (
+                    require_foreground and not await self._is_window_foreground(win)
+                ):
                     win = await self.driver.bring_to_front(win)
                 return (win.pid, win.window_id)
             return el_wt or table_win_target
@@ -3319,7 +3323,9 @@ class DesktopSession:
             if resolved.element is not None:
                 out = await self.driver.hover_element(resolved.element)
             else:
-                hover_wt = await _focus_scoped_or_element_window(None)
+                hover_wt = await _focus_scoped_or_element_window(
+                    None, require_foreground=False
+                )
                 out = await self.driver.hover_phys_point(
                     resolved.phys_x,
                     resolved.phys_y,
@@ -3343,7 +3349,9 @@ class DesktopSession:
                     resolved.element, count=count, button=button
                 )
             else:
-                win_target = await _focus_scoped_or_element_window(None)
+                win_target = await _focus_scoped_or_element_window(
+                    None, require_foreground=False
+                )
                 out = await self.driver.click_phys_point(
                     resolved.phys_x,
                     resolved.phys_y,
@@ -3368,9 +3376,17 @@ class DesktopSession:
                         "Refusing to act on a password or secret field."
                     )
                 if not already_focused:
-                    await self.driver.click_element(
-                        resolved.element, count=1, button="left"
-                    )
+                    try:
+                        await self.driver.click_element(
+                            resolved.element,
+                            count=1,
+                            button="left",
+                            for_typing=True,
+                        )
+                    except TypeError:
+                        await self.driver.click_element(
+                            resolved.element, count=1, button="left"
+                        )
                     await asyncio.sleep(0.05)
                 el_win = await self._resolve_active_scope_window(
                     explicit_app, explicit_window_id
@@ -3388,13 +3404,23 @@ class DesktopSession:
                     )
             if resolved is not None:
                 if not already_focused:
-                    type_wt = await _focus_scoped_or_element_window(None)
+                    type_wt = await _focus_scoped_or_element_window(
+                        None, require_foreground=True
+                    )
                     click_kw: dict[str, Any] = {}
                     if type_wt is not None:
                         click_kw["window_target"] = type_wt
-                    await self.driver.click_phys_point(
-                        resolved.phys_x, resolved.phys_y, **click_kw
-                    )
+                    try:
+                        await self.driver.click_phys_point(
+                            resolved.phys_x,
+                            resolved.phys_y,
+                            force_foreground=True,
+                            **click_kw,
+                        )
+                    except TypeError:
+                        await self.driver.click_phys_point(
+                            resolved.phys_x, resolved.phys_y, **click_kw
+                        )
                     await asyncio.sleep(0.05)
                 vis_win = await self._resolve_active_scope_window(
                     explicit_app, explicit_window_id
