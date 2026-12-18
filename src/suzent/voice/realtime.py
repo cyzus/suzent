@@ -363,6 +363,34 @@ def is_desktop_plugin_enabled() -> bool:
     return False
 
 
+# Short enough that turning the plugin off stops screen watching within a second.
+_DESKTOP_RECHECK_SECONDS = 1.0
+
+
+def _rechecked_at_most_every(
+    check: Callable[[], bool], seconds: float = _DESKTOP_RECHECK_SECONDS
+) -> Callable[[], bool]:
+    """*check*, answered from its last result for *seconds* after each call.
+
+    A voice call asks whether the desktop plugin is on for every transcript
+    delta and overlay beat. Each answer rediscovers every plugin on disk and in
+    installed packages, about 30 ms on the event loop, which at a dozen deltas
+    a second starved the loop for seconds at a time.
+    """
+    checked_at = -seconds
+    answer = False
+
+    def recently_checked() -> bool:
+        nonlocal checked_at, answer
+        now = time.monotonic()
+        if now - checked_at >= seconds:
+            answer = check()
+            checked_at = now
+        return answer
+
+    return recently_checked
+
+
 def build_front_desk_agent(
     router: HandoffRouter,
     desktop: DesktopSession | None = None,
@@ -755,7 +783,7 @@ class VoiceBridge:
         self._startup_messages = startup_messages
         self.desktop = desktop or DesktopSession(chat_id)
         self._desktop_enabled: Callable[[], bool] = (
-            desktop_enabled or is_desktop_plugin_enabled
+            desktop_enabled or _rechecked_at_most_every(is_desktop_plugin_enabled)
         )
         self._screen_watch_enabled = False
         self._screen_watch_app: str | None = None
