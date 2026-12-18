@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In-process cua-driver desktop computer use with Freefall-style 4-tier parallel grounding, click-through Electron cursor/target overlay, and refined realtime voice screen-watch UX.
 - Add Freefall-style post-action CUA verification (adaptive UI settle, [NO_CHANGE] & changed-region diagnostics, repeated-step stuck guard, and desktop_check / action='check' verifier) plus draggable 3D voxel overlay micro-controls (Stop, Captions toggle, Dismiss, selective hit-testing, and Ctrl+Shift+. emergency stop).
 - Add an action-choreographed 24^3 WebGL2 Bayer-8 voxel companion and whisper-quiet live transcript & status HUD to the click-through desktop CUA overlay, with OS capture exclusion (setContentProtection) and automatic cursor/target dodge.
+- The desktop app now waits for and connects to a Suzent backend that is still starting (for example one launched with suzent serve) instead of failing with "Another Suzent backend is already using".
 - Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed.
 - On Windows, the window buttons in the title bar now dim with the page behind confirmation dialogs, search and other pop-ups instead of staying bright white.
 - Fixed several-second freezes at the start of a turn in long chats and during voice calls.
