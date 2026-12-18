@@ -284,6 +284,8 @@
 "Desktops" = "桌面端";
 "This desktop" = "当前桌面端";
 "Connected" = "已连接";
+"Not connected" = "未连接";
+"App" = "应用";
 "%lld desktops" = "%lld 台桌面端";
 "Desktop: %@" = "桌面端：%@";
 "Pair another desktop" = "配对其他桌面端";
@@ -522,7 +524,6 @@
 "Chat only" = "仅聊天";
 "Read only" = "只读";
 "This phone" = "这台手机";
-"This phone · %@" = "这台手机 · %@";
 "This phone is not one of your devices" = "这台手机还不是你的设备";
 "First device" = "第一台设备";
 "Joined with the recovery phrase" = "用恢复短语加入";

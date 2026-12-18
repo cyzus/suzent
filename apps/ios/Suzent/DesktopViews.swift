@@ -383,6 +383,21 @@ struct DesktopListLabel: View {
     }
 }
 
+/// A green square and "Connected", or a grey one and "Not connected".
+struct DesktopStateLine: View {
+    let connected: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Rectangle().fill(connected ? Color(presentation: PresentationTokens.green) : Color.suzentLine)
+                .frame(width: 7, height: 7).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
+                .accessibilityHidden(true)
+            Text(connected ? LocalizedStringKey("Connected") : LocalizedStringKey("Not connected"))
+                .suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted).lineLimit(1)
+        }
+    }
+}
+
 /// The connection line: a green square while this phone is linked to the desktop, then its address.
 struct DesktopStatusLine: View {
     let origin: String

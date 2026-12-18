@@ -1241,54 +1241,37 @@ struct ContentView: View {
 
     private var settings: some View {
         Form {
-            if model.isDemo, let sample = model.demoIdentity {
+            if let profile = settingsProfile {
+                Section {
+                } header: {
+                    NavigationLink(value: Route.settings(.desktops)) {
+                        IdentityProfileHeader(identity: profile.identity, phone: profile.phone)
+                    }.buttonStyle(.plain).textCase(nil)
+                        .padding(.horizontal, -PresentationTokens.spacePage)
+                }
+            }
+            if !model.isDemo, model.identityStatus == "pending", let desktop = model.activeDesktop {
+                Section {
+                } header: {
+                    IdentityPendingNotice(desktopName: desktop.name).textCase(nil)
+                        .padding(.horizontal, -PresentationTokens.spacePage)
+                }
+            }
+            if !model.isDemo, model.identity == nil, let desktop = model.activeDesktop {
+                // In the header, so the grouped list neither clips the card nor adds its own chevron.
                 Section {
                 } header: {
                     VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                        settingsHeader("Identity")
+                        HStack {
+                            settingsHeader("Connection")
+                            Spacer()
+                            if model.desktops.count > 1 { Text("\(model.desktops.count) desktops").foregroundStyle(Color.suzentMuted) }
+                        }
                         NavigationLink(value: Route.settings(.desktops)) {
-                            IdentityCard(identity: sample.roster, phone: sample.phoneKey.flatMap(sample.roster.device))
+                            DesktopCard(desktop: desktop, origin: model.origin, connected: model.connected)
                         }.buttonStyle(.plain).textCase(nil)
+                            // Out to the grouped rows' edges, which sit wider than header text.
                             .padding(.horizontal, -PresentationTokens.spacePage)
-                    }
-                }
-            }
-            if !model.isDemo {
-                if let identity = model.identity {
-                    Section {
-                    } header: {
-                        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                            settingsHeader("Identity")
-                            NavigationLink(value: Route.settings(.desktops)) {
-                                IdentityCard(identity: identity, phone: model.identityPhone)
-                            }.buttonStyle(.plain).textCase(nil)
-                                .padding(.horizontal, -PresentationTokens.spacePage)
-                        }
-                    }
-                }
-                if model.identityStatus == "pending", let desktop = model.activeDesktop {
-                    Section {
-                    } header: {
-                        IdentityPendingNotice(desktopName: desktop.name).textCase(nil)
-                            .padding(.horizontal, -PresentationTokens.spacePage)
-                    }
-                }
-                if model.identity == nil, let desktop = model.activeDesktop {
-                    // In the header, so the grouped list neither clips the card nor adds its own chevron.
-                    Section {
-                    } header: {
-                        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                            HStack {
-                                settingsHeader("Connection")
-                                Spacer()
-                                if model.desktops.count > 1 { Text("\(model.desktops.count) desktops").foregroundStyle(Color.suzentMuted) }
-                            }
-                            NavigationLink(value: Route.settings(.desktops)) {
-                                DesktopCard(desktop: desktop, origin: model.origin, connected: model.connected)
-                            }.buttonStyle(.plain).textCase(nil)
-                                // Out to the grouped rows' edges, which sit wider than header text.
-                                .padding(.horizontal, -PresentationTokens.spacePage)
-                        }
                     }
                 }
             }
@@ -1300,33 +1283,42 @@ struct ContentView: View {
                 } else {
                     NavigationLink(value: Route.settings(.desktop)) {
                         HStack(spacing: PresentationTokens.spaceMedium) {
-                            Image(systemName: "desktopcomputer")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(Color.suzentText)
-                                .frame(width: 22)
+                            settingsIcon("desktopcomputer")
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("This desktop").foregroundStyle(Color.suzentText)
                                 if let desktop = model.activeDesktop {
-                                    DesktopStatusLine(origin: desktop.name, connected: model.connected)
+                                    Text(verbatim: desktop.name).foregroundStyle(Color.suzentText).lineLimit(1)
+                                    DesktopStateLine(connected: model.connected)
+                                } else {
+                                    Text("This desktop").foregroundStyle(Color.suzentText)
                                 }
                             }
                         }
-                    }
+                    }.accessibilityHint(Text("This desktop"))
                 }
+            } header: {
+                if model.isDemo || model.identity != nil || model.activeDesktop == nil { settingsHeader("Connection") }
+            }
+            Section {
                 NavigationLink(value: Route.settings(.preferences)) {
                     HStack(spacing: PresentationTokens.spaceMedium) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Color.suzentText)
-                            .frame(width: 22)
+                        settingsIcon("slider.horizontal.3")
                         Text("Preferences").foregroundStyle(Color.suzentText)
                         Spacer(minLength: 8)
                         Text(appearance.title).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
                     }
                 }
                 NavigationLink(value: Route.settings(.about)) {
-                    settingsDirectoryRow(icon: "info.circle", title: "About")
+                    HStack(spacing: PresentationTokens.spaceMedium) {
+                        settingsIcon("info.circle")
+                        Text("About").foregroundStyle(Color.suzentText)
+                        Spacer(minLength: 8)
+                        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                            Text(verbatim: version).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                        }
+                    }
                 }
+            } header: {
+                settingsHeader("App")
             }
         }
         .formStyle(.grouped)
@@ -1335,12 +1327,26 @@ struct ContentView: View {
         .tint(Color.suzentText)
     }
 
+    /// The identity heading the page, or the demo's sample one.
+    private var settingsProfile: (identity: IdentityRoster, phone: IdentityRoster.Device?)? {
+        if model.isDemo {
+            guard let sample = model.demoIdentity else { return nil }
+            return (sample.roster, sample.phoneKey.flatMap(sample.roster.device))
+        }
+        guard let identity = model.identity else { return nil }
+        return (identity, model.identityPhone)
+    }
+
+    private func settingsIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(Color.suzentText)
+            .frame(width: 22)
+    }
+
     private func settingsDirectoryRow(icon: String, title: LocalizedStringKey) -> some View {
         HStack(spacing: PresentationTokens.spaceMedium) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color.suzentText)
-                .frame(width: 22)
+            settingsIcon(icon)
             Text(title).foregroundStyle(Color.suzentText)
         }
     }
