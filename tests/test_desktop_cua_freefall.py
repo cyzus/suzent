@@ -1418,11 +1418,12 @@ async def test_secondary_monitor_coordinates_preserved_for_click_hover_and_drag(
     # Register an observed window on secondary monitor [1920..3840, 0..1080] with 960x540 CUA screenshot
     drv._cua_window_spaces[(77, 888)] = (1920.0, 0.0, 1920.0, 1080.0, 960, 540)
 
-    # 1. Click at (2200, 500) on secondary monitor must NOT clamp to 1918 and must target WINDOW(77, 888)!
+    # 1. Click at (2200, 500) on secondary monitor must NOT clamp to 1918 and must target WINDOW(77, 888)
+    #    using window-scoped agent cursor (scope=None) rather than moving the real OS desktop mouse!
     out_click = await drv.click_phys_point(2200, 500, window_target=(77, 888))
     assert "(2200,500)" in out_click
     assert clicks == [(("window", 77, 888), (140.0, 250.0))]
-    assert moves[-1] == (2200.0, 500.0, None, "desktop")
+    assert moves[-1] == (140.0, 250.0, ("window", 77, 888), None)
 
     # 2. Hover at (2500, 400) preserves physical coordinates!
     out_hover = await drv.hover_phys_point(2500, 400, window_target=(77, 888))
@@ -5003,3 +5004,331 @@ async def test_titlebar_only_window_skips_l2_decide_and_batches_multi_target_vis
     )
     assert batch_vision_calls == []
     assert single_vision_calls == ["单张测试", "小盲注"]
+
+
+@pytest.mark.asyncio
+async def test_background_first_click_and_scroll_preserve_real_mouse_and_escalate_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import WindowSummary
+
+    overlay_events: list[dict[str, object]] = []
+
+    async def _capture_overlay(action: str, **kwargs: object) -> None:
+        overlay_events.append({"action": action, **kwargs})
+
+    monkeypatch.setattr(drv_mod, "emit_desktop_overlay", _capture_overlay)
+    monkeypatch.setattr(drv_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+
+    real_os_cursor = [120, 140]
+    restored_positions: list[tuple[int, int]] = []
+    focused_windows: list[tuple[int, int]] = []
+    click_calls: list[tuple[object, object, str]] = []
+    move_calls: list[tuple[float, float, object, object]] = []
+    scroll_calls: list[tuple[float, float, object, object, object]] = []
+    refuse_bg_on_wid = 0
+    user_moved_mid_click = False
+
+    monkeypatch.setattr(
+        drv_mod, "_get_os_cursor_phys", lambda: (real_os_cursor[0], real_os_cursor[1])
+    )
+
+    def _fake_set_cursor(x: int, y: int) -> bool:
+        real_os_cursor[0], real_os_cursor[1] = x, y
+        restored_positions.append((x, y))
+        return True
+
+    monkeypatch.setattr(drv_mod, "_set_os_cursor_phys", _fake_set_cursor)
+
+    class _FakeIndepCD:
+        class ActionTarget:
+            @staticmethod
+            def DESKTOP(display_id: str):
+                return ("desktop", display_id)
+
+            @staticmethod
+            def WINDOW(*, pid: int, window_id: int):
+                return ("window", pid, window_id)
+
+        class ClickPosition:
+            @staticmethod
+            def ELEMENT(element_token: str):
+                return ("element", element_token)
+
+            @staticmethod
+            def COORDINATES(x: float, y: float):
+                return ("coords", x, y)
+
+        class InputDeliveryMode:
+            BACKGROUND = "background"
+            FOREGROUND = "foreground"
+
+        class ClickButton:
+            LEFT = "left"
+            RIGHT = "right"
+            MIDDLE = "middle"
+
+        class DesktopScope:
+            DESKTOP = "desktop"
+
+        class ScrollDirection:
+            UP = "up"
+            DOWN = "down"
+            LEFT = "left"
+            RIGHT = "right"
+
+        class ScrollBy:
+            LINE = "line"
+
+        class MoveCursorInput:
+            def __init__(self, *, x, y, target, scope, session):
+                self.x, self.y, self.target, self.scope = x, y, target, scope
+
+        class ClickInput:
+            def __init__(self, *, target, position, delivery_mode, **_kw):
+                self.target = target
+                self.position = position
+                self.delivery_mode = delivery_mode
+
+        class ScrollInput:
+            def __init__(
+                self,
+                *,
+                x,
+                y,
+                direction,
+                target,
+                scope,
+                delivery_mode=None,
+                **_kw,
+            ):
+                self.x, self.y = x, y
+                self.direction = direction
+                self.target = target
+                self.scope = scope
+                self.delivery_mode = delivery_mode
+
+    class _RawIndepDriver:
+        async def call_tool(self, _name: str, _payload: str):
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+        async def get_cursor_position(self, _inp):
+            return SimpleNamespace(structured_json='{"x": 120, "y": 140}')
+
+        async def move_cursor(self, inp):
+            move_calls.append((inp.x, inp.y, inp.target, inp.scope))
+            return SimpleNamespace(is_error=False, text="ok")
+
+        async def click(self, inp):
+            click_calls.append((inp.target, inp.position, inp.delivery_mode))
+            if inp.delivery_mode == "background" and inp.target[2] == refuse_bg_on_wid:
+                return SimpleNamespace(
+                    effect=SimpleNamespace(name="REFUSED"),
+                    error=SimpleNamespace(
+                        code="background_unavailable", hint="needs sendinput"
+                    ),
+                    escalation=SimpleNamespace(
+                        target=SimpleNamespace(name="FOREGROUND")
+                    ),
+                )
+            if inp.delivery_mode == "foreground":
+                # Simulate SendInput moving the real OS cursor to the target window coordinate
+                real_os_cursor[0], real_os_cursor[1] = (
+                    (900, 500) if not user_moved_mid_click else (300, 300)
+                )
+            return SimpleNamespace(
+                effect=SimpleNamespace(name="CONFIRMED"),
+                error=None,
+                escalation=None,
+            )
+
+        async def scroll(self, inp):
+            scroll_calls.append(
+                (inp.x, inp.y, inp.target, inp.scope, inp.delivery_mode)
+            )
+            return SimpleNamespace(
+                effect=SimpleNamespace(name="CONFIRMED"),
+                error=None,
+                escalation=None,
+            )
+
+    drv = CuaDesktopDriver(raw_driver=_RawIndepDriver())
+    drv._owns_driver = True  # Enable real-cursor snapshot/restore path
+    drv._screen_size_cache = (1920.0, 1080.0, 1.0)
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: _FakeIndepCD)
+
+    async def _fake_focus(pid: int, wid: int, **_kw) -> None:
+        focused_windows.append((pid, wid))
+
+    monkeypatch.setattr(drv, "_focus_window_handle", _fake_focus)
+
+    # Primary-monitor window (pid=42, wid=500) at [100, 100, 1200, 800]
+    drv._cua_window_spaces[(42, 500)] = (100.0, 100.0, 1200.0, 800.0, 1200, 800)
+
+    native_btn = TrackedElement(
+        num=7,
+        token="tok-7",
+        pid=42,
+        window_id=500,
+        snapshot_id="s1",
+        role="button",
+        label="Save",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=False,
+        enabled=True,
+        phys_rect=(860.0, 480.0, 80.0, 40.0),
+        norm_center=(666, 500),
+    )
+
+    # 1. Native button click succeeds in BACKGROUND via element_token:
+    #    ZERO foreground focus swap, ZERO desktop real-mouse move, real cursor stays at (120, 140)!
+    out1 = await drv.click_element(native_btn)
+    assert "ok: clicked #7" in out1
+    assert focused_windows == []
+    assert click_calls == [(("window", 42, 500), ("element", "tok-7"), "background")]
+    assert all(m[3] is None and m[2] == ("window", 42, 500) for m in move_calls)
+    assert real_os_cursor == [120, 140]
+    assert restored_positions == []
+
+    # 2. Custom-drawn / web-content window refuses BACKGROUND with `background_unavailable`:
+    #    automatically escalates to FOREGROUND, focuses window, and immediately snaps real OS cursor back to (120, 140)!
+    click_calls.clear()
+    refuse_bg_on_wid = 500
+    web_btn = TrackedElement(
+        num=8,
+        token="tok-8",
+        pid=42,
+        window_id=500,
+        snapshot_id="s1",
+        role="button",
+        label="Play",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=True,
+        enabled=True,
+        phys_rect=(860.0, 480.0, 80.0, 40.0),
+        norm_center=(666, 500),
+    )
+    out2 = await drv.click_element(web_btn)
+    assert "ok: clicked #8" in out2
+    assert click_calls == [
+        (("window", 42, 500), ("coords", 800.0, 400.0), "background"),
+        (("window", 42, 500), ("coords", 800.0, 400.0), "foreground"),
+    ]
+    assert focused_windows == [(42, 500)]
+    assert restored_positions == [(120, 140)]
+    assert real_os_cursor == [120, 140]
+
+    # 3. If the user physically moved their mouse >24px away from target during foreground fallback,
+    #    do NOT yank the cursor back out of the user's hand!
+    restored_positions.clear()
+    user_moved_mid_click = True
+    await drv.click_element(web_btn)
+    assert restored_positions == []
+    assert real_os_cursor == [300, 300]
+
+    # 4. Scroll on an on-screen window dispatches window-scoped BACKGROUND scroll without focus steal!
+    win_summary = WindowSummary(42, 500, "notepad.exe", "Notepad", 100, 100, 1200, 800)
+    focused_windows.clear()
+    out_scroll = await drv.scroll("down", 5, win=win_summary)
+    assert "ok: scrolled down" in out_scroll
+    assert focused_windows == []
+    assert scroll_calls == [(600.0, 400.0, ("window", 42, 500), None, "background")]
+
+    # 5. Explicit hover on an uncached taskbar/desktop coordinate delivers real mouseover movement!
+    move_calls.clear()
+    out_hover = await drv.hover_phys_point(40, 1060)
+    assert "ok: hovered" in out_hover
+    assert move_calls[-1] == (40.0, 1060.0, ("desktop", "primary"), None)
+
+    # 5b. Unscoped desktop coordinate click (`window_target=None`) uses desktop hit-testing
+    #     (respecting live Z-order) rather than background-clicking a potentially occluded cached window!
+    click_calls.clear()
+    user_moved_mid_click = False
+    real_os_cursor[:] = [120, 140]
+    restored_positions.clear()
+    out_unscoped = await drv.click_phys_point(900, 500)
+    assert "ok: clicked (900,500)" in out_unscoped
+    assert click_calls == [
+        (("desktop", "primary"), ("coords", 900.0, 500.0), "foreground")
+    ]
+    assert restored_positions == [(120, 140)]
+
+    # 6. Batch `click #7 -> type "hello"` where step 1 succeeded in BACKGROUND (`_last_click_foregrounded=False`)
+    #    must NOT skip foregrounding before targetless `type "hello"`!
+    refuse_bg_on_wid = 0
+    brought_front: list[int] = []
+
+    class _BgBatchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawIndepDriver())
+            self._screen_size_cache = (1920.0, 1080.0, 1.0)
+            self._cua_window_spaces[(42, 500)] = (
+                100.0,
+                100.0,
+                1200.0,
+                800.0,
+                1200,
+                800,
+            )
+
+        def _load_cua_module(self):
+            return _FakeIndepCD
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            if window_id == 500 or query in ("Notepad", "notepad.exe"):
+                return win_summary
+            return None
+
+        async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+            brought_front.append(win.window_id)
+            return win
+
+        async def inspect_focused_control(self, *_a, **_kw):
+            return SimpleNamespace(role="document", label="Editor", is_password=False)
+
+        async def type_text(self, text: str, **_kw) -> str:
+            return f"ok: typed {text}"
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            reg = CaptureRegion(100, 100, 1200, 800, 1200, 800)
+            tbl = ElementTable(
+                "s1",
+                seq,
+                42,
+                500,
+                "notepad.exe",
+                "Notepad",
+                reg,
+                {7: native_btn},
+            )
+            frm = DesktopFrame(seq, b"jpg", reg, 1.0)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+    import suzent.desktop.session as sess_mod
+
+    monkeypatch.setattr(
+        sess_mod,
+        "_is_win32_hwnd_foreground",
+        lambda wid: wid in brought_front,
+    )
+    bg_sess = DesktopSession(
+        "bg-batch-type",
+        driver=_BgBatchDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await bg_sess.observe_for_planner(app="Notepad")
+    batch_out = await bg_sess.execute_lines(
+        ["click #7", 'type "hello"'],
+        app="Notepad",
+        observe_after=False,
+    )
+    assert "ok: clicked #7" in batch_out
+    assert "ok: typed hello" in batch_out
+    assert brought_front == [500]
