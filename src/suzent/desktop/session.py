@@ -3385,19 +3385,6 @@ class DesktopSession:
 
         if cmd.verb == "type":
             assert cmd.text is not None
-            scoped_win = await self._resolve_active_scope_window(
-                explicit_app, explicit_window_id
-            )
-            if (
-                already_focused
-                and scoped_win is not None
-                and (
-                    scoped_win.minimized
-                    or not await self._is_window_foreground(scoped_win)
-                )
-            ):
-                already_focused = False
-
             if resolved is not None and resolved.element is not None:
                 if resolved.element.is_password:
                     raise PermissionError(
