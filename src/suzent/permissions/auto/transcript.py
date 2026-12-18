@@ -15,6 +15,7 @@ from pydantic_ai.messages import (
 )
 
 from suzent.core.system_reminder import iter_reminder_fragments, strip_system_reminders
+from suzent.permissions.auto.precedents import format_approval_precedents
 
 
 MAX_TRANSCRIPT_CHARS = 12_000
@@ -173,6 +174,7 @@ def compact_transcript(
     *,
     delegated_task: str = "",
     delegated_at: datetime | None = None,
+    approval_precedents: list[dict[str, Any]] | None = None,
 ) -> str:
     """Project recent conversation context into a bounded classifier transcript.
 
@@ -183,6 +185,8 @@ def compact_transcript(
     the caller reads from where the runtime recorded its sender, and
     ``delegated_at`` is when it was sent: a brief newer than the user's last
     words leads, and those words are labelled as earlier.
+    ``approval_precedents`` carries recent explicit user approval/rejection
+    decisions from this session (or a read-only parent snapshot for sub-agents).
     """
     user_part = _latest_user_part(messages)
     user_request = _user_text(user_part) if user_part else ""
@@ -211,6 +215,9 @@ def compact_transcript(
         )
         if text.strip()
     ]
+    formatted_precedents = format_approval_precedents(approval_precedents)
+    if formatted_precedents:
+        headers.append(f"RECENT USER APPROVAL DECISIONS:\n{formatted_precedents}")
     header = _clip("\n\n".join(headers), MAX_TRANSCRIPT_CHARS)
     remaining = MAX_TRANSCRIPT_CHARS - len(header)
     parts: list[str] = []
