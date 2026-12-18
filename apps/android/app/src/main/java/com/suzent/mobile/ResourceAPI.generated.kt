@@ -49,6 +49,8 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is WireManageRequest -> value.json()
     is WireMessageActionRequest -> value.json()
     is WireObserveRequest -> value.json()
+    is WireRegentHeartbeatRequest -> value.json()
+    is WireRegentWakeupCancelRequest -> value.json()
     is WireSendRequest -> value.json()
     is WireStarModelRequest -> value.json()
     is WireSteerRequest -> value.json()
@@ -253,18 +255,20 @@ data class WireApiNavigation(val projects: List<WireApiProject>, val regent: Wir
     ) }
 }
 
-data class WireApiOverview(val goal: Map<String, Any?>? = null, val tasks: List<Map<String, Any?>>, val context: Map<String, Any?>, val workQueue: List<Map<String, Any?>>? = null) {
+data class WireApiOverview(val goal: Map<String, Any?>? = null, val tasks: List<Map<String, Any?>>, val context: Map<String, Any?>, val workQueue: List<Map<String, Any?>>? = null, val regentPanel: Map<String, Any?>? = null) {
     fun json(): JSONObject = JSONObject().apply {
         goal?.let { put("goal", resourceEncodeValue(it)) }
         put("tasks", resourceEncodeValue(tasks))
         put("context", resourceEncodeValue(context))
         workQueue?.let { put("workQueue", resourceEncodeValue(it)) }
+        regentPanel?.let { put("regentPanel", resourceEncodeValue(it)) }
     }
     companion object { fun fromJson(value: JSONObject): WireApiOverview = WireApiOverview(
         goal = if (value.has("goal") && !value.isNull("goal")) (value.get("goal") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
         tasks = (value.get("tasks") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> (array0.get(item0) as JSONObject).let { obj1 -> obj1.keys().asSequence().associateWith { key1 -> resourceJsonValue(obj1.get(key1)) } } } },
         context = (value.get("context") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } },
         workQueue = if (value.has("workQueue") && !value.isNull("workQueue")) (value.get("workQueue") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> (array0.get(item0) as JSONObject).let { obj1 -> obj1.keys().asSequence().associateWith { key1 -> resourceJsonValue(obj1.get(key1)) } } } } else null,
+        regentPanel = if (value.has("regentPanel") && !value.isNull("regentPanel")) (value.get("regentPanel") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
     ) }
 }
 
@@ -543,6 +547,24 @@ data class WireObserveRequest(val chatId: String, val waitMs: Int? = 1000, val p
     ) }
 }
 
+data class WireRegentHeartbeatRequest(val enabled: Boolean) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("enabled", resourceEncodeValue(enabled))
+    }
+    companion object { fun fromJson(value: JSONObject): WireRegentHeartbeatRequest = WireRegentHeartbeatRequest(
+        enabled = (value.get("enabled") as Boolean),
+    ) }
+}
+
+data class WireRegentWakeupCancelRequest(val jobId: Int) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("job_id", resourceEncodeValue(jobId))
+    }
+    companion object { fun fromJson(value: JSONObject): WireRegentWakeupCancelRequest = WireRegentWakeupCancelRequest(
+        jobId = (value.get("job_id") as Number).toInt(),
+    ) }
+}
+
 data class WireSendRequest(val chatId: String, val message: String? = "", val model: String? = null, val clientMessageId: String? = null, val attachments: List<String>? = null) {
     fun json(): JSONObject = JSONObject().apply {
         put("chat_id", resourceEncodeValue(chatId))
@@ -665,6 +687,8 @@ object ResourceRequests {
     fun answerSurface(body: WireSurfaceAnswerRequest): ResourceRequest = ResourceRequest(path("api/v1/surface-answer", mapOf()), path("mobile/client/surface-answer", mapOf()), "POST", body.json(), false)
     fun voice(): ResourceRequest = ResourceRequest(path("api/v1/voice", mapOf()), path("mobile/client/voice", mapOf()), "GET", null, true)
     fun chatStates(): ResourceRequest = ResourceRequest(path("api/v1/chat-states", mapOf()), path("mobile/client/chat-states", mapOf()), "GET", null, true)
+    fun setRegentHeartbeat(body: WireRegentHeartbeatRequest): ResourceRequest = ResourceRequest(path("api/v1/regent/heartbeat", mapOf()), path("mobile/client/regent/heartbeat", mapOf()), "POST", body.json(), false)
+    fun cancelRegentWakeup(body: WireRegentWakeupCancelRequest): ResourceRequest = ResourceRequest(path("api/v1/regent/wakeups/cancel", mapOf()), path("mobile/client/regent/wakeups/cancel", mapOf()), "POST", body.json(), false)
     fun setResolved(chatId: String, body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/resolved", mapOf("chat_id" to chatId)), null, "POST", body.json(), false)
     fun permissionMode(chatId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/permission-mode", mapOf("chat_id" to chatId)), null, "GET", null, true)
     fun setPermissionMode(chatId: String, body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/permission-mode", mapOf("chat_id" to chatId)), null, "PUT", body.json(), false)
@@ -712,6 +736,8 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun decideApprovals(body: WireApprovalBatch): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.decideApprovals(body)))
     suspend fun answerSurface(body: WireSurfaceAnswerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.answerSurface(body)))
     suspend fun chatStates(): WireApiChatStates = WireApiChatStates.fromJson(transport(ResourceRequests.chatStates()))
+    suspend fun setRegentHeartbeat(body: WireRegentHeartbeatRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.setRegentHeartbeat(body)))
+    suspend fun cancelRegentWakeup(body: WireRegentWakeupCancelRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.cancelRegentWakeup(body)))
     suspend fun setResolved(chatId: String, body: WireHostFieldsRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.setResolved(chatId, body)))
     suspend fun permissionMode(chatId: String): WireHostFieldsRequest = WireHostFieldsRequest.fromJson(transport(ResourceRequests.permissionMode(chatId)))
     suspend fun setPermissionMode(chatId: String, body: WireHostFieldsRequest): WireHostFieldsRequest = WireHostFieldsRequest.fromJson(transport(ResourceRequests.setPermissionMode(chatId, body)))

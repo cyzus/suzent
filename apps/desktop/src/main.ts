@@ -18,8 +18,10 @@ import {
   net,
   protocol,
   shell,
+  webContents,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
+  type WebContents,
 } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -143,6 +145,38 @@ function emit(name: string, payload?: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('suzent:event', name, payload);
   }
+}
+
+function ownsWebContents(win: BrowserWindow, target: WebContents): boolean {
+  if (win.webContents === target) return true;
+  const stack: unknown[] = [...(win.contentView?.children ?? [])];
+  while (stack.length > 0) {
+    const node = stack.pop() as { webContents?: WebContents; children?: unknown[] } | undefined;
+    if (node?.webContents === target) return true;
+    if (Array.isArray(node?.children)) stack.push(...node.children);
+  }
+  return false;
+}
+
+function isMainWindowForeground(): boolean {
+  const win = mainWindow;
+  if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) {
+    return false;
+  }
+  if (win.isFocused() || BrowserWindow.getFocusedWindow() === win) {
+    return true;
+  }
+  const focused = webContents.getFocusedWebContents();
+  if (focused && !focused.isDestroyed()) {
+    if (BrowserWindow.fromWebContents(focused) === win || ownsWebContents(win, focused)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function syncOverlayForeground(): void {
+  desktopOverlay?.setAppForeground(isMainWindowForeground());
 }
 
 function reveal(): void {
@@ -757,6 +791,20 @@ if (!app.requestSingleInstanceLock()) {
     agentBrowser = new AgentBrowser(mainWindow, reveal);
     desktopOverlay = new DesktopOverlay({
       onControl: (action) => agentLink?.emit('overlay.control', { action }),
+      isAppForeground: isMainWindowForeground,
+    });
+    const onWindowStateChange = () => setImmediate(syncOverlayForeground);
+    mainWindow.on('focus', onWindowStateChange);
+    mainWindow.on('blur', onWindowStateChange);
+    mainWindow.on('minimize', onWindowStateChange);
+    mainWindow.on('restore', onWindowStateChange);
+    mainWindow.on('hide', onWindowStateChange);
+    mainWindow.on('show', onWindowStateChange);
+    app.on('browser-window-focus', onWindowStateChange);
+    app.on('browser-window-blur', onWindowStateChange);
+    app.on('web-contents-created', (_event, contents) => {
+      contents.on('focus', onWindowStateChange);
+      contents.on('blur', onWindowStateChange);
     });
     agentLink = new AgentBrowserLink({
       dataDir: layout.dataDir,

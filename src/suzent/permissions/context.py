@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from suzent.permissions.auto.precedents import parse_approval_precedents
 from suzent.permissions.models import PermissionMode
 from suzent.permissions.rules import parse_rules
 
@@ -20,6 +21,7 @@ class PermissionContext:
     permission_rules: list[Any]
     delegator_chat_ids: frozenset[str] = frozenset()
     model_id: str = ""
+    approval_precedents: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     def from_deps(cls, deps: Any) -> "PermissionContext":
@@ -41,6 +43,9 @@ class PermissionContext:
                 getattr(deps, "delegator_chat_ids", None) or ()
             ),
             model_id=str(getattr(deps, "model_id", "") or ""),
+            approval_precedents=parse_approval_precedents(
+                getattr(deps, "approval_precedents", None)
+            ),
         )
 
 

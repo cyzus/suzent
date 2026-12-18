@@ -72,7 +72,11 @@ _PR_URL_LINE_RE = re.compile(
 _PR_URL_ANY_RE = re.compile(
     r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)"
 )
-_SHELL_ARG = r"(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|(?:\\.|[^\s'\"\\])+)+"
+# One shell word: quoted runs and unquoted characters, each matched one way.
+# An unquoted run nested in the repeat (``(?:[^\s]+)+``) split a long
+# ``git -c key=value`` exponentially many ways, and the failed ``push`` search
+# held the GIL for hours, freezing the whole server.
+_SHELL_ARG = r"(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|[^\s'\"\\])+"
 _GIT_GLOBAL_OPTS = (
     rf"(?:\s+(?:-[cC]\s+{_SHELL_ARG}|--[a-z-]+={_SHELL_ARG}|--no-pager|--bare))*"
 )

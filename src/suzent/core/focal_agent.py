@@ -596,12 +596,15 @@ def focal_status() -> dict[str, Any]:
     chat_states = list_chat_states()
     waiting_by_project: dict[str, int] = {}
     waiting_by_chat: dict[str, int] = {}
+    has_blocking_wait = False
     for row in chat_states:
         if row["state"] == "waiting":
             waiting_by_chat[row["chatId"]] = 1
             waiting_by_project[row["projectId"]] = (
                 waiting_by_project.get(row["projectId"], 0) + 1
             )
+            if row.get("waitingKind") in ("question", "approval"):
+                has_blocking_wait = True
     auto_run: set[str] = set()
     by_chat: dict[str, list[Any]] = {}
     for project in db.list_projects(include_archived=False):
@@ -630,6 +633,7 @@ def focal_status() -> dict[str, Any]:
         "chatId": FOCAL_CHAT_ID,
         "title": FOCAL_TITLE,
         "waiting": len(waiting_by_chat),
+        "hasBlockingWait": has_blocking_wait,
         # Chats by where they stand for the user, as the board groups them.
         "states": count_states(chat_states),
         "autoRun": len(auto_run),

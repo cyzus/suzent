@@ -36,6 +36,7 @@ from suzent.permissions.loader import upsert_permission_rule
 from suzent.permissions.actions import get_offered_action, resolve_action
 from suzent.permissions.models import PermissionRule
 from suzent.permissions.audit import record_permission_audit
+from suzent.permissions.auto.precedents import record_approval_precedents
 
 from suzent.core.context_injection import build_agent_deps
 from suzent.core.heartbeat import is_quiet_reply
@@ -271,19 +272,18 @@ def _resolve_resume_approval_actions(
         if chat is not None
         else []
     )
-    pending_by_id = {
-        str(item.get("approvalId")): item
-        for item in pending
-        if isinstance(item, dict) and item.get("approvalId")
-    }
+    pending_by_id: dict[str, dict[str, Any]] = {}
+    for item in pending:
+        if not isinstance(item, dict):
+            continue
+        if item.get("approvalId"):
+            pending_by_id[str(item["approvalId"])] = item
+        if item.get("toolCallId"):
+            pending_by_id.setdefault(str(item["toolCallId"]), item)
 
     resolved: list[dict[str, Any]] = []
     for approval in resume_approvals:
         action_id = str(approval.get("action_id") or "").strip()
-        if not action_id:
-            resolved.append({**approval, "remember": ""})
-            continue
-
         approval_id = str(
             approval.get("approval_id")
             or approval.get("request_id")
@@ -291,6 +291,20 @@ def _resolve_resume_approval_actions(
             or ""
         )
         pending_request = pending_by_id.get(approval_id)
+        if not action_id:
+            enriched = {**approval, "remember": ""}
+            if pending_request is not None:
+                if not enriched.get("tool_name") and pending_request.get("toolName"):
+                    enriched["tool_name"] = pending_request["toolName"]
+                if not enriched.get("args") and pending_request.get("args") is not None:
+                    enriched["args"] = pending_request["args"]
+                if not enriched.get("_decision") and isinstance(
+                    pending_request.get("decision"), dict
+                ):
+                    enriched["_decision"] = pending_request["decision"]
+            resolved.append(enriched)
+            continue
+
         if pending_request is None:
             # Stale or duplicate resume (e.g. double-click, retry, or the
             # pending list was already cleared on stream completion). The
@@ -327,6 +341,33 @@ def _resolve_resume_approval_actions(
             }
         )
     return resolved
+
+
+def _enrich_approvals_for_precedents(
+    resume_approvals: list[dict[str, Any]],
+    approvals_dict: dict[str, Any],
+    tool_calls_by_id: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Build normalized approval dicts for precedent recording, recovering
+    missing tool_name/args from message history for legacy CLI payloads."""
+    enriched: list[dict[str, Any]] = []
+    for app in resume_approvals:
+        tcid = app.get("tool_call_id") or app.get("request_id")
+        if tcid not in approvals_dict:
+            continue
+        tc_part = tool_calls_by_id.get(str(tcid))
+        coerced_args = _coerce_approval_args(app.get("args"))
+        if not coerced_args and tc_part is not None:
+            coerced_args = _coerce_approval_args(getattr(tc_part, "args", None))
+        enriched.append(
+            {
+                **app,
+                "tool_name": app.get("tool_name")
+                or (getattr(tc_part, "tool_name", "") if tc_part is not None else ""),
+                "args": coerced_args,
+            }
+        )
+    return enriched
 
 
 def _apply_permission_updates(
@@ -1444,11 +1485,14 @@ class ChatProcessor:
             from pydantic_ai.messages import ToolCallPart
             from pydantic_ai.tools import DeferredToolResults
 
-            tool_names = {
-                part.tool_call_id: part.tool_name
+            tool_calls_by_id = {
+                part.tool_call_id: part
                 for message in message_history or []
                 for part in message.parts
-                if isinstance(part, ToolCallPart)
+                if isinstance(part, ToolCallPart) and part.tool_call_id
+            }
+            tool_names = {
+                tcid: part.tool_name for tcid, part in tool_calls_by_id.items()
             }
             requested_tool_call_ids = [
                 str(app.get("tool_call_id") or app.get("request_id"))
@@ -1601,6 +1645,30 @@ class ChatProcessor:
                             chat_id,
                             permission_updates,
                             getattr(deps, "permission_rules", None),
+                        )
+
+                resolved_for_precedents = _enrich_approvals_for_precedents(
+                    resume_approvals,
+                    approvals_dict,
+                    tool_calls_by_id,
+                )
+                if resolved_for_precedents:
+                    try:
+                        updated_precedents = await asyncio.to_thread(
+                            record_approval_precedents,
+                            chat_id,
+                            resolved_for_precedents,
+                            database=get_database(),
+                            fallback_existing=getattr(
+                                deps, "approval_precedents", None
+                            ),
+                        )
+                        deps.approval_precedents = list(updated_precedents)
+                    except Exception as prec_err:
+                        logger.warning(
+                            "Failed to record approval precedents for chat {}: {}",
+                            chat_id,
+                            prec_err,
                         )
         else:
             # New user turn (not resume): clear any stale cached auto approvals.

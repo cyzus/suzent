@@ -19,6 +19,9 @@ class VoiceSettings(BaseModel):
     instructions: str = Field(default="", max_length=4000)
     realtime_model: str = Field(default="", max_length=200)
     realtime_voice: str = Field(default="", max_length=200)
+    realtime_instructions: str = Field(default="", max_length=2000)
+    # Playback speed multiplier for realtime providers that support it (OpenAI: 0.25..1.5).
+    realtime_speed: float = Field(default=1.0, ge=0.25, le=1.5)
     # BCP-47 code (e.g. "zh-CN") pinning speech recognition; empty = automatic.
     realtime_language: str = Field(default="", max_length=40)
     # How readily the provider's VAD hears the start of speech (Gemini only).
@@ -35,6 +38,13 @@ class VoiceSettings(BaseModel):
     # Desktop-wide shortcut that starts or ends a call, e.g.
     # "CommandOrControl+Shift+Space"; empty (the default) registers none.
     voice_hotkey: str = Field(default="", max_length=60)
+
+    @field_validator("voice", "realtime_voice", mode="before")
+    @classmethod
+    def _strip_voice_id(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
     @field_validator("wake_phrases", mode="before")
     @classmethod

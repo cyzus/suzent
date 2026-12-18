@@ -1,11 +1,16 @@
 import { BrutalRange } from '../BrutalRange';
 import { SettingsChoiceGroup } from './SettingsChoiceGroup';
-import { SpeakerWaveIcon, MicrophoneIcon } from '@heroicons/react/24/outline';
+import { SpeakerWaveIcon, MicrophoneIcon, PlayIcon, StopIcon } from '@heroicons/react/24/outline';
 import { BrutalSelect } from '../BrutalSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { SettingsCard, SectionCardHeader } from './SettingsCard';
 import { ModelDropdown } from './ModelRolesTab';
-import { resetSpeechForModel, speechModelOptions } from './speechModels';
+import {
+  realtimeModelVoiceOptions,
+  resetRealtimeForModel,
+  resetSpeechForModel,
+  speechModelOptions,
+} from './speechModels';
 import { speechQueue } from '../../lib/speechPlayback';
 import React, { useEffect, useRef, useState } from 'react';
 import { ShortcutRecorder } from './ShortcutRecorder';
@@ -29,6 +34,9 @@ interface VoiceSettings {
   instructions: string;
   realtime_model: string;
   realtime_voice: string;
+  realtime_instructions: string;
+  realtime_speed: number;
+  realtime_language?: string;
   realtime_start_sensitivity?: 'auto' | 'low' | 'high';
   wake_word?: boolean;
   wake_phrases?: string[];
@@ -94,6 +102,18 @@ interface RealtimeOption {
   live_captions?: boolean | null;
 }
 
+type PreviewTarget = 'tts' | 'realtime';
+
+interface PreviewState {
+  target: PreviewTarget;
+  status: 'loading' | 'playing';
+}
+
+interface PreviewError {
+  target: PreviewTarget;
+  message: string;
+}
+
 export function VoiceSettingsCard({
   suggestions = [],
   unregisteredModels = [],
@@ -105,18 +125,52 @@ export function VoiceSettingsCard({
 }): React.ReactElement {
   const [models, setModelsState] = useState<string[]>([]);
   const [customVoice, setCustomVoice] = useState(false);
+  const [customRealtimeVoice, setCustomRealtimeVoice] = useState(false);
+  const [defaultRealtimeModel, setDefaultRealtimeModel] = useState('');
   const modelOptions = speechModelOptions(models[0] || '');
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const voices = useSystemVoices();
   const [settings, setSettings] = useState<VoiceSettings | null>(null);
   const [realtimeOptions, setRealtimeOptions] = useState<RealtimeOption[]>([]);
   const [failed, setFailed] = useState(false);
   const [wakeProblem, setWakeProblem] = useState<WakeProblem | null>(null);
+  const [previewState, setPreviewState] = useState<PreviewState | null>(null);
+  const [previewError, setPreviewError] = useState<PreviewError | null>(null);
   // Only edits are saved, not what was just loaded.
   const dirty = useRef(false);
   const pending = useRef<{ settings: VoiceSettings; models: string[] } | null>(null);
   // The wake setup last checked, so slider moves do not re-run the install.
   const wakeCheckedFor = useRef<string | null>(null);
+  const previewAbort = useRef<AbortController | null>(null);
+  const previewAudio = useRef<HTMLAudioElement | null>(null);
+  const previewUrl = useRef<string | null>(null);
+  const previewToken = useRef(0);
+
+  const effectiveRealtimeModel =
+    settings?.realtime_model || defaultRealtimeModel || realtimeOptions[0]?.id || '';
+  const realtimeVoiceOptions = realtimeModelVoiceOptions(effectiveRealtimeModel);
+
+  const stopPreview = () => {
+    previewToken.current += 1;
+    previewAbort.current?.abort();
+    previewAbort.current = null;
+    if (previewAudio.current) {
+      previewAudio.current.pause();
+      previewAudio.current.src = '';
+      previewAudio.current = null;
+    }
+    if (previewUrl.current) {
+      URL.revokeObjectURL(previewUrl.current);
+      previewUrl.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setPreviewState(null);
+  };
+
+  useEffect(() => () => stopPreview(), []);
+
   useEffect(() => {
     let cancelled = false;
     void fetch(`${getApiBase()}/config/voice`)
@@ -125,10 +179,29 @@ export function VoiceSettingsCard({
         const {
           tts_models = [],
           realtime_options = [],
-          ...data
-        } = (await response.json()) as VoiceSettings & {
+          default_realtime_model = '',
+          ...rawData
+        } = (await response.json()) as Partial<VoiceSettings> & {
           tts_models?: string[];
           realtime_options?: RealtimeOption[];
+          default_realtime_model?: string;
+        };
+        const data: VoiceSettings = {
+          ...rawData,
+          autoplay: rawData.autoplay !== false,
+          engine: rawData.engine ?? 'system',
+          voice: rawData.voice ?? '',
+          speed: rawData.speed ?? 1,
+          pitch: rawData.pitch ?? 1,
+          volume: rawData.volume ?? 1,
+          language: rawData.language ?? '',
+          response_format: rawData.response_format ?? 'auto',
+          instructions: rawData.instructions ?? '',
+          realtime_model: rawData.realtime_model ?? '',
+          realtime_voice: rawData.realtime_voice ?? '',
+          realtime_instructions: rawData.realtime_instructions ?? '',
+          realtime_speed: rawData.realtime_speed ?? 1,
+          realtime_start_sensitivity: rawData.realtime_start_sensitivity ?? 'auto',
         };
         if (!cancelled) {
           const compatible =
@@ -142,8 +215,17 @@ export function VoiceSettingsCard({
           setSettings(compatible);
           setModelsState(tts_models);
           setRealtimeOptions(realtime_options);
+          setDefaultRealtimeModel(default_realtime_model);
           setCustomVoice(
             !!data.voice && !speechModelOptions(tts_models[0] || '').voices.includes(data.voice)
+          );
+          const initialEffectiveRealtime =
+            data.realtime_model || default_realtime_model || realtime_options[0]?.id || '';
+          setCustomRealtimeVoice(
+            !!data.realtime_voice &&
+              !realtimeModelVoiceOptions(initialEffectiveRealtime).voices.includes(
+                data.realtime_voice
+              )
           );
         }
       })
@@ -172,7 +254,19 @@ export function VoiceSettingsCard({
         body: JSON.stringify({ ...next, tts_models: nextModels }),
       });
       if (!response.ok) throw new Error();
-      saves.current.land(ticket, await response.json());
+      const saved = (await response.json()) as {
+        default_realtime_model?: string;
+        realtime_options?: RealtimeOption[];
+      };
+      saves.current.land(ticket, saved);
+      if (saves.current.isNewest(ticket)) {
+        if (typeof saved.default_realtime_model === 'string') {
+          setDefaultRealtimeModel(saved.default_realtime_model);
+        }
+        if (Array.isArray(saved.realtime_options)) {
+          setRealtimeOptions(saved.realtime_options);
+        }
+      }
       setFailed(false);
     } catch {
       if (saves.current.isNewest(ticket)) setFailed(true);
@@ -215,8 +309,145 @@ export function VoiceSettingsCard({
     },
     []
   );
+
+  const runPreview = async (target: PreviewTarget) => {
+    if (!settings) return;
+    if (previewState?.target === target) {
+      stopPreview();
+      return;
+    }
+    stopPreview();
+    setPreviewError(null);
+    const token = previewToken.current;
+
+    if (target === 'tts' && settings.engine === 'system') {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        setPreviewError({ target, message: t('speech.unavailable') });
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(t('speech.previewSample'));
+      const matchedVoice = voices.find((v) => v.voiceURI === settings.voice);
+      if (matchedVoice) utterance.voice = matchedVoice;
+      if (settings.language.trim()) utterance.lang = settings.language.trim();
+      utterance.rate = settings.speed;
+      utterance.pitch = settings.pitch;
+      utterance.volume = settings.volume;
+      utterance.onend = () => {
+        if (previewToken.current === token) setPreviewState(null);
+      };
+      utterance.onerror = () => {
+        if (previewToken.current === token) {
+          setPreviewState(null);
+          setPreviewError({ target, message: t('voice.settings.previewFailed') });
+        }
+      };
+      setPreviewState({ target, status: 'playing' });
+      window.speechSynthesis.speak(utterance);
+      return;
+    }
+
+    const controller = new AbortController();
+    previewAbort.current = controller;
+    setPreviewState({ target, status: 'loading' });
+
+    const body =
+      target === 'realtime'
+        ? {
+            mode: 'realtime',
+            locale,
+            realtime_model: settings.realtime_model,
+            realtime_voice: settings.realtime_voice,
+            realtime_instructions: settings.realtime_instructions,
+            realtime_speed: settings.realtime_speed,
+          }
+        : {
+            mode: 'tts',
+            locale,
+            tts_model: models[0] || undefined,
+            voice: settings.voice,
+            speed: settings.speed,
+            response_format: settings.response_format,
+            instructions: settings.instructions,
+          };
+
+    try {
+      const response = await fetch(`${getApiBase()}/config/voice/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        let message = t('voice.settings.previewFailed');
+        try {
+          const data = (await response.json()) as { error?: string };
+          if (data.error) message = data.error;
+        } catch {
+          // Keep fallback error copy when response is not JSON.
+        }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      if (previewToken.current !== token) return;
+      const objectUrl = URL.createObjectURL(blob);
+      previewUrl.current = objectUrl;
+      const audio = new Audio(objectUrl);
+      audio.volume = target === 'tts' ? settings.volume : 1;
+      previewAudio.current = audio;
+      audio.onended = () => {
+        if (previewToken.current === token) stopPreview();
+      };
+      audio.onerror = () => {
+        if (previewToken.current === token) {
+          stopPreview();
+          setPreviewError({ target, message: t('voice.settings.previewFailed') });
+        }
+      };
+      setPreviewState({ target, status: 'playing' });
+      await audio.play();
+    } catch (error) {
+      if (controller.signal.aborted || previewToken.current !== token) return;
+      stopPreview();
+      const message =
+        error instanceof Error && error.message ? error.message : t('voice.settings.previewFailed');
+      setPreviewError({ target, message });
+    }
+  };
+
+  const renderPreviewButton = (target: PreviewTarget, disabled: boolean) => {
+    const active = previewState?.target === target;
+    const loading = active && previewState?.status === 'loading';
+    const label = active
+      ? loading
+        ? t('voice.settings.previewing')
+        : t('voice.settings.stopPreview')
+      : t('voice.settings.preview');
+    return (
+      <BrutalButton
+        type="button"
+        size="xs"
+        surface="flat"
+        variant={active ? 'primary' : 'default'}
+        disabled={disabled && !active}
+        onClick={() => void runPreview(target)}
+      >
+        {active ? (
+          <StopIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <PlayIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        {label}
+      </BrutalButton>
+    );
+  };
+
   const fieldClass =
-    'mt-1 block w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm font-normal dark:bg-zinc-800 focus:outline-hidden focus:border-brutal-blue';
+    'mt-1 block w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm font-normal dark:border-zinc-600 dark:bg-zinc-800 focus:outline-hidden focus:border-brutal-blue';
+
+  const ttsPreviewDisabled =
+    !settings || (settings.engine === 'system' ? !voices.length : !models[0]);
+  const realtimePreviewDisabled = !settings || !realtimeOptions.some((option) => option.configured);
+
   return (
     <div className="space-y-4">
       <SettingsCard>
@@ -224,6 +455,7 @@ export function VoiceSettingsCard({
           title={t('speech.controls')}
           icon={<SpeakerWaveIcon className="h-5 w-5" />}
           iconTone="blue"
+          actions={settings ? renderPreviewButton('tts', ttsPreviewDisabled) : undefined}
         />
         {settings && (
           <fieldset className="grid grid-cols-1 gap-4 text-sm font-medium sm:grid-cols-2">
@@ -295,7 +527,10 @@ export function VoiceSettingsCard({
                   {t('speech.voice')}
                   <BrutalSelect
                     className="mt-1"
+                    menuSize="compact"
                     value={settings.voice}
+                    searchable={voices.length > 10}
+                    searchPlaceholder={t('voice.settings.searchVoices')}
                     onChange={(voice) => update({ voice })}
                     options={[
                       { value: '', label: t('speech.defaultVoice') },
@@ -328,7 +563,10 @@ export function VoiceSettingsCard({
                   {modelOptions.voices.length > 0 && (
                     <BrutalSelect
                       className="mt-1"
+                      menuSize="compact"
                       value={customVoice ? '__custom__' : settings.voice}
+                      searchable={modelOptions.voices.length > 10}
+                      searchPlaceholder={t('voice.settings.searchVoices')}
                       onChange={(value) => {
                         setCustomVoice(value === '__custom__');
                         update({ voice: value === '__custom__' ? '' : value });
@@ -346,6 +584,7 @@ export function VoiceSettingsCard({
                       className={fieldClass}
                       value={settings.voice}
                       maxLength={200}
+                      placeholder={t('voice.settings.customVoicePlaceholder')}
                       onChange={(event) => update({ voice: event.target.value })}
                     />
                   )}
@@ -398,14 +637,22 @@ export function VoiceSettingsCard({
                 onChange={(value) => update({ [key]: value })}
               />
             ))}
+            {previewError?.target === 'tts' && (
+              <p role="alert" className="text-xs font-normal text-brutal-red sm:col-span-2">
+                {previewError.message}
+              </p>
+            )}
           </fieldset>
         )}
       </SettingsCard>
       {settings && (
         <SettingsCard>
           <SectionCardHeader
+            className="mb-4"
             title={t('voice.settings.title')}
+            description={t('voice.settings.description')}
             icon={<MicrophoneIcon className="h-5 w-5" aria-hidden="true" />}
+            actions={renderPreviewButton('realtime', realtimePreviewDisabled)}
           />
           <fieldset className="grid grid-cols-1 gap-4 text-sm font-medium sm:grid-cols-2">
             <label className="block">
@@ -413,9 +660,33 @@ export function VoiceSettingsCard({
               <BrutalSelect
                 className="mt-1"
                 value={settings.realtime_model}
-                onChange={(realtime_model) => update({ realtime_model })}
+                onChange={(realtime_model) => {
+                  const nextEffective =
+                    realtime_model || defaultRealtimeModel || realtimeOptions[0]?.id || '';
+                  const reset = resetRealtimeForModel(
+                    settings,
+                    effectiveRealtimeModel,
+                    nextEffective
+                  );
+                  update({
+                    realtime_model,
+                    realtime_voice: reset.realtime_voice,
+                    realtime_speed: reset.realtime_speed,
+                  });
+                  setCustomRealtimeVoice(
+                    !!reset.realtime_voice &&
+                      !realtimeModelVoiceOptions(nextEffective).voices.includes(
+                        reset.realtime_voice
+                      )
+                  );
+                }}
                 options={[
-                  { value: '', label: t('voice.settings.auto') },
+                  {
+                    value: '',
+                    label: defaultRealtimeModel
+                      ? `${t('voice.settings.auto')} · ${defaultRealtimeModel}`
+                      : t('voice.settings.auto'),
+                  },
                   ...(settings.realtime_model &&
                   !realtimeOptions.some((option) => option.id === settings.realtime_model)
                     ? [
@@ -439,14 +710,56 @@ export function VoiceSettingsCard({
             </label>
             <label className="block">
               {t('voice.settings.voice')}
-              <input
-                className={fieldClass}
-                value={settings.realtime_voice}
-                maxLength={200}
-                onChange={(event) => update({ realtime_voice: event.target.value })}
-              />
+              {realtimeVoiceOptions.voices.length > 0 && (
+                <BrutalSelect
+                  className="mt-1"
+                  menuSize="compact"
+                  value={customRealtimeVoice ? '__custom__' : settings.realtime_voice}
+                  searchable={realtimeVoiceOptions.voices.length > 10}
+                  searchPlaceholder={t('voice.settings.searchVoices')}
+                  onChange={(value) => {
+                    setCustomRealtimeVoice(value === '__custom__');
+                    update({ realtime_voice: value === '__custom__' ? '' : value });
+                  }}
+                  options={[
+                    { value: '', label: t('voice.settings.providerDefault') },
+                    ...realtimeVoiceOptions.voices.map((voice) => ({
+                      value: voice,
+                      label: voice,
+                    })),
+                    { value: '__custom__', label: t('speech.customVoice') },
+                  ]}
+                />
+              )}
+              {(customRealtimeVoice || !realtimeVoiceOptions.voices.length) && (
+                <input
+                  aria-label={t('speech.customVoice')}
+                  className={fieldClass}
+                  value={settings.realtime_voice}
+                  maxLength={200}
+                  placeholder={
+                    realtimeVoiceOptions.customVoiceExample
+                      ? t('voice.settings.customVoiceExample', {
+                          example: realtimeVoiceOptions.customVoiceExample,
+                        })
+                      : t('voice.settings.customVoicePlaceholder')
+                  }
+                  onChange={(event) => update({ realtime_voice: event.target.value })}
+                />
+              )}
             </label>
-            {(!settings.realtime_model || settings.realtime_model.startsWith('gemini/')) && (
+            {realtimeVoiceOptions.speed && (
+              <BrutalRange
+                label={t('voice.settings.speed')}
+                value={settings.realtime_speed ?? 1}
+                valueText={`${(settings.realtime_speed ?? 1).toFixed(2)}×`}
+                min={0.25}
+                max={1.5}
+                step={0.05}
+                onChange={(realtime_speed) => update({ realtime_speed })}
+              />
+            )}
+            {(!effectiveRealtimeModel || effectiveRealtimeModel.startsWith('gemini/')) && (
               <label className="block">
                 {t('voice.settings.sensitivity')}
                 <BrutalSelect
@@ -466,8 +779,26 @@ export function VoiceSettingsCard({
                 />
               </label>
             )}
+            <label className="block sm:col-span-2">
+              {t('voice.settings.instructions')}
+              <textarea
+                className={fieldClass}
+                value={settings.realtime_instructions}
+                rows={2}
+                maxLength={2000}
+                placeholder={t('voice.settings.instructionsPlaceholder')}
+                onChange={(event) => update({ realtime_instructions: event.target.value })}
+              />
+            </label>
             {!realtimeOptions.some((option) => option.configured) && (
-              <p className="text-xs text-brutal-red">{t('voice.settings.noneConfigured')}</p>
+              <p className="text-xs text-brutal-red sm:col-span-2">
+                {t('voice.settings.noneConfigured')}
+              </p>
+            )}
+            {previewError?.target === 'realtime' && (
+              <p role="alert" className="text-xs font-normal text-brutal-red sm:col-span-2">
+                {previewError.message}
+              </p>
             )}
           </fieldset>
         </SettingsCard>

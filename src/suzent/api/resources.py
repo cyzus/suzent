@@ -47,6 +47,8 @@ from suzent.api.contracts import (
     ChatPageRequest,
     ChatStatusRequest,
     StarModelRequest,
+    RegentHeartbeatRequest,
+    RegentWakeupCancelRequest,
 )
 from suzent.core.artifact_index import (
     ARTIFACT_INDEX_TTL_S,
@@ -57,7 +59,14 @@ from suzent.core.artifact_index import (
     load_artifact_index,
     lookup_artifact_entry,
 )
-from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_TITLE, focal_status
+from suzent.core.focal_agent import (
+    FOCAL_CHAT_ID,
+    FOCAL_TITLE,
+    cancel_focal_wakeup,
+    focal_status,
+    focal_wakeups,
+    get_or_create_focal_chat,
+)
 from suzent.core.mailbox_payload import (
     inspect_mailbox_payload,
     parse_mailbox_payload,
@@ -240,6 +249,7 @@ def regent_summary() -> dict[str, object]:
     """Discover Regent without activating its heartbeat until the user opens it."""
     exists = get_database().get_chat(FOCAL_CHAT_ID) is not None
     status = focal_status() if exists else {}
+    states = status.get("states") or {}
     return {
         "id": FOCAL_CHAT_ID,
         "title": FOCAL_TITLE,
@@ -247,8 +257,11 @@ def regent_summary() -> dict[str, object]:
         "isRunning": bool(status.get("running", False)),
         "regent": {
             "waiting": status.get("waiting", 0),
+            "running": int(states.get("running", 0)),
             "unread": status.get("unread", 0),
+            "lastMessage": status.get("lastMessage"),
             "lastMessageAt": status.get("lastMessageAt"),
+            "hasBlockingWait": bool(status.get("hasBlockingWait", False)),
         },
     }
 
@@ -766,24 +779,69 @@ def context_summary(stored_chat: object) -> dict[str, object]:
 
 async def overview(request: Request) -> JSONResponse:
     chat_id = request.path_params["chat_id"]
-    authorize(request, chat_id)
+    grant = authorize(request, chat_id)
     db = get_database()
     stored_chat = db.get_chat(chat_id)
     if stored_chat is None:
         raise HTTPException(404, "Conversation unavailable")
     if chat_id == FOCAL_CHAT_ID:
         from suzent.core.chat_status import list_chat_states
+        from suzent.core.heartbeat import get_active_heartbeat
 
-        rows = await asyncio.to_thread(list_chat_states)
-        active = [row for row in rows if row["state"] in ("waiting", "running")]
-        active.sort(
-            key=lambda row: (
-                row["state"] != "waiting",
-                row.get("waitingKind") not in ("question", "approval"),
+        def build_regent_overview() -> dict[str, object]:
+            rows = list_chat_states()
+            active = [row for row in rows if row["state"] in ("waiting", "running")]
+            active.sort(
+                key=lambda row: (
+                    row["state"] != "waiting",
+                    row.get("waitingKind") not in ("question", "approval"),
+                )
             )
-        )
-        return reply(
-            {
+            runner = get_active_heartbeat()
+            hb_status = runner.get_status(FOCAL_CHAT_ID) if runner is not None else None
+            cfg = stored_chat.config or {}
+            hb_enabled = (
+                bool(hb_status.get("enabled", False))
+                if isinstance(hb_status, dict)
+                else bool(cfg.get("heartbeat_enabled", False))
+            )
+            hb_interval = (
+                hb_status.get("interval_minutes")
+                if isinstance(hb_status, dict)
+                else None
+            )
+            hb_running = (
+                bool(hb_status.get("running", False))
+                if isinstance(hb_status, dict)
+                else False
+            )
+            scope = mailbox_scope(grant)
+            unread_items = (
+                db.list_mailbox_items(limit=5, unread_only=True, chat_ids=scope)
+                if hasattr(db, "list_mailbox_items")
+                else []
+            )
+            mailbox_unread = (
+                db.count_unread_mailbox_notifications(chat_ids=scope)
+                if hasattr(db, "count_unread_mailbox_notifications")
+                else 0
+            )
+            mailbox_preview = []
+            for item in unread_items:
+                pres = mailbox_presentation(item)
+                mailbox_preview.append(
+                    {
+                        "id": item.id,
+                        "title": pres.title or item.source_name or item.event_type,
+                        "summary": item.summary,
+                        "createdAt": item.created_at.astimezone().isoformat(),
+                    }
+                )
+            try:
+                wakeups = focal_wakeups()
+            except Exception:
+                wakeups = []
+            return {
                 "goal": None,
                 "tasks": [],
                 "workQueue": [
@@ -792,18 +850,33 @@ async def overview(request: Request) -> JSONResponse:
                         for key in (
                             "chatId",
                             "title",
+                            "projectId",
                             "projectName",
                             "state",
                             "waitingKind",
                             "waitingReason",
                             "summary",
+                            "lastActiveAt",
+                            "openTasks",
+                            "doneTasks",
                         )
                     }
                     for row in active
                 ],
+                "regentPanel": {
+                    "heartbeat": {
+                        "enabled": hb_enabled,
+                        "intervalMinutes": hb_interval,
+                        "running": hb_running,
+                    },
+                    "wakeups": wakeups,
+                    "mailboxUnread": mailbox_unread,
+                    "mailboxPreview": mailbox_preview,
+                },
                 "context": context_summary(stored_chat),
             }
-        )
+
+        return reply(await asyncio.to_thread(build_regent_overview))
     project_id = db.get_chat_projects([chat_id]).get(chat_id, (None, None))[0]
     goal = db.get_goal(project_id, chat_id=chat_id) if project_id else None
     tasks = (
@@ -1017,6 +1090,27 @@ async def mailbox_unread(request: Request) -> JSONResponse:
             "unread": db.count_unread_mailbox_notifications(chat_ids=scope),
         }
     )
+
+
+async def set_regent_heartbeat(request: Request) -> JSONResponse:
+    body = await parse(request, RegentHeartbeatRequest)
+    authorize(request, FOCAL_CHAT_ID, "manage_chats")
+    from suzent.routes.heartbeat_routes import disable_heartbeat, enable_heartbeat
+
+    route = enable_heartbeat if body.enabled else disable_heartbeat
+    response = await route(forwarded(request, {"chat_id": FOCAL_CHAT_ID}))
+    if response.status_code >= 400:
+        return response
+    return reply({"ok": True, "enabled": body.enabled})
+
+
+async def cancel_regent_wakeup(request: Request) -> JSONResponse:
+    body = await parse(request, RegentWakeupCancelRequest)
+    authorize(request, FOCAL_CHAT_ID, "manage_chats")
+    cancelled = await asyncio.to_thread(cancel_focal_wakeup, body.job_id)
+    if not cancelled:
+        raise HTTPException(404, "Wake-up not found")
+    return reply({"ok": True})
 
 
 async def scheduled_tasks(request: Request) -> JSONResponse:
@@ -1455,8 +1549,6 @@ async def upload(request: Request) -> JSONResponse:
     if not chat_id or "/" in chat_id or len(chat_id) > 200:
         raise HTTPException(400, "Invalid mobile request")
     grant = authorize(request, chat_id, "send")
-    if chat_id == FOCAL_CHAT_ID:
-        raise HTTPException(400, "Regent does not accept attachments")
     try:
         declared = int(request.headers.get("content-length", ""))
     except ValueError:
@@ -1464,7 +1556,10 @@ async def upload(request: Request) -> JSONResponse:
     if declared > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Attachments are too large")
     if get_database().get_chat(chat_id) is None:
-        raise HTTPException(404, "Conversation unavailable")
+        if chat_id == FOCAL_CHAT_ID:
+            get_or_create_focal_chat()
+        else:
+            raise HTTPException(404, "Conversation unavailable")
     from starlette.datastructures import UploadFile
 
     from suzent.routes.sandbox_routes import save_uploads
@@ -1527,8 +1622,6 @@ async def send(request: Request) -> JSONResponse:
     db = get_database()
     config, native = turn_config(body.chat_id, body.model)
     payload = body.model_dump(exclude={"model", "attachments"}, exclude_none=True)
-    if body.attachments and body.chat_id == FOCAL_CHAT_ID:
-        raise HTTPException(400, "Regent does not accept attachments")
     if body.attachments:
         files = attachment_registry.resolve(
             grant.device_id, body.chat_id, body.attachments

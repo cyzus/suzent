@@ -31,6 +31,8 @@
     <string name="connection_retrying">Reconnecting…</string>
     <string name="request_error">The backend request failed. Refresh before trying again.</string>
     <string name="send_unknown">Send could not be confirmed. Check the conversation before trying again.</string>
+    <string name="send_conflict_attaching">A reply is already in progress. Showing live progress.</string>
+    <string name="regent_thinking">Regent is thinking</string>
     <string name="task_error">Task failed. Review the conversation on desktop.</string>
     <string name="stream_error">Live connection ended. Refresh history before sending again.</string>
     <string name="activity">Activity</string>
@@ -556,4 +558,28 @@
     <string name="board_mark_resolved">Mark resolved</string>
     <string name="board_resolve">Resolve</string>
     <string name="board_reopen">Reopen</string>
+    <string name="board_open_chat">Open chat</string>
+    <string name="back_to_regent">Back to Regent</string>
+    <string name="regent_waiting_count">%1$d waiting</string>
+    <string name="regent_running_count">%1$d running</string>
+    <string name="regent_all_clear">All clear</string>
+    <string name="regent_dispatch_sent_to">Sent to %1$s</string>
+    <string name="regent_dispatch_sent_to_many">Sent to %1$d chats</string>
+    <string name="regent_prompt_attention">What needs my attention right now?</string>
+    <string name="regent_prompt_projects">Summarize progress across active projects</string>
+    <string name="regent_prompt_updates">Check recent updates and notifications</string>
+    <string name="regent_filter_all">All</string>
+    <string name="regent_automation_title">Heartbeat &amp; wake-ups</string>
+    <string name="regent_heartbeat">Heartbeat</string>
+    <string name="regent_heartbeat_on">On</string>
+    <string name="regent_heartbeat_off">Off</string>
+    <string name="regent_heartbeat_on_interval">On · %1$dm</string>
+    <string name="regent_wakeups_empty">No scheduled wake-ups.</string>
+    <string name="regent_wakeups_title">Wake-ups</string>
+    <string name="regent_cancel">Cancel</string>
+    <string name="regent_cancel_wakeup">Cancel wake-up</string>
+    <string name="regent_unread_inbox">Unread inbox</string>
+    <string name="regent_unread_inbox_empty">No unread notifications.</string>
+    <string name="regent_mark_read">Mark read</string>
+    <string name="regent_open_inbox">Open inbox</string>
 </resources>

@@ -1,9 +1,6 @@
 """Prepare on-device speech or generate a replayable audio artifact."""
 
 import asyncio
-import base64
-import io
-import wave
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -16,6 +13,7 @@ from suzent.core.role_router import get_role_router
 from suzent.llm import _litellm, _litellm_model_and_kwargs
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 from suzent.voice.settings import VoiceSettings, get_voice_settings
+from suzent.voice.synthesis import synthesize_api_tts
 
 
 class SpeakTool(Tool):
@@ -111,73 +109,13 @@ class SpeakTool(Tool):
                 raise ValueError(
                     "Configure Settings → Model Roles → TTS for API speech."
                 )
-            routed_model, auth = _litellm_model_and_kwargs(model)
-            is_gemini = (
-                routed_model.startswith(("gemini/", "vertex_ai/"))
-                and "gemini" in routed_model
+            content, audio_format = await synthesize_api_tts(
+                model=model,
+                text=text,
+                settings=settings,
+                litellm_fn=_litellm,
+                route_model_fn=_litellm_model_and_kwargs,
             )
-            audio_format = settings.response_format
-            if audio_format == "auto":
-                audio_format = "wav" if is_gemini else "mp3"
-            options = {}
-            if is_gemini:
-                if audio_format != "wav" or settings.speed != 1:
-                    raise ValueError(
-                        "Gemini TTS supports WAV output and no numeric speed control through this adapter. Use auto/WAV, speed 1, and prompt for pacing."
-                    )
-                options["voice"] = settings.voice or "Kore"
-                speech_input = (
-                    f"{settings.instructions}\nRead the following text aloud:\n{text}"
-                    if settings.instructions
-                    else text
-                )
-            else:
-                options["response_format"] = audio_format
-                speech_input = text
-                if settings.voice:
-                    options["voice"] = settings.voice
-                elif routed_model.startswith(("openai/", "azure/")):
-                    options["voice"] = "alloy"
-                if settings.speed != 1:
-                    options["speed"] = settings.speed
-                if settings.instructions:
-                    options["instructions"] = settings.instructions
-            if is_gemini:
-                # aspeech's bridge loses explicit credentials and leaks audio response_format into chat.
-                response = await _litellm().acompletion(
-                    model=routed_model,
-                    messages=[{"role": "user", "content": speech_input}],
-                    modalities=["audio"],
-                    audio={"voice": options["voice"]},
-                    **auth,
-                    drop_params=False,
-                    timeout=120,
-                )
-                audio = response.choices[0].message.audio
-                if audio is None or not audio.data:
-                    raise ValueError("Gemini returned no speech audio.")
-                pcm = base64.b64decode(audio.data, validate=True)
-                if not pcm or len(pcm) % 2:
-                    raise ValueError("Gemini returned invalid PCM16 audio.")
-                buffer = io.BytesIO()
-                with wave.open(buffer, "wb") as wav:
-                    wav.setnchannels(1)
-                    wav.setsampwidth(2)
-                    wav.setframerate(24000)
-                    wav.writeframes(pcm)
-                content = buffer.getvalue()
-            else:
-                response = await _litellm().aspeech(
-                    model=routed_model,
-                    input=speech_input,
-                    **options,
-                    **auth,
-                    drop_params=False,
-                    timeout=120,
-                )
-                content = response if isinstance(response, bytes) else response.content
-            if not isinstance(content, bytes) or not content:
-                raise ValueError("TTS returned empty audio.")
             directory = artifacts_dir(ctx.deps, "audio")
             path = directory / f"speech_{uuid4().hex}.{audio_format}"
             await asyncio.to_thread(path.write_bytes, content)

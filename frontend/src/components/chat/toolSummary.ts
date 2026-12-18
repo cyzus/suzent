@@ -376,15 +376,67 @@ const BUILDERS: Record<string, Builder> = {
   browser_action: (args, t) => {
     const command = str(args.command);
     const list = Array.isArray(args.arguments) ? args.arguments : [];
-    const target =
-      command === 'run_js'
-        ? str(args.site)
-        : command === 'open'
-          ? str(list[0])
-          : command === 'batch'
-            ? String(list.length)
-            : null;
-    const shown = target && command !== 'batch' ? shortUrl(target) : target;
+    let shown: string | null = null;
+    if (command === 'run_js') {
+      const site = str(args.site);
+      shown = site ? shortUrl(site) : null;
+    } else if (command === 'open' || command === 'new_tab') {
+      const url = str(list[0]);
+      shown = url && url !== 'about:blank' ? shortUrl(url) : url;
+    } else if (
+      command === 'click' ||
+      command === 'dblclick' ||
+      command === 'hover' ||
+      command === 'fill' ||
+      command === 'type' ||
+      command === 'select_tab' ||
+      command === 'close_tab'
+    ) {
+      shown = str(list[0]);
+    } else if (command === 'press') {
+      const ref = str(list[0]);
+      const key = str(list[1]);
+      const isPrintable = (() => {
+        if (!key) return false;
+        const trimmed = key.trim();
+        if (trimmed.length === 1) return true;
+        const low = trimmed.toLowerCase();
+        if (low === 'space') return true;
+        const parts = low
+          .split('+')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (
+          parts
+            .slice(0, -1)
+            .some((m) => ['control', 'ctrl', 'alt', 'meta', 'command', 'cmd'].includes(m))
+        ) {
+          return false;
+        }
+        return parts.length > 1 && parts[parts.length - 1].length === 1;
+      })();
+      const parts = [ref, isPrintable ? null : key].filter(Boolean);
+      shown = parts.length ? parts.join(' ') : null;
+    } else if (command === 'click_coords') {
+      const x = int(list[0]);
+      const y = int(list[1]);
+      shown = x !== null && y !== null ? `(${x}, ${y})` : null;
+    } else if (command === 'scroll') {
+      const dx = list.length >= 2 ? (int(list[0]) ?? 0) : 0;
+      const dy = list.length >= 2 ? (int(list[1]) ?? 0) : 500;
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        shown = `${dy >= 0 ? '↓' : '↑'} ${Math.abs(dy)}px`;
+      } else {
+        shown = `${dx >= 0 ? '→' : '←'} ${Math.abs(dx)}px`;
+      }
+    } else if (command === 'batch') {
+      const verbs = list
+        .map((item) => (typeof item === 'string' ? item.trim().split(/\s+/)[0] : ''))
+        .filter(Boolean);
+      const preview =
+        verbs.length > 0 ? `${verbs.slice(0, 3).join(' → ')}${verbs.length > 3 ? ' …' : ''}` : null;
+      shown = list.length > 0 ? [String(list.length), preview].filter(Boolean).join(' · ') : null;
+    }
     const detail = [command, shown].filter(Boolean).join(' · ');
     return { verb: verb(t, 'browser'), detail: detail || null };
   },

@@ -167,17 +167,20 @@ def list_realtime_options() -> list[dict[str, Any]]:
     ]
 
 
+def resolve_default_realtime_model() -> str:
+    """Return the provider/model ID chosen when ``realtime_model`` is empty ('Auto')."""
+    for provider in _REALTIME_PROVIDERS:
+        if resolve_api_key(provider):
+            return _DEFAULT_MODELS[provider]
+    return ""
+
+
 def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]:
-    model_id = settings.realtime_model.strip()
+    model_id = settings.realtime_model.strip() or resolve_default_realtime_model()
     if not model_id:
-        for provider in _REALTIME_PROVIDERS:
-            if resolve_api_key(provider):
-                model_id = _DEFAULT_MODELS[provider]
-                break
-        if not model_id:
-            raise NoRealtimeModel(
-                "Configure an OpenAI, Gemini, xAI, or DashScope API key first."
-            )
+        raise NoRealtimeModel(
+            "Configure an OpenAI, Gemini, xAI, or DashScope API key first."
+        )
 
     try:
         provider_id, model_name = model_id.split("/", 1)
@@ -197,14 +200,22 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
         raise MissingApiKey(f"No API key is configured for {provider_id}.")
 
     model_settings: Any = {"input_transcription_model": "auto"}
-    if settings.realtime_voice:
+    voice = settings.realtime_voice.strip()
+    if voice:
         voice_key = {
             "openai": "openai_voice",
             "gemini": "google_voice",
             "xai": "xai_voice",
             "dashscope": "openai_voice",
         }[provider_id]
-        model_settings[voice_key] = settings.realtime_voice
+        if provider_id == "openai" and voice.startswith("voice_"):
+            from openai.types.realtime.realtime_audio_config_output import VoiceID
+
+            model_settings[voice_key] = VoiceID(id=voice)
+        else:
+            model_settings[voice_key] = voice
+    if provider_id == "openai" and settings.realtime_speed != 1.0:
+        model_settings["openai_output_speed"] = settings.realtime_speed
     language = settings.realtime_language.strip()
     if language and provider_id == "gemini":
         model_settings["google_transcription_language_codes"] = [language]
@@ -270,6 +281,10 @@ _FRONT_DESK_HEADER = """You are the voice of Suzent. Suzent is a capable agent w
 window the user is looking at; you are its live spoken and visual interface.
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
+- TOOL-FIRST EXECUTION (NO PRE-ACTION CHATTER): Whenever the user asks you to perform a desktop action \
+(`desktop_act`) or hand work to Suzent (`delegate`), emit the tool call IMMEDIATELY first — do NOT speak \
+a multi-sentence preamble before calling the tool (long spoken preambles get interrupted by VAD before \
+the tool call fires). Speak a crisp confirmation or status right after emitting the tool call.
 """
 
 _FRONT_DESK_DESKTOP_SECTION = """- When live screen sharing or screen watching is active, you receive real-time screenshots; OTHERWISE \
@@ -357,15 +372,20 @@ def build_front_desk_agent(
     desktop_enabled: Callable[[], bool] = is_desktop_plugin_enabled,
     tool_returns_jpeg: bool = False,
     on_frame_recorded: Callable[[DesktopFrame], Any] | None = None,
+    voice_instructions: str = "",
 ) -> Agent:
     can_expose_desktop = desktop is not None and bool(desktop_enabled())
-    agent = Agent(
-        instructions=(
-            FRONT_DESK_INSTRUCTIONS
-            if can_expose_desktop
-            else FRONT_DESK_BASE_INSTRUCTIONS
-        )
+    instructions = (
+        FRONT_DESK_INSTRUCTIONS if can_expose_desktop else FRONT_DESK_BASE_INSTRUCTIONS
     )
+    style = voice_instructions.strip()
+    if style:
+        instructions = (
+            f"{instructions}\n"
+            "- User voice style preference (follow for tone, pacing, accent, and delivery "
+            f"while keeping all tool and safety rules above): {style}"
+        )
+    agent = Agent(instructions=instructions)
 
     async def delegate(request: str) -> str:
         """Hand coding, file, web, memory, or multi-step work to Suzent in the chat window.
@@ -998,10 +1018,11 @@ class VoiceBridge:
             supported_tool_mimes, (tuple, list, set, frozenset)
         ) and ("image/jpeg" in supported_tool_mimes)
         logger.info(
-            "Voice {} start: chat={} model={} language={} vad={} inline_tool_jpeg={}",
+            "Voice {} start: chat={} model={} voice={} language={} vad={} inline_tool_jpeg={}",
             self._key,
             self.chat_id,
             model_id,
+            settings.realtime_voice.strip() or "default",
             settings.realtime_language or "auto",
             (getattr(model, "settings", None) or {}).get("google_vad", "default"),
             tool_returns_jpeg,
@@ -1015,6 +1036,7 @@ class VoiceBridge:
                 desktop_enabled=self._desktop_enabled,
                 tool_returns_jpeg=tool_returns_jpeg,
                 on_frame_recorded=self._record_sent_frame,
+                voice_instructions=settings.realtime_instructions,
             )
         except TypeError:
             agent = build_front_desk_agent(self.router)

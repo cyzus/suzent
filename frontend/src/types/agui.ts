@@ -18,6 +18,8 @@ export interface AGUIPart {
   messageId?: string;
   /** Presentation-only: a deliberately sent Regent bubble. */
   regentBubble?: boolean;
+  /** Presentation-only: a Regent bubble currently streaming from send_message args. */
+  regentStreaming?: boolean;
   toolCallId?: string;
   toolName?: string;
   args?: string;

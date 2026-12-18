@@ -251,8 +251,84 @@ class _VisionGroundingOutput(BaseModel):
     )
 
 
+class _BatchVisionTargetItem(BaseModel):
+    index: int = Field(
+        ge=0,
+        description="0-based index corresponding to the numbered target in the prompt.",
+    )
+    found: bool = Field(
+        description="True if this specific target is currently visible on screen."
+    )
+    x: int = Field(
+        default=0,
+        ge=0,
+        le=1000,
+        description="Horizontal clickable point on the 0..1000 grid (0=left, 1000=right).",
+    )
+    y: int = Field(
+        default=0,
+        ge=0,
+        le=1000,
+        description="Vertical clickable point on the 0..1000 grid (0=top, 1000=bottom).",
+    )
+
+
+class _BatchVisionGroundingOutput(BaseModel):
+    items: list[_BatchVisionTargetItem] = Field(default_factory=list)
+
+
 VisionGrounderFn = Callable[[str, DesktopFrame], Awaitable[tuple[int, int] | None]]
+BatchVisionGrounderFn = Callable[
+    [list[str], DesktopFrame], Awaitable[list[tuple[int, int] | None]]
+]
 DecideFn = Callable[..., Awaitable[Decided[Any] | None]]
+
+_WINDOW_CHROME_ONLY_LABELS: frozenset[str] = frozenset(
+    {
+        "",
+        "close",
+        "minimize",
+        "minimise",
+        "maximize",
+        "maximise",
+        "restore",
+        "restoredown",
+        "zoom",
+        "fullscreen",
+        "system",
+        "application",
+        "关闭",
+        "最小化",
+        "最大化",
+        "还原",
+        "向下还原",
+        "系统",
+    }
+)
+
+
+def _has_only_window_chrome_controls(table: ElementTable | None) -> bool:
+    """Return True when ``table`` exposes no in-app content controls (only OS titlebar buttons).
+
+    Windowed OpenGL/DirectX/SDL/Canvas apps (e.g. games) expose 0 in-app UIA controls plus
+    3-5 Win32 non-client titlebar buttons (Minimize/Maximize/Close). Tier 1 ``resolve_fast``
+    already matches those chrome labels in <1ms; escalating non-chrome targets to L2
+    ``/decisions`` against titlebar-only controls always returns ``'none'`` after 1.5s+.
+    """
+    if table is None:
+        return True
+    enabled = [e for e in table.elements.values() if e.enabled]
+    if not enabled:
+        return True
+    if len(enabled) > 6:
+        return False
+    for el in enabled:
+        if el.in_web_content:
+            return False
+        norm_lbl = _norm_compact(el.label or el.value)
+        if norm_lbl not in _WINDOW_CHROME_ONLY_LABELS:
+            return False
+    return True
 
 
 def _norm_compact(text: str) -> str:
@@ -618,14 +694,17 @@ async def default_vision_grounder(
         model,
         output_type=_VisionGroundingOutput,
         instructions=(
-            "You are a fast, precise GUI grounding model. Given a screenshot, locate the "
-            "center of the requested UI control on a 0..1000 normalized grid "
+            "You are a fast, precise GUI grounding model. Given a screenshot, locate a "
+            "clickable point on the requested UI control or visual item on a 0..1000 normalized grid "
             "(x=0 left edge, x=1000 right edge; y=0 top edge, y=1000 bottom edge). "
+            "For partially overlapped items (such as fanned playing cards, stacked tabs, or layered tiles), "
+            "return a point inside the target's visible, uncovered region rather than an occluded center "
+            "covered by a neighboring item. "
             "Set found=False if the target is not visible." + browser_scope_note
         ),
     )
     payload = [
-        f"Locate the center of: {target}",
+        f"Locate clickable point for: {target}",
         BinaryContent(data=frame.jpeg, media_type="image/jpeg"),
     ]
     try:
@@ -646,6 +725,86 @@ async def default_vision_grounder(
     if not out.found:
         return None
     return frame.region.norm1000_to_phys(out.x, out.y)
+
+
+async def default_batch_vision_grounder(
+    targets: list[str], frame: DesktopFrame
+) -> list[tuple[int, int] | None]:
+    """Locate multiple visual targets on a single screenshot in one ``ModelRole.VISION`` round-trip."""
+    if not targets:
+        return []
+    if len(targets) == 1:
+        return [await default_vision_grounder(targets[0], frame)]
+
+    from pydantic_ai import Agent
+    from pydantic_ai.messages import BinaryContent
+
+    from suzent.core.model_factory import build_thinking_settings
+    from suzent.core.role_router import ModelRole, get_role_router
+
+    router = get_role_router()
+    try:
+        model = router.resolve(ModelRole.VISION)
+        model_id = router.get_model_id(ModelRole.VISION) or ""
+    except Exception as exc:
+        logger.debug("Batch vision grounder unavailable: {!r}", exc)
+        return [None] * len(targets)
+
+    provider_id = (
+        model_id.partition("/")[0].strip().lower() if "/" in model_id else None
+    )
+    settings = build_thinking_settings("low", provider_id=provider_id) or None
+
+    browser_scope_note = ""
+    if is_browser_app_name(frame.app_name) and not any(
+        _BROWSER_CHROME_TARGET_RE.search(t) for t in targets
+    ):
+        browser_scope_note = (
+            " The screenshot shows a web browser window: locate targets INSIDE the "
+            "webpage content viewport, ignoring outer browser chrome and tabs."
+        )
+
+    numbered_lines = "\n".join(f"{idx}: {t}" for idx, t in enumerate(targets))
+    agent = Agent(
+        model,
+        output_type=_BatchVisionGroundingOutput,
+        instructions=(
+            "You are a fast, precise multi-target GUI grounding model. Given one screenshot and "
+            "a numbered list of targets (0..N-1), return one item per index on the 0..1000 normalized grid "
+            "(x=0 left edge, x=1000 right edge; y=0 top edge, y=1000 bottom edge). "
+            "1) When multiple targets refer to distinct items of the same kind or rank (e.g. two Aces, "
+            "multiple cards, or ordinal items), assign each target index to a DISTINCT visible instance "
+            "left-to-right or top-to-bottom—never assign the exact same instance twice unless asked to click "
+            "the same button again. "
+            "2) For partially overlapped items (such as fanned playing cards or stacked tabs), return a point "
+            "inside each target's visible, uncovered region rather than an occluded center. "
+            "3) Set found=False for any target not currently visible on this screen."
+            + browser_scope_note
+        ),
+    )
+    payload = [
+        f"Locate clickable points for each numbered target:\n{numbered_lines}",
+        BinaryContent(data=frame.jpeg, media_type="image/jpeg"),
+    ]
+    try:
+        try:
+            res = await asyncio.wait_for(
+                agent.run(payload, model_settings=settings),
+                timeout=14.0,
+            )
+        except Exception:
+            if settings is None:
+                raise
+            res = await asyncio.wait_for(agent.run(payload), timeout=14.0)
+    except Exception as exc:
+        logger.warning("Batch vision grounding call failed ({})", type(exc).__name__)
+        return [None] * len(targets)
+
+    results: list[tuple[int, int] | None] = [None] * len(targets)
+    for item in res.output.items:
+        if 0 <= item.index < len(targets) and item.found:
+            results[item.index] = frame.region.norm1000_to_phys(item.x, item.y)
+    return results
 
 
 _CHOICE_INSTRUCTIONS = """You match a user's spoken or written UI target description to one numbered \
@@ -692,13 +851,67 @@ class DesktopResolver:
         *,
         decide_fn: DecideFn = decide,
         vision_grounder: VisionGrounderFn | None = default_vision_grounder,
+        batch_vision_grounder: BatchVisionGrounderFn | None = None,
         max_choices: int = 120,
         vision_hedge_delay_s: float = 0.20,
     ) -> None:
         self._decide_fn = decide_fn
         self._vision_grounder = vision_grounder
+        self._batch_vision_grounder = batch_vision_grounder or (
+            default_batch_vision_grounder
+            if vision_grounder is default_vision_grounder
+            else None
+        )
         self._max_choices = max_choices
         self._vision_hedge_delay_s = vision_hedge_delay_s
+
+    def can_decide_table(self, table: ElementTable | None) -> bool:
+        """Return True when ``table`` has non-chrome content controls worth querying via L2 ``decide``."""
+        return (
+            table is not None
+            and len(table) > 0
+            and not _has_only_window_chrome_controls(table)
+        )
+
+    async def resolve_batch_vision(
+        self,
+        targets: list[str],
+        *,
+        frame: DesktopFrame | None,
+    ) -> list[ResolvedTarget | None]:
+        """Ground multiple visual targets against ``frame`` in a single round-trip."""
+        if not targets or frame is None or self._vision_grounder is None:
+            return [None] * len(targets)
+        t0 = time.perf_counter()
+        cleaned = [(t or "").strip() for t in targets]
+        if self._batch_vision_grounder is not None:
+            coords_list = await self._batch_vision_grounder(cleaned, frame)
+        else:
+            coords_list = list(
+                await asyncio.gather(
+                    *(self._vision_grounder(t, frame) for t in cleaned)
+                )
+            )
+        elapsed = (time.perf_counter() - t0) * 1000.0
+        out: list[ResolvedTarget | None] = []
+        for raw, pt in zip(cleaned, coords_list, strict=False):
+            if pt is None or not raw:
+                out.append(None)
+            else:
+                out.append(
+                    ResolvedTarget(
+                        phys_x=pt[0],
+                        phys_y=pt[1],
+                        label=raw,
+                        via="vision",
+                        elapsed_ms=elapsed,
+                        element=None,
+                        score=0.78,
+                    )
+                )
+        while len(out) < len(targets):
+            out.append(None)
+        return out
 
     def resolve_fast(
         self,
@@ -764,10 +977,8 @@ class DesktopResolver:
         if re.fullmatch(r"@?#(\d{1,4})", raw):
             return None
 
-        can_decide = (
-            table is not None
-            and len(table) > 0
-            and not _VISUAL_ONLY_TARGET_RE.search(raw)
+        can_decide = self.can_decide_table(table) and not _VISUAL_ONLY_TARGET_RE.search(
+            raw
         )
         can_vision = frame is not None and self._vision_grounder is not None
 
