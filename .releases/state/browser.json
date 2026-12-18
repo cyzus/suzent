@@ -1,0 +1,9 @@
+{
+  "version": "0.2.0",
+  "consumed": [
+    ".releases/changes/browser-visual-feedback.json",
+    ".releases/changes/mobile-asc-version-diagnostics.json",
+    ".releases/changes/product-release-plans.json"
+  ],
+  "legacy_complete": true
+}
