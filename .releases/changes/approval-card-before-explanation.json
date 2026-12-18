@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Approval cards appear about a second after a tool call is flagged, with the full reason streaming in afterwards, instead of waiting up to 20 seconds or more for it."}

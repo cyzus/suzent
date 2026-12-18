@@ -34,6 +34,7 @@ import { RailImageThumbnails } from './RailImageThumbnails';
 import { isImeComposing } from '../../lib/ime';
 import { getMediaToolPaths, MediaToolRenderer } from './MediaToolRenderer';
 import { CodeSnippetRenderer } from './CodeSnippetRenderer';
+import { usePermissionExplanation } from '../../hooks/chat/permissionExplanations';
 
 export interface ToolRendererProps {
   toolName: string;
@@ -239,7 +240,8 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
   // Format tool name for display: snake_case → readable
   const displayName = toolName.replace(/_/g, ' ');
 
-  const visibleDecision = React.useMemo<ToolPermissionDecision | undefined>(() => {
+  const explanation = usePermissionExplanation(toolCallId);
+  const decisionWithoutExplanation = React.useMemo<ToolPermissionDecision | undefined>(() => {
     if (permissionDecision) return permissionDecision;
     if (!permission) return undefined;
     const confidence = permission.metadata?.confidence;
@@ -266,6 +268,13 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
       reviewerModel: typeof reviewerModel === 'string' ? reviewerModel : null,
     };
   }, [permissionDecision, permission, toolCallId, toolName]);
+  const visibleDecision = React.useMemo<ToolPermissionDecision | undefined>(
+    () =>
+      decisionWithoutExplanation && explanation?.text
+        ? { ...decisionWithoutExplanation, reason: explanation.text }
+        : decisionWithoutExplanation,
+    [decisionWithoutExplanation, explanation?.text]
+  );
 
   const hasDetails = !!(toolArgs || output || visibleDecision || permissionResolution);
   const hasOutput = !!output;

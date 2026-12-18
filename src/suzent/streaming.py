@@ -2342,6 +2342,7 @@ async def stream_agent_responses(
                                                 mode="json",
                                                 by_alias=True,
                                             ),
+                                            "explanation": decision.explanation,
                                         },
                                     )
                                 )
@@ -2689,6 +2690,15 @@ async def stream_agent_responses(
                             )
 
                     await _emit_display_custom("tool_approval_request", approval_info)
+                    explanation = payload.get("explanation")
+                    if chat_id and explanation is not None:
+                        from suzent.permissions.auto.explanations import (
+                            start_explanation,
+                        )
+
+                        start_explanation(
+                            chat_id, approval_info["toolCallId"], explanation
+                        )
 
                 elif msg_type == "permission_decision":
                     yield CustomEvent(name="tool_permission_decision", value=payload)

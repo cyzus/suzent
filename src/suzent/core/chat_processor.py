@@ -751,6 +751,12 @@ class ChatProcessor:
 
         replay_queue = get_background_queue(chat_id)
 
+        # An explanation still being written for an approval card is no longer
+        # needed once the chat moves on, the user's answer included.
+        from suzent.permissions.auto.explanations import cancel_explanations
+
+        cancel_explanations(chat_id)
+
         # 0. Wait for any pending post-processing from the previous turn to finish.
         # This prevents resuming with a stale message history from the DB if the user
         # approves/denies a tool call (or steers) very quickly.

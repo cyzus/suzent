@@ -246,6 +246,7 @@ class PermissionEngine:
                 delegated_at=brief.created_at if brief else None,
                 chat_model=context.model_id,
                 approval_precedents=context.approval_precedents,
+                explain_later=context.interaction_profile == "interactive",
             )
         except Exception as exc:
             if context.interaction_profile == "interactive":
@@ -296,7 +297,9 @@ class PermissionEngine:
                     },
                 }
             )
-            return PermissionDecision.model_validate(payload)
+            decision = PermissionDecision.model_validate(payload)
+            decision.explanation = result.explanation
+            return decision
         return _decision(
             CommandDecision.DENY,
             result.reason,
