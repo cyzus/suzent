@@ -630,6 +630,7 @@
     ".releases/changes/vite-prebundle-tauri-plugins.json",
     ".releases/changes/voice-approval-resume.json",
     ".releases/changes/voice-cleanup-cancel.json",
+    ".releases/changes/voice-customization.json",
     ".releases/changes/voice-empty-chat.json",
     ".releases/changes/voice-handoff-classify.json",
     ".releases/changes/voice-new-chat-project.json",
