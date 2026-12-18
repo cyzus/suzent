@@ -15,14 +15,13 @@ import pathlib
 
 from suzent.tools.base import ToolErrorCode
 
-TOOLS_ROOT = pathlib.Path(__file__).resolve().parents[2] / "src" / "suzent"
 
-
-def _referenced_codes() -> set[tuple[str, str, int]]:
+def _referenced_codes(
+    trees: dict[pathlib.Path, ast.Module],
+) -> set[tuple[str, str, int]]:
     """``(member, file, line)`` for every ``ToolErrorCode.X`` under src/suzent."""
     found: set[tuple[str, str, int]] = set()
-    for path in TOOLS_ROOT.rglob("*.py"):
-        tree = ast.parse(path.read_text(), filename=str(path))
+    for path, tree in trees.items():
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Attribute)
@@ -33,8 +32,8 @@ def _referenced_codes() -> set[tuple[str, str, int]]:
     return found
 
 
-def test_every_referenced_error_code_exists() -> None:
-    references = _referenced_codes()
+def test_every_referenced_error_code_exists(suzent_source_trees) -> None:
+    references = _referenced_codes(suzent_source_trees)
     assert references, "scan found no ToolErrorCode references at all"
 
     defined = set(ToolErrorCode.__members__)

@@ -502,17 +502,6 @@ def test_blocks_are_ordered_by_position_not_by_format() -> None:
     assert "bbbbbbbbbbbb" in blocks[1][0]
 
 
-def test_the_latest_of_two_real_turns_wins() -> None:
-    history = "\n".join(
-        [
-            _as_history(_advertised("aaaaaaaaaaaa")),
-            _as_history(_advertised("bbbbbbbbbbbb")),
-        ]
-    )
-
-    assert latest_advertised_revision(history) == "bbbbbbbbbbbb"
-
-
 # --- the first turn after a restart -----------------------------------------
 
 

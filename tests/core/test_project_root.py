@@ -17,20 +17,26 @@ SRC = Path(suzent.__file__).resolve().parent
 REPO_CONFIG = SRC.parents[1] / "config"
 
 
-def test_no_module_guesses_the_repo_root_from_its_own_path():
+def _names_file(node: ast.AST) -> bool:
+    return any(
+        isinstance(child, ast.Name) and child.id == "__file__"
+        for child in ast.walk(node)
+    )
+
+
+def test_no_module_guesses_the_repo_root_from_its_own_path(suzent_source_trees):
     """Only config/paths.py may derive the root from ``__file__``; everything
     else must use PROJECT_DIR so installed builds and overrides work."""
     offenders = []
-    for path in SRC.rglob("*.py"):
+    for path, tree in suzent_source_trees.items():
         if path.relative_to(SRC).as_posix() == "config/paths.py":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Subscript)
                 and isinstance(node.value, ast.Attribute)
                 and node.value.attr == "parents"
-                and "__file__" in ast.unparse(node.value)
+                and _names_file(node.value)
             ):
                 offenders.append(f"{path.relative_to(SRC)}:{node.lineno}")
     assert not offenders, offenders
