@@ -1562,10 +1562,38 @@ def _extract_action_error_text(res: Any) -> str | None:
     return None
 
 
+def _is_missing_window_screenshot_context(
+    res: Any = None, exc: BaseException | None = None
+) -> bool:
+    """Return True when ``cua_driver`` refuses a window-coordinate action because the window lacks a live screenshot frame."""
+    tokens = (
+        "screenshot_context_missing",
+        "zoom_context_missing",
+        "no screenshot of ",
+        "no screenshot frame",
+        "belongs to another session",
+        "without one shared screenshot frame",
+    )
+    if exc is not None:
+        err_code = str(getattr(exc, "error_code", "") or "").lower()
+        msg = str(exc).lower()
+        if any(t in err_code or t in msg for t in tokens):
+            return True
+    if res is not None:
+        err_code = str(getattr(res, "error_code", "") or "").lower()
+        txt = str(getattr(res, "text", "") or "").lower()
+        act_code = str(getattr(getattr(res, "error", None), "code", "") or "").lower()
+        if any(t in err_code or t in txt or t in act_code for t in tokens):
+            return True
+    return False
+
+
 def _action_needs_foreground_escalation(
     res: Any = None, exc: BaseException | None = None
 ) -> bool:
     """Return True when a ``BACKGROUND`` action asks to escalate to ``FOREGROUND``."""
+    if _is_missing_window_screenshot_context(res, exc):
+        return True
     if exc is not None:
         err_code = str(getattr(exc, "error_code", "") or "").lower()
         msg = str(exc).lower()
@@ -1577,6 +1605,7 @@ def _action_needs_foreground_escalation(
                 "no on-screen window",
                 "element_token",
                 "stale",
+                "has no current snapshot",
             )
         )
     if res is None:
@@ -1620,6 +1649,10 @@ class CuaDesktopDriver:
         self._cua_window_spaces: dict[
             tuple[int, int], tuple[float, float, float, float, int, int]
         ] = {}
+        # Windows observed via UIA-only (`include_screenshot=False`) or where `PrintWindow`
+        # returned `images=[]` have no per-window screenshot frame inside `cua-driver`, so
+        # `ActionTarget.WINDOW` coordinate clicks/drags would throw `screenshot_context_missing`.
+        self._cua_window_no_shot_context: set[tuple[int, int]] = set()
         self._cursor_initialized = False
         self._virtual_cursor_pos: tuple[float, float] | None = None
         self._last_click_foregrounded: bool = True
@@ -2447,26 +2480,41 @@ class CuaDesktopDriver:
         )
         iw = int(getattr(ws, "screenshot_width", None) or max(1, round(ww)))
         ih = int(getattr(ws, "screenshot_height", None) or max(1, round(wh)))
-        self._cua_window_spaces[(target_win.pid, target_win.window_id)] = (
+        win_key = (target_win.pid, target_win.window_id)
+        prev_space = self._cua_window_spaces.get(win_key)
+        eff_ww = max(1.0, ww)
+        eff_wh = max(1.0, wh)
+        imgs = getattr(ws, "images", None) or []
+        if include_screenshot and imgs:
+            self._cua_window_no_shot_context.discard(win_key)
+        elif (
+            prev_space is None
+            or win_key in self._cua_window_no_shot_context
+            or abs(prev_space[2] - eff_ww) > 1.0
+            or abs(prev_space[3] - eff_wh) > 1.0
+        ):
+            self._cua_window_no_shot_context.add(win_key)
+        self._cua_window_spaces[win_key] = (
             wx,
             wy,
-            max(1.0, ww),
-            max(1.0, wh),
+            eff_ww,
+            eff_wh,
             max(1, iw),
             max(1, ih),
         )
         if len(self._cua_window_spaces) > 24:
-            self._cua_window_spaces.pop(next(iter(self._cua_window_spaces)), None)
+            evicted = next(iter(self._cua_window_spaces))
+            self._cua_window_spaces.pop(evicted, None)
+            self._cua_window_no_shot_context.discard(evicted)
         region = CaptureRegion(
             x=wx,
             y=wy,
-            width=max(1.0, ww),
-            height=max(1.0, wh),
+            width=eff_ww,
+            height=eff_wh,
             image_width=iw,
             image_height=ih,
             scale_factor=float(getattr(ws, "screenshot_scale", None) or scale),
         )
-        imgs = getattr(ws, "images", None) or []
         if include_screenshot and imgs:
             raw_bytes = base64.b64decode(imgs[0].data_base64)
             jpeg, iw2, ih2, thumb = await asyncio.to_thread(
@@ -2858,12 +2906,13 @@ class CuaDesktopDriver:
         res: Any = None
         if win_local is not None and bg_mode is not None and not force_foreground:
             w_pid, w_id, lx, ly = win_local
-            bg_positions: list[Any] = []
+            bg_positions: list[tuple[bool, Any]] = []
             if element_token and hasattr(cd.ClickPosition, "ELEMENT"):
-                bg_positions.append(cd.ClickPosition.ELEMENT(element_token))
-            bg_positions.append(cd.ClickPosition.COORDINATES(lx, ly))
+                bg_positions.append((False, cd.ClickPosition.ELEMENT(element_token)))
+            if (w_pid, w_id) not in self._cua_window_no_shot_context:
+                bg_positions.append((True, cd.ClickPosition.COORDINATES(lx, ly)))
 
-            for pos in bg_positions:
+            for is_coord_pos, pos in bg_positions:
                 try:
                     bg_res = await drv.click(
                         cd.ClickInput(
@@ -2876,9 +2925,16 @@ class CuaDesktopDriver:
                         )
                     )
                 except Exception as bg_exc:
+                    if is_coord_pos and _is_missing_window_screenshot_context(
+                        None, bg_exc
+                    ):
+                        self._cua_window_no_shot_context.add((w_pid, w_id))
                     if _action_needs_foreground_escalation(None, bg_exc):
                         continue
                     raise
+                if is_coord_pos and _is_missing_window_screenshot_context(bg_res, None):
+                    self._cua_window_no_shot_context.add((w_pid, w_id))
+                    continue
                 if _action_needs_foreground_escalation(bg_res, None):
                     continue
                 err_txt = _extract_action_error_text(bg_res)
@@ -2893,65 +2949,86 @@ class CuaDesktopDriver:
             self._last_click_foregrounded = True
             saved_cursor = self._snapshot_real_cursor()
             try:
-                if win_local is not None:
+                can_use_win_coords = (
+                    win_local is not None
+                    and (win_local[0], win_local[1])
+                    not in self._cua_window_no_shot_context
+                )
+                delivered_fg_win = False
+                if can_use_win_coords and win_local is not None:
                     w_pid, w_id, lx, ly = win_local
                     if not _is_win32_hwnd_foreground(w_id):
                         await self._focus_window_handle(w_pid, w_id, restore=True)
-                    res = await drv.click(
-                        cd.ClickInput(
-                            target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
-                            position=cd.ClickPosition.COORDINATES(lx, ly),
-                            delivery_mode=fg_mode,
-                            session=self._session_name,
-                            button=btn_enum,
-                            count=count,
+                    try:
+                        win_fg_res = await drv.click(
+                            cd.ClickInput(
+                                target=cd.ActionTarget.WINDOW(
+                                    pid=w_pid, window_id=w_id
+                                ),
+                                position=cd.ClickPosition.COORDINATES(lx, ly),
+                                delivery_mode=fg_mode,
+                                session=self._session_name,
+                                button=btn_enum,
+                                count=count,
+                            )
                         )
-                    )
-                elif on_primary:
-                    if window_target is not None and not _is_win32_hwnd_foreground(
-                        window_target[1]
-                    ):
-                        await self._focus_window_handle(
-                            window_target[0], window_target[1], restore=True
-                        )
-                    res = await drv.click(
-                        cd.ClickInput(
-                            target=cd.ActionTarget.DESKTOP("primary"),
-                            position=cd.ClickPosition.COORDINATES(
-                                float(clamped_x), float(clamped_y)
-                            ),
-                            delivery_mode=fg_mode,
-                            session=self._session_name,
-                            button=btn_enum,
-                            count=count,
-                        )
-                    )
-                else:
-                    if window_target is not None and not _is_win32_hwnd_foreground(
-                        window_target[1]
-                    ):
-                        await self._focus_window_handle(
-                            window_target[0], window_target[1], restore=True
-                        )
-                    tool_out = await self._call_tool_json(
-                        "click",
-                        {
-                            "scope": "desktop",
-                            "x": float(clamped_x),
-                            "y": float(clamped_y),
-                            "button": button,
-                            "count": count,
-                            "session": self._session_name,
-                        },
-                    )
-                    if not tool_out["ok"]:
-                        err_txt = tool_out["text"] or "click failed"
-                        if (
-                            "foreground_unavailable" not in err_txt
-                            or "after the click" not in err_txt
+                        if _is_missing_window_screenshot_context(win_fg_res, None):
+                            self._cua_window_no_shot_context.add((w_pid, w_id))
+                        else:
+                            res = win_fg_res
+                            delivered_fg_win = True
+                    except Exception as fg_exc:
+                        if _is_missing_window_screenshot_context(None, fg_exc):
+                            self._cua_window_no_shot_context.add((w_pid, w_id))
+                        else:
+                            raise
+
+                if not delivered_fg_win:
+                    if on_primary:
+                        if window_target is not None and not _is_win32_hwnd_foreground(
+                            window_target[1]
                         ):
-                            raise RuntimeError(err_txt)
-                    res = None
+                            await self._focus_window_handle(
+                                window_target[0], window_target[1], restore=True
+                            )
+                        res = await drv.click(
+                            cd.ClickInput(
+                                target=cd.ActionTarget.DESKTOP("primary"),
+                                position=cd.ClickPosition.COORDINATES(
+                                    float(clamped_x), float(clamped_y)
+                                ),
+                                delivery_mode=fg_mode,
+                                session=self._session_name,
+                                button=btn_enum,
+                                count=count,
+                            )
+                        )
+                    else:
+                        if window_target is not None and not _is_win32_hwnd_foreground(
+                            window_target[1]
+                        ):
+                            await self._focus_window_handle(
+                                window_target[0], window_target[1], restore=True
+                            )
+                        tool_out = await self._call_tool_json(
+                            "click",
+                            {
+                                "scope": "desktop",
+                                "x": float(clamped_x),
+                                "y": float(clamped_y),
+                                "button": button,
+                                "count": count,
+                                "session": self._session_name,
+                            },
+                        )
+                        if not tool_out["ok"]:
+                            err_txt = tool_out["text"] or "click failed"
+                            if (
+                                "foreground_unavailable" not in err_txt
+                                or "after the click" not in err_txt
+                            ):
+                                raise RuntimeError(err_txt)
+                        res = None
             finally:
                 self._restore_real_cursor(
                     saved_cursor, target_xy=(clamped_x, clamped_y)
@@ -3091,29 +3168,42 @@ class CuaDesktopDriver:
         win_to = self._resolve_window_local_point(tx, ty, window_target=window_target)
         saved_cursor = self._snapshot_real_cursor()
         try:
+            dragged_win = False
             if (
                 win_from is not None
                 and win_to is not None
                 and (win_from[0], win_from[1]) == (win_to[0], win_to[1])
+                and (win_from[0], win_from[1]) not in self._cua_window_no_shot_context
             ):
-                res = await drv.drag(
-                    cd.DragInput(
-                        from_x=win_from[2],
-                        from_y=win_from[3],
-                        to_x=win_to[2],
-                        to_y=win_to[3],
-                        target=cd.ActionTarget.WINDOW(
-                            pid=win_from[0], window_id=win_from[1]
-                        ),
-                        scope=None,
-                        session=self._session_name,
-                        duration_ms=260,
-                        steps=12,
-                        button=cd.ClickButton.LEFT,
-                        modifier=None,
+                try:
+                    win_drag_res = await drv.drag(
+                        cd.DragInput(
+                            from_x=win_from[2],
+                            from_y=win_from[3],
+                            to_x=win_to[2],
+                            to_y=win_to[3],
+                            target=cd.ActionTarget.WINDOW(
+                                pid=win_from[0], window_id=win_from[1]
+                            ),
+                            scope=None,
+                            session=self._session_name,
+                            duration_ms=260,
+                            steps=12,
+                            button=cd.ClickButton.LEFT,
+                            modifier=None,
+                        )
                     )
-                )
-            else:
+                    if _is_missing_window_screenshot_context(win_drag_res, None):
+                        self._cua_window_no_shot_context.add((win_from[0], win_from[1]))
+                    else:
+                        res = win_drag_res
+                        dragged_win = True
+                except Exception as drag_exc:
+                    if _is_missing_window_screenshot_context(None, drag_exc):
+                        self._cua_window_no_shot_context.add((win_from[0], win_from[1]))
+                    else:
+                        raise
+            if not dragged_win:
                 res = await drv.drag(
                     cd.DragInput(
                         from_x=float(fx),

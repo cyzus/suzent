@@ -5332,3 +5332,213 @@ async def test_background_first_click_and_scroll_preserve_real_mouse_and_escalat
     assert "ok: clicked #7" in batch_out
     assert "ok: typed hello" in batch_out
     assert brought_front == [500]
+
+
+@pytest.mark.asyncio
+async def test_window_click_drag_fallback_on_screenshot_context_missing_and_post_action_refs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression for Voice 59703965: UIA-only / screen-watch windows without a cua-driver
+    per-window screenshot frame must not fail clicks/drags with `screenshot_context_missing`,
+    and `capture_post_action_state` must expose webpage refs past #24 (e.g. #25, #29).
+    """
+    from types import SimpleNamespace
+
+    click_calls: list[tuple[object, object, str]] = []
+    drag_calls: list[tuple[object, object]] = []
+    focused_windows: list[tuple[int, int]] = []
+
+    class _ToolErr(Exception):
+        def __init__(self, tool: str, message: str, error_code: str) -> None:
+            super().__init__(
+                f"tool={tool!r}, message={message!r}, error_code={error_code!r}"
+            )
+            self.tool = tool
+            self.message = message
+            self.error_code = error_code
+
+    class _FakeNoShotCD:
+        class InputDeliveryMode:
+            BACKGROUND = "background"
+            FOREGROUND = "foreground"
+
+        class ClickButton:
+            LEFT = "left"
+            RIGHT = "right"
+            MIDDLE = "middle"
+
+        class DesktopScope:
+            DESKTOP = "desktop_scope"
+
+        class ActionTarget:
+            @staticmethod
+            def WINDOW(pid: int, window_id: int):
+                return ("window", pid, window_id)
+
+            @staticmethod
+            def DESKTOP(display_id: str):
+                return ("desktop", display_id)
+
+        class ClickPosition:
+            @staticmethod
+            def ELEMENT(token: str):
+                return ("element", token)
+
+            @staticmethod
+            def COORDINATES(x: float, y: float):
+                return ("coords", round(x, 1), round(y, 1))
+
+        class ClickInput:
+            def __init__(self, **kw) -> None:
+                self.__dict__.update(kw)
+
+        class DragInput:
+            def __init__(self, **kw) -> None:
+                self.__dict__.update(kw)
+
+        class GetWindowStateInput:
+            def __init__(self, **kw) -> None:
+                self.__dict__.update(kw)
+
+        class ListWindowsInput:
+            def __init__(self, **kw) -> None:
+                self.__dict__.update(kw)
+
+    class _RawNoShotDriver:
+        async def list_windows(self, _inp):
+            return SimpleNamespace(
+                windows=[
+                    SimpleNamespace(
+                        pid=28056,
+                        window_id=67482,
+                        app_name="msedge.exe",
+                        title="BBC News - Microsoft Edge",
+                        bounds=SimpleNamespace(
+                            x=0.0, y=0.0, width=1920.0, height=1080.0
+                        ),
+                        minimized=False,
+                    )
+                ]
+            )
+
+        async def get_window_state(self, _inp):
+            # Simulate UIA-only observe (`include_screenshot=False` -> `images=[]`)
+            els = [
+                SimpleNamespace(
+                    element_token=f"tok-{i}",
+                    role="link" if i >= 25 else "button",
+                    label=f"Control {i}",
+                    value="",
+                    actions=["click"],
+                    is_password=False,
+                    in_web_content=(i >= 18),
+                    enabled=True,
+                    frame=SimpleNamespace(
+                        x=120.0, y=float(20 + i * 24), w=240.0, h=20.0
+                    ),
+                    depth=2,
+                )
+                for i in range(1, 36)
+            ]
+            return SimpleNamespace(
+                snapshot_id="snap-edge-1",
+                app_name="msedge.exe",
+                window_title="BBC News - Microsoft Edge",
+                window_bounds=SimpleNamespace(
+                    x=0.0, y=0.0, width=1920.0, height=1080.0
+                ),
+                screenshot_width=None,
+                screenshot_height=None,
+                screenshot_scale=1.0,
+                images=[],
+                elements=els,
+                truncated=False,
+            )
+
+        async def click(self, inp):
+            click_calls.append((inp.target, inp.position, inp.delivery_mode))
+            # Real cua-driver rejects ANY window-coordinate click (both BACKGROUND and FOREGROUND)
+            # when the window has never had a screenshot captured in this session!
+            if inp.target[0] == "window" and inp.position[0] == "coords":
+                raise _ToolErr(
+                    "click",
+                    "No screenshot of window 67482 in this session: it has not been read yet.",
+                    "screenshot_context_missing",
+                )
+            return SimpleNamespace(
+                effect=SimpleNamespace(name="CONFIRMED"),
+                error=None,
+                escalation=None,
+                is_error=False,
+            )
+
+        async def drag(self, inp):
+            drag_calls.append((inp.target, inp.scope))
+            if inp.target is not None and inp.target[0] == "window":
+                raise _ToolErr(
+                    "drag",
+                    "No screenshot of window 67482 in this session.",
+                    "screenshot_context_missing",
+                )
+            return SimpleNamespace(is_error=False)
+
+    drv = CuaDesktopDriver(raw_driver=_RawNoShotDriver())
+    drv._screen_size_cache = (1920.0, 1080.0, 1.0)
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: _FakeNoShotCD)
+
+    async def _fake_focus(pid: int, wid: int, **_kw) -> None:
+        focused_windows.append((pid, wid))
+
+    monkeypatch.setattr(drv, "_focus_window_handle", _fake_focus)
+
+    store = ElementStore()
+    # 1. UIA-only observe (`include_screenshot=False`) marks window as lacking screenshot context:
+    #    clicking a web link skips doomed WINDOW COORDINATES and succeeds cleanly via DESKTOP("primary")!
+    _frm, tbl = await drv.observe(
+        store, app="msedge.exe", full_desktop_frame=False, include_screenshot=False
+    )
+    assert tbl is not None and len(tbl) == 35
+    assert (28056, 67482) in drv._cua_window_no_shot_context
+
+    web_link_29 = tbl.get(29)
+    assert web_link_29 is not None
+    out_click = await drv.click_element(web_link_29)
+    assert "ok: clicked #29" in out_click
+    assert click_calls == [
+        (("desktop", "primary"), ("coords", 240.0, 726.0), "foreground")
+    ]
+
+    # 2. Even if `_cua_window_no_shot_context` was initially clear (e.g. window resized mid-session)
+    #    and cua-driver raises `screenshot_context_missing`, click & drag recover automatically!
+    click_calls.clear()
+    drv._cua_window_no_shot_context.clear()
+    out_click2 = await drv.click_element(web_link_29)
+    assert "ok: clicked #29" in out_click2
+    assert click_calls[-1] == (
+        ("desktop", "primary"),
+        ("coords", 240.0, 726.0),
+        "foreground",
+    )
+    assert (28056, 67482) in drv._cua_window_no_shot_context
+
+    drv._cua_window_no_shot_context.clear()
+    out_drag = await drv.drag_phys_points(
+        200, 300, 400, 500, window_target=(28056, 67482)
+    )
+    assert "ok: dragged" in out_drag
+    assert drag_calls[-1] == (("desktop", "primary"), None)
+
+    # 3. `capture_post_action_state` exposes elements past #24 (e.g. #25 and #29) in both the
+    #    summary text and `store.exposed_table` so subsequent `click #29` succeeds!
+    sess = DesktopSession(
+        "voice-post-scroll-refs",
+        driver=drv,
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    _pf, _pt, post_summary = await sess.capture_post_action_state(
+        app="msedge.exe", settle_s=0.0, max_settle_s=0.0
+    )
+    assert "#25 link" in post_summary
+    assert "#29 link" in post_summary
+    act_29 = await sess.execute_lines(["click #29"], app="msedge.exe")
+    assert "ok: clicked #29" in act_29
