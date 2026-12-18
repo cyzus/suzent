@@ -15,13 +15,137 @@ from suzent.voice.settings import VoiceSettings
 
 def test_voice_settings_validate_realtime_fields():
     settings = VoiceSettings(
-        realtime_model="openai/gpt-realtime", realtime_voice="alloy"
+        realtime_model="openai/gpt-realtime",
+        realtime_voice="  alloy  ",
+        realtime_instructions="Speak calmly",
+        realtime_speed=1.2,
     )
     assert settings.realtime_model == "openai/gpt-realtime"
+    assert settings.realtime_voice == "alloy"
+    assert settings.realtime_instructions == "Speak calmly"
+    assert settings.realtime_speed == 1.2
+    assert VoiceSettings(realtime_voice="   ").realtime_voice == ""
     with pytest.raises(ValidationError):
         VoiceSettings(realtime_model="x" * 201)
     with pytest.raises(ValidationError):
         VoiceSettings(realtime_language="x" * 41)
+    with pytest.raises(ValidationError):
+        VoiceSettings(realtime_instructions="x" * 2001)
+    with pytest.raises(ValidationError):
+        VoiceSettings(realtime_speed=2.0)
+
+
+def test_realtime_voice_passthrough_custom_voice_id_and_speed(monkeypatch):
+    from openai.types.realtime.realtime_audio_config_output import VoiceID
+
+    monkeypatch.setattr("suzent.voice.realtime.resolve_api_key", lambda _p: "key")
+
+    _mid, openai_prebuilt = resolve_realtime_model(
+        VoiceSettings(
+            realtime_model="openai/gpt-realtime",
+            realtime_voice="  marin  ",
+            realtime_speed=1.25,
+        )
+    )
+    assert openai_prebuilt.settings["openai_voice"] == "marin"
+    assert openai_prebuilt.settings["openai_output_speed"] == 1.25
+
+    _mid, openai_custom = resolve_realtime_model(
+        VoiceSettings(
+            realtime_model="openai/gpt-realtime",
+            realtime_voice="voice_custom_123",
+        )
+    )
+    assert isinstance(openai_custom.settings["openai_voice"], VoiceID)
+    assert openai_custom.settings["openai_voice"].id == "voice_custom_123"
+    assert "openai_output_speed" not in openai_custom.settings
+    cfg = openai_custom._session_config("hi", None, model_settings=None)
+    assert cfg["audio"]["output"]["voice"] == {"id": "voice_custom_123"}
+
+    _mid, gemini_model = resolve_realtime_model(
+        VoiceSettings(
+            realtime_model="gemini/gemini-3.8-live",
+            realtime_voice="  Aoede  ",
+            realtime_speed=1.25,
+        )
+    )
+    assert gemini_model.settings["google_voice"] == "Aoede"
+    assert "openai_output_speed" not in gemini_model.settings
+
+    _mid, blank_voice = resolve_realtime_model(
+        VoiceSettings(realtime_model="gemini/gemini-3.8-live", realtime_voice="   ")
+    )
+    assert "google_voice" not in blank_voice.settings
+
+
+def test_front_desk_agent_appends_voice_style_instructions():
+    from types import SimpleNamespace
+
+    from suzent.voice.realtime import build_front_desk_agent
+
+    router = SimpleNamespace(
+        chat_id="c1", delegate=lambda req: req, cancel_task=lambda: "cancelled"
+    )
+    plain = build_front_desk_agent(router, desktop_enabled=lambda: False)
+    styled = build_front_desk_agent(
+        router,
+        desktop_enabled=lambda: False,
+        voice_instructions="  温柔自然、语速略慢  ",
+    )
+    plain_text = "\n".join(getattr(i, "content", str(i)) for i in plain._instructions)
+    styled_text = "\n".join(getattr(i, "content", str(i)) for i in styled._instructions)
+    assert "User voice style preference" not in plain_text
+    assert "User voice style preference" in styled_text
+    assert "温柔自然、语速略慢" in styled_text
+
+
+@pytest.mark.asyncio
+async def test_synthesize_realtime_preview_wraps_pcm_in_wav(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from pydantic_ai.realtime import RealtimeTurnCompleteEvent
+
+    from suzent.voice.synthesis import synthesize_realtime_preview
+
+    class _FakeSession:
+        audio_output_sample_rate = 24000
+
+        async def send(self, *_args, **_kwargs):
+            return None
+
+        async def stream_audio(self):
+            yield b"\x00\x01" * 120
+
+        def __aiter__(self):
+            async def _events():
+                yield RealtimeTurnCompleteEvent()
+
+            return _events()
+
+    class _FakeAgent:
+        def __init__(self, *, instructions: str):
+            self.instructions = instructions
+
+        def realtime(self, _model):
+            @asynccontextmanager
+            async def _session():
+                yield _FakeSession()
+
+            return type("_Runner", (), {"session": staticmethod(_session)})()
+
+    monkeypatch.setattr(
+        "suzent.voice.realtime.resolve_realtime_model",
+        lambda _settings: ("gemini/gemini-3.8-live", object()),
+    )
+    monkeypatch.setattr("pydantic_ai.Agent", _FakeAgent)
+
+    wav_bytes, media_type = await synthesize_realtime_preview(
+        VoiceSettings(realtime_voice="Aoede", realtime_instructions="Warm tone"),
+        "你好，这是试听。",
+    )
+    assert media_type == "audio/wav"
+    assert wav_bytes[:4] == b"RIFF"
+    assert b"WAVE" in wav_bytes[:16]
 
 
 def test_realtime_model_mapping_and_errors(monkeypatch):
