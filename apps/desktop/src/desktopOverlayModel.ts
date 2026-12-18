@@ -103,13 +103,28 @@ export interface ResolvedOverlayCommand {
   durationMs?: number;
   phase?: OverlaySessionPhase;
   sessionActive?: boolean;
+  appForeground?: boolean;
   watchingScreen?: boolean;
   watchTick?: boolean;
   working?: boolean;
   speaker?: 'user' | 'assistant';
   transcript?: string;
+  userTranscript?: string;
+  assistantTranscript?: string;
   transcriptFinal?: boolean;
   step?: string;
+}
+
+/**
+ * The 3D voxel companion is shown exclusively when a live voice session is
+ * active AND the user has switched outside the Suzent desktop window
+ * (unfocused, minimized, or hidden to tray).
+ */
+export function isVoxelCompanionAllowed(
+  sessionPinned: boolean,
+  appForeground: boolean
+): boolean {
+  return Boolean(sessionPinned && !appForeground);
 }
 
 /** True only when an idle IPC notification belongs to the latest dispatched command. */
