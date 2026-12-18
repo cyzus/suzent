@@ -18,7 +18,7 @@ footer (beside the account and computer switcher). Pages are grouped into
 | **Providers** | Add API keys, sign in to providers, and choose which models are available. | [Models & Providers](../04-models/README.md) |
 | **Model Roles** | Pick which model handles each kind of work (with backups), toggle **Show input suggestions**, and turn on **Code mode**. | [Model roles](../04-models/model-roles.md) |
 | **Voice & audio** | Choose how the agent's speech sounds and plays, and the model and voice for voice mode. | [Speech](../03-features/tools/media.md#speech), [Voice mode](../02-using/conversations.md#talk-instead-of-typing) |
-| **Memory System** | Choose the memory vault folder location, check sync status and devices sharing the vault, open the vault in Obsidian, and set up Git remote sync. | [Memory](../03-features/memory/README.md) |
+| **Memory System** | Choose the memory vault folder location, check sync status and devices sharing the vault, open the vault in Obsidian, set up Git remote sync, and turn vector search on or off. | [Memory](../03-features/memory/README.md) |
 | **Automation** | Create and manage scheduled tasks, toggle **Continue After Restart**, and choose **Heartbeat Tool Approvals** (tools heartbeats may run without review). | [Automation](../03-features/automation.md) |
 | **Social Channels** | Connect Telegram, Slack, Discord, Feishu, or WeChat, and control who may chat. | [Chat apps](../05-chat-apps/README.md) |
 | **Services** | Connect Google Calendar, Notion, Linear, GitHub, Cloudflare, Stripe, and your mailboxes, and add your own MCP servers. | [Services](../03-features/tools/services.md), [Email](../03-features/tools/email.md), [MCP servers](../03-features/tools/mcp.md) |

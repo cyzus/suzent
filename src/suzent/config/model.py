@@ -134,6 +134,9 @@ class ConfigModel(BaseModel):
 
     memory_enabled: bool = False
     markdown_memory_enabled: bool = True
+    # Embedding-based search over memory. Off by default: memory still works from the
+    # markdown vault, and search falls back to local full-text matching.
+    vector_memory_enabled: bool = False
     # Continue chat runs a backend restart interrupted (quit, update, crash).
     # A restart the agent asked for always continues its own turn.
     resume_after_restart: bool = True

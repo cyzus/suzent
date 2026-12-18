@@ -304,6 +304,8 @@ The indexer persists mtimes in `runtime/memory/.index_state.json`. If a file has
 
 The indexer embeds all new rows before deleting stale rows for a file. This keeps transient embedding failures from erasing working search rows or writing unusable placeholder vectors.
 
+With vector search off (`vector_memory_enabled: false`, the default) the indexer still runs and writes rows with zero placeholder vectors of the table's width, so FTS-only search covers new memories. The state file records which embedding model wrote the rows (`embedding_model`, `null` for placeholders). When the model in use is a real one and differs from the recorded one, the indexer deletes the user's rows and re-indexes every file before vectors are searched. Turning vectors off keeps the rows, since FTS reads them as they are. State saved before the field existed is taken to match the current model. `lifecycle.apply_embedding_settings()` swaps the manager's model at runtime and starts an index pass right away.
+
 ## LanceDBMemoryStore
 
 `LanceDBMemoryStore` owns LanceDB tables and search operations. It still supports legacy core block storage as a fallback when markdown storage is unavailable, but the normal path uses markdown files for core blocks and treats LanceDB as a disposable search projection.

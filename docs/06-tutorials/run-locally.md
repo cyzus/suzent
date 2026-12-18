@@ -36,7 +36,8 @@ Leave **Cheap** empty, and it will use the same model; or pull a smaller one
 for background jobs and assign it to **Cheap**. See
 [Model roles](../04-models/model-roles.md).
 
-Memory search needs an embedding model. To keep that local too, pull one:
+Vector search over memory is off by default. If you turn it on in
+**Settings → Memory System**, it needs an embedding model. To keep that local too, pull one:
 
 ```bash
 ollama pull nomic-embed-text
@@ -44,8 +45,9 @@ ollama pull nomic-embed-text
 
 On the Ollama card's **Models** tab, click **Fetch** (or type
 `ollama/nomic-embed-text` into **Add model ID…** and click **+**), then assign
-it to **Embedding** in **Settings → Model Roles**. If you leave **Embedding**
-empty, Suzent still remembers facts about you, but memory search is turned off.
+it to **Embedding** in **Settings → Model Roles**. With vector search off or
+**Embedding** empty, Suzent still remembers facts about you and searches memory by
+matching words.
 
 ## 4. Mind the tools that reach the internet
 

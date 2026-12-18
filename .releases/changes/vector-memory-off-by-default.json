@@ -1,0 +1,1 @@
+{"products": {"desktop": "minor"}, "summary": "Vector search over memory is now off by default and has its own switch in Settings → Memory System; memory keeps working without it."}

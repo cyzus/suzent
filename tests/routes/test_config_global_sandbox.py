@@ -63,3 +63,33 @@ def test_save_resume_after_restart_rejects_non_boolean():
     response = client.post("/config/resume-after-restart", json={"enabled": "no"})
 
     assert response.status_code == 400
+
+
+def test_save_vector_memory_persists_and_applies(monkeypatch):
+    from suzent.memory import lifecycle
+
+    captured: dict = {}
+    applied: list[bool] = []
+    monkeypatch.setattr(config_routes, "_load_local_config_file", lambda: {})
+    monkeypatch.setattr(
+        config_routes, "_save_local_config_file", lambda cfg: captured.update(cfg)
+    )
+    monkeypatch.setattr(config_routes.CONFIG, "vector_memory_enabled", False)
+    monkeypatch.setattr(
+        lifecycle,
+        "apply_embedding_settings",
+        lambda: applied.append(config_routes.CONFIG.vector_memory_enabled),
+    )
+
+    response = client.post("/config/vector-memory", json={"enabled": True})
+
+    assert response.status_code == 200
+    assert captured == {"vector_memory_enabled": True}
+    assert config_routes.CONFIG.vector_memory_enabled is True
+    assert applied == [True]
+
+
+def test_save_vector_memory_rejects_non_boolean():
+    response = client.post("/config/vector-memory", json={"enabled": "yes"})
+
+    assert response.status_code == 400

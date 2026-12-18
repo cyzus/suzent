@@ -119,7 +119,8 @@ See [Memory](../03-features/memory/README.md). More tuning is on
 |---|---|---|---|
 | `memory_enabled` | `true` | Turn long-term memory on or off. | |
 | `markdown_memory_enabled` | `true` | Write remembered facts to Markdown files. | |
-| `embedding_model` | | The model used for memory search. | **Settings → Model Roles** |
+| `vector_memory_enabled` | `false` | Search memory by meaning with an embedding model, on top of word matching. Kept in `local.yaml`. | **Settings → Memory System** |
+| `embedding_model` | | The model used for vector search. | **Settings → Model Roles** |
 | `extraction_model` | | The model that picks out facts to remember. | **Settings → Model Roles** |
 | `notebook_dir` | `~/.suzent/notebook` | Where the notebook vault is kept. | |
 | `memory_consolidation_enabled` | `true` | Let Suzent tidy memory into the notebook in the background. | |
