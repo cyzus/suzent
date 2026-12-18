@@ -380,6 +380,14 @@ public final class SuzentClient: Sendable {
         try JSONDecoder().decode(ChatOverview.self, from: await data(ResourceRequests.overview(chatId: id)))
     }
 
+    public func setRegentHeartbeat(_ enabled: Bool) async throws {
+        _ = try await data(ResourceRequests.setRegentHeartbeat(body: .init(enabled: enabled)))
+    }
+
+    public func cancelRegentWakeup(_ jobID: Int) async throws {
+        _ = try await data(ResourceRequests.cancelRegentWakeup(body: .init(jobId: jobID)))
+    }
+
     public func chatBoard() async throws -> [ChatBoardRow] {
         struct Board: Decodable { let chats: [ChatBoardRow] }
         return try JSONDecoder().decode(Board.self, from: await data(ResourceRequests.chatStates())).chats
