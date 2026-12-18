@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long chats no longer freeze the app at the start and end of each turn: checks that only need a chat's settings no longer load and re-serialize its whole history, which made the chat time out while loading.
 - A finished reply now stops showing as running, and sends your queued messages, as soon as it is saved instead of after background cleanup.
 - Unread and waiting counts on desktop and phone now share one badge style: a small dark tile that turns light in dark mode.
+- Vector search over memory is now off by default and has its own switch in Settings → Memory System; memory keeps working without it.
 - Add provider preset voice selectors, custom voice ID support, speaking style instructions, OpenAI realtime speed control, and live voice preview to Voice & audio settings.
 
 ## [v0.32.3] - 2026-12-17
