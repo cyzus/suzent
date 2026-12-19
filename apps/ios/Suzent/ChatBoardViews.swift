@@ -212,3 +212,114 @@ func chatListStamp(_ date: Date, calendar: Calendar = .current, now: Date = .now
     if calendar.isDate(date, equalTo: now, toGranularity: .year) { return date.formatted(.dateTime.month(.abbreviated).day()) }
     return date.formatted(date: .numeric, time: .omitted)
 }
+
+/// Regent's tasks on a page of their own, opened from its chat: the work it coordinates, as on desktop's Regent
+/// sidebar, without the plain recent chats the home list also carries. Waiting comes first, questions and approvals
+/// ahead; resolved chats fold away at the end.
+struct RegentBoardPage: View {
+    let model: MobileModel
+    let open: (ChatBoardRow) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var project: String?
+    @State private var resolvedOpen = false
+
+    var body: some View {
+        let rows = model.board.filter { $0.state != .idle }
+        let projects = Array(Set(rows.compactMap { $0.projectName?.isEmpty == false ? $0.projectName : nil })).sorted()
+        let active = project.flatMap { projects.contains($0) ? $0 : nil }
+        let shown = active == nil ? rows : rows.filter { $0.projectName == active }
+        let waiting = shown.filter { $0.state == .waiting }.enumerated()
+            .sorted { ($0.element.blocksChat ? 0 : 1, $0.offset) < ($1.element.blocksChat ? 0 : 1, $1.offset) }.map(\.element)
+        let running = shown.filter { $0.state == .running }
+        let resolved = shown.filter { $0.state == .resolved }
+        NavigationStack {
+            List {
+                if projects.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            RegentFilterChip(label: String(localized: "All"), count: rows.count, active: active == nil) { project = nil }
+                            ForEach(projects, id: \.self) { name in
+                                RegentFilterChip(label: name, count: rows.filter { $0.projectName == name }.count, active: active == name) {
+                                    project = active == name ? nil : name
+                                }
+                            }
+                        }.padding(.horizontal, 16)
+                    }
+                    .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 4, trailing: 0))
+                    .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                }
+                if !waiting.isEmpty {
+                    ChatListHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
+                    rowsView(waiting, scope: "waiting")
+                }
+                if !running.isEmpty {
+                    ChatListHeading(title: "Running", count: running.count).sidebarListRow()
+                    rowsView(running, scope: "running")
+                }
+                if waiting.isEmpty && running.isEmpty {
+                    SuzentEmptyState(systemImage: "list.clipboard", message: "No conversations are waiting or running.")
+                        .padding(.top, 24).sidebarListRow()
+                }
+                if !resolved.isEmpty {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { resolvedOpen.toggle() }
+                    } label: {
+                        HStack(spacing: 0) {
+                            Text("Resolved")
+                            Text(" · \(resolved.count)").monospacedDigit()
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).padding(.leading, 6)
+                                .rotationEffect(.degrees(resolvedOpen ? 90 : 0))
+                        }.suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                            .padding(.leading, ChatRowLead.edge)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityValue(resolvedOpen ? Text("Expanded") : Text("Collapsed"))
+                        .sidebarListRow()
+                    if resolvedOpen { rowsView(resolved, scope: "resolved") }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.suzentBackground)
+            .navigationTitle("Tasks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Back")
+                }
+            }
+        }
+    }
+
+    private func rowsView(_ rows: [ChatBoardRow], scope: String) -> some View {
+        ForEach(rows.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
+            let row = item.1
+            ChatBoardRowView(row: row, enabled: !model.busy, canManage: model.device?.permissions.manageChats == true,
+                             resolve: { resolved in Task { await model.resolveBoardChat(row.chatId, resolved: resolved) } }) {
+                open(row)
+            }.sidebarListRow(2)
+        }
+    }
+}
+
+/// A project filter for Regent's work: inked when it is the one applied.
+struct RegentFilterChip: View {
+    let label: String
+    let count: Int
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("\(label) · \(count)")
+                .suzentFont(PresentationTokens.typeMeta, weight: active ? .bold : .medium)
+                .monospacedDigit()
+                .foregroundStyle(active ? Color.suzentTabBlockText : Color.suzentText)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(active ? Color.suzentTabBlock : Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}

@@ -218,7 +218,7 @@ private fun RegentWorkQueue(
 }
 
 @Composable
-private fun RegentFilterChip(label: String, count: Int, active: Boolean, onClick: () -> Unit) {
+internal fun RegentFilterChip(label: String, count: Int, active: Boolean, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val blockBg = if (dark) suzentYellow() else Color(PresentationTokens.black)
     val blockFg = if (dark) Color.Black else Color.White

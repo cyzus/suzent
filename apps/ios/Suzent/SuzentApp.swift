@@ -29,7 +29,7 @@ private struct SidebarFoldAnchorKey: PreferenceKey {
     }
 }
 
-private extension View {
+extension View {
     /// Keeps the Suzent sidebar look inside a plain List: no separators or row fill, page gutters.
     func sidebarListRow(_ vertical: CGFloat = 6) -> some View {
         listRowInsets(EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16))
@@ -457,6 +457,7 @@ struct ContentView: View {
     @State private var showModelPicker = false
     @State private var showProjectPicker = false
     @State private var showInfo = false
+    @State private var showTasks = false
     @State private var returnToRegent = false
     @State private var sends = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -782,6 +783,12 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)
             }
         }
+        .fullScreenCover(isPresented: $showTasks) {
+            RegentBoardPage(model: model) { row in
+                showTasks = false
+                openFromRegent(chatID: row.chatId, title: row.title)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
         .toolbar {
@@ -795,12 +802,23 @@ struct ContentView: View {
             if !showSettings {
                 ToolbarItem(placement: .principal) { conversationTitle.dynamicTypeSize(...DynamicTypeSize.accessibility3) }
                 if infoAvailable { ToolbarItem(placement: .topBarTrailing) {
-                    Button { showInfo.toggle() } label: { PanelToggleIcon(open: showInfo, edge: wide ? .trailing : .bottom) }
+                    Button { showInfo.toggle() } label: { PanelToggleIcon(open: showInfo, edge: wide ? .trailing : .bottom, size: 27) }
                         .accessibilityLabel("Conversation info")
                         .accessibilityAddTraits(showInfo ? .isSelected : [])
                 } }
-                if !sidebarShown { ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: newConversation) { Image(systemName: "square.and.pencil") }
+                // Regent is one standing conversation: its chat trades the new-chat button for its tasks.
+                if let regent = model.selected, regent.isRegent, !regent.id.isEmpty, model.boardSupported { ToolbarItem(placement: .topBarTrailing) {
+                    let waiting = regent.regent?.waiting ?? 0
+                    Button { showInfo = false; showTasks = true } label: {
+                        Image(systemName: "list.clipboard").font(.system(size: 20, weight: .medium))
+                            .overlay(alignment: .topTrailing) {
+                                if waiting > 0 { SuzentCountBadge(count: waiting, minSize: 15, ring: Color.suzentBackground).offset(x: 9, y: -6) }
+                            }
+                    }
+                    .accessibilityLabel(waiting > 0 ? Text("Tasks, \(waiting) waiting on you") : Text("Tasks"))
+                } }
+                if !sidebarShown && model.selected?.isRegent != true { ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: newConversation) { Image(systemName: "square.and.pencil").font(.system(size: 20, weight: .medium)) }
                         .accessibilityLabel("New conversation")
                         .disabled(model.busy || model.device?.permissions.createChats != true)
                 } }
@@ -1820,6 +1838,11 @@ struct ContentView: View {
 
     private func composer(_ chat: Chat) -> some View {
         let actionWidth: CGFloat = composerAction(chat) == .redirect ? 88 : 44
+        // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
+        // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
+        let fresh = chat.id.isEmpty
+        let inset: CGFloat = fresh ? 10 : 4
+        let radius: CGFloat = 22 + inset
         return VStack(alignment: .leading, spacing: 8) {
             QueuedMessagesView(model: model)
             if model.voice.active {
@@ -1870,9 +1893,9 @@ struct ContentView: View {
                 Spacer(minLength: 8)
                 Color.clear.frame(width: actionWidth, height: 44)
             }.transition(.move(edge: .top).combined(with: .opacity)) }
-        }.padding(.horizontal, 4).padding(.vertical, 4)
+        }.padding(inset)
             // A light pill, so the conversation above stays the focus; the round send button sits concentric in its end.
-            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             // The keyboard's own spring, so the second row grows with the keyboard instead of racing it.
             .animation(reduceMotion ? nil : .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500), value: composing)
@@ -1881,13 +1904,13 @@ struct ContentView: View {
                     // Redirect is the main action mid-turn, as Enter is on desktop; waiting for the turn to end sits beside it.
                     if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
                     sendAction(chat, action: composerAction(chat))
-                }.padding(.horizontal, 4).padding(.vertical, 4)
+                }.padding(inset)
             }
             .task(id: QueueRelease(chat: chat.id, queued: model.queued.map(\.id), busy: model.busy || model.approvalBusy,
                                    running: model.streaming || chat.isRunning == true, waiting: !model.pendingApprovals.isEmpty)) {
                 model.releaseQueued()
             }
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .padding(.horizontal, 12).padding(.bottom, 8)
     }
 

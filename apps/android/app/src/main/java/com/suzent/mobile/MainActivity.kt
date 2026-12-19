@@ -346,6 +346,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
         selected != null && selected.id.isNotEmpty()
     var infoOpen by rememberSaveable { mutableStateOf(false) }
+    var tasksOpen by rememberSaveable { mutableStateOf(false) }
     val wide = back == null
     // A row in Regent's work queue opens that chat in place of Regent's while preserving one-tap return.
     val openQueued: (String, String) -> Unit = { id, title ->
@@ -356,6 +357,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
         shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface) {
         ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth(), openQueued)
     }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
         // Inside a chat the bar is chrome, not content: tight and ruled by a hairline so the messages get the room.
         val inChat = back != null && model.connected && !showSettings && model.selected?.id?.isNotEmpty() == true
@@ -364,7 +366,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 verticalAlignment = Alignment.CenterVertically) {
                 if (model.connected && back != null) {
                     SuzentIconButton(onClick = back, label = stringResource(R.string.back_to_chats)) {
-                        Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(24.dp))
                     }
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -389,13 +391,26 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else SuzentWordmark()
                 }
+                val regentChat = model.selected?.takeIf { it.isRegent && it.id.isNotEmpty() && !showSettings }
                 if (infoAvailable) SuzentIconButton(onClick = { infoOpen = !infoOpen }, label = stringResource(R.string.chat_info),
                     modifier = Modifier.semantics { this.selected = infoOpen }) {
-                    PanelToggleIcon(infoOpen, bottom = !wide, Modifier.size(22.dp))
+                    PanelToggleIcon(infoOpen, bottom = !wide, Modifier.size(26.dp))
                 }
-                if (model.connected) SuzentIconButton(onClick = newChat, label = stringResource(R.string.new_chat),
+                // Regent is one standing conversation: its chat trades the new-chat button for its tasks.
+                if (regentChat != null && model.supportsBoard) {
+                    val waiting = regentChat.regent?.waiting ?: 0
+                    SuzentIconButton(onClick = { infoOpen = false; tasksOpen = true },
+                        label = if (waiting > 0) stringResource(R.string.regent_tasks_waiting, waiting) else stringResource(R.string.regent_tasks)) {
+                        Box {
+                            Icon(painterResource(R.drawable.ic_tool_clipboard_document_list), contentDescription = null, modifier = Modifier.size(25.dp))
+                            if (waiting > 0) SuzentCountBadge(waiting, Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-5).dp),
+                                minSize = 15.dp, ring = MaterialTheme.colorScheme.background)
+                        }
+                    }
+                }
+                if (model.connected && regentChat == null) SuzentIconButton(onClick = newChat, label = stringResource(R.string.new_chat),
                     enabled = !model.busy && model.device?.permissions?.createChats == true) {
-                    Icon(painterResource(R.drawable.ic_new_chat), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(painterResource(R.drawable.ic_new_chat), contentDescription = null, modifier = Modifier.size(24.dp))
                 }
             }
             if (inChat) HorizontalDivider(thickness = 1.dp, color = suzentHairline)
@@ -424,6 +439,13 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 }
             }
         }
+    }
+    // Over the chat rather than in its place, so coming back finds the conversation where it was left.
+    androidx.compose.animation.AnimatedVisibility(tasksOpen && model.selected?.isRegent == true,
+        enter = androidx.compose.animation.fadeIn(tween(200)) + androidx.compose.animation.slideInHorizontally(tween(260)) { it / 8 },
+        exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutHorizontally(tween(200)) { it / 8 }) {
+        RegentBoardPage(model, close = { tasksOpen = false }, open = { id, title -> tasksOpen = false; openQueued(id, title) })
+    }
     }
 }
 
@@ -1865,13 +1887,16 @@ private fun ColumnScope.Conversation(
         .padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
     SuzentErrorHost(model)
     // A light pill, so the conversation above stays the focus; the round send button sits concentric in its end.
-    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp)
+    // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
+    // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
+    val inset = if (chat.id.isEmpty()) 10.dp else 4.dp
+    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp + inset)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
     // Each part that comes and goes animates its own height; sizing the whole panel as well chased the
     // keyboard frame by frame and stuttered.
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, composerShape)
         .border(1.dp, suzentLine, composerShape)
-        .padding(horizontal = 4.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        .padding(inset), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         QueuedMessages(model)
         AnimatedVisibility(model.voice.active, enter = expandVertically(composerMotion()) + fadeIn(), exit = shrinkVertically(composerMotion()) + fadeOut()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1928,7 +1953,7 @@ private fun ColumnScope.Conversation(
         }
     }
     // One persistent action stays at the animated panel's bottom edge in both layouts.
-    Box(Modifier.align(Alignment.BottomEnd).padding(horizontal = 4.dp, vertical = 4.dp)) {
+    Box(Modifier.align(Alignment.BottomEnd).padding(inset)) {
         SendAction(model, chat, startVoice)
     }
     }

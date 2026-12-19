@@ -162,16 +162,7 @@ private struct RegentWorkQueue: View {
     }
 
     private func filterChip(label: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text("\(label) · \(count)")
-                .suzentFont(PresentationTokens.typeMeta, weight: active ? .bold : .medium)
-                .monospacedDigit()
-                .foregroundStyle(active ? Color.suzentTabBlockText : Color.suzentText)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(active ? Color.suzentTabBlock : Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
+        RegentFilterChip(label: label, count: count, active: active, action: action)
     }
 
     /// An open question or approval blocks the chat outright, so it comes first.
@@ -617,6 +608,7 @@ struct PanelToggleIcon: View {
     enum Edge { case trailing, bottom }
     let open: Bool
     let edge: Edge
+    var size: CGFloat = 24
 
     var body: some View {
         Canvas { context, size in
@@ -636,7 +628,7 @@ struct PanelToggleIcon: View {
             lines.addLine(to: edge == .trailing ? CGPoint(x: panel.minX, y: panel.maxY) : CGPoint(x: panel.maxX, y: panel.minY))
             context.stroke(lines, with: .foreground, lineWidth: 2 * unit)
         }
-        .frame(width: 24, height: 24)
+        .frame(width: size, height: size)
         .animation(.easeInOut(duration: 0.3), value: open)
         .accessibilityHidden(true)
     }

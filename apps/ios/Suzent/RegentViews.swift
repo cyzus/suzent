@@ -48,6 +48,32 @@ private struct CrownPose {
     }
 }
 
+/// Where a press-driven coronation stands: crowning from the press, or easing back to the bare head after it.
+private struct CrownClock {
+    var crownedAt: Date?
+    var releasedAt: Date?
+    var releasedPose = CrownPose.rest
+
+    func pose(at now: Date, eyes: Bool, reduced: Bool) -> CrownPose {
+        if reduced { return crownedAt == nil ? .rest : .at(crownDuration, eyes: false) }
+        if let crownedAt { return .at(now.timeIntervalSince(crownedAt), eyes: eyes) }
+        guard let releasedAt else { return .rest }
+        return releasedPose.toward(.rest, UnitCurve.easeOut.value(at: min(now.timeIntervalSince(releasedAt) / 0.26, 1)))
+    }
+
+    mutating func crown(at now: Date) {
+        crownedAt = now
+        releasedAt = nil
+    }
+
+    mutating func release(at now: Date, eyes: Bool) {
+        guard let started = crownedAt else { return }
+        releasedPose = .at(now.timeIntervalSince(started), eyes: eyes)
+        crownedAt = nil
+        releasedAt = now
+    }
+}
+
 /// `coronation` nil keeps the circlet on. Otherwise the mark rests as the plain Suzent head, like the desktop
 /// sidebar row, and true plays desktop's hover coronation (a phone has no hover, so callers pass the press).
 struct RegentMark: View {
@@ -59,18 +85,11 @@ struct RegentMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var nod = false
-    @State private var crownedAt: Date?
-    @State private var releasedAt: Date?
-    @State private var releasedPose = CrownPose.rest
+    @State private var clock = CrownClock()
     @State private var crownMoving = false
 
     private func pose(at now: Date) -> CrownPose {
-        guard coronation != nil else { return CrownPose() }
-        if reduceMotion { return crownedAt == nil ? .rest : .at(crownDuration, eyes: false) }
-        if let crownedAt { return .at(now.timeIntervalSince(crownedAt), eyes: !working) }
-        guard let releasedAt else { return .rest }
-        let back = UnitCurve.easeOut.value(at: min(now.timeIntervalSince(releasedAt) / 0.26, 1))
-        return releasedPose.toward(.rest, back)
+        coronation == nil ? CrownPose() : clock.pose(at: now, eyes: !working, reduced: reduceMotion)
     }
 
     var body: some View {
@@ -136,14 +155,10 @@ struct RegentMark: View {
             nod = false
         }
         .task(id: coronation) {
-            let now = Date()
             if coronation == true {
-                crownedAt = now
-                releasedAt = nil
-            } else if let started = crownedAt {
-                releasedPose = .at(now.timeIntervalSince(started), eyes: !working)
-                crownedAt = nil
-                releasedAt = now
+                clock.crown(at: Date())
+            } else if clock.crownedAt != nil {
+                clock.release(at: Date(), eyes: !working)
             } else { return }
             crownMoving = true
             try? await Task.sleep(for: .seconds(glintDelay + glintDuration))
@@ -153,27 +168,22 @@ struct RegentMark: View {
     }
 }
 
+/// The Regent chat's title: the live, crowned Regent from the home page beside its name and status.
 struct RegentIdentity: View {
     var working = false
     var waiting = 0
     var running = 0
     var hasBlockingWait = false
-    var unread = 0
-    var lastMessageAt: String?
-    var expanded = false
-    var showStatus = true
-    var coronation: Bool?
 
     var body: some View {
-        HStack(spacing: 10) {
-            RegentMark(working: working, waiting: waiting > 0, size: expanded ? 44 : 22, lastMessageAt: lastMessageAt, coronation: coronation)
+        HStack(spacing: 6) {
+            // The stage's top margin is room for a tossed crown; the bar has none to spare.
+            RegentStage(activity: RegentActivity(working: working, waiting: waiting > 0, unread: false), crowned: true, size: 30)
+                .frame(height: 40, alignment: .bottom).clipped()
             VStack(alignment: .leading, spacing: 2) {
                 Text("Regent").suzentFont(PresentationTokens.typeControl, weight: .bold)
-                if showStatus {
-                    RegentStatusLine(working: working, waiting: waiting, running: running, hasBlockingWait: hasBlockingWait)
-                }
+                RegentStatusLine(working: working, waiting: waiting, running: running, hasBlockingWait: hasBlockingWait)
             }
-            if unread > 0 { RegentUnreadBadge(count: unread) }
         }.foregroundStyle(Color.suzentText)
     }
 }
@@ -254,28 +264,34 @@ struct RegentStatusLine: View {
     }
 }
 
-/// The home Regent, crowned and acting out its state: the shared `RegentEngine` aims the head and simulates the crown,
-/// which only moves because the head does. A press tosses the crown; the unread badge sits where the crown can bump it.
+/// The home Regent acting out its state: the shared `RegentEngine` aims the head and simulates the crown, which only
+/// moves because the head does. It rests as the bare Suzent head and a press crowns it, like desktop's sidebar row on
+/// hover; a quick tap still plays the whole coronation. The unread badge sits where the crown can bump it.
 struct RegentStage: View {
     let activity: RegentActivity
     var unread = 0
     var pressed = false
+    /// Always wears the crown, as in Regent's own chat, instead of earning it with a press.
+    var crowned = false
     var size: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var engine = RegentEngine()
+    @State private var clock = CrownClock()
     private static let margin = 6.0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { context in
             // The wall clock, not the schedule date: a timeline coming back on screen can first replay a stale one.
-            let frame = engine.frame(activity, at: Date().timeIntervalSinceReferenceDate, reduced: reduceMotion, badge: unread > 0)
+            let now = Date()
+            let frame = engine.frame(activity, at: now.timeIntervalSinceReferenceDate, reduced: reduceMotion, badge: unread > 0)
+            let pose = crowned ? .at(glintDelay + glintDuration, eyes: false) : clock.pose(at: now, eyes: activity != .working, reduced: reduceMotion)
             // Margins round the 24×36 mark leave room for nods, a sliding crown and the badge without clipping.
             let unit = size / 24
             Canvas { canvas, _ in
                 canvas.scaleBy(x: unit, y: unit)
                 canvas.translateBy(x: Self.margin, y: 0)
-                draw(frame, in: &canvas)
+                draw(frame, pose, in: &canvas)
             }
             .frame(width: (24 + Self.margin * 2) * unit, height: 40 * unit)
             .accessibilityHidden(true)
@@ -287,33 +303,49 @@ struct RegentStage: View {
                 }
             }
         }
-        .onChange(of: pressed) { _, now in if now && !reduceMotion { engine.toss() } }
+        .task(id: pressed) {
+            if pressed {
+                clock.crown(at: Date())
+            } else if let started = clock.crownedAt {
+                let left = crownDuration - Date().timeIntervalSince(started)
+                if left > 0 && !reduceMotion { try? await Task.sleep(for: .seconds(left)) }
+                guard !Task.isCancelled else { return }
+                clock.release(at: Date(), eyes: activity != .working)
+            }
+        }
         .onAppear { engine.rest() }
     }
 
-    private func draw(_ frame: RegentFrame, in canvas: inout GraphicsContext) {
+    private func draw(_ frame: RegentFrame, _ pose: CrownPose, in canvas: inout GraphicsContext) {
         let ink = Color.suzentText, face = Color.suzentBackground
         let squash = frame.squash
         var head = canvas
         head.translateBy(x: 12, y: 36)
         head.rotate(by: .degrees(frame.head.rotation))
-        head.translateBy(x: 0, y: frame.head.dy + 0.4)
-        head.scaleBy(x: 0.86 * (1 + squash * 0.07), y: 0.86 * (1 - squash * 0.08))
+        head.translateBy(x: 0, y: frame.head.dy + pose.headY)
+        head.scaleBy(x: pose.headScaleX * (1 + squash * 0.07), y: pose.headScaleY * (1 - squash * 0.08))
         head.translateBy(x: -12, y: -36)
         head.fill(Path(roundedRect: CGRect(x: 0, y: 12, width: 24, height: 24), cornerRadius: 4), with: .color(ink))
+        var eyes = head
+        eyes.translateBy(x: 12, y: 22.5 + pose.eyesY)
+        eyes.scaleBy(x: 1, y: pose.eyesScaleY)
+        eyes.translateBy(x: -12, y: -22.5)
         let eyeHeight = max(0.35, 5 * frame.blink)
         for x in [5.0, 14.0] {
             let eye = CGRect(x: x + frame.head.gazeX, y: 20 + frame.head.gazeY + (5 - eyeHeight) / 2, width: 5, height: eyeHeight)
-            head.fill(Path(roundedRect: eye, cornerRadius: min(1.5, eyeHeight / 2)), with: .color(face))
+            eyes.fill(Path(roundedRect: eye, cornerRadius: min(1.5, eyeHeight / 2)), with: .color(face))
         }
+        guard pose.crownOpacity > 0 else { return }
 
+        // The coronation pose ends where the engine's crown rests (y 15.5, scale 0.88), so it hands over seamlessly.
         var crown = canvas
+        crown.opacity = pose.crownOpacity
         crown.translateBy(x: 12, y: 36)
         crown.rotate(by: .degrees(frame.crownRotation))
         crown.translateBy(x: frame.crownSlide, y: frame.head.dy + frame.crownY)
-        crown.translateBy(x: 0, y: 15.5 - 36)
-        crown.scaleBy(x: 0.88 * (1 + squash * 0.1), y: 0.88 * (1 - squash * 0.22))
-        crown.rotate(by: .degrees(frame.crownSlide * 1.6))
+        crown.translateBy(x: 0, y: 15.5 - 36 + pose.crownY - 5.7)
+        crown.scaleBy(x: pose.crownScaleX * (1 + squash * 0.1), y: pose.crownScaleY * (1 - squash * 0.22))
+        crown.rotate(by: .degrees(frame.crownSlide * 1.6 + pose.crownRotation))
         crown.translateBy(x: -12, y: -9.8)
         var band = Path()
         band.move(to: CGPoint(x: 3, y: 5))
@@ -329,7 +361,8 @@ struct RegentStage: View {
         gem.addLine(to: CGPoint(x: 9.6, y: 7.4))
         gem.closeSubpath()
         crown.fill(gem, with: .color(face))
-        if frame.gemYellow > 0 { crown.fill(gem, with: .color(Color.suzentYellow.opacity(frame.gemYellow))) }
+        let yellow = max(frame.gemYellow, activity == .waiting ? 0 : pose.glint)
+        if yellow > 0 { crown.fill(gem, with: .color(Color.suzentYellow.opacity(yellow))) }
     }
 }
 

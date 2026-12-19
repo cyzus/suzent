@@ -452,7 +452,7 @@ private struct SurfaceQuestion: View {
             answers(field).id(field.name)
             HStack(spacing: 8) {
                 if page > 0 {
-                    Button("Back") { move(to: page - 1) }.buttonStyle(SurfaceButtonStyle())
+                    Button("Previous") { move(to: page - 1) }.buttonStyle(SurfaceButtonStyle())
                 }
                 Button("Skip") { advance() }.buttonStyle(SurfaceButtonStyle(quiet: true))
                 Button(isLast ? submitLabel ?? String(localized: "Submit") : String(localized: "Next")) { advance() }

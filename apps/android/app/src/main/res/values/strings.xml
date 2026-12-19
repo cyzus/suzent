@@ -593,4 +593,6 @@
     <string name="regent_unread_inbox_empty">No unread notifications.</string>
     <string name="regent_mark_read">Mark read</string>
     <string name="regent_open_inbox">Open inbox</string>
+    <string name="regent_tasks">Tasks</string>
+    <string name="regent_tasks_waiting">Tasks, %1$d waiting on you</string>
 </resources>

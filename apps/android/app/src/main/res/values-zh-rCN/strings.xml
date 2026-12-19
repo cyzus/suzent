@@ -590,4 +590,6 @@
     <string name="regent_unread_inbox_empty">暂无未读通知。</string>
     <string name="regent_mark_read">标为已读</string>
     <string name="regent_open_inbox">打开收件箱</string>
+    <string name="regent_tasks">任务</string>
+    <string name="regent_tasks_waiting">任务，%1$d 项等你处理</string>
 </resources>

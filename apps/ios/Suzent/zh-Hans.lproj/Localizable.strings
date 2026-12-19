@@ -625,8 +625,11 @@
 "Switch desktop" = "切换桌面端";
 
 "Question %lld of %lld" = "第 %lld 题，共 %lld 题";
-"Back" = "上一题";
+"Previous" = "上一题";
+"Back" = "返回";
 "Skip" = "跳过";
 "Next" = "下一题";
 "Something else" = "其他答案";
 "Something else…" = "其他…";
+"Tasks" = "任务";
+"Tasks, %lld waiting on you" = "任务，%lld 项等你处理";
