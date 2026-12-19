@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Sub-chat status under a reply now uses the same marks as the chat list, and a delegated task no longer shows a finished tick while its sub-agent is still running or has stopped."}
