@@ -90,4 +90,9 @@ private struct SurfaceFixtures: Decodable {
     let bare = surfaceHTMLDocument("<!DOCTYPE html><p>Hi</p>")
     #expect(bare.hasPrefix("<!DOCTYPE html><meta name=\"viewport\""))
     #expect(fragment.range(of: ":where(body)")!.lowerBound < fragment.range(of: "<p>Hi</p>")!.lowerBound)
+    #expect(fragment.contains(":where(button)"))
+    // A page that styles itself keeps its own controls: phone defaults would round only the corners it filled in.
+    let styled = surfaceHTMLDocument("<style>button{border:1px solid}</style><button>Go</button>")
+    #expect(styled.contains(":where(body)") && !styled.contains(":where(button)"))
+    #expect(!surfaceHTMLDocument("<link rel=\"stylesheet\" href=\"a.css\"><p>Hi</p>").contains(":where(button)"))
 }

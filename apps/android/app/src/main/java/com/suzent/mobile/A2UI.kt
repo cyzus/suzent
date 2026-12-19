@@ -189,13 +189,21 @@ fun surfaceHtmlDocument(html: String): String {
     // Phone defaults come before the agent's markup and match nothing more specific than a bare tag, so any style
     // the agent wrote wins. They go after the agent's doctype, which has to stay first.
     head += surfaceHtmlBaseStyle
+    if (!Regex("""<style|<link[^>]+stylesheet""", RegexOption.IGNORE_CASE).containsMatchIn(html)) head += surfaceHtmlControlStyle
     val document = if (doctype != null) html.substring(0, doctype.range.last + 1) + head + html.substring(doctype.range.last + 1)
         else "<!DOCTYPE html>\n$head$html"
     return document + "\n" + surfaceHtmlShim
 }
 
-/** What an unstyled page looks like on a phone: the system font, pictures that fit, soft gray controls, and a dark submit button, as the native cards draw them. */
-private const val surfaceHtmlBaseStyle = "<style>:where(body){margin:0;font:15px/1.45 -apple-system,system-ui,Roboto,sans-serif;color:#18181b;-webkit-text-size-adjust:100%}@media (prefers-color-scheme:dark){:where(body){color:#f4f4f5}}:where(img,svg,video,canvas){max-width:100%;height:auto}:where(body){accent-color:#18181b}@media (prefers-color-scheme:dark){:where(body){accent-color:#f4f4f5}}:where(button,input,select,textarea){font:inherit;color:inherit}:where(button){min-height:44px;padding:0 16px;border:0;border-radius:10px;background:rgba(127,127,127,.14);font-weight:600}:where(button[type=submit],button.primary){background:#18181b;color:#fff}@media (prefers-color-scheme:dark){:where(button[type=submit],button.primary){background:#f4f4f5;color:#18181b}}:where(button:active){opacity:.75}:where(input,select,textarea){padding:10px 12px;border:0;border-radius:10px;background:rgba(127,127,127,.1)}:where(table){border-collapse:collapse}:where(th,td){padding:6px 8px;border-bottom:1px solid rgba(127,127,127,.2);text-align:left}:where(th){font-weight:600}:where(a){color:#0066ff}@media (prefers-color-scheme:dark){:where(a){color:#5c9dff}}</style>"
+/** Every page on a phone: the system font and pictures that fit. */
+private const val surfaceHtmlBaseStyle = "<style>:where(body){margin:0;font:15px/1.45 -apple-system,system-ui,Roboto,sans-serif;color:#18181b;-webkit-text-size-adjust:100%}@media (prefers-color-scheme:dark){:where(body){color:#f4f4f5}}:where(img,svg,video,canvas){max-width:100%;height:auto}:where(body){accent-color:#18181b}@media (prefers-color-scheme:dark){:where(body){accent-color:#f4f4f5}}</style>"
+
+/**
+ * What unstyled controls look like on a phone: soft gray controls and a dark submit button, as the native cards draw
+ * them. Only for a page with no styles of its own: it would otherwise round corners the page drew square, and only
+ * where the page filled them in.
+ */
+private const val surfaceHtmlControlStyle = "<style>:where(button,input,select,textarea){font:inherit;color:inherit}:where(button){min-height:44px;padding:0 16px;border:0;border-radius:10px;background:rgba(127,127,127,.14);font-weight:600}:where(button[type=submit],button.primary){background:#18181b;color:#fff}@media (prefers-color-scheme:dark){:where(button[type=submit],button.primary){background:#f4f4f5;color:#18181b}}:where(button:active){opacity:.75}:where(input,select,textarea){padding:10px 12px;border:0;border-radius:10px;background:rgba(127,127,127,.1)}:where(table){border-collapse:collapse}:where(th,td){padding:6px 8px;border-bottom:1px solid rgba(127,127,127,.2);text-align:left}:where(th){font-weight:600}:where(a){color:#0066ff}@media (prefers-color-scheme:dark){:where(a){color:#5c9dff}}</style>"
 
 private val surfaceHtmlShim = """
 <style>html, body { height: auto !important; min-height: 0 !important; }</style>

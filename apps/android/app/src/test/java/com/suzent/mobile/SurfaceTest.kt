@@ -91,6 +91,11 @@ class SurfaceTest {
         val bare = surfaceHtmlDocument("<!DOCTYPE html><p>Hi</p>")
         assertTrue(bare.startsWith("<!DOCTYPE html><meta name=\"viewport\""))
         assertTrue(fragment.indexOf(":where(body)") < fragment.indexOf("<p>Hi</p>"))
+        assertTrue(":where(button)" in fragment)
+        // A page that styles itself keeps its own controls: phone defaults would round only the corners it filled in.
+        val styled = surfaceHtmlDocument("<style>button{border:1px solid}</style><button>Go</button>")
+        assertTrue(":where(body)" in styled && ":where(button)" !in styled)
+        assertFalse(":where(button)" in surfaceHtmlDocument("<link rel=\"stylesheet\" href=\"a.css\"><p>Hi</p>"))
     }
 
     @Test fun demoTripReplyCarriesASurfaceAndAQuestion() = runBlocking {
