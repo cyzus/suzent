@@ -1,5 +1,6 @@
 package com.suzent.mobile
 
+import androidx.compose.ui.draw.clip
 import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.JavascriptInterface
@@ -188,8 +189,8 @@ internal fun IdentityDeviceCard(device: IdentityRoster.Device, thisPhone: Boolea
         presence == DevicePresence.OFFLINE -> stringResource(R.string.device_offline)
         else -> null
     }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline)
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
+        .border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
         .padding(PresentationTokens.spaceMedium.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
             Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
@@ -201,7 +202,7 @@ internal fun IdentityDeviceCard(device: IdentityRoster.Device, thisPhone: Boolea
                     color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (state != null) Box(Modifier.size(8.dp)
-                        .background(if (presence == DevicePresence.OFFLINE) muted else Color(PresentationTokens.green)).border(1.dp, Color.Black))
+                        .background(if (presence == DevicePresence.OFFLINE) muted else Color(PresentationTokens.green), androidx.compose.foundation.shape.CircleShape))
                     Text(if (state != null) "$kind · $state" else kind, fontSize = PresentationTokens.typeLabel.sp,
                         fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -242,7 +243,7 @@ internal fun CelestialAvatarView(userKey: String, size: Dp, modifier: Modifier =
     val palette = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
         AvatarPalette(Color(PresentationTokens.text_dark), Color(PresentationTokens.card_dark))
     else AvatarPalette(Color(CelestialAvatar.INK), Color(CelestialAvatar.CARD))
-    Canvas(modifier.size(size).clearAndSetSemantics {}) {
+    Canvas(modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(22)).clearAndSetSemantics {}) {
         scale(this.size.width / 128f, this.size.height / 128f, pivot = Offset.Zero) {
             ops.forEach { drawOp(it, palette) }
         }
@@ -327,8 +328,8 @@ private fun presetLabel(preset: IdentityRoster.Preset): String = stringResource(
 @Composable
 private fun PresetTag(preset: IdentityRoster.Preset) {
     Text(presetLabel(preset).uppercase(),
-        Modifier.background(if (preset == IdentityRoster.Preset.FULL) Color(PresentationTokens.green) else MaterialTheme.colorScheme.surface)
-            .border(1.5.dp, if (preset == IdentityRoster.Preset.FULL) Color.Black else MaterialTheme.colorScheme.outline)
+        Modifier.background(if (preset == IdentityRoster.Preset.FULL) Color(PresentationTokens.green) else MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge))
+            .border(1.dp, if (preset == IdentityRoster.Preset.FULL) Color.Transparent else suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
         color = if (preset == IdentityRoster.Preset.FULL) Color.Black else MaterialTheme.colorScheme.onSurface)
@@ -359,7 +360,7 @@ internal fun IdentityProfileHeader(identity: IdentityRoster, phone: IdentityRost
 /** Shown while a computer has yet to answer this phone's request to join the identity. */
 @Composable
 internal fun IdentityPendingNotice(desktopName: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().background(suzentYellow()).border(PresentationTokens.borderWidth.dp, Color.Black)
+    Column(modifier.fillMaxWidth().background(suzentYellow(), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
         .padding(PresentationTokens.spaceMedium.dp).semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.identity_pending_title, desktopName), fontSize = PresentationTokens.typeControl.sp,
@@ -386,8 +387,8 @@ internal fun IdentityHeader(identity: IdentityRoster, phoneKey: String?, selecti
 internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, detail: String? = null, dimmed: Boolean = false,
                                selected: Boolean = false, onClick: (() -> Unit)? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).background(MaterialTheme.colorScheme.surface)
-        .identitySelectionOutline(selected)
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
+        .background(MaterialTheme.colorScheme.surface).identitySelectionOutline(selected)
         .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
         .alpha(if (dimmed) 0.55f else 1f)
         .semantics(mergeDescendants = true) { this.selected = selected }
@@ -418,8 +419,8 @@ internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, det
 /** A row's hairline, or a solid outline while its device is selected in the star chart. */
 @Composable
 internal fun Modifier.identitySelectionOutline(selected: Boolean): Modifier =
-    if (selected) border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline)
-    else border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    if (selected) border(1.5.dp, MaterialTheme.colorScheme.onSurface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
+    else border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
 
 /** The offline demo's identity page: a sample identity's star chart and devices, to try the chart without a computer. */
 @Composable

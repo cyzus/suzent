@@ -171,11 +171,15 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         // Ages come from the fixture by id, so a demo saved before they existed still shows them.
         val ages = objects(strings.getJSONArray("chats")).filter { it.has("minutesAgo") }
             .associate { it.getString("id") to it.getInt("minutesAgo") }
+        // Newest first, as the desktop lists them, so the times read in order.
         return objects(records).map { item ->
             val stamped = item.opt("updatedAt") as? String
                 ?: ages[item.getString("id")]?.let { opened.minusSeconds(60L * it).toString() }
-            Chat.parse(item).copy(messages = emptyList(), updatedAt = stamped)
-        }
+            val chat = Chat.parse(item)
+            // The desktop sends a summary of the latest message; the demo makes its own from the sample thread.
+            val latest = chat.messages.lastOrNull { it.role in setOf("user", "assistant") && it.content.isNotBlank() }?.content
+            chat.copy(messages = emptyList(), updatedAt = stamped, lastMessage = latest)
+        }.sortedByDescending { chat -> chat.updatedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: Instant.MIN }
     }
     override suspend fun composer() = Chat("", "", false, emptyList(), "demo-home", label("home"), label("model"), models())
     override suspend fun create(title: String, projectId: String?): Chat {

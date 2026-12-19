@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,11 +101,11 @@ fun MailboxView(model: MobileModel, openChat: (Chat) -> Unit) {
 private fun InboxHeader(model: MobileModel, showTasks: Boolean, toggleTasks: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
     var menu by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
-        Column(Modifier.align(Alignment.Center).padding(horizontal = 96.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+        // Left-aligned like the Chats tab's wordmark, so every tab opens the same way.
+        Column(Modifier.align(Alignment.CenterStart).padding(start = if (showTasks) 56.dp else 20.dp, end = 64.dp, top = 10.dp, bottom = 6.dp)) {
             Text(stringResource(if (showTasks) R.string.scheduled_tasks else R.string.mailbox_title),
-                fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
             ActiveDesktopLabel(model)
         }
         if (showTasks) SuzentIconButton(toggleTasks, stringResource(R.string.mailbox_title),
@@ -136,7 +135,6 @@ private fun InboxHeader(model: MobileModel, showTasks: Boolean, toggleTasks: () 
             }
         }
     }
-    HorizontalDivider(color = suzentLine)
 }
 
 @Composable
@@ -147,15 +145,18 @@ private fun InboxFilters(model: MobileModel) {
     val clearLabel = stringResource(R.string.mailbox_clear_source)
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (source == InboxSource.ALL) 4.dp else 0.dp)) {
         // Plain text tabs like the Chats tab's list picker; a framed control outweighed the messages.
-        SuzentTextTabs(MailboxScope.entries, model.mailboxScope, { model.mailboxScope = it }, { stringResource(it.label) },
-            Modifier.offset(x = (-8).dp))
+        SuzentTextTabs(MailboxScope.entries, model.mailboxScope, { model.mailboxScope = it }, {
+            val label = stringResource(it.label)
+            if (it == MailboxScope.UNREAD && model.mailboxUnreadCount > 0) "$label ${model.mailboxUnreadCount}" else label
+        }, Modifier.offset(x = (-8).dp))
         if (source != InboxSource.ALL) Box(Modifier.heightIn(min = 44.dp)
             .clickable(enabled = !model.mailboxBusy, role = Role.Button) { model.changeMailbox(InboxSource.ALL.category) }
             .semantics(mergeDescendants = true) { contentDescription = clearLabel; stateDescription = sourceLabel },
             contentAlignment = Alignment.CenterStart) {
-            Row(Modifier.heightIn(min = 30.dp).border(2.dp, ink).padding(horizontal = 10.dp),
+            Row(Modifier.heightIn(min = 30.dp).background(suzentSelection, RoundedCornerShape(MobileRadius.badge))
+                .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(sourceLabel, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                Text(sourceLabel, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.Medium, color = ink)
                 Icon(painterResource(R.drawable.ic_close), null, Modifier.size(12.dp), tint = ink)
             }
         }
@@ -192,10 +193,10 @@ private fun ColumnScope.InboxList(model: MobileModel, open: (String) -> Unit) {
             }
             sections.forEach { section ->
                 stickyHeader(key = "day:${section.day}") {
-                    Text(stringResource(section.day.label).uppercase(), Modifier.fillMaxWidth()
+                    Text(stringResource(section.day.label), Modifier.fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
-                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp).semantics { heading() },
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
+                        .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(section.threads, key = { it.key }) { thread ->
@@ -251,10 +252,10 @@ private fun InboxRow(model: MobileModel, thread: MailboxThread, open: (String) -
     val ink = MaterialTheme.colorScheme.background
     Box {
         SuzentSwipeRow(enableLeading = canToggleRead && !model.mailboxBusy, enableTrailing = true,
-            leadingColor = Color(PresentationTokens.blue), trailingColor = MaterialTheme.colorScheme.onSurface,
+            leadingColor = MaterialTheme.colorScheme.onSurface, trailingColor = MaterialTheme.colorScheme.onSurface,
             onLeading = { view.suzentHaptic(SuzentHaptic.Confirm); toggleRead() },
             onTrailing = { view.suzentHaptic(SuzentHaptic.Confirm); archive() },
-            leading = { SwipeLabel(readLabel, if (unread) R.drawable.ic_mail_open else R.drawable.ic_mail, Color.White) },
+            leading = { SwipeLabel(readLabel, if (unread) R.drawable.ic_mail_open else R.drawable.ic_mail, ink) },
             trailing = { SwipeLabel(archiveLabel, R.drawable.ic_archive, ink) }) {
             Box(Modifier.background(MaterialTheme.colorScheme.background)
                 .recordPressInWindow { menuAnchor = it }
@@ -295,21 +296,8 @@ private fun archiveUndoMillis(): Long =
 
 @Composable
 private fun MailboxUndoToast(undo: () -> Unit) {
-    val shape = RoundedCornerShape(PresentationTokens.radiusCard.dp)
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val fill = if (dark) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
-    val text = if (dark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.background
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp)
-        .background(fill, shape).border(1.dp, MaterialTheme.colorScheme.outline, shape).padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_archive), null, Modifier.size(18.dp), tint = text)
-        Text(stringResource(R.string.mailbox_archived), Modifier.weight(1f).padding(start = 10.dp, top = 12.dp, bottom = 12.dp),
-            fontSize = PresentationTokens.typeCaption.sp, color = text)
-        TextButton(undo, Modifier.heightIn(min = PresentationTokens.controlHeight.dp), shape = androidx.compose.ui.graphics.RectangleShape) {
-            Text(stringResource(R.string.mailbox_undo), fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.Bold,
-                color = suzentYellow())
-        }
-    }
+    SuzentToast(stringResource(R.string.mailbox_archived), R.drawable.ic_archive, Modifier.navigationBarsPadding(),
+        actionLabel = stringResource(R.string.mailbox_undo), actionColor = suzentYellow(), onAction = undo)
 }
 
 /** Placeholder rows in the shape of real ones while the first page loads. */
@@ -320,11 +308,11 @@ private fun MailboxLoadingRows() {
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { stateDescription = label }) {
         repeat(5) { index ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(36.dp).background(block, RoundedCornerShape(PresentationTokens.radiusControl.dp)))
+                Box(Modifier.size(36.dp).background(block, RoundedCornerShape(MobileRadius.control)))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.fillMaxWidth(.4f).height(10.dp).background(block))
-                    Box(Modifier.fillMaxWidth(if (index % 2 == 0) .85f else .7f).height(14.dp).background(block))
-                    Box(Modifier.fillMaxWidth(.95f).height(10.dp).background(block))
+                    Box(Modifier.fillMaxWidth(.4f).height(10.dp).background(block, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+                    Box(Modifier.fillMaxWidth(if (index % 2 == 0) .85f else .7f).height(14.dp).background(block, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+                    Box(Modifier.fillMaxWidth(.95f).height(10.dp).background(block, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
                 }
             }
             HorizontalDivider(Modifier.padding(start = 68.dp, end = 20.dp), thickness = 1.dp, color = suzentRowDivider)

@@ -74,7 +74,7 @@ fun AttachmentPanel(model: MobileModel, open: Boolean, close: () -> Unit) {
 
     // The pickers stay registered here, outside the sheet, so closing the sheet as a picker opens never drops
     // the picker's result.
-    if (open) ModalBottomSheet(onDismissRequest = close, shape = suzentSheetShape(),
+    if (open) ModalBottomSheet(onDismissRequest = close, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() },
         containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = PresentationTokens.spacePage.dp).padding(bottom = PresentationTokens.spaceLarge.dp),
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
@@ -123,7 +123,7 @@ fun PendingAttachmentStrip(model: MobileModel) {
 @Composable
 fun AttachmentChip(name: String, mimeType: String, onRemove: (() -> Unit)? = null, removeLabel: String = "", enabled: Boolean = true,
                    color: Color = MaterialTheme.colorScheme.onSurface, thumbnail: File? = null) {
-    Row(Modifier.border(PresentationTokens.borderWidth.dp, color).padding(horizontal = 8.dp, vertical = 4.dp),
+    Row(Modifier.border(1.dp, color.copy(alpha = .35f), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (thumbnail != null) AttachmentThumbnail(thumbnail)
         else Icon(painterResource(attachmentIcon(mimeType)), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
@@ -138,7 +138,7 @@ fun AttachmentChip(name: String, mimeType: String, onRemove: (() -> Unit)? = nul
 @Composable
 private fun AttachmentThumbnail(file: File) {
     val image by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { decodeThumbnail(file, 84) } }
-    Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)).background(MaterialTheme.colorScheme.surfaceVariant)) {
         image?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }

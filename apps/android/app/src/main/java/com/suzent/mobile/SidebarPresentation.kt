@@ -369,3 +369,33 @@ fun scheduledSidebarGroups(
     }
     return result
 }
+
+/** One day's slice of the recent list: its root chats, each followed by its visible descendants. */
+data class SidebarDayGroup(val day: java.time.LocalDate?, val rows: List<SidebarChatEntry>)
+
+/**
+ * Splits newest-first rows into runs of the same local day, judged by each root chat's last update.
+ * Descendants stay with their root, so a tree never breaks across headings.
+ */
+fun sidebarDayGroups(rows: List<SidebarChatEntry>, zone: java.time.ZoneId): List<SidebarDayGroup> {
+    val groups = mutableListOf<SidebarDayGroup>()
+    var day: java.time.LocalDate? = null
+    var current = mutableListOf<SidebarChatEntry>()
+    for (entry in rows) {
+        if (entry.depth == 0) {
+            val entryDay = localDay(entry.chat.updatedAt, zone)
+            // The list is ordered by activity, which can put a chat dated later below an older one; such a chat
+            // stays in the group it sits in, so each day heads at most one group.
+            val older = entryDay != null && (day == null || entryDay.isBefore(day))
+            if (current.isEmpty()) day = entryDay
+            else if (older) {
+                groups += SidebarDayGroup(day, current)
+                current = mutableListOf()
+                day = entryDay
+            }
+        }
+        current += entry
+    }
+    if (current.isNotEmpty()) groups += SidebarDayGroup(day, current)
+    return groups
+}

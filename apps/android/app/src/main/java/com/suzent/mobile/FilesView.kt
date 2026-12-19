@@ -1,5 +1,6 @@
 package com.suzent.mobile
 
+import androidx.compose.ui.draw.clip
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,14 +48,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,18 +93,23 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
     val supported = model.filesSupported
     val shown = model.files.filter(filter::admits)
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        TabTitle(stringResource(R.string.tab_files), subtleDivider = true)
+        // Left-aligned like the Chats and Inbox tabs.
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp)) {
+            Text(stringResource(R.string.tab_files), fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() })
+            ActiveDesktopLabel(model)
+        }
         if (supported && model.files.isNotEmpty()) {
-            SuzentSegmentedTabs(FileFilter.entries, filter, { filter = it }, { stringResource(it.label) },
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            SuzentTextTabs(FileFilter.entries, filter, { filter = it }, { stringResource(it.label) },
+                Modifier.padding(horizontal = 8.dp))
         }
         PullToRefreshBox(isRefreshing = refreshing, modifier = Modifier.weight(1f).fillMaxWidth(), onRefresh = {
             refreshing = true
             scope.launch { try { model.refreshFiles().join() } finally { refreshing = false } }
         }) {
             LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 model.filesError?.let { error ->
                     item(span = { GridItemSpan(2) }) {
                         Text(error, color = MaterialTheme.colorScheme.error, fontSize = PresentationTokens.typeCaption.sp)
@@ -111,8 +121,21 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
                 if (shown.isEmpty() && settled && !model.filesLoading && model.filesError == null) {
                     item(span = { GridItemSpan(2) }) { FilesEmptyState(filter, supported || !model.filesLoaded) }
                 }
-                items(shown, key = { it.id }) { item ->
-                    FileCard(item, thumbnailLoader = { model.artifactThumbnail(it, 480) }) { previewing = item }
+                // Each day shows its pictures as thumbnails first, then its documents as rows.
+                fileDayGroups(shown, java.time.ZoneId.systemDefault()).forEach { group ->
+                    item(key = "day:${group.day}", span = { GridItemSpan(2) }) {
+                        Text(dayHeadingText(group.day), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp).semantics { heading() })
+                    }
+                    items(group.images, key = { it.id }) { item ->
+                        ImageTile(item, thumbnailLoader = { model.artifactThumbnail(it, 480) }) { previewing = item }
+                    }
+                    group.documents.forEachIndexed { index, item ->
+                        item(key = item.id, span = { GridItemSpan(2) }) {
+                            DocumentRow(item, divider = index > 0) { previewing = item }
+                        }
+                    }
                 }
             }
         }
@@ -138,53 +161,90 @@ private fun FilesEmptyState(filter: FileFilter, supported: Boolean) {
     }
 }
 
-/** One file: a thumbnail or type cover above its name, size and the chat that made it. */
+/** One picture: its thumbnail in a hairline frame, then its name and the chat that made it. */
 @Composable
-private fun FileCard(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bitmap?, open: () -> Unit) {
+private fun ImageTile(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bitmap?, open: () -> Unit) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(PresentationTokens.radiusControl.dp)
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, shape)
-        .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline, shape)
+    val shape = RoundedCornerShape(MobileRadius.control)
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)
         .clickable(onClickLabel = stringResource(R.string.media_open, item.name), onClick = open)
-        .semantics { contentDescription = item.name }) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1.2f), contentAlignment = Alignment.Center) {
-            if (item.isImage) ImageThumbnail(item, thumbnailLoader) else DocumentCover(item)
+        .semantics { contentDescription = item.name }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.2f).clip(shape).background(MaterialTheme.colorScheme.surface, shape)
+            .border(1.dp, suzentHairline, shape), contentAlignment = Alignment.Center) {
+            ImageThumbnail(item, thumbnailLoader)
         }
-        HorizontalDivider(thickness = 1.dp, color = suzentLine)
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(item.name, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            Text(listOfNotNull(Formatter.formatShortFileSize(context, item.size), item.chatTitle).joinToString(" · "),
-                fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.name, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(listOfNotNull(Formatter.formatShortFileSize(context, item.size), item.chatTitle).joinToString(" · "),
+            fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** One document: a line icon in its type's colour, its name, then type, size and the chat that made it. */
+@Composable
+private fun DocumentRow(item: Artifact, divider: Boolean, open: () -> Unit) {
+    val context = LocalContext.current
+    val extension = item.media.extension.take(4)
+    val tint = fileTypeTint(extension)
+    val hairline = suzentHairline
+    Row(Modifier.fillMaxWidth()
+        .drawBehind { if (divider) drawLine(hairline, Offset(38.dp.toPx(), 0f), Offset(size.width, 0f), strokeWidth = 1f) }
+        .clickable(onClickLabel = stringResource(R.string.media_open, item.name), onClick = open)
+        .semantics(mergeDescendants = true) { contentDescription = item.name }
+        .padding(start = 4.dp, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(documentIcon(item)), null, Modifier.size(22.dp), tint = tint)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Row {
+                if (extension.isNotEmpty()) Text("${extension.uppercase()} · ", fontSize = PresentationTokens.typeLabel.sp,
+                    fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
+                Text(listOfNotNull(Formatter.formatShortFileSize(context, item.size), item.chatTitle).joinToString(" · "),
+                    fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
+
+/** A type's cover colour as ink: the pale cover itself on dark, deepened to stay readable on light. */
+@Composable
+private fun fileTypeTint(extension: String): Color {
+    val (light, _) = PresentationTokens.fileCovers[extension] ?: PresentationTokens.fileCovers.getValue("default")
+    val cover = Color(light)
+    return if (isSystemInDarkTheme()) cover else lerp(cover, Color.Black, .55f)
+}
+
+/** A day's files, pictures split from documents so each lays out its own way. */
+private data class FileDayGroup(val day: java.time.LocalDate, val images: List<Artifact>, val documents: List<Artifact>)
+
+private fun fileDayGroups(items: List<Artifact>, zone: java.time.ZoneId): List<FileDayGroup> =
+    items.groupBy { java.time.Instant.ofEpochMilli((it.modified * 1000).toLong()).atZone(zone).toLocalDate() }
+        .map { (day, files) -> FileDayGroup(day, files.filter { it.isImage }, files.filterNot { it.isImage }) }
 
 @Composable
 private fun ImageThumbnail(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bitmap?) {
+    var loading by remember(item.id) { mutableStateOf(true) }
     val preview by produceState<Bitmap?>(null, item.id) {
         value = thumbnailLoader(item)
+        loading = false
     }
     val image = preview
-    if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    else Icon(painterResource(R.drawable.ic_tool_photo), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun DocumentCover(item: Artifact, badge: Int = 56) {
-    val extension = item.media.extension.take(4)
-    Box(Modifier.fillMaxSize().background(fileCover(extension)), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(documentIcon(item)), null, Modifier.size(badge.dp * 0.5f), tint = MaterialTheme.colorScheme.onSurface)
-            Text(if (extension.isEmpty()) "FILE" else ".${extension.uppercase()}", fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+    androidx.compose.animation.Crossfade(if (image != null) 2 else if (loading) 1 else 0, label = "thumbnail") { state ->
+        when (state) {
+            2 -> if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            1 -> SuzentShimmer(Modifier.fillMaxSize(), androidx.compose.ui.graphics.RectangleShape)
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_tool_photo), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
-private fun documentIcon(item: Artifact): Int = when (item.kind) {
-    "video", "audio" -> R.drawable.ic_media_play
+private fun documentIcon(item: Artifact): Int = when {
+    item.kind == "video" || item.kind == "audio" -> R.drawable.ic_media_play
+    item.media.extension.lowercase() in setOf("csv", "tsv", "xls", "xlsx") -> R.drawable.ic_tool_clipboard_document_list
     else -> R.drawable.ic_tool_document_text
 }
 
@@ -213,13 +273,13 @@ private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation
         if (ready == null) failed = true
         else if (!item.isImage) noViewer = !viewFile(context, ready, item.contentType)
     }
-    ModalBottomSheet(onDismissRequest = close, shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface,
+    ModalBottomSheet(onDismissRequest = close, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = PresentationTokens.spacePage.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val shape = RoundedCornerShape(PresentationTokens.radiusControl.dp)
+            val shape = RoundedCornerShape(MobileRadius.control)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(64.dp).border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline, shape)
+                Box(Modifier.size(64.dp).clip(shape)
                     .background(fileCover(item.media.extension.take(4)), shape), contentAlignment = Alignment.Center) {
                     Icon(painterResource(documentIcon(item)), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface)
                 }

@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -169,25 +170,20 @@ fun RegentMark(working: Boolean = false, waiting: Boolean = false, size: Dp = 32
     }
 }
 
+/** The Regent chat's title: the live, crowned Regent from the home page beside its name and status. */
 @Composable
-fun RegentIdentity(
-    working: Boolean = false,
-    waiting: Int = 0,
-    running: Int = 0,
-    hasBlockingWait: Boolean = false,
-    unread: Int = 0,
-    lastMessageAt: String? = null,
-    expanded: Boolean = false,
-    showStatus: Boolean = true,
-    coronation: Boolean? = null,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        RegentMark(working, waiting > 0, if (expanded) 44.dp else 22.dp, lastMessageAt, coronation)
+fun RegentIdentity(working: Boolean = false, waiting: Int = 0, running: Int = 0, hasBlockingWait: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The stage's top margin is room for a tossed crown; the bar has none to spare.
+        Box(Modifier.height(40.dp).clipToBounds(), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true)) {
+                RegentStage(RegentActivity.of(working, waiting > 0, false), unread = 0, pressed = false, crowned = true, size = 30.dp)
+            }
+        }
         Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(R.string.regent_name), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.Bold)
-            if (showStatus) RegentStatusLine(working, waiting, running, hasBlockingWait)
+            RegentStatusLine(working, waiting, running, hasBlockingWait)
         }
-        if (unread > 0) RegentUnreadBadge(unread)
     }
 }
 
@@ -215,8 +211,8 @@ fun RegentGreeting(onQuickPrompt: ((String) -> Unit)? = null) {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 prompts.forEach { prompt ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, suzentLine)
+                        .background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
+                        .border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
                         .clickable(role = Role.Button) { onQuickPrompt(prompt) }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +241,7 @@ fun RegentHero(
     hasBlockingWait: Boolean = false,
     lastMessage: String? = null,
 ) {
-    val preview = lastMessage?.replace("**", "")?.replace("`", "")?.trim()?.takeIf(String::isNotEmpty)
+    val preview = lastMessage?.let(::regentPreview)?.takeIf(String::isNotEmpty)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -288,18 +284,35 @@ fun RegentStatusLine(working: Boolean, waiting: Int, running: Int = 0, hasBlocki
 private const val REGENT_MARGIN = 6f
 
 /**
- * The home Regent, crowned and acting out its state: the shared [RegentEngine] aims the head and simulates the crown,
- * which only moves because the head does. A press tosses the crown; the unread badge sits where the crown can bump it.
+ * The home Regent acting out its state: the shared [RegentEngine] aims the head and simulates the crown, which only
+ * moves because the head does. It rests as the bare Suzent head and a press crowns it, like desktop's sidebar row on
+ * hover; a quick tap still plays the whole coronation. The unread badge sits where the crown can bump it.
  */
 @Composable
-fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: Dp = 40.dp) {
+fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, crowned: Boolean = false, size: Dp = 40.dp) {
     val reduced = !ValueAnimator.areAnimatorsEnabled()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val engine = remember { RegentEngine() }
     val latestActivity by rememberUpdatedState(activity)
     val latestBadge by rememberUpdatedState(unread > 0)
     var frame by remember { mutableStateOf(RegentFrame()) }
-    LaunchedEffect(pressed) { if (pressed && !reduced) engine.toss() }
+    val crownElapsed = remember { androidx.compose.animation.core.Animatable(0f) }
+    val crownBlend = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(pressed, reduced) {
+        val end = GLINT_DELAY_MS + GLINT_MS
+        if (pressed) {
+            crownBlend.snapTo(1f)
+            if (reduced) crownElapsed.snapTo(end)
+            else { crownElapsed.snapTo(0f); crownElapsed.animateTo(end, androidx.compose.animation.core.tween(end.toInt(), easing = LinearEasing)) }
+        } else if (crownBlend.value > 0f) {
+            // A quick tap still plays the whole coronation before the crown comes off.
+            if (!reduced && crownElapsed.value < CROWN_MS) {
+                crownElapsed.animateTo(CROWN_MS, androidx.compose.animation.core.tween((CROWN_MS - crownElapsed.value).toInt(), easing = LinearEasing))
+            }
+            if (reduced) crownBlend.snapTo(0f) else crownBlend.animateTo(0f, androidx.compose.animation.core.tween(260, easing = LinearOutSlowInEasing))
+            crownElapsed.snapTo(0f)
+        }
+    }
     LaunchedEffect(reduced, lifecycle) {
         if (!reduced) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             engine.rest()
@@ -315,37 +328,42 @@ fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: D
     Box(Modifier.size(unit * (24 + REGENT_MARGIN * 2), unit * 40)) {
         Canvas(Modifier.matchParentSize()) {
             val scaleBy = this.size.width / (24 + REGENT_MARGIN * 2)
+            val pose = if (crowned) CrownPose.at(GLINT_DELAY_MS + GLINT_MS, eyes = false) else CrownPose.rest.toward(CrownPose.at(crownElapsed.value, eyes = activity != RegentActivity.WORKING), crownBlend.value)
             scale(scaleBy, scaleBy, pivot = Offset.Zero) { translate(REGENT_MARGIN, 0f) {
                 val squash = shown.squash.toFloat()
                 withTransform({
                     translate(12f, 36f)
                     rotate(shown.head.rotation.toFloat(), Offset.Zero)
-                    translate(0f, (shown.head.dy + .4).toFloat())
-                    scale(.86f * (1 + squash * .07f), .86f * (1 - squash * .08f), Offset.Zero)
+                    translate(0f, shown.head.dy.toFloat() + pose.headY)
+                    scale(pose.headScaleX * (1 + squash * .07f), pose.headScaleY * (1 - squash * .08f), Offset.Zero)
                     translate(-12f, -36f)
                 }) {
                     drawRoundRect(ink, Offset(0f, 12f), Size(24f, 24f), CornerRadius(4f))
                     val eyeHeight = maxOf(.35, 5 * shown.blink).toFloat()
-                    listOf(5f, 14f).forEach { x ->
-                        drawRoundRect(face, Offset(x + shown.head.gazeX.toFloat(), 20f + shown.head.gazeY.toFloat() + (5 - eyeHeight) / 2),
-                            Size(5f, eyeHeight), CornerRadius(minOf(1.5f, eyeHeight / 2)))
+                    withTransform({ translate(0f, pose.eyesY); scale(1f, pose.eyesScaleY, Offset(12f, 22.5f)) }) {
+                        listOf(5f, 14f).forEach { x ->
+                            drawRoundRect(face, Offset(x + shown.head.gazeX.toFloat(), 20f + shown.head.gazeY.toFloat() + (5 - eyeHeight) / 2),
+                                Size(5f, eyeHeight), CornerRadius(minOf(1.5f, eyeHeight / 2)))
+                        }
                     }
                 }
-                withTransform({
+                // The coronation pose ends where the engine's crown rests (y 15.5, scale 0.88), so it hands over seamlessly.
+                if (pose.crownAlpha > 0f) withTransform({
                     translate(12f, 36f)
                     rotate(shown.crownRotation.toFloat(), Offset.Zero)
-                    translate(shown.crownSlide.toFloat(), (shown.head.dy + shown.crownY).toFloat() + 15.5f - 36f)
-                    scale(.88f * (1 + squash * .1f), .88f * (1 - squash * .22f), Offset.Zero)
-                    rotate((shown.crownSlide * 1.6).toFloat(), Offset.Zero)
+                    translate(shown.crownSlide.toFloat(), (shown.head.dy + shown.crownY).toFloat() + 15.5f - 36f + pose.crownY - 5.7f)
+                    scale(pose.crownScaleX * (1 + squash * .1f), pose.crownScaleY * (1 - squash * .22f), Offset.Zero)
+                    rotate((shown.crownSlide * 1.6).toFloat() + pose.crownRotation, Offset.Zero)
                     translate(-12f, -9.8f)
                 }) {
                     drawPath(Path().apply {
                         moveTo(3f, 5f); quadraticTo(12f, 1.4f, 21f, 5f)
                         lineTo(21f, 8f); quadraticTo(12f, 11.6f, 3f, 8f); close()
-                    }, ink)
+                    }, ink, alpha = pose.crownAlpha)
                     val gem = Path().apply { moveTo(12f, 5f); lineTo(14.4f, 7.4f); lineTo(12f, 9.8f); lineTo(9.6f, 7.4f); close() }
-                    drawPath(gem, face)
-                    if (shown.gemYellow > 0) drawPath(gem, yellow, alpha = shown.gemYellow.toFloat())
+                    drawPath(gem, face, alpha = pose.crownAlpha)
+                    val glint = maxOf(shown.gemYellow.toFloat(), if (activity == RegentActivity.WAITING) 0f else pose.glint)
+                    if (glint > 0f) drawPath(gem, yellow, alpha = glint * pose.crownAlpha)
                 }
             } }
         }

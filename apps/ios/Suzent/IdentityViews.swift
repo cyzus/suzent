@@ -95,8 +95,8 @@ struct IdentityDeviceCard: View {
                         .foregroundStyle(Color.suzentText).lineLimit(2)
                     HStack(spacing: 6) {
                         if thisPhone || presence != nil {
-                            Rectangle().fill(presence == .offline ? Color.suzentMuted : Color(presentation: PresentationTokens.green))
-                                .frame(width: 8, height: 8).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
+                            Circle().fill(presence == .offline ? Color.suzentMuted : Color(presentation: PresentationTokens.green))
+                                .frame(width: 8, height: 8)
                         }
                         statusLine.suzentFont(PresentationTokens.typeLabel, design: .monospaced)
                             .foregroundStyle(Color.suzentMuted).lineLimit(1)
@@ -120,8 +120,8 @@ struct IdentityDeviceCard: View {
         }
         .padding(PresentationTokens.spaceMedium)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.suzentSurface)
-        .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
         .accessibilityElement(children: .contain)
     }
 
@@ -185,6 +185,7 @@ struct CelestialAvatarView: View {
             for op in ops { Self.draw(op, in: &context, palette: palette) }
         }
         .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
         .accessibilityHidden(true)
     }
 
@@ -294,8 +295,10 @@ private struct PresetTag: View {
             .suzentFont(PresentationTokens.typeSidebarSection, weight: .black)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .foregroundStyle(preset == .full ? Color.black : Color.suzentText)
-            .background(preset == .full ? Color(presentation: PresentationTokens.green) : Color.suzentSurface)
-            .overlay(Rectangle().strokeBorder(preset == .full ? Color.black : Color.suzentOutline, lineWidth: 1.5))
+            .background(preset == .full ? Color(presentation: PresentationTokens.green) : Color.suzentSurface,
+                        in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous)
+                .strokeBorder(preset == .full ? Color.clear : Color.suzentLine, lineWidth: 1))
     }
 }
 
@@ -343,8 +346,7 @@ struct IdentityPendingNotice: View {
         }
         .padding(PresentationTokens.spaceMedium)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.suzentYellow)
-        .overlay(Rectangle().strokeBorder(Color.black, lineWidth: PresentationTokens.borderWidth))
+        .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -372,6 +374,7 @@ struct IdentityDeviceRow: View {
         .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .background(Color.suzentSurface)
+        .clipShape(RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous))
         .overlay(IdentitySelectionOutline(selected: selected))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -383,8 +386,8 @@ struct IdentitySelectionOutline: View {
     let selected: Bool
 
     var body: some View {
-        Rectangle().strokeBorder(selected ? Color.suzentOutline : Color.suzentLine,
-                                 lineWidth: selected ? PresentationTokens.borderWidth : 1)
+        RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous)
+            .strokeBorder(selected ? Color.suzentText : Color.suzentLine, lineWidth: selected ? 1.5 : 1)
     }
 }
 

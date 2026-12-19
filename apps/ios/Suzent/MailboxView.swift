@@ -44,7 +44,6 @@ struct MailboxView<TaskContent: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(Color.suzentLine).frame(height: 1)
             if showTasks {
                 tasks()
             } else if !model.mailboxSupported {
@@ -68,12 +67,14 @@ struct MailboxView<TaskContent: View>: View {
 
     private var header: some View {
         ZStack {
-            VStack(spacing: 4) {
-                Text(showTasks ? "Scheduled tasks" : "Inbox").suzentFont(18, weight: .bold)
+            // Left-aligned like the Chats tab's wordmark, so every tab opens the same way.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(showTasks ? "Scheduled tasks" : "Inbox").suzentFont(24, weight: .bold).accessibilityAddTraits(.isHeader)
                 if let desktop = model.activeDesktop, !model.isDemo {
                     Text(desktop.name).suzentFont(11).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
-            }.padding(.horizontal, 96)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, showTasks ? 56 : 20).padding(.trailing, 64).padding(.top, 10).padding(.bottom, 6)
             HStack(spacing: 0) {
                 if showTasks {
                     Button { showTasks = false } label: {
@@ -104,22 +105,24 @@ struct MailboxView<TaskContent: View>: View {
                     }.buttonStyle(SuzentIconButtonStyle()).accessibilityLabel("More")
                 }
             }.padding(.horizontal, 6).foregroundStyle(Color.suzentText)
-        }.frame(maxWidth: .infinity, minHeight: 60)
+        }.frame(maxWidth: .infinity, minHeight: 64)
     }
 
     private var filters: some View {
         let source = InboxSource(rawValue: model.mailboxCategory) ?? .all
         return VStack(alignment: .leading, spacing: 0) {
             // Plain text tabs like the Chats tab's list picker; a framed control outweighed the messages.
-            SuzentTextTabs(options: MailboxScope.allCases, selection: $model.mailboxScope, title: \.title)
+            SuzentTextTabs(options: MailboxScope.allCases, selection: $model.mailboxScope) { scope in
+                scope == .unread && model.mailboxUnreadCount > 0 ? "Unread \(model.mailboxUnreadCount)" : scope.title
+            }
                 .padding(.leading, -6)
             if source != .all {
                 Button { Task { await model.changeMailbox(category: InboxSource.all.rawValue) } } label: {
                     HStack(spacing: 6) {
-                        Text(source.title).suzentFont(PresentationTokens.typeCaption, weight: .semibold)
-                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        Text(source.title).suzentFont(PresentationTokens.typeCaption, weight: .medium)
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
                     }.foregroundStyle(Color.suzentText).padding(.horizontal, 10).frame(minHeight: 30)
-                        .overlay(Rectangle().stroke(Color.suzentText, lineWidth: 2))
+                        .background(Color.suzentSelection, in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(model.mailboxBusy)
                     .accessibilityLabel("Clear source filter").accessibilityValue(Text(source.title))
@@ -149,9 +152,9 @@ struct MailboxView<TaskContent: View>: View {
                             }
                         }
                     } header: {
-                        Text(section.day.title).suzentFont(11, weight: .semibold, design: .monospaced).foregroundStyle(Color.suzentMuted)
-                            .textCase(.uppercase).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 6).background(Color.suzentBackground)
+                        Text(section.day.title).suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4).background(Color.suzentBackground)
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
@@ -203,7 +206,7 @@ struct MailboxView<TaskContent: View>: View {
 
     private func readToggle(_ thread: MailboxThread) -> SuzentSwipeAction? {
         if thread.isUnread {
-            return SuzentSwipeAction(title: "Mark read", systemImage: "envelope.open", tint: Color(presentation: PresentationTokens.blue)) {
+            return SuzentSwipeAction(title: "Mark read", systemImage: "envelope.open", tint: Color.suzentText, ink: Color.suzentBackground) {
                 Task { await model.readMailbox(thread.unreadIds) }
             }
         }
@@ -224,13 +227,13 @@ private struct MailboxLoadingRows: View {
         VStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { _ in
                 HStack(alignment: .top, spacing: 12) {
-                    RoundedRectangle(cornerRadius: PresentationTokens.radiusControl).frame(width: 36, height: 36)
+                    RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).frame(width: 36, height: 36)
                     VStack(alignment: .leading, spacing: 8) {
-                        Rectangle().frame(width: 120, height: 10)
-                        Rectangle().frame(maxWidth: .infinity).frame(height: 12)
-                        Rectangle().frame(width: 200, height: 10)
+                        RoundedRectangle(cornerRadius: 4).frame(width: 120, height: 10)
+                        RoundedRectangle(cornerRadius: 4).frame(maxWidth: .infinity).frame(height: 12)
+                        RoundedRectangle(cornerRadius: 4).frame(width: 200, height: 10)
                     }
-                }.foregroundStyle(Color.suzentLine).padding(.leading, 34).padding(.trailing, 20).padding(.vertical, 16)
+                }.foregroundStyle(Color.suzentLine).padding(.leading, 20).padding(.trailing, 20).padding(.vertical, 16)
             }
         }.accessibilityElement(children: .ignore).accessibilityLabel("Loading inbox")
     }
@@ -240,17 +243,7 @@ private struct MailboxUndoToast: View {
     let undo: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "archivebox").font(.system(size: 14, weight: .medium)).accessibilityHidden(true)
-            Text("Archived").suzentFont(PresentationTokens.typeCaption).frame(maxWidth: .infinity, alignment: .leading)
-            Button("Undo", action: undo).suzentFont(PresentationTokens.typeCaption, weight: .bold)
-                .frame(minWidth: 44, minHeight: PresentationTokens.controlHeight).contentShape(Rectangle()).buttonStyle(.plain)
-        }.padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 2)
-            .foregroundStyle(Color.suzentText)
-            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                .strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
-            .padding(.horizontal, 12).padding(.bottom, 8)
-            .accessibilityElement(children: .contain)
+        SuzentToast(message: String(localized: "Archived"), systemImage: "archivebox", actionLabel: "Undo",
+                    actionColor: .suzentYellow, action: undo)
     }
 }

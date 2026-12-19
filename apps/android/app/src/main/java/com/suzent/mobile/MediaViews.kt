@@ -1,5 +1,6 @@
 package com.suzent.mobile
 
+import androidx.compose.ui.draw.clip
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -126,8 +127,8 @@ private fun VisualMediaCard(item: MediaItem, loader: suspend (MediaItem) -> File
             else loader(item)?.let { file -> withContext(Dispatchers.IO) { decodeImage(file, 480) } }
     }
     val openLabel = stringResource(R.string.media_open, item.name)
-    Box(modifier.background(if (viewer) Color.Black else MaterialTheme.colorScheme.surface)
-        .then(if (viewer) Modifier else Modifier.border(1.dp, suzentLine).clickable(onClickLabel = openLabel, onClick = open))
+    Box(modifier.then(if (viewer) Modifier else Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media))).background(if (viewer) Color.Black else MaterialTheme.colorScheme.surface)
+        .then(if (viewer) Modifier else Modifier.border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).clickable(onClickLabel = openLabel, onClick = open))
         .semantics { contentDescription = item.name }, contentAlignment = Alignment.Center) {
         preview?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = if (viewer) ContentScale.Fit else ContentScale.Crop) }
         if (item.kind == "video" && !viewer) Box(Modifier.size(40.dp).background(Color.Black.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape),
@@ -207,13 +208,13 @@ private fun FileRow(item: MediaItem, loader: suspend (MediaItem) -> File?) {
         }
         Unit
     }
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, shape)
         .border(1.5.dp, MaterialTheme.colorScheme.outline, shape)) {
         Row(Modifier.clickable(enabled = !busy, onClickLabel = stringResource(R.string.media_share, item.name), onClick = share)
             .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(fileCover(extension), androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusBadge.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusBadge.dp)),
+            Box(Modifier.size(40.dp).background(fileCover(extension), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge))
+                .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)),
                 contentAlignment = Alignment.Center) {
                 Text(if (extension.isEmpty()) "FILE" else ".${extension.uppercase()}", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -280,8 +281,8 @@ private fun PlayableMediaTile(item: MediaItem, loader: suspend (MediaItem) -> Fi
     val preview by produceState<Bitmap?>(null, item.id) {
         if (item.kind == "video") value = videoPreview(item, loader)
     }
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, suzentLine).clickable(onClickLabel = stringResource(R.string.media_open, item.name)) { viewing = true }
+    Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).clickable(onClickLabel = stringResource(R.string.media_open, item.name)) { viewing = true }
         .padding(10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width(96.dp).height(72.dp).background(if (item.kind == "video") Color.Black else MaterialTheme.colorScheme.background),

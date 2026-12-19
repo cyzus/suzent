@@ -38,7 +38,7 @@ fun <T> SuzentSegmentedTabs(
     val dark = isSystemInDarkTheme()
     val block = if (dark) suzentYellow() else Color(PresentationTokens.black)
     val blockText = if (dark) Color.Black else Color.White
-    val shape = RoundedCornerShape(PresentationTokens.radiusControl.dp)
+    val shape = RoundedCornerShape(MobileRadius.control)
     val motion = ValueAnimator.areAnimatorsEnabled()
     BoxWithConstraints(modifier.fillMaxWidth().alpha(if (enabled) 1f else PresentationTokens.disabledAlpha.toFloat())
         .background(Color(if (dark) PresentationTokens.code_header_dark else PresentationTokens.code_bg), shape)
@@ -48,7 +48,7 @@ fun <T> SuzentSegmentedTabs(
             if (motion) tween(300) else snap(), label = "segmented tab selection")
         Box(Modifier.matchParentSize()) {
             Box(Modifier.offset(x = slider).width(segment).fillMaxHeight()
-                .background(block, RoundedCornerShape(maxOf(PresentationTokens.radiusControl - 3, 0).dp)))
+                .background(block, RoundedCornerShape(MobileRadius.control - 3.dp)))
         }
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             options.forEach { option ->
