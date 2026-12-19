@@ -15,6 +15,10 @@ interface BrutalSegmentedTabsProps<T extends string> {
   tabs: ReadonlyArray<BrutalSegmentedTab<T>>;
   value: T;
   onChange: (id: T) => void;
+  /** Accessible group label. */
+  ariaLabel?: string;
+  /** Compact height preset when `tabClassName` is not overridden. */
+  size?: 'sm' | 'md';
   /** Layout classes for the outer container (margins, etc.). */
   className?: string;
   /** Themed container chrome: border, background, shadow. Overridable per usage. */
@@ -33,13 +37,20 @@ export function BrutalSegmentedTabs<T extends string>({
   tabs,
   value,
   onChange,
+  ariaLabel,
+  size = 'md',
   className = '',
   containerClassName = 'border border-neutral-200 bg-neutral-100/90 dark:border-zinc-700 dark:bg-zinc-900',
   sliderClassName = 'bg-white shadow-xs dark:bg-zinc-700',
   activeTextClassName = 'text-neutral-900 dark:text-white',
   inactiveTextClassName = 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white',
-  tabClassName = 'px-2 py-0.5 text-[10px] md:text-sm font-bold',
+  tabClassName,
 }: BrutalSegmentedTabsProps<T>): React.ReactElement {
+  const resolvedTabClassName =
+    tabClassName ??
+    (size === 'sm'
+      ? 'px-2.5 py-1 font-sans text-xs font-medium normal-case tracking-normal'
+      : 'px-2 py-0.5 text-[10px] md:text-sm font-bold');
   const navRef = useRef<HTMLDivElement>(null);
   const prevValueRef = useRef<T>(value);
   const [slider, setSlider] = useState({ left: 0, width: 0, animate: false });
@@ -97,6 +108,8 @@ export function BrutalSegmentedTabs<T extends string>({
   return (
     <div
       ref={navRef}
+      role={ariaLabel ? 'group' : undefined}
+      aria-label={ariaLabel}
       className={`relative flex items-center p-0.5 ${containerClassName} ${className}`}
     >
       {/* Animated active-tab slider */}
@@ -113,7 +126,7 @@ export function BrutalSegmentedTabs<T extends string>({
           aria-controls={tab.controlsId}
           onClick={() => onChange(tab.id)}
           title={tab.title ?? tab.label}
-          className={`relative z-10 flex items-center justify-center gap-1 uppercase whitespace-nowrap tracking-wide transition-colors ${tabClassName} ${value === tab.id ? activeTextClassName : inactiveTextClassName}`}
+          className={`relative z-10 flex items-center justify-center gap-1 uppercase whitespace-nowrap tracking-wide transition-colors ${resolvedTabClassName} ${value === tab.id ? activeTextClassName : inactiveTextClassName}`}
         >
           <span className="truncate">{tab.label}</span>
           {tab.trailing}

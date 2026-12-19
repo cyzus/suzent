@@ -17,7 +17,7 @@ describe('BrutalRange', () => {
       />
     );
 
-    expect(html).toContain('text-sm font-medium');
+    expect(html).toContain('text-xs font-medium');
     expect(html).not.toContain('uppercase');
     expect(html).toContain('40%');
     expect(html).toContain('aria-valuetext="40%"');

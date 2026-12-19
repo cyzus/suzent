@@ -25,7 +25,9 @@ export function GoalSummary({ goal: currentGoal }: { goal: Goal }): React.ReactE
       <div className="text-xs text-neutral-600 dark:text-zinc-300">
         {t(`goal.status.${currentGoal.status}`)}
       </div>
-      <h3 className="text-base font-black wrap-break-word">{currentGoal.objective}</h3>
+      <h3 className="text-sm font-semibold text-neutral-900 dark:text-zinc-100 wrap-break-word">
+        {currentGoal.objective}
+      </h3>
       {(currentGoal.subgoals.length > 0 || currentGoal.maxTurns != null) && (
         <details className="text-xs">
           <summary className="cursor-pointer text-neutral-600 dark:text-zinc-300">

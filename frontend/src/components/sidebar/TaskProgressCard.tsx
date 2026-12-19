@@ -1,4 +1,5 @@
 import React from 'react';
+import { CheckIcon } from '@heroicons/react/24/outline';
 import type { Task } from '../../types/api';
 import { useI18n } from '../../i18n';
 import { planStatusColor } from '../chat/SidebarOverview';
@@ -52,7 +53,7 @@ export function TaskProgressCard({
     return (
       <article
         aria-busy={opening}
-        className={`task-row ${selected ? 'bg-neutral-100/90 border-l-2 border-l-zinc-900 dark:bg-zinc-800 dark:border-l-zinc-100' : ''} relative flex items-center gap-3 border-b border-neutral-200/80 dark:border-zinc-800 last:border-b-0 px-4 py-3 sm:px-5 ${openTask ? 'hover:bg-neutral-50 dark:hover:bg-zinc-800/70' : ''}`}
+        className={`task-row ${selected ? 'bg-neutral-100/90 border-l-2 border-l-zinc-900 dark:bg-zinc-800 dark:border-l-zinc-100' : ''} relative flex items-center gap-2.5 border-b border-neutral-200/80 dark:border-zinc-800 last:border-b-0 px-3.5 py-2.5 ${openTask ? 'hover:bg-neutral-50 dark:hover:bg-zinc-800/70' : ''}`}
       >
         {openTask && (
           <button
@@ -61,20 +62,28 @@ export function TaskProgressCard({
             aria-current={selected ? 'true' : undefined}
             onClick={() => openTask(task)}
             aria-label={`${task.title} · ${t(task.chatId ? 'taskFlow.openChat' : 'taskFlow.start')}`}
-            className="absolute inset-0 w-full focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600 focus-visible:-outline-offset-2"
+            className="absolute inset-0 w-full focus-visible:outline-solid focus-visible:outline-1 focus-visible:outline-neutral-400 focus-visible:-outline-offset-2"
           />
         )}
-        {checklist && (
-          <span
-            role="img"
-            aria-label={t(`task.status.${statusKey}`)}
-            title={t(`task.status.${statusKey}`)}
-            className={`pointer-events-none mt-1.5 self-start h-1.5 w-1.5 shrink-0 rounded-full ${planStatusColor(task.status)}`}
-          />
-        )}
+        {checklist &&
+          (done ? (
+            <CheckIcon
+              role="img"
+              aria-label={t(`task.status.${statusKey}`)}
+              title={t(`task.status.${statusKey}`)}
+              className="pointer-events-none mt-0.5 self-start h-3.5 w-3.5 shrink-0 stroke-2 text-emerald-600/85 dark:text-emerald-400/80"
+            />
+          ) : (
+            <span
+              role="img"
+              aria-label={t(`task.status.${statusKey}`)}
+              title={t(`task.status.${statusKey}`)}
+              className={`pointer-events-none mt-1.5 mx-1 self-start h-1.5 w-1.5 shrink-0 rounded-full ${planStatusColor(task.status)}`}
+            />
+          ))}
         <div className="min-w-0 flex-1 pointer-events-none">
           <h3
-            className={`truncate text-[13px] font-medium leading-snug ${checklist && done ? 'text-neutral-600 dark:text-zinc-400' : ''}`}
+            className={`truncate font-sans text-xs leading-5 ${checklist && done ? 'text-neutral-500 dark:text-zinc-400' : 'text-neutral-800 dark:text-zinc-100'}`}
             title={task.title}
           >
             {task.title}
@@ -82,7 +91,7 @@ export function TaskProgressCard({
           {summary && (
             <p
               title={hoverText(summary)}
-              className={`mt-1 truncate text-xs text-neutral-600 dark:text-zinc-400 ${waiting ? 'task-waiting-summary' : ''}`}
+              className={`mt-0.5 truncate text-[11px] text-neutral-500 dark:text-zinc-400 ${waiting ? 'task-waiting-summary' : ''}`}
             >
               {summary}
             </p>

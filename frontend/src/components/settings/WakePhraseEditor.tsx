@@ -49,17 +49,17 @@ export function WakePhraseEditor({
     <div
       role="group"
       aria-labelledby={labelledBy}
-      className="mt-1 flex min-h-11 flex-wrap items-center gap-1.5 border border-neutral-300 bg-white px-2 py-1.5 focus-within:border-neutral-500 dark:border-zinc-600 dark:bg-zinc-800 dark:focus-within:border-zinc-400"
+      className="mt-1.5 flex min-h-[38px] flex-wrap items-center gap-1.5 border border-neutral-300 bg-white px-2 py-1 focus-within:border-neutral-500 dark:border-zinc-600 dark:bg-zinc-800 dark:focus-within:border-zinc-400"
     >
       {phrases.map((phrase, index) => {
         const bad = flagged.some((word) => phrase.toLowerCase().split(' ').includes(word));
         return (
           <span
             key={phrase}
-            className={`inline-flex items-center gap-1 border py-0.5 pl-2 pr-1 text-sm font-medium ${
+            className={`inline-flex items-center gap-1 border py-0.5 pl-2 pr-1 text-xs font-medium ${
               bad
                 ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200'
-                : 'border-neutral-300 bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-700'
+                : 'border-neutral-200 bg-neutral-100 text-neutral-800 dark:border-zinc-600 dark:bg-zinc-700/80 dark:text-zinc-100'
             }`}
           >
             {phrase}
@@ -67,9 +67,9 @@ export function WakePhraseEditor({
               type="button"
               onClick={() => remove(index)}
               aria-label={t('voice.wake.removePhrase', { phrase })}
-              className="p-0.5 hover:bg-neutral-200 dark:hover:bg-zinc-600"
+              className="p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 dark:text-zinc-400 dark:hover:bg-zinc-600 dark:hover:text-white"
             >
-              <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <XMarkIcon className="h-3 w-3" aria-hidden="true" />
             </button>
           </span>
         );
@@ -82,7 +82,7 @@ export function WakePhraseEditor({
           onKeyDown={onKeyDown}
           onBlur={commit}
           placeholder={phrases.length ? t('voice.wake.addPhrase') : t('voice.wake.firstPhrase')}
-          className="min-w-32 flex-1 bg-transparent px-1 py-1 text-sm font-normal placeholder:text-neutral-400 focus:outline-hidden"
+          className="min-w-28 flex-1 bg-transparent px-1 py-1 text-sm font-normal placeholder:text-neutral-400 focus:outline-hidden dark:placeholder:text-zinc-500"
         />
       )}
     </div>

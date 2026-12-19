@@ -224,10 +224,12 @@ export function OverviewBackBar({
 
 export function planStatusColor(status: string): string {
   return status === 'completed'
-    ? 'bg-brutal-green'
+    ? 'bg-emerald-500/80 dark:bg-emerald-400/80'
     : status === 'in_progress'
-      ? 'bg-brutal-yellow'
-      : 'bg-neutral-300 dark:bg-zinc-600';
+      ? 'bg-zinc-900 dark:bg-zinc-100'
+      : status === 'blocked'
+        ? 'bg-amber-500 dark:bg-amber-400'
+        : 'bg-neutral-300 dark:bg-zinc-600';
 }
 
 interface PlanProgressProps {
@@ -238,9 +240,9 @@ interface PlanProgressProps {
 export function PlanProgress({ statuses, caption }: PlanProgressProps): React.ReactElement {
   return (
     <>
-      <div className="mt-2 flex gap-0.5">
+      <div className="mt-2 flex gap-1">
         {statuses.map((status, index) => (
-          <span key={index} className={`h-1.5 flex-1 rounded-full ${planStatusColor(status)}`} />
+          <span key={index} className={`h-1 flex-1 ${planStatusColor(status)}`} />
         ))}
       </div>
       {caption && (

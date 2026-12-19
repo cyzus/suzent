@@ -32,12 +32,12 @@ export function BrutalRange({
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+        <label htmlFor={id} className="text-xs font-medium text-neutral-600 dark:text-zinc-400">
           {label}
         </label>
         <output
           htmlFor={id}
-          className="font-mono text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400"
+          className="font-mono text-xs font-medium tabular-nums text-neutral-500 dark:text-zinc-400"
         >
           {valueText}
         </output>
