@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add an icon-toggled word-wrap control to chat code blocks, fix inner code whitespace override, add thin scrollbars, and use CJK-safe sans-serif for line counts.
 - Fix DPI-virtualized window screenshots, post-click HWND 0x0 false errors, 0-UIA game click hold timing, passthrough overlay filtering, and inline multimodal observe screenshots.
 - Desktop control can open apps that aren't running yet on macOS and Linux again, using the same app list as the desktop driver.
+- Fix Win32 Python thread Per-Monitor DPI v2 cursor scaling, multi-frame SendInput game/canvas click delivery, fast DWM game capture, Steam InstallLocation app discovery, and desktop overlay micro-button hit-testing.
 - Replace voice overlay buttons with bidirectional mic mute, dynamic stop, and call hangup, and add live Light/Dark theme plus screen-backdrop luminance contrast adaptation.
 
 ## [v0.33.2] - 2026-12-19

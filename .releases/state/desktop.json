@@ -145,6 +145,7 @@
     ".releases/changes/cua-independent-background-cursor.json",
     ".releases/changes/cua-launch-apps-via-list-apps.json",
     ".releases/changes/cua-prompt-dedup.json",
+    ".releases/changes/cua-thread-dpi-and-overlay-click.json",
     ".releases/changes/cua-verify-and-overlay-controls.json",
     ".releases/changes/cua-voxel-overlay-hud.json",
     ".releases/changes/cube-loading-indicators.json",
