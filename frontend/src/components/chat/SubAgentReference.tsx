@@ -10,7 +10,6 @@ import {
 } from '../../lib/sidebarChatStatus';
 import { ChatStatusMark } from '../ChatStatusMark';
 import type { AGUIPart } from '../../types/agui';
-import { DisclosureChevron } from '../DisclosureChevron';
 import { parseSubAgentArgs } from './SubAgentCallBlock';
 import { parseSubAgentResult } from './subAgentResult';
 import { isSubAgentActive, subAgentStatusLabel } from './subAgentStatus';
@@ -23,6 +22,8 @@ interface SubChat {
 }
 
 const TITLE_MAX = 60;
+/** Past this many, the rest fold behind a count. */
+const VISIBLE_SUB_CHATS = 3;
 
 function shortTitle(description: string | undefined, fallback: string): string {
   const compact = (description ?? '').replace(/\s+/g, ' ').trim();
@@ -85,58 +86,77 @@ export const SubAgentReference: React.FC<{
   if (!onOpen || subChats.length === 0) return null;
 
   const single = subChats.length === 1 ? subChats[0] : null;
-  const summaryMark = subChats.reduce<ActiveChatStatus | null>(
-    (highest, chat) => pickHigherChatStatus(highest, markFor(chat)),
-    null
-  );
-  const singleNote = single ? endNote(single) : null;
-  const label = single
-    ? t('subAgents.referenceOne', { title: single.title })
-    : t('subAgents.referenceMany', { count: subChats.length });
   const rowClass =
     'group/ref flex max-w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-[12px] text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200';
 
+  if (single) {
+    const mark = markFor(single);
+    const note = endNote(single);
+    return (
+      <div className="chat-subagent-reference w-full max-w-3xl">
+        <button
+          type="button"
+          className={rowClass}
+          onClick={() => onOpen(single.taskId)}
+          title={`${t('subAgents.openChat')} · ${single.title}`}
+        >
+          <UserGroupIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate">
+            {t('subAgents.referenceOne', { title: single.title })}
+          </span>
+          {mark && <ChatStatusMark status={mark} />}
+          {note && <span className="shrink-0 text-[11px]">· {note}</span>}
+        </button>
+      </div>
+    );
+  }
+
+  // Shown open: the point of the line is seeing which one is still running
+  // without a click. Past a few, the rest fold behind a count that still
+  // carries their most urgent mark.
+  const shown = expanded ? subChats : subChats.slice(0, VISIBLE_SUB_CHATS);
+  const hidden = subChats.slice(shown.length);
+  const hiddenMark = hidden.reduce<ActiveChatStatus | null>(
+    (highest, chat) => pickHigherChatStatus(highest, markFor(chat)),
+    null
+  );
+
   return (
     <div className="chat-subagent-reference w-full max-w-3xl">
-      <button
-        type="button"
-        className={rowClass}
-        onClick={() => (single ? onOpen(single.taskId) : setExpanded((value) => !value))}
-        aria-expanded={single ? undefined : expanded}
-        title={single ? `${t('subAgents.openChat')} · ${single.title}` : label}
-      >
+      <div className="flex items-center gap-1.5 py-0.5 text-[12px] text-neutral-400 dark:text-neutral-500">
         <UserGroupIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate">{label}</span>
-        {summaryMark && (!expanded || single) && <ChatStatusMark status={summaryMark} />}
-        {singleNote && <span className="shrink-0 text-[11px]">· {singleNote}</span>}
-        {!single && (
-          <DisclosureChevron
-            expanded={expanded}
-            className={`h-3 w-3 transition-[transform,opacity] ${expanded ? '' : 'opacity-0 group-hover/ref:opacity-100 group-focus-visible/ref:opacity-100'}`}
-          />
+        <span>{t('subAgents.referenceMany', { count: subChats.length })}</span>
+      </div>
+      <div className="mt-0.5 max-h-60 overflow-y-auto border-l-2 border-neutral-200 pl-3 dark:border-zinc-700">
+        {shown.map((chat) => {
+          const mark = markFor(chat);
+          const note = endNote(chat);
+          return (
+            <button
+              key={chat.taskId}
+              type="button"
+              className={rowClass}
+              onClick={() => onOpen(chat.taskId)}
+              title={`${t('subAgents.openChat')} · ${chat.title}`}
+            >
+              <span className="min-w-0 truncate">{chat.title}</span>
+              {mark && <ChatStatusMark status={mark} />}
+              {note && <span className="shrink-0 text-[11px]">· {note}</span>}
+            </button>
+          );
+        })}
+        {hidden.length > 0 && (
+          <button
+            type="button"
+            className={rowClass}
+            onClick={() => setExpanded(true)}
+            aria-expanded={false}
+          >
+            <span>{t('subAgents.referenceMore', { count: hidden.length })}</span>
+            {hiddenMark && <ChatStatusMark status={hiddenMark} />}
+          </button>
         )}
-      </button>
-      {expanded && !single && (
-        <div className="mt-0.5 max-h-60 overflow-y-auto border-l-2 border-neutral-200 pl-3 dark:border-zinc-700">
-          {subChats.map((chat) => {
-            const mark = markFor(chat);
-            const note = endNote(chat);
-            return (
-              <button
-                key={chat.taskId}
-                type="button"
-                className={rowClass}
-                onClick={() => onOpen(chat.taskId)}
-                title={`${t('subAgents.openChat')} · ${chat.title}`}
-              >
-                <span className="min-w-0 truncate">{chat.title}</span>
-                {mark && <ChatStatusMark status={mark} />}
-                {note && <span className="shrink-0 text-[11px]">· {note}</span>}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      </div>
     </div>
   );
 };

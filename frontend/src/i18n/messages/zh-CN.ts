@@ -1201,6 +1201,7 @@ export const zhCN = {
     openChat: '打开子会话',
     referenceOne: '子会话：{title}',
     referenceMany: '{count} 个子会话',
+    referenceMore: '还有 {count} 个',
     activity: '正在执行',
     thinking: '思考中…',
     responding: '正在作答…',

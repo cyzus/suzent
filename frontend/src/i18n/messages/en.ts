@@ -1269,6 +1269,7 @@ export const en = {
     openChat: 'Open sub-chat',
     referenceOne: 'Sub-chat: {title}',
     referenceMany: '{count} sub-chats',
+    referenceMore: '{count} more',
     activity: 'Working on',
     thinking: 'Thinking…',
     responding: 'Writing its answer…',
