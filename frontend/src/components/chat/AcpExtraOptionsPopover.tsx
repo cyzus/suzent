@@ -113,7 +113,7 @@ export const AcpExtraOptionsPopover: React.FC<AcpExtraOptionsPopoverProps> = ({
         createPortal(
           <div
             ref={panelRef}
-            className="fixed z-9999 min-w-[230px] max-w-[290px] bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay p-2.5 flex flex-col gap-2.5 animate-brutal-drop"
+            className="fixed z-9999 min-w-[230px] max-w-[290px] bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 shadow-lg p-2.5 flex flex-col gap-2.5 animate-brutal-drop"
             style={{ right: pos.right, bottom: pos.bottom }}
           >
             {options.map((opt) => (
@@ -138,10 +138,10 @@ export const AcpExtraOptionsPopover: React.FC<AcpExtraOptionsPopoverProps> = ({
                         disabled={disabled}
                         title={choice.description || undefined}
                         onClick={() => onChange(opt.id, opt.currentValue, choice.value)}
-                        className={`px-2 py-0.5 text-xs font-semibold border border-brutal-black dark:border-zinc-600 transition-colors ${
+                        className={`px-2 py-0.5 text-xs font-medium border transition-colors ${
                           selected
-                            ? 'bg-brutal-black text-white dark:bg-brutal-yellow dark:text-brutal-black dark:border-brutal-black'
-                            : 'bg-neutral-50 text-neutral-700 hover:bg-brutal-yellow/40 dark:bg-zinc-900 dark:text-neutral-300 dark:hover:bg-zinc-700'
+                            ? 'border-neutral-900 bg-neutral-900 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
+                            : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-300 dark:hover:border-zinc-500 dark:hover:bg-zinc-700'
                         }`}
                       >
                         {choice.name || choice.value}

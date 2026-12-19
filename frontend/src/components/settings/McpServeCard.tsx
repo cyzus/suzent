@@ -21,17 +21,14 @@ const MCP_JSON_CONFIG = `{
 const SETUP_EXAMPLES: Array<{ app: string; hint?: string; value: string }> = [
   {
     app: 'settings.mcpServe.claudeCode',
-    hint: 'settings.mcpServe.runInTerminal',
     value: CLAUDE_CODE_MCP_COMMAND,
   },
   {
     app: 'settings.mcpServe.codex',
-    hint: 'settings.mcpServe.runInTerminal',
     value: 'codex mcp add suzent -- suzent mcp serve',
   },
   {
     app: 'settings.mcpServe.geminiCli',
-    hint: 'settings.mcpServe.runInTerminal',
     value: 'gemini mcp add suzent suzent mcp serve',
   },
   {
@@ -90,57 +87,53 @@ export function McpServeCard(): React.ReactElement {
   };
 
   return (
-    <SettingsCard className="space-y-3">
+    <SettingsCard className="space-y-4">
       <SectionCardHeader
+        className="mb-0!"
         title={t('settings.mcpServe.title')}
         description={t('settings.mcpServe.desc')}
       />
-      <div className="space-y-3">
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">
-          {t('settings.mcpServe.setupHint')}
-        </p>
+      <div className="space-y-2.5">
         {SETUP_EXAMPLES.map(({ app, hint, value }) => (
           <div key={app}>
             <div className="flex items-baseline gap-2 mb-1">
-              <span className="text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
+              <span className="text-xs font-medium text-neutral-600 dark:text-zinc-400">
                 {t(app)}
               </span>
               {hint && (
-                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                  {t(hint)}
-                </span>
+                <span className="text-[11px] text-neutral-400 dark:text-zinc-500">{t(hint)}</span>
               )}
             </div>
             <div className="flex items-start gap-2">
-              <pre className="flex-1 min-w-0 m-0 font-mono text-xs border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 px-3 py-2 whitespace-pre-wrap break-all">
+              <pre className="flex-1 min-w-0 m-0 font-mono text-xs border border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-900 px-3 py-1.5 whitespace-pre-wrap break-all">
                 {value}
               </pre>
               <CopyButton value={value} />
             </div>
           </div>
         ))}
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">
-          {t('settings.mcpServe.otherApps')}
-        </p>
       </div>
 
-      <div className="pt-3 border-t border-brutal-black/20 dark:border-zinc-700">
-        <div className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">
+      <div className="pt-3 border-t border-neutral-200 dark:border-zinc-700">
+        <div className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
           {t('settings.mcpServe.allowTitle')}
         </div>
-        <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">
-          {t('settings.mcpServe.privacyNote')}
-        </p>
-        <ul className="mt-2 space-y-3">
+        <ul className="mt-2 divide-y divide-neutral-200/80 dark:divide-zinc-800">
           {SWITCHES.map(({ key, label, desc }) => (
-            <li key={key} className="flex items-center justify-between gap-4">
-              <div>
-                <div className="text-sm font-bold">{t(label)}</div>
+            <li
+              key={key}
+              className="flex items-center justify-between gap-4 py-2.5 first:pt-1 last:pb-0"
+            >
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-neutral-900 dark:text-white">
+                  {t(label)}
+                </div>
                 {desc && (
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-0.5">{t(desc)}</p>
+                  <p className="text-xs text-neutral-500 dark:text-zinc-400 mt-0.5">{t(desc)}</p>
                 )}
               </div>
               <BrutalOnOff
+                size="sm"
                 checked={access[key]}
                 onChange={(value) => toggle(key, value)}
                 aria-label={t(label)}
@@ -149,7 +142,7 @@ export function McpServeCard(): React.ReactElement {
           ))}
         </ul>
         {error && (
-          <p role="alert" className="text-xs text-red-600 mt-2">
+          <p role="alert" className="text-xs text-red-700 dark:text-red-300 mt-2">
             {error}
           </p>
         )}

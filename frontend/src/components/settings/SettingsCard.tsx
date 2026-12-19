@@ -4,11 +4,10 @@ import { BrutalButton } from '../BrutalButton';
 type IconTone = 'blue' | 'green' | 'black' | 'neutral';
 
 const ICON_TONE: Record<IconTone, string> = {
-  blue: 'bg-brutal-blue text-white dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/25',
-  green:
-    'bg-brutal-green text-brutal-black dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25',
-  black: 'bg-brutal-black text-white',
-  neutral: 'bg-neutral-100 text-brutal-black dark:bg-zinc-700 dark:text-white',
+  blue: 'text-neutral-700 dark:text-zinc-300',
+  green: 'text-emerald-600 dark:text-emerald-400',
+  black: 'text-neutral-900 dark:text-zinc-100',
+  neutral: 'text-neutral-500 dark:text-zinc-400',
 };
 
 interface SectionCardHeaderProps {
@@ -37,22 +36,22 @@ export function SectionCardHeader({
 }: SectionCardHeaderProps): React.ReactElement {
   return (
     <div
-      className={`mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${className}`}
+      className={`mb-3 flex flex-col gap-3 sm:flex-row sm:justify-between ${description ? 'sm:items-start' : 'sm:items-center'} ${className}`}
     >
-      <div className="flex min-w-0 items-start gap-3">
+      <div className={`flex min-w-0 gap-2.5 ${description ? 'items-start' : 'items-center'}`}>
         {icon && (
           <div
-            className={`flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black dark:border-zinc-500 ${ICON_TONE[iconTone]}`}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center ${description ? 'mt-0.5' : ''} ${ICON_TONE[iconTone]}`}
           >
             {icon}
           </div>
         )}
         <div className="min-w-0">
-          <h3 className="text-base font-black uppercase leading-tight sm:text-lg sm:leading-7">
+          <h3 className="text-sm font-semibold tracking-tight text-neutral-900 dark:text-white sm:text-base sm:leading-6">
             {title}
           </h3>
           {description && (
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-neutral-600 dark:text-neutral-400 sm:text-sm sm:leading-5">
+            <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-neutral-500 dark:text-neutral-400 sm:text-sm sm:leading-5">
               {description}
             </p>
           )}
@@ -92,11 +91,13 @@ export function GridCard({
 }: GridCardProps): React.ReactElement {
   return (
     <div
-      className={`flex flex-col border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white ${className}`}
+      className={`flex flex-col border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 dark:text-white ${className}`}
     >
-      <div className="flex items-center justify-between gap-3 border-b-2 border-brutal-black bg-neutral-50 p-3 dark:border-zinc-600 dark:bg-zinc-800/60">
+      <div className="flex items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50 p-3 dark:border-zinc-700 dark:bg-zinc-800/60">
         <div className="min-w-0">
-          <div className="truncate text-base font-black uppercase tracking-wide">{title}</div>
+          <div className="truncate text-sm font-semibold tracking-tight text-neutral-900 dark:text-white">
+            {title}
+          </div>
           {subtitle && (
             <div className="text-xs text-neutral-500 dark:text-neutral-400 normal-case font-normal mt-0.5">
               {subtitle}
@@ -106,7 +107,7 @@ export function GridCard({
         {headerRight ??
           (active !== undefined && (
             <div
-              className={`w-3.5 h-3.5 border-2 border-brutal-black shrink-0 ${active ? 'bg-brutal-green' : 'bg-transparent dark:border-zinc-500'}`}
+              className={`w-3 h-3 border shrink-0 ${active ? 'border-emerald-600 bg-emerald-500 dark:border-emerald-400 dark:bg-emerald-400' : 'border-neutral-300 bg-transparent dark:border-zinc-600'}`}
             />
           ))}
       </div>
@@ -169,8 +170,8 @@ export function CollapsibleSettingsCard({
         actions={
           <BrutalButton
             type="button"
-            variant={open ? 'default' : 'primary'}
-            surface={open ? 'flat' : 'raised'}
+            variant="default"
+            surface="flat"
             size="xs"
             aria-expanded={open}
             onClick={() => onOpenChange(!open)}
@@ -209,13 +210,13 @@ type BadgeTone = 'green' | 'blue' | 'amber' | 'red' | 'neutral';
 
 const BADGE_TONE: Record<BadgeTone, string> = {
   green:
-    'bg-brutal-green text-brutal-black dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25',
-  blue: 'bg-brutal-blue text-white dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/25',
+    'border-emerald-200/70 bg-emerald-50/50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/20',
+  blue: 'border-neutral-200 bg-neutral-100/80 text-neutral-700 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
   amber:
-    'bg-amber-400 text-brutal-black dark:bg-amber-400/10 dark:text-amber-200 dark:border-amber-400/25',
-  red: 'bg-brutal-red text-white dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/25',
+    'border-amber-200/80 bg-amber-50/60 text-amber-800 dark:bg-amber-400/10 dark:text-amber-200 dark:border-amber-400/20',
+  red: 'border-red-200/80 bg-red-50/60 text-red-700 dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/20',
   neutral:
-    'bg-neutral-100 text-brutal-black dark:bg-white/5 dark:text-zinc-300 dark:border-white/15',
+    'border-neutral-200 bg-neutral-50 text-neutral-600 dark:bg-white/5 dark:text-zinc-400 dark:border-white/15',
 };
 
 interface BadgeProps {
@@ -227,8 +228,7 @@ interface BadgeProps {
 }
 
 /**
- * Small status pill with the shared brutalist border. Replaces the hand-rolled
- * `<span className="px-2 py-1 border-2 border-brutal-black text-[10px]…">`
+ * Small status pill with a crisp 1px hairline border. Replaces hand-rolled
  * badges that were duplicated across the sync UI (connected, signed-in, lock).
  */
 export function Badge({
@@ -241,7 +241,7 @@ export function Badge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1.5 border-2 border-brutal-black px-2 py-0.5 text-[10px] font-bold uppercase ${BADGE_TONE[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 border px-2 py-0.5 text-[11px] font-medium leading-4 ${BADGE_TONE[tone]} ${className}`}
     >
       {icon}
       {children}
@@ -267,21 +267,21 @@ export function SettingsListAction({
   let colorClasses = '';
   if (active) {
     colorClasses =
-      'bg-brutal-black text-white border-brutal-black dark:bg-white/10 dark:text-zinc-100 dark:border-white/25';
+      'bg-neutral-900 text-white border-neutral-900 dark:bg-white/10 dark:text-zinc-100 dark:border-white/25';
   } else if (tone === 'blue') {
     colorClasses =
-      'border-brutal-black dark:border-zinc-600 bg-transparent text-brutal-black dark:text-neutral-300 hover:border-brutal-blue hover:text-brutal-blue dark:hover:border-blue-400 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20';
+      'border-neutral-300 dark:border-zinc-600 bg-transparent text-neutral-800 dark:text-neutral-200 hover:border-neutral-500 hover:text-neutral-950 dark:hover:border-zinc-400 dark:hover:text-white hover:bg-neutral-100/80 dark:hover:bg-zinc-800';
   } else if (tone === 'red') {
     colorClasses =
-      'border-brutal-black dark:border-zinc-600 bg-transparent text-brutal-black dark:text-neutral-300 hover:border-brutal-red hover:text-brutal-red dark:hover:border-red-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20';
+      'border-neutral-300 dark:border-zinc-600 bg-transparent text-neutral-700 dark:text-neutral-300 hover:border-red-300 hover:text-red-700 dark:hover:border-red-400/50 dark:hover:text-red-300 hover:bg-red-50/70 dark:hover:bg-red-950/30';
   } else {
     colorClasses =
-      'border-brutal-black dark:border-zinc-600 bg-transparent text-brutal-black dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-zinc-800';
+      'border-neutral-300 dark:border-zinc-600 bg-transparent text-neutral-700 dark:text-neutral-300 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-800';
   }
 
   return (
     <button
-      className={`px-3 py-1 border-2 text-[11px] font-bold uppercase whitespace-nowrap transition-colors disabled:opacity-50 ${colorClasses} ${className}`}
+      className={`inline-flex h-7 items-center justify-center border px-2.5 text-xs font-medium whitespace-nowrap shadow-none transition-colors disabled:opacity-50 ${colorClasses} ${className}`}
       {...props}
     >
       {children}
@@ -296,7 +296,7 @@ interface SettingsListItemProps {
 
 /**
  * Common wrapper for discrete list items in settings (MCP servers, Cron Jobs, ACP agents).
- * Uses a shadowless 2px Neo-Brutalist border on a solid surface inside borderless SettingsCard sections.
+ * Uses a shadowless 1px hairline border on a solid surface inside borderless SettingsCard sections.
  */
 export function SettingsListItem({
   children,
@@ -304,7 +304,7 @@ export function SettingsListItem({
 }: SettingsListItemProps): React.ReactElement {
   return (
     <div
-      className={`group animate-none! relative overflow-hidden border-2 border-brutal-black bg-white text-neutral-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-100 ${className}`}
+      className={`group animate-none! relative overflow-hidden border border-neutral-200 bg-white text-neutral-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-neutral-100 ${className}`}
     >
       <div className="relative z-10 w-full h-full flex flex-col">{children}</div>
     </div>

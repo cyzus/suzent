@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TrashIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
@@ -8,12 +9,12 @@ import {
   siteOrigin,
   type SiteRule,
 } from '../../lib/browserSites';
-import { BrutalButton } from '../BrutalButton';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalSelect } from '../BrutalSelect';
 import { SectionCardHeader, SettingsCard } from './SettingsCard';
 
 const INPUT_CLASS =
-  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
+  'w-full min-w-0 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 dark:text-white dark:placeholder-neutral-500';
 
 /** Sites where the agent may, or may never, run its own code without asking. */
 export function BrowserSitePermissions(): React.ReactElement {
@@ -64,42 +65,39 @@ export function BrowserSitePermissions(): React.ReactElement {
         description={t('settings.browser.sites.description')}
       />
       {error && (
-        <p role="alert" className="text-sm font-bold">
+        <p role="alert" className="text-xs font-medium text-red-700 dark:text-red-300">
           {error}
         </p>
       )}
-      {rules && rules.length === 0 && (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          {t('settings.browser.sites.empty')}
-        </p>
-      )}
       {rules && rules.length > 0 && (
-        <ul className="divide-y-2 divide-brutal-black/10 border-2 border-brutal-black dark:divide-white/10">
+        <ul className="divide-y divide-neutral-200 border border-neutral-200 dark:divide-zinc-700 dark:border-zinc-700">
           {rules.map((rule) => (
             <li key={rule.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1 truncate font-mono" title={rule.site}>
                 {rule.site}
               </span>
-              <span className="shrink-0 text-xs font-bold uppercase">
+              <span className="shrink-0 text-xs text-neutral-500 dark:text-zinc-400">
                 {t(
                   rule.behavior === 'allow'
                     ? 'settings.browser.sites.allowed'
                     : 'settings.browser.sites.blocked'
                 )}
               </span>
-              <BrutalButton
-                size="xs"
+              <BrutalIconButton
+                variant="default"
                 disabled={busy}
                 onClick={() => void run(() => removeSiteRule(rule.id))}
+                label={t('settings.browser.sites.remove')}
+                className="hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
               >
-                {t('settings.browser.sites.remove')}
-              </BrutalButton>
+                <TrashIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+              </BrutalIconButton>
             </li>
           ))}
         </ul>
       )}
       <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={add}>
-        <label className="min-w-0 flex-1 text-xs font-bold">
+        <label className="min-w-0 flex-1 text-xs font-medium text-neutral-600 dark:text-zinc-400">
           {t('settings.browser.sites.site')}
           <input
             className={`${INPUT_CLASS} mt-1`}

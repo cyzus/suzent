@@ -32,7 +32,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
 
   if (loading && tasks.length === 0) {
     return (
-      <div className="flex items-center justify-center h-full text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-400 animate-pulse">
+      <div className="flex items-center justify-center h-full text-xs font-medium text-neutral-400 dark:text-zinc-500 animate-pulse">
         {t('subAgents.loading')}
       </div>
     );
@@ -40,7 +40,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
 
   if (tasks.length === 0) {
     return (
-      <div className="flex items-center justify-center h-full text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-400">
+      <div className="flex items-center justify-center h-full text-xs font-medium text-neutral-400 dark:text-zinc-500">
         {t('backgroundTasks.empty')}
       </div>
     );
@@ -49,20 +49,23 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
   const activeCount = tasks.filter((task) => isSubAgentActive(task.status)).length;
 
   return (
-    <div className="flex flex-col h-full min-h-0 font-mono">
-      <div className="px-3 py-2 border-b-2 border-brutal-black bg-white dark:bg-zinc-800 shrink-0">
-        <span className="text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-500 dark:text-neutral-400">
+    <div className="flex flex-col h-full min-h-0">
+      <div className="px-3 py-2 border-b border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0 flex items-center justify-between">
+        <span className="text-xs font-semibold text-neutral-600 dark:text-zinc-300">
           {t('backgroundTasks.heading', { count: tasks.length })}
         </span>
         {activeCount > 0 && (
-          <span className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest font-mono text-brutal-blue">
-            <span className="w-1.5 h-1.5 rounded-full bg-brutal-blue animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+            <span className="w-1.5 h-1.5 bg-zinc-900 dark:bg-zinc-100 motion-safe:animate-pulse" />
             {activeCount} {t('subAgents.live')}
           </span>
         )}
       </div>
       {stopError && (
-        <p role="alert" className="text-xs text-red-600 p-2">
+        <p
+          role="alert"
+          className="text-xs text-brutal-red px-3 py-1.5 border-b border-brutal-red/30 bg-red-50/70 dark:bg-red-950/20"
+        >
           {t('backgroundTasks.stopFailed')}
         </p>
       )}
@@ -83,10 +86,10 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                   onSelect(task.task_id, task.chat_id);
                 }
               }}
-              className={`w-full text-left px-3 py-2.5 border-2 border-brutal-black transition-colors cursor-pointer group ${
+              className={`w-full text-left px-3 py-2.5 border border-neutral-200 dark:border-zinc-800 hover:border-neutral-300 dark:hover:border-zinc-700 transition-colors cursor-pointer group focus:outline-hidden ${
                 isActive
-                  ? 'bg-white dark:bg-zinc-800 hover:bg-neutral-50 dark:hover:bg-zinc-700'
-                  : 'bg-neutral-50 dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700'
+                  ? 'bg-white dark:bg-zinc-900 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/80'
+                  : 'bg-neutral-50/60 dark:bg-zinc-900/60 hover:bg-neutral-100/80 dark:hover:bg-zinc-800/70'
               }`}
             >
               <div className="flex items-start gap-2">
@@ -204,12 +207,12 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                   {(task.inherit_context || hasWorktree) && (
                     <div className="flex items-center gap-1 mt-1 flex-wrap">
                       {task.inherit_context && (
-                        <span className="text-[9px] px-1 py-px bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-xs font-bold uppercase tracking-wide">
+                        <span className="text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-700 text-neutral-600 dark:text-neutral-300 font-medium">
                           {t('subAgents.contextForked')}
                         </span>
                       )}
                       {hasWorktree && (
-                        <span className="text-[9px] px-1 py-px bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-xs font-bold uppercase tracking-wide truncate max-w-full">
+                        <span className="text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-700 text-neutral-600 dark:text-neutral-300 font-mono truncate max-w-full">
                           {task.worktree_branch ?? t('subAgents.worktree')}
                         </span>
                       )}

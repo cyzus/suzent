@@ -96,8 +96,8 @@ export const ToolSequenceGroup: React.FC<{
           hasPending ? 'active-approval' : ''
         } ${
           isAnyRunning
-            ? `${runningSurfaceClass(runningSurfaceKind)} flex w-full border-2 border-brutal-black! dark:border-white!`
-            : 'border-2 border-transparent'
+            ? `${runningSurfaceClass(runningSurfaceKind)} flex w-full border border-neutral-300! dark:border-zinc-600! bg-neutral-50/80 dark:bg-zinc-800/70`
+            : 'border border-transparent'
         }`}
       >
         <div

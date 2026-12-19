@@ -56,7 +56,7 @@ export function PeerTriggerPanel({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <input
-          className="flex-1 min-w-48 px-2 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-900 text-sm"
+          className="flex-1 min-w-48 px-2 py-1 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
           placeholder="Ask this device's agent to do something…"
           value={prompt}
           disabled={busy}
@@ -72,12 +72,12 @@ export function PeerTriggerPanel({
       </div>
 
       {reply && (
-        <pre className="text-[11px] whitespace-pre-wrap overflow-x-auto border-2 border-brutal-green bg-green-50 p-2 dark:bg-green-900/20">
+        <pre className="text-[11px] whitespace-pre-wrap overflow-x-auto border border-emerald-200 bg-emerald-50 text-emerald-900 p-2 dark:border-emerald-500/40 dark:bg-emerald-950/30 dark:text-emerald-200">
           {reply}
         </pre>
       )}
       {error && (
-        <pre className="text-[11px] whitespace-pre-wrap overflow-x-auto border-2 border-brutal-red bg-red-50 p-2 dark:bg-red-900/20">
+        <pre className="text-[11px] whitespace-pre-wrap overflow-x-auto border border-red-300 bg-red-50 text-red-800 p-2 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200">
           {error}
         </pre>
       )}

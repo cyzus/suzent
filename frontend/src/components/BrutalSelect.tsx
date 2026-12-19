@@ -28,6 +28,8 @@ interface BrutalSelectProps {
   hideChevron?: boolean;
   /** `ghost` drops the border, shadow and fill so the trigger sits inside a toolbar. */
   variant?: 'framed' | 'ghost';
+  /** `sm` matches compact list-row controls (`h-7 text-xs`); `md` is standard form height. */
+  size?: 'sm' | 'md';
   /** Optional override for the trigger label when a custom display node is needed. */
   selectedLabel?: React.ReactNode;
   /** Keep dropdown open after selecting an option when `onChange` returns `true`. */
@@ -73,6 +75,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
   disabled = false,
   hideChevron = false,
   variant = 'framed',
+  size = 'md',
   selectedLabel,
   keepOpenOnSelect,
   className = '',
@@ -329,7 +332,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
     createPortal(
       <div
         ref={dropdownRef}
-        className={`fixed z-9999 bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-overlay flex flex-col overflow-hidden animate-brutal-drop ${dropdownClassName}`}
+        className={`fixed z-9999 bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 shadow-lg flex flex-col overflow-hidden animate-brutal-drop ${dropdownClassName}`}
         style={{
           top: dropdownPosition?.top,
           bottom: dropdownPosition?.bottom,
@@ -341,7 +344,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
         }}
       >
         {hasToolbar && (
-          <div className="flex items-center gap-1.5 px-2 py-1.5 border-b-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-900 shrink-0">
             {searchable && (
               <input
                 ref={searchInputRef}
@@ -360,7 +363,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                 }}
                 placeholder={searchPlaceholder ?? t('chatInput.searchModelsPlaceholder')}
                 aria-label={searchPlaceholder ?? t('chatInput.searchModelsPlaceholder')}
-                className="flex-1 min-w-0 bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-600 px-2 py-1 font-mono text-xs text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-brutal-blue"
+                className="flex-1 min-w-0 bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 px-2 py-1 font-mono text-xs text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
               />
             )}
             {onRefresh && (
@@ -381,7 +384,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                     ? (refreshTitle ?? t('chatInput.refreshingModels'))
                     : (refreshTitle ?? t('chatInput.refreshModels'))
                 }
-                className="w-7 h-7 shrink-0 inline-flex items-center justify-center border-2 border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-brutal-yellow dark:hover:bg-zinc-700 disabled:opacity-50 transition-colors"
+                className="w-7 h-7 shrink-0 inline-flex items-center justify-center border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-700 dark:text-white hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 disabled:opacity-50 transition-colors"
               >
                 <svg
                   className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`}
@@ -466,16 +469,12 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                   ))}
                 {!isGroupCollapsed && (
                   <div
-                    className={`group flex items-stretch w-full transition-colors last:border-0 ${
-                      compact
-                        ? 'border-b border-neutral-100 dark:border-zinc-700/60'
-                        : 'border-b-2 border-neutral-100 dark:border-zinc-700'
-                    } ${
+                    className={`group flex items-stretch w-full transition-colors last:border-0 border-b border-neutral-100 dark:border-zinc-700/60 ${
                       option.disabled
                         ? 'bg-white dark:bg-zinc-800 text-neutral-400 dark:text-neutral-600 cursor-not-allowed'
                         : value === option.value
-                          ? 'bg-brutal-black text-white dark:bg-brutal-yellow dark:text-brutal-black'
-                          : 'bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-brutal-yellow dark:hover:bg-zinc-700'
+                          ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                          : 'bg-white dark:bg-zinc-800 text-neutral-800 dark:text-zinc-100 hover:bg-neutral-100 dark:hover:bg-zinc-700'
                     }`}
                   >
                     <button
@@ -577,10 +576,12 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
         onClick={() => {
           if (!disabled) setOpenState(!isOpen);
         }}
-        className={`w-full dark:text-white px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-40 ${
+        className={`w-full dark:text-white font-medium text-left flex items-center justify-between transition-colors duration-150 focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
+          size === 'sm' ? 'h-7 px-2.5 py-0 text-xs gap-1.5' : 'px-3 py-2 text-sm gap-2'
+        } ${
           variant === 'ghost'
             ? 'bg-transparent'
-            : `bg-white dark:bg-zinc-800 border-2 border-brutal-black hover:bg-brutal-yellow dark:hover:bg-zinc-700 disabled:hover:bg-white dark:disabled:hover:bg-zinc-800 shadow-none ${isOpen ? 'bg-brutal-yellow dark:bg-zinc-700' : ''}`
+            : `bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 hover:border-neutral-400 hover:bg-neutral-50 focus-visible:border-neutral-500 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 dark:focus-visible:border-zinc-400 disabled:hover:bg-white dark:disabled:hover:bg-zinc-800 shadow-none ${isOpen ? 'border-neutral-400 bg-neutral-50 dark:border-zinc-500 dark:bg-zinc-700' : ''}`
         } ${buttonClassName}`}
       >
         <span className="truncate">
@@ -588,11 +589,11 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
         </span>
         {!hideChevron && (
           <svg
-            className={`w-4 h-4 transition-transform duration-200 ${isOpen ? (effectiveDropUp ? 'rotate-0' : 'rotate-180') : effectiveDropUp ? 'rotate-180' : 'rotate-0'}`}
+            className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 text-neutral-500 dark:text-zinc-400 transition-transform duration-200 ${isOpen ? (effectiveDropUp ? 'rotate-0' : 'rotate-180') : effectiveDropUp ? 'rotate-180' : 'rotate-0'}`}
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
-            strokeWidth={3}
+            strokeWidth={2}
           >
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
           </svg>

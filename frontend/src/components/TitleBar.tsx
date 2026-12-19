@@ -109,7 +109,7 @@ export function TitleBar({ startup = false, title }: TitleBarProps): React.React
     <header
       className={`${customHeader ? 'h-12' : 'h-8'} ${
         startup ? 'shrink-0' : 'fixed inset-x-0 top-0 z-9999'
-      } flex select-none border-b-3 border-brutal-black bg-brutal-white dark:bg-zinc-800`}
+      } flex select-none border-b border-neutral-200 dark:border-zinc-700 bg-brutal-white dark:bg-zinc-800`}
     >
       <div
         className={`flex min-w-0 flex-1 items-center px-4 ${

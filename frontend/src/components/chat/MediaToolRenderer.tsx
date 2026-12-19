@@ -40,7 +40,7 @@ const ImagePreview: React.FC<{ src: string; path: string; onOpen: (src: string) 
       type="button"
       onContextMenu={(e) => showImageMenu(e, { src, name, open: () => onOpen(src) })}
       onClick={() => onOpen(src)}
-      className="block min-w-0 max-w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 text-left cursor-zoom-in transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-900"
+      className="block min-w-0 max-w-full overflow-hidden border border-neutral-300 bg-neutral-50 text-left cursor-zoom-in transition-colors hover:border-neutral-400 focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-400"
     >
       {failed ? (
         <span className="text-xs text-neutral-500">{t('imageTool.previewFailed')}</span>

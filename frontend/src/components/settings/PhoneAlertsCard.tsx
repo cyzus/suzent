@@ -56,50 +56,54 @@ export function PhoneAlertsCard(): React.ReactElement {
       <SectionCardHeader
         icon={<DevicePhoneMobileIcon className="h-5 w-5" aria-hidden="true" />}
         title={t('settings.notifications.phone.title')}
-        description={t('settings.notifications.phone.desc')}
-      />
-      <div className="space-y-2">
-        <h4 className="text-xs font-bold uppercase">
-          {t('settings.notifications.phone.app.title')}
-        </h4>
-        {phones.length > 0 ? (
-          <>
-            <ul className="space-y-1 text-sm">
-              {phones.map((phone) => (
-                <li key={phone.device_id} className="flex items-center gap-2">
-                  <DevicePhoneMobileIcon className="h-4 w-4" aria-hidden="true" />
-                  <span>{phone.name}</span>
-                  <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                    {[
-                      t('settings.notifications.phone.app.events.attention'),
-                      ...(phone.events ?? []).map((event) =>
-                        t(`settings.notifications.phone.app.events.${event}`)
-                      ),
-                    ].join(' · ')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <BrutalButton type="button" size="sm" disabled={busy} onClick={() => void sendTest()}>
+        actions={
+          phones.length > 0 ? (
+            <BrutalButton
+              type="button"
+              size="xs"
+              surface="flat"
+              disabled={busy}
+              onClick={() => void sendTest()}
+            >
               {t('settings.notifications.phone.app.test')}
             </BrutalButton>
-          </>
+          ) : undefined
+        }
+      />
+      <div className="space-y-2">
+        {phones.length > 0 ? (
+          <ul className="divide-y divide-neutral-200 border border-neutral-200 dark:divide-zinc-800 dark:border-zinc-700 text-sm">
+            {phones.map((phone) => (
+              <li key={phone.device_id} className="flex items-center gap-2.5 px-3 py-2">
+                <DevicePhoneMobileIcon
+                  className="h-4 w-4 text-neutral-500 dark:text-zinc-400"
+                  aria-hidden="true"
+                />
+                <span className="font-medium text-neutral-900 dark:text-white">{phone.name}</span>
+                <span className="text-xs text-neutral-500 dark:text-zinc-400">
+                  {[
+                    t('settings.notifications.phone.app.events.attention'),
+                    ...(phone.events ?? []).map((event) =>
+                      t(`settings.notifications.phone.app.events.${event}`)
+                    ),
+                  ].join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ul>
         ) : (
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-neutral-500 dark:text-zinc-400">
             {t('settings.notifications.phone.app.empty')}
           </p>
         )}
         {message && (
           <p
             role={message.tone === 'error' ? 'alert' : 'status'}
-            className={`text-sm ${message.tone === 'error' ? 'text-brutal-red' : ''}`}
+            className={`text-xs ${message.tone === 'error' ? 'text-red-700 dark:text-red-300' : 'text-neutral-600 dark:text-zinc-300'}`}
           >
             {message.text}
           </p>
         )}
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">
-          {t('settings.notifications.phone.privacy')}
-        </p>
       </div>
     </SettingsCard>
   );

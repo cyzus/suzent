@@ -324,7 +324,8 @@ describe('GitStatusSection linked PRs and CI/Review badges', () => {
     expect(html).toContain('feat/assembly-slab-snap');
     expect(html).toContain('CI 12/12');
     expect(html).toContain('Approved');
-    expect(html).toContain('border-2 border-brutal-black');
+    expect(html).toContain('border border-neutral-200');
+    expect(html).not.toContain('border-2 border-brutal-black');
     expect(html).toContain('shadow-none');
   });
 
@@ -350,5 +351,41 @@ describe('GitStatusSection linked PRs and CI/Review badges', () => {
     expect(html).toContain('CI 2 failed');
     expect(html).toContain('Changes requested');
     expect(html).toContain('Conflicts');
+  });
+
+  it('renders merged standalone PRs as compact single-line rows without stale branch or CI badges', () => {
+    const mainRepo: GitRepositoryStatus = {
+      ...baseRepo,
+      branch: 'main',
+      is_worktree: false,
+      worktree_slug: null,
+      clean: true,
+      modified: 0,
+      untracked: 0,
+      total_changed: 0,
+      files: [],
+      pr: null,
+    };
+    const mergedPr: GitPullRequestStatus = {
+      number: 1145,
+      title: 'fix(desktop): prevent overlays',
+      state: 'MERGED',
+      url: 'https://github.com/cyzus/suzent/pull/1145',
+      owner: 'cyzus',
+      repo: 'suzent',
+      head_branch: 'fix/user-image-gallery-aspect',
+      ci_status: 'PASSING',
+      ci_passed: 12,
+      ci_total: 12,
+    };
+    const html = renderToStaticMarkup(
+      <GitStatusSection repositories={[mainRepo]} pullRequests={[mergedPr]} />
+    );
+    expect(html).toContain('#1145');
+    expect(html).toContain('aria-label="Merged"');
+    expect(html).toContain('text-purple-600');
+    expect(html).not.toContain('fix/user-image-gallery-aspect');
+    expect(html).not.toContain('CI 12/12');
+    expect(html).not.toMatch(/<span[^>]*>Merged<\/span>/);
   });
 });

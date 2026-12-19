@@ -5,8 +5,8 @@ import { invoke } from '../../lib/desktop';
 import { useI18n } from '../../i18n';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalOnOff } from '../BrutalOnOff';
+import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
-import { SettingsChoiceGroup } from './SettingsChoiceGroup';
 import { SettingsHeader } from './SettingsHeader';
 import { ServiceLogCard } from './ServiceLogCard';
 
@@ -65,21 +65,22 @@ function CloseBehaviorCard(): React.ReactElement | null {
   return (
     <SettingsCard>
       <SectionCardHeader
+        className={error ? 'mb-3' : 'mb-0!'}
         title={t('settings.service.closeTitle')}
-        description={t('settings.service.closeDesc')}
-      />
-      <SettingsChoiceGroup<CloseAction>
-        label={t('settings.service.closeTitle')}
-        value={action}
-        onChange={(next) => void choose(next)}
-        options={[
-          { value: 'ask', label: t('settings.service.closeAsk') },
-          { value: 'tray', label: t('settings.service.closeTray') },
-          { value: 'quit', label: t('settings.service.closeQuit') },
-        ]}
+        actions={
+          <BrutalSegmentedTabs<CloseAction>
+            value={action}
+            onChange={(next) => void choose(next)}
+            tabs={[
+              { id: 'ask', label: t('settings.service.closeAsk') },
+              { id: 'tray', label: t('settings.service.closeTray') },
+              { id: 'quit', label: t('settings.service.closeQuit') },
+            ]}
+          />
+        }
       />
       {error && (
-        <div className="mt-4 border-2 border-brutal-black bg-red-100 dark:bg-red-950 p-3 text-sm font-mono text-red-800 dark:text-red-200">
+        <div className="border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 p-3 text-xs font-mono text-red-800 dark:text-red-200">
           {error}
         </div>
       )}
@@ -190,59 +191,62 @@ export function BackgroundServiceTab(): React.ReactElement {
         />
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono text-xs">
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
-            <div className="text-neutral-500 dark:text-neutral-400 uppercase">
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50/70 dark:bg-zinc-900">
+            <div className="text-neutral-500 dark:text-neutral-400">
               {t('settings.service.status')}
             </div>
-            <div className="font-bold mt-1">{stateLabel}</div>
+            <div className="font-semibold mt-1">{stateLabel}</div>
           </div>
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
-            <div className="text-neutral-500 dark:text-neutral-400 uppercase">
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50/70 dark:bg-zinc-900">
+            <div className="text-neutral-500 dark:text-neutral-400">
               {t('settings.service.uptime')}
             </div>
-            <div className="font-bold mt-1">{formatUptime(status?.uptime_seconds ?? null)}</div>
+            <div className="font-semibold mt-1">{formatUptime(status?.uptime_seconds ?? null)}</div>
           </div>
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
-            <div className="text-neutral-500 dark:text-neutral-400 uppercase">
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50/70 dark:bg-zinc-900">
+            <div className="text-neutral-500 dark:text-neutral-400">
               {t('settings.service.memory')}
             </div>
-            <div className="font-bold mt-1">{memory}</div>
+            <div className="font-semibold mt-1">{memory}</div>
           </div>
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
-            <div className="text-neutral-500 dark:text-neutral-400 uppercase">PID</div>
-            <div className="font-bold mt-1">{status?.pid ?? '—'}</div>
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50/70 dark:bg-zinc-900">
+            <div className="text-neutral-500 dark:text-neutral-400">PID</div>
+            <div className="font-semibold mt-1">{status?.pid ?? '—'}</div>
           </div>
         </div>
 
-        {status?.port && (
-          <p className="mt-4 text-xs font-mono text-neutral-500 dark:text-neutral-400">
-            127.0.0.1:{status.port} · v{status.version ?? '—'}
-          </p>
-        )}
-
         {visibleError && (
-          <div className="mt-4 border-2 border-brutal-black bg-red-100 dark:bg-red-950 p-3 text-sm font-mono text-red-800 dark:text-red-200">
+          <div className="mt-4 border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 p-3 text-xs font-mono text-red-800 dark:text-red-200">
             {visibleError}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-3 mt-6">
-          <BrutalButton
-            variant="warning"
-            disabled={busy || !status?.installed || Boolean(status.error)}
-            onClick={() => void restart()}
-          >
-            {t('settings.service.restart')}
-          </BrutalButton>
-          <BrutalIconButton
-            variant="default"
-            size="icon-lg"
-            disabled={busy}
-            onClick={() => void copyLogPath()}
-            label={t('settings.service.copyLogPath')}
-          >
-            <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />
-          </BrutalIconButton>
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
+          {status?.port ? (
+            <span className="text-xs font-mono text-neutral-500 dark:text-neutral-400">
+              127.0.0.1:{status.port} · v{status.version ?? '—'}
+            </span>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            <BrutalButton
+              size="sm"
+              surface="flat"
+              disabled={busy || !status?.installed || Boolean(status.error)}
+              onClick={() => void restart()}
+            >
+              {t('settings.service.restart')}
+            </BrutalButton>
+            <BrutalIconButton
+              variant="default"
+              disabled={busy}
+              onClick={() => void copyLogPath()}
+              label={t('settings.service.copyLogPath')}
+            >
+              <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />
+            </BrutalIconButton>
+          </div>
         </div>
       </SettingsCard>
 

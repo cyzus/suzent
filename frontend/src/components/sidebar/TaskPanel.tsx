@@ -112,7 +112,7 @@ export function TaskPanel({
                   onDismissError?.();
                 }}
                 className="w-fit max-w-full"
-                tabClassName="px-3 py-1.5 text-xs font-semibold"
+                tabClassName="px-3 py-1 font-sans text-xs font-normal"
               />
             </div>
             {navigationError && (

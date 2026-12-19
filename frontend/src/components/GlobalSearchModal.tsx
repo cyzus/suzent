@@ -535,7 +535,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         aria-modal="true"
         aria-label={t('chatList.search')}
         onKeyDown={handleKeyDown}
-        className="w-full max-w-[660px] flex flex-col bg-white dark:bg-zinc-900 border-2 border-brutal-black dark:border-zinc-600 shadow-brutal-lg overflow-hidden"
+        className="w-full max-w-[660px] flex flex-col bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-700 shadow-xl overflow-hidden"
       >
         {/* Top search input + close button */}
         <div className="px-4 pt-3.5 pb-2.5 border-b border-neutral-200 dark:border-zinc-800">

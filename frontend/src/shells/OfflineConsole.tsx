@@ -41,12 +41,12 @@ export function OfflineConsole({ category }: { category: SettingsCategory }): Re
     <div className="flex h-full w-full overflow-hidden bg-neutral-50 text-brutal-black dark:bg-zinc-900 dark:text-white">
       <nav
         aria-label={t('settings.title')}
-        className="flex w-14 shrink-0 flex-col border-r-3 border-brutal-black bg-white dark:bg-zinc-800 md:w-60"
+        className="flex w-14 shrink-0 flex-col border-r border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 md:w-60"
       >
         <button
           type="button"
           onClick={() => navigate(CHAT_PATH)}
-          className="flex h-12 shrink-0 items-center justify-center gap-2 border-b-3 border-brutal-black px-4 text-sm font-bold hover:bg-neutral-100 dark:hover:bg-zinc-700 md:justify-start"
+          className="flex h-12 shrink-0 items-center justify-center gap-2 border-b border-neutral-200 dark:border-zinc-700 px-4 text-sm font-bold hover:bg-neutral-100 dark:hover:bg-zinc-700 md:justify-start"
           title={t('console.nav.chat')}
         >
           <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" />

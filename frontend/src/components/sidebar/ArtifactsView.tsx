@@ -41,7 +41,7 @@ const Thumbnail: React.FC<{ artifact: ChatArtifact; src: string; onOpen: () => v
     onClick={onOpen}
     onContextMenu={(e) => showImageMenu(e, { src, name: artifact.name, open: onOpen })}
     title={artifact.displayPath}
-    className="group relative aspect-square overflow-hidden border border-neutral-200 bg-neutral-100 cursor-zoom-in focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-800"
+    className="group relative aspect-square cursor-zoom-in overflow-hidden border border-neutral-200 bg-neutral-100 transition-colors hover:border-neutral-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:border-zinc-800 dark:bg-zinc-800 dark:hover:border-zinc-500"
   >
     <ArtifactCover kind="image" name={artifact.name} src={src} />
   </button>
@@ -62,21 +62,21 @@ const ArtifactRow: React.FC<{
         onClick={() => onOpen(artifact.path, artifact.name)}
         title={artifact.displayPath}
         aria-label={t('artifacts.openInFiles', { file: artifact.name })}
-        className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left transition-colors hover:bg-neutral-100 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:hover:bg-white/4"
+        className="group flex w-full min-w-0 items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-neutral-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:hover:bg-zinc-800/70"
       >
-        <Icon className="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
+        <Icon className="h-4 w-4 shrink-0 text-neutral-400 dark:text-zinc-500" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-mono text-xs font-semibold leading-5 text-neutral-800 dark:text-neutral-200">
+          <span className="block truncate font-sans text-xs font-medium leading-5 text-neutral-900 dark:text-zinc-100">
             {artifact.name}
           </span>
           {directory && (
-            <span className="block truncate font-mono text-[10px] leading-4 text-neutral-500 dark:text-neutral-400">
+            <span className="block truncate font-mono text-[10px] leading-4 text-neutral-500 dark:text-zinc-400">
               {directory}
             </span>
           )}
         </span>
         <ArrowTopRightOnSquareIcon
-          className="h-3.5 w-3.5 shrink-0 text-neutral-400"
+          className="h-3.5 w-3.5 shrink-0 text-neutral-400 opacity-60 transition-opacity group-hover:opacity-100 dark:text-zinc-500"
           aria-hidden="true"
         />
       </button>
@@ -104,21 +104,23 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpen 
 
   if (artifacts.length === 0) {
     return (
-      <p className="px-5 py-4 text-xs text-neutral-400 dark:text-neutral-500">
+      <p className="px-5 py-6 font-sans text-xs text-neutral-500 dark:text-zinc-400">
         {t('artifacts.empty')}
       </p>
     );
   }
 
   const heading = (label: string, count: number): React.ReactNode => (
-    <h3 className="flex items-center gap-1.5 px-2 pb-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+    <h3 className="flex items-center gap-1.5 px-2.5 pb-1.5 font-sans text-xs font-semibold text-neutral-600 dark:text-zinc-400">
       {label}
-      <span className="font-mono tabular-nums text-neutral-400">{count}</span>
+      <span className="font-mono text-[11px] font-normal tabular-nums text-neutral-400 dark:text-zinc-500">
+        {count}
+      </span>
     </h3>
   );
 
   return (
-    <div className="flex flex-col gap-5 px-2 py-3">
+    <div className="flex flex-col gap-5 px-2 py-3 font-sans">
       {images.length > 0 && (
         <section>
           {heading(t('artifacts.images'), images.length)}
@@ -146,7 +148,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpen 
                     controls
                     playsInline
                     preload="metadata"
-                    className="mx-2 mt-1 max-h-60 w-[calc(100%-1rem)] bg-black"
+                    className="mx-2 mt-1 max-h-60 w-[calc(100%-1rem)] border border-neutral-200 bg-black dark:border-zinc-800"
                   />
                 ) : (
                   <audio
@@ -198,7 +200,7 @@ export const ArtifactsPreview: React.FC<{
               type="button"
               onClick={() => onSelect(artifact)}
               title={artifact.name}
-              className="group relative h-12 overflow-hidden border border-neutral-200 bg-neutral-100 text-left transition-colors hover:border-brutal-black dark:border-zinc-700 dark:bg-zinc-800 dark:hover:border-white"
+              className="group relative h-12 overflow-hidden border border-neutral-200 bg-neutral-100 text-left transition-colors hover:border-neutral-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:border-zinc-700 dark:bg-zinc-800 dark:hover:border-zinc-500"
             >
               <img
                 src={serveUrl(artifact)}
@@ -229,12 +231,12 @@ export const ArtifactsPreview: React.FC<{
               type="button"
               onClick={() => onSelect(artifact)}
               title={artifact.name}
-              className="block w-full truncate rounded-sm px-1 py-0.5 text-left font-mono text-xs text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+              className="block w-full truncate px-1 py-0.5 text-left font-sans text-xs text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >
               {artifact.name}
             </button>
           ) : (
-            <div className="truncate font-mono text-xs text-neutral-500 dark:text-neutral-400">
+            <div className="truncate font-sans text-xs text-neutral-500 dark:text-zinc-400">
               {artifact.name}
             </div>
           )}

@@ -1,4 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowPathIcon,
+  ChevronDownIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  StarIcon,
+} from '@heroicons/react/24/outline';
+import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
 
 import { useI18n } from '../../i18n';
 import {
@@ -13,12 +21,11 @@ import {
   UserConfig,
 } from '../../lib/api';
 import type { ChatGPTLoginResponse, ChatGPTStatusResponse } from '../../types/api';
-import { BrutalMultiSelect } from '../BrutalMultiSelect';
 import { BrutalButton } from '../BrutalButton';
+import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsPage } from './SettingsCard';
 import {
-  getProviderColor,
   getProviderInitials,
   getProviderVisual,
   normalizeProviderLogoUrl,
@@ -28,33 +35,142 @@ import { isImeComposing } from '../../lib/ime';
 // Shared styling for the trailing action buttons attached to credential inputs
 // (Change / Save / Cancel). Color denotes hierarchy; everything else stays consistent.
 const FIELD_ACTION_BASE =
-  'shrink-0 min-w-20 px-3 text-[10px] font-black uppercase text-center border-2 border-brutal-black whitespace-nowrap transition-colors';
+  'shrink-0 min-w-18 px-3 text-xs font-medium text-center border border-neutral-300 dark:border-zinc-600 whitespace-nowrap transition-colors';
 const FIELD_ACTION_OUTLINE =
-  'bg-white dark:bg-zinc-900 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700';
+  'bg-white dark:bg-zinc-900 text-neutral-800 dark:text-white hover:bg-neutral-50 dark:hover:bg-zinc-800';
 const FIELD_ACTION_PRIMARY =
-  'bg-brutal-black text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed';
+  'border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900 dark:hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed';
+
+const UNIFIED_PROVIDER_LIST_CLASS =
+  'border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 [&>*:not(.hidden)~*:not(.hidden)]:border-t [&>*:not(.hidden)~*:not(.hidden)]:border-neutral-200 dark:[&>*:not(.hidden)~*:not(.hidden)]:border-zinc-800';
 
 type ProviderTab = 'credentials' | 'models';
 
-function modelDetails(model: Model, t: ReturnType<typeof useI18n>['t']): string {
-  const details = [model.id];
+function modelMetaTags(model: Model, t: ReturnType<typeof useI18n>['t']): string[] {
+  const tags: string[] = [];
   if (model.context_length) {
-    details.push(
+    tags.push(
       t('settings.providers.modelContext', { count: model.context_length.toLocaleString() })
     );
   }
-  if (model.supports_vision) details.push(t('settings.providers.modelVision'));
-  if (model.supports_reasoning) details.push(t('settings.providers.modelReasoning'));
-  if (model.supports_function_calling) details.push(t('settings.providers.modelTools'));
-  if (model.description) details.push(model.description);
-  return details.join(' · ');
+  if (model.supports_vision) tags.push(t('settings.providers.modelVision'));
+  if (model.supports_reasoning) tags.push(t('settings.providers.modelReasoning'));
+  if (model.supports_function_calling) tags.push(t('settings.providers.modelTools'));
+  return tags;
 }
 
-function getProviderTitleClass(label: string): string {
-  if (label.length > 18) return 'text-sm';
-  if (label.length > 12) return 'text-base';
-  if (label.length > 9) return 'text-lg';
-  return 'text-xl';
+interface ModelStarListProps {
+  models: Model[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+  emptyMessage: string;
+  emptyAction?: React.ReactNode;
+  maxHeightClass?: string;
+}
+
+function ModelStarList({
+  models,
+  selected,
+  onChange,
+  emptyMessage,
+  emptyAction,
+  maxHeightClass = 'max-h-80',
+}: ModelStarListProps): React.ReactElement {
+  const { t } = useI18n();
+
+  const toggle = (modelId: string) => {
+    const next = selected.includes(modelId)
+      ? selected.filter((id) => id !== modelId)
+      : [...selected, modelId];
+    onChange(next);
+  };
+
+  return (
+    <div
+      className={`border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 overflow-y-auto scrollbar-thin ${maxHeightClass}`}
+    >
+      {models.length === 0 ? (
+        <div className="px-4 py-8 text-center text-xs text-neutral-500 dark:text-zinc-400">
+          <p>{emptyMessage}</p>
+          {emptyAction && <div className="mt-2">{emptyAction}</div>}
+        </div>
+      ) : (
+        <div className="divide-y divide-neutral-100 dark:divide-zinc-800/80">
+          {models.map((model) => {
+            const active = selected.includes(model.id);
+            const tags = modelMetaTags(model, t);
+            const displayName = model.name || model.id;
+            const showId = Boolean(model.name && model.name !== model.id);
+
+            return (
+              <button
+                key={model.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => toggle(model.id)}
+                className={`group/model flex w-full min-w-0 items-start gap-3 border-l-2 px-3.5 py-2.5 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 ${
+                  active
+                    ? 'border-l-neutral-900 bg-neutral-50/90 hover:bg-neutral-100/70 dark:border-l-zinc-200 dark:bg-zinc-800/40 dark:hover:bg-zinc-800/70'
+                    : 'border-l-transparent bg-white hover:bg-neutral-50/70 dark:bg-zinc-900 dark:hover:bg-zinc-800/30'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center transition-colors ${
+                    active
+                      ? 'text-amber-500 dark:text-amber-400'
+                      : 'text-neutral-300 group-hover/model:text-neutral-500 dark:text-zinc-600 dark:group-hover/model:text-zinc-400'
+                  }`}
+                >
+                  {active ? (
+                    <StarSolidIcon className="h-4 w-4" />
+                  ) : (
+                    <StarIcon className="h-4 w-4 stroke-[1.75]" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span
+                      className={`truncate text-xs leading-snug ${
+                        active
+                          ? 'font-semibold text-neutral-900 dark:text-white'
+                          : 'font-medium text-neutral-800 dark:text-zinc-200'
+                      }`}
+                      title={model.id}
+                    >
+                      {displayName}
+                    </span>
+                    {showId && (
+                      <span className="truncate font-mono text-[11px] text-neutral-400 dark:text-zinc-500">
+                        {model.id}
+                      </span>
+                    )}
+                  </span>
+                  {(tags.length > 0 || model.description) && (
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="border border-neutral-200/80 bg-neutral-50 px-1.5 py-0.5 text-[10px] leading-none text-neutral-500 dark:border-zinc-700/80 dark:bg-zinc-800/70 dark:text-zinc-400"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                      {model.description && (
+                        <span className="truncate text-[11px] text-neutral-500 dark:text-zinc-400">
+                          {model.description}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface ProvidersTabProps {
@@ -80,18 +196,19 @@ interface ProvidersTabProps {
 
 // ─── KeyStatusBadge ──────────────────────────────────────────────────────────
 
-function KeyStatusBadge({ fields }: { fields: ApiField[] }) {
+function KeyStatusDot({ fields }: { fields: ApiField[] }) {
   const { t } = useI18n();
   const secretFields = fields.filter((f) => f.type === 'secret');
   if (secretFields.length === 0) return null;
   const hasKey = secretFields.some((f) => f.isSet);
+  if (!hasKey) return null;
 
   return (
     <span
-      className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 border-2 ${hasKey ? 'border-brutal-black bg-brutal-black text-white dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25' : 'border-brutal-black text-brutal-black dark:border-white/15 dark:text-zinc-400 bg-transparent'}`}
-    >
-      {t(`settings.providers.${hasKey ? 'keySet' : 'noKey'}`)}
-    </span>
+      title={t('settings.providers.keySet')}
+      aria-label={t('settings.providers.keySet')}
+      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+    />
   );
 }
 
@@ -99,27 +216,38 @@ function KeyStatusBadge({ fields }: { fields: ApiField[] }) {
 
 export function ProviderIcon({ provider }: { provider: ApiProvider }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const color = getProviderColor(provider.id, provider.user_defined);
-  // Built-in providers use the bundled logo; a remote one would be blocked by
-  // the desktop CSP. A user-defined provider can still point at its own.
-  const logoUrl =
-    getProviderVisual(provider.id)?.logoUrl ?? normalizeProviderLogoUrl(provider.logo_url);
+  // Built-in SVG icons are white silhouettes rendered in monochrome ink;
+  // raster PNG icons (e.g. litellm.png) stay grayscale so internal artwork stays legible.
+  const bundledLogo = getProviderVisual(provider.id)?.logoUrl;
+  const customLogo = bundledLogo ? undefined : normalizeProviderLogoUrl(provider.logo_url);
+  const logoUrl = bundledLogo ?? customLogo;
+  const isBundledRaster =
+    !!bundledLogo &&
+    (provider.id === 'litellm_proxy' || /\.png(?:$|\?)|^data:image\/png/i.test(bundledLogo));
   const initials = getProviderInitials(provider.label);
-  return (
-    <div
-      className="w-9 h-9 border-2 border-brutal-black dark:border-zinc-500 flex items-center justify-center shrink-0"
-      style={{ backgroundColor: `#${color}` }}
-    >
-      {logoUrl && !imgFailed ? (
+
+  if (logoUrl && !imgFailed) {
+    return (
+      <div className="flex h-6 w-6 shrink-0 items-center justify-center">
         <img
           src={logoUrl}
           alt={provider.label}
-          className="w-5 h-5 object-contain"
+          className={`h-5 w-5 object-contain ${
+            bundledLogo
+              ? isBundledRaster
+                ? 'grayscale opacity-80 dark:opacity-90'
+                : 'brightness-0 opacity-75 dark:brightness-100 dark:opacity-85'
+              : ''
+          }`}
           onError={() => setImgFailed(true)}
         />
-      ) : (
-        <span className="text-[10px] font-black text-white select-none">{initials}</span>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-6 w-6 shrink-0 items-center justify-center bg-neutral-100 text-[10px] font-semibold text-neutral-600 select-none dark:bg-zinc-800 dark:text-zinc-300">
+      {initials}
     </div>
   );
 }
@@ -159,10 +287,10 @@ function RegionPicker({ provider, selected, custom, onSelect, onCustom }: Region
   const regions = provider.regions ?? [];
   const label = provider.region_label === 'plan' ? 'plan' : 'region';
   const chip = (active: boolean) =>
-    `border-2 border-brutal-black px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+    `border px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
       active
-        ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black'
-        : 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-700'
+        ? 'border-neutral-900 bg-neutral-900 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
+        : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-800'
     }`;
   return (
     <div className="space-y-1.5">
@@ -273,7 +401,7 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
 
   const providerId = idEdited ? id : slugifyProviderId(label);
   const inputClass =
-    'w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
+    'w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 dark:text-white dark:placeholder-neutral-500';
   const labelClass =
     'block text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400 tracking-wider';
 
@@ -305,9 +433,9 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
   };
 
   return (
-    <div className="space-y-4 border-2 border-brutal-black bg-white p-4 dark:bg-zinc-800 sm:p-5">
+    <div className="space-y-4 border border-neutral-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900 sm:p-5">
       <div>
-        <h3 className="font-black uppercase text-lg tracking-wide dark:text-white">
+        <h3 className="text-base font-semibold tracking-tight text-neutral-900 dark:text-white">
           {t('settings.providers.addForm.title')}
         </h3>
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -355,13 +483,13 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
                 role="radio"
                 aria-checked={active}
                 onClick={() => setProtocol(option)}
-                className={`border-2 border-brutal-black p-2.5 text-left transition-colors ${
+                className={`border p-2.5 text-left transition-colors ${
                   active
-                    ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black'
-                    : 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-700'
+                    ? 'border-neutral-900 bg-neutral-900 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
+                    : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-800'
                 }`}
               >
-                <span className="block text-xs font-black uppercase">
+                <span className="block text-xs font-semibold">
                   {t(`settings.providers.addForm.protocols.${option}`)}
                 </span>
                 <span className="block font-mono text-[10px] opacity-70">
@@ -411,7 +539,7 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
               type="button"
               onClick={() => setShowApiKey((v) => !v)}
               title={t(`settings.providers.${showApiKey ? 'hideKey' : 'showKey'}`)}
-              className="w-9 shrink-0 border-2 border-brutal-black bg-white font-mono text-xs hover:bg-neutral-100 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+              className="w-9 shrink-0 border border-neutral-300 bg-white font-mono text-xs hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
             >
               {showApiKey ? '○' : '●'}
             </button>
@@ -432,7 +560,7 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 text-xs font-black uppercase border-2 border-brutal-black hover:bg-neutral-100 dark:hover:bg-zinc-700 dark:text-white"
+          className="px-4 py-2 text-xs font-bold uppercase border border-neutral-300 hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 dark:text-white transition-colors"
         >
           {t('common.cancel')}
         </button>
@@ -440,7 +568,7 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
           variant="dark"
           onClick={handleSave}
           disabled={saving}
-          className="text-xs px-4 py-2 font-black uppercase"
+          className="text-xs px-4 py-2 font-semibold"
         >
           {saving ? t('common.saving') : t('settings.providers.addForm.save')}
         </BrutalButton>
@@ -568,44 +696,49 @@ function ChatGPTProviderCard({
     : t('settings.providers.chatgpt.signIn');
 
   return (
-    <details className="group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue">
+    <details className="group bg-white dark:bg-zinc-900 dark:text-white">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-neutral-50 group-open:bg-neutral-50/70 dark:hover:bg-zinc-800/50 dark:group-open:bg-zinc-800/40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 [&::-webkit-details-marker]:hidden">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <ProviderIcon provider={provider} />
-          <div className="flex flex-col min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <span
-              className={`font-black uppercase tracking-wide leading-tight dark:text-white whitespace-normal break-normal wrap-normal ${getProviderTitleClass(provider.label)}`}
+              className="text-sm font-semibold leading-tight text-neutral-900 dark:text-white truncate"
+              title={provider.label}
             >
               {provider.label}
             </span>
+            {connected && (
+              <span
+                title={statusLabel}
+                aria-label={statusLabel}
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+              />
+            )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span
-            className={`hidden text-[10px] font-black uppercase sm:inline ${connected ? 'text-green-700 dark:text-green-400' : 'text-neutral-500 dark:text-neutral-400'}`}
-          >
-            {statusLabel}
-          </span>
-          <span className="text-[10px] font-bold">
-            {t('settings.providers.enabledCount', { count: config.enabled_models.length })}
-          </span>
-          <span
+        <div className="flex shrink-0 items-center gap-3">
+          {config.enabled_models.length > 0 && (
+            <span className="text-xs font-medium tabular-nums text-neutral-500 dark:text-zinc-400">
+              {t('settings.providers.enabledCount', { count: config.enabled_models.length })}
+            </span>
+          )}
+          <ChevronDownIcon
             aria-hidden="true"
-            className="inline-block transition-transform group-open:rotate-180"
-          >
-            ▾
-          </span>
+            className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180 dark:text-zinc-500"
+          />
         </div>
       </summary>
 
-      <div className="flex flex-1 flex-col gap-4 border-t-2 border-brutal-black p-4 dark:border-zinc-600">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-brutal-black bg-neutral-50 p-3 dark:border-zinc-600 dark:bg-zinc-800/70">
+      <div className="flex flex-1 flex-col gap-4 border-t border-neutral-200 bg-neutral-50/40 p-4 dark:border-zinc-800 dark:bg-zinc-950/30">
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-neutral-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900">
           <div className="flex min-w-0 items-center gap-2" role="status">
             <span
-              className={`h-3 w-3 shrink-0 border-2 border-brutal-black ${connected ? 'bg-brutal-green' : 'bg-neutral-300'}`}
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                connected ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-neutral-300 dark:bg-zinc-600'
+              }`}
               aria-hidden="true"
             />
-            <span className="text-xs font-bold">
+            <span className="text-xs font-medium text-neutral-800 dark:text-zinc-200">
               {loading
                 ? t('settings.providers.chatgpt.loadingStatus')
                 : pendingLogin
@@ -615,7 +748,8 @@ function ChatGPTProviderCard({
           </div>
           <BrutalButton
             type="button"
-            variant={connected ? 'default' : 'primary'}
+            variant="default"
+            surface="flat"
             size="xs"
             onClick={connected ? handleDisconnect : handleSignIn}
             disabled={loading || !!pendingLogin}
@@ -625,23 +759,23 @@ function ChatGPTProviderCard({
           </BrutalButton>
         </div>
         {pendingLogin && (
-          <div className="space-y-3 p-3 border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900">
-            <p className="text-xs font-bold text-neutral-700 dark:text-neutral-300">
+          <div className="space-y-3 p-3 border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+            <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
               {t('settings.providers.chatgpt.awaitingAuth')}
             </p>
             <a
               href={pendingLogin.verify_url}
               target="_blank"
               rel="noreferrer"
-              className="block text-xs font-mono underline text-blue-600 dark:text-blue-400 break-all"
+              className="block text-xs font-mono underline underline-offset-2 text-neutral-600 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100 break-all"
             >
               {pendingLogin.verify_url}
             </a>
             <div className="flex flex-col gap-2">
-              <span className="inline-flex w-fit max-w-full font-mono text-xl sm:text-2xl font-black tracking-[0.22em] border-4 border-brutal-black px-3 py-2 dark:text-white select-all whitespace-nowrap overflow-x-auto">
+              <span className="inline-flex w-fit max-w-full font-mono text-xl sm:text-2xl font-bold tracking-[0.22em] border border-neutral-300 bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-800 px-3 py-2 dark:text-white select-all whitespace-nowrap overflow-x-auto">
                 {pendingLogin.user_code}
               </span>
-              <span className="text-[10px] text-neutral-400 uppercase font-bold animate-pulse">
+              <span className="text-[11px] text-neutral-400 animate-pulse">
                 {t('settings.providers.chatgpt.waiting')}
               </span>
             </div>
@@ -649,14 +783,14 @@ function ChatGPTProviderCard({
         )}
 
         {error && (
-          <div className="border-2 border-red-600 bg-red-50 dark:bg-red-950/30 px-3 py-2">
-            <p className="text-[11px] font-bold text-red-600">{error}</p>
+          <div className="border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 px-3 py-2">
+            <p className="text-xs font-medium text-red-700 dark:text-red-200">{error}</p>
           </div>
         )}
 
         {(pendingLogin || loading) && (
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2 border-b-2 border-neutral-200 dark:border-zinc-700 pb-3">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 sm:mr-auto">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2 border-b border-neutral-200 dark:border-zinc-800 pb-3">
+            <span className="text-xs text-neutral-500 dark:text-zinc-400 sm:mr-auto">
               {loading
                 ? t('settings.providers.chatgpt.loadingStatus')
                 : t('settings.providers.chatgpt.subtitle')}
@@ -666,7 +800,7 @@ function ChatGPTProviderCard({
                 <button
                   onClick={() => setPendingLogin(null)}
                   disabled={loading}
-                  className="px-3 py-1.5 text-[10px] font-black uppercase border-2 border-brutal-black text-neutral-500 dark:text-neutral-400 bg-white dark:bg-zinc-900 hover:bg-neutral-100 dark:hover:bg-zinc-700 disabled:opacity-50"
+                  className="px-3 py-1.5 text-xs font-medium border border-neutral-300 dark:border-zinc-600 text-neutral-600 dark:text-neutral-300 bg-white dark:bg-zinc-900 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -675,47 +809,49 @@ function ChatGPTProviderCard({
           </div>
         )}
 
-        <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 text-xs text-neutral-500 dark:text-zinc-400">
+              <span className="font-semibold text-neutral-800 dark:text-zinc-200">
                 {t('settings.providers.modelsTab')}
-              </p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              </span>
+              <span className="text-neutral-300 dark:text-zinc-700">·</span>
+              <span className="tabular-nums">
                 {t('settings.providers.modelsAvailable', { count: String(allModels.length) })}
-              </p>
+              </span>
             </div>
             <BrutalButton
-              variant="primary"
+              type="button"
+              variant="default"
+              surface="flat"
+              size="xs"
               onClick={() => onVerify(provider)}
               disabled={verifying || !connected}
-              className="text-xs px-4 py-2 font-black uppercase shrink-0"
+              className="shrink-0"
             >
+              <ArrowPathIcon
+                className={`h-3.5 w-3.5 ${verifying ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
               {verifying ? t('settings.providers.fetching') : t('settings.providers.fetch')}
             </BrutalButton>
           </div>
           {verification && (
             <p
               role="status"
-              className={`border-l-4 px-3 py-2 text-xs ${verification.success ? 'border-brutal-green' : 'border-brutal-red'}`}
+              className={`border-l-2 px-3 py-2 text-xs ${verification.success ? 'border-emerald-500' : 'border-brutal-red'}`}
             >
               {verification.message}
             </p>
           )}
-          <BrutalMultiSelect
-            variant="list"
-            indicator="star"
-            value={config.enabled_models}
+          <ModelStarList
+            models={allModels}
+            selected={config.enabled_models}
             onChange={(newVal) =>
               onConfigChange(provider.id, { ...config, enabled_models: newVal })
             }
-            options={allModels.map((m) => ({
-              value: m.id,
-              label: m.name || m.id,
-              description: modelDetails(m, t),
-            }))}
             emptyMessage={t('settings.providers.noModelsFound')}
-            dropdownClassName="max-h-56"
+            maxHeightClass="max-h-56"
           />
         </div>
       </div>
@@ -745,17 +881,17 @@ const ProviderCatalog = React.forwardRef<HTMLElement, ProviderCatalogProps>(
     // The backend already puts China first for Chinese users.
     const order = [...new Set([...providers.map((p) => p.group ?? 'global'), ...CATALOG_GROUPS])];
     const tile =
-      'flex min-w-0 cursor-pointer items-center gap-3 border-2 border-brutal-black bg-white p-2.5 text-left hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-white';
+      'flex min-w-0 cursor-pointer items-center gap-3 border border-neutral-200 bg-white p-2.5 text-left transition-colors hover:border-neutral-400 hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-800 dark:focus-visible:outline-zinc-300';
     return (
       <section
         ref={ref}
         aria-labelledby="provider-catalog-title"
-        className="space-y-4 border-t border-neutral-200 pt-5 dark:border-zinc-800"
+        className="space-y-5 border-t border-neutral-200 pt-5 dark:border-zinc-800"
       >
         <div>
           <h3
             id="provider-catalog-title"
-            className="font-black uppercase text-lg tracking-wide dark:text-white"
+            className="text-sm font-semibold tracking-tight text-neutral-900 dark:text-white sm:text-base"
           >
             {t('settings.providers.catalog.title')}
           </h3>
@@ -765,10 +901,10 @@ const ProviderCatalog = React.forwardRef<HTMLElement, ProviderCatalogProps>(
           if (members.length === 0) return null;
           return (
             <div key={group} className="space-y-2">
-              <h4 className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              <h4 className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
                 {t(`settings.providers.catalog.groups.${group}`)}
               </h4>
-              <div className="space-y-2">{members.map(renderProvider)}</div>
+              <div className={UNIFIED_PROVIDER_LIST_CLASS}>{members.map(renderProvider)}</div>
             </div>
           );
         })}
@@ -778,14 +914,14 @@ const ProviderCatalog = React.forwardRef<HTMLElement, ProviderCatalogProps>(
               customForm
             ) : (
               <button type="button" onClick={onCustom} className={`${tile} w-full`}>
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-dashed border-brutal-black text-lg font-black dark:border-zinc-500">
-                  +
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center text-neutral-500 dark:text-zinc-400">
+                  <PlusIcon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-xs font-black uppercase">
+                  <span className="block text-sm font-semibold text-neutral-900 dark:text-white">
                     {t('settings.providers.catalog.customTitle')}
                   </span>
-                  <span className="block text-[10px] text-neutral-500 dark:text-neutral-400">
+                  <span className="block text-xs text-neutral-500 dark:text-neutral-400">
                     {t('settings.providers.catalog.customHint')}
                   </span>
                 </span>
@@ -993,390 +1129,419 @@ export function ProvidersTab({
           providerPanels.current[provider.id] = element;
         }}
         key={provider.id}
-        className={`${visible ? '' : 'hidden'} group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white`}
+        className={`${visible ? '' : 'hidden'} group bg-white dark:bg-zinc-900 dark:text-white`}
       >
         {/* Provider Header */}
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-neutral-50 group-open:bg-neutral-50/70 dark:hover:bg-zinc-800/50 dark:group-open:bg-zinc-800/40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 [&::-webkit-details-marker]:hidden">
           <div className="flex flex-1 items-center gap-3 min-w-0">
             <ProviderIcon provider={provider} />
             <div className="flex flex-col min-w-0">
-              <span
-                className={`block max-w-full whitespace-normal break-normal wrap-normal font-black uppercase tracking-wide leading-tight dark:text-white ${getProviderTitleClass(provider.label)}`}
-                title={provider.label}
-              >
-                {provider.label}
-              </span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="block max-w-full truncate text-sm font-semibold leading-tight text-neutral-900 dark:text-white"
+                  title={provider.label}
+                >
+                  {provider.label}
+                </span>
+                <KeyStatusDot
+                  fields={provider.fields.map((field) => ({
+                    ...field,
+                    isSet: field.isSet || !!apiKeys[field.key],
+                  }))}
+                />
+              </div>
               {provider.user_defined && !onboarding && (
-                <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-400">
+                <span className="text-[11px] text-neutral-400 dark:text-zinc-500">
                   {t('settings.providers.customProvider')}
                 </span>
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <KeyStatusBadge
-              fields={provider.fields.map((field) => ({
-                ...field,
-                isSet: field.isSet || !!apiKeys[field.key],
-              }))}
-            />
-            <span className="text-[10px] font-bold">
-              {t('settings.providers.enabledCount', { count: conf.enabled_models.length })}
-            </span>
-            <span
+          <div className="flex shrink-0 items-center gap-3">
+            {isEnabled && (
+              <span className="text-xs font-medium tabular-nums text-neutral-500 dark:text-zinc-400">
+                {t('settings.providers.enabledCount', { count: conf.enabled_models.length })}
+              </span>
+            )}
+            <ChevronDownIcon
               aria-hidden="true"
-              className="inline-block transition-transform group-open:rotate-180"
-            >
-              ▾
-            </span>
-            <div
-              className={`w-4 h-4 rounded-full border-2 border-brutal-black dark:border-zinc-500 ${isEnabled ? 'bg-brutal-green' : 'bg-transparent'}`}
-            ></div>
+              className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180 dark:text-zinc-500"
+            />
           </div>
         </summary>
 
-        {/* Tabs */}
-        <div className="flex border-y-2 border-brutal-black bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-800/60">
-          <button
-            onClick={() => onTabChange(provider.id, 'credentials')}
-            className={`flex-1 border-r-2 border-brutal-black p-2 text-xs font-bold uppercase tracking-wider transition-colors dark:border-zinc-600 ${activeTab === 'credentials' ? 'bg-brutal-black text-white dark:bg-zinc-100 dark:text-zinc-900' : 'bg-transparent text-brutal-black hover:bg-neutral-100 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white'}`}
-          >
-            {t('settings.providers.apiKeysTab')}
-          </button>
-          <button
-            onClick={() => onTabChange(provider.id, 'models')}
-            className={`flex-1 p-2 font-bold uppercase text-xs tracking-wider transition-colors ${activeTab === 'models' ? 'bg-brutal-black text-white dark:bg-zinc-100 dark:text-zinc-900' : 'bg-transparent text-brutal-black hover:bg-neutral-100 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white'}`}
-          >
-            {t('settings.providers.modelsTab')}
-          </button>
-        </div>
-
-        <div className="flex flex-1 flex-col gap-4 p-4">
-          {activeTab === 'credentials' && (
-            <div className="space-y-4">
-              {regionField && (
-                <RegionPicker
-                  provider={provider}
-                  selected={region}
-                  custom={customBaseUrl}
-                  onSelect={(picked) => {
-                    setCustomRegion((prev) => {
-                      const next = new Set(prev);
-                      next.delete(provider.id);
-                      return next;
-                    });
-                    onKeyChange(regionField.key, picked.base_url);
-                  }}
-                  onCustom={() => {
-                    setCustomRegion((prev) => new Set(prev).add(provider.id));
-                    startEditing(regionField.key);
-                  }}
-                />
-              )}
-              {keyUrl && (
-                <a
-                  href={keyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-block text-xs font-bold underline text-blue-600 dark:text-blue-400"
-                >
-                  {t('settings.providers.getKey', { provider: provider.label })}
-                </a>
-              )}
-              {provider.fields.map((field) => {
-                // A picked region already says where requests go.
-                if (field.key === regionField?.key && !customBaseUrl) return null;
-                const val = keyDrafts[field.key] ?? apiKeys[field.key] ?? '';
-                const isConfigured =
-                  (field.isSet || !!apiKeys[field.key]) &&
-                  !editingFields.has(field.key) &&
-                  keyDrafts[field.key] === undefined;
-                const isEnvKey = field.source === 'env'; // display-only hint
-
-                return (
-                  <div key={field.key} className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400 tracking-wider">
-                        {field.label}
-                      </label>
-                      {isConfigured && (
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-neutral-400 dark:text-neutral-500">
-                          {t(`settings.providers.${isEnvKey ? 'environmentValue' : 'savedValue'}`)}
-                        </span>
-                      )}
-                    </div>
-
-                    {isConfigured ? (
-                      /* Locked/display state */
-                      <div className="flex gap-0 min-w-0">
-                        <div className="flex-1 min-w-0 flex items-center bg-neutral-100 dark:bg-zinc-800 border-2 border-brutal-black px-3 py-2">
-                          <span className="font-mono text-xs text-neutral-500 dark:text-neutral-400 truncate">
-                            {field.type === 'secret' ? '••••••••' : val}
-                          </span>
-                        </div>
-                        <button
-                          onClick={() => startEditing(field.key)}
-                          className={`border-l-0 ${FIELD_ACTION_BASE} ${FIELD_ACTION_OUTLINE}`}
-                        >
-                          {t('settings.providers.changeKey')}
-                        </button>
-                      </div>
-                    ) : (
-                      /* Edit state */
-                      (() => {
-                        const isEditing = editingFields.has(field.key);
-                        const showToggle = field.type === 'secret' && val.length > 0;
-                        // Confirm/Cancel pair only when actively editing a previously-set field
-                        const showConfirm = keyDrafts[field.key] !== undefined;
-                        const showCancel = isEditing || keyDrafts[field.key] !== undefined;
-                        const canConfirm = val.trim().length > 0;
-                        const hasRight = showToggle || showConfirm || showCancel;
-                        return (
-                          <div className="flex gap-0">
-                            <div className="relative flex-1">
-                              <input
-                                type={
-                                  field.type === 'secret'
-                                    ? showKey[field.key]
-                                      ? 'text'
-                                      : 'password'
-                                    : 'text'
-                                }
-                                aria-label={field.label}
-                                autoComplete="off"
-                                value={val}
-                                onChange={(e) =>
-                                  setKeyDrafts((prev) => ({
-                                    ...prev,
-                                    [field.key]: e.target.value,
-                                  }))
-                                }
-                                onKeyDown={(e) => {
-                                  if (isImeComposing(e)) return;
-                                  if (e.key === 'Enter' && canConfirm) confirmEditing(field);
-                                }}
-                                placeholder={field.placeholder}
-                                autoFocus={isEditing}
-                                className={`w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 transition-all dark:text-white ${hasRight ? 'border-r-0' : ''}`}
-                              />
-                            </div>
-                            {showToggle && (
-                              <button
-                                onClick={() => onToggleShowKey(field.key)}
-                                className={`w-9 flex items-center justify-center bg-white dark:bg-zinc-900 border-2 border-brutal-black hover:bg-neutral-100 dark:hover:bg-zinc-800 font-mono text-xs dark:text-white select-none ${showConfirm || showCancel ? 'border-r-0' : ''}`}
-                                title={
-                                  showKey[field.key]
-                                    ? t('settings.providers.hideKey')
-                                    : t('settings.providers.showKey')
-                                }
-                              >
-                                {showKey[field.key] ? '○' : '●'}
-                              </button>
-                            )}
-                            {showConfirm && (
-                              <button
-                                onClick={() => confirmEditing(field)}
-                                disabled={!canConfirm}
-                                className={`${FIELD_ACTION_BASE} ${FIELD_ACTION_PRIMARY} ${showCancel ? 'border-r-0' : ''}`}
-                              >
-                                {t('common.save')}
-                              </button>
-                            )}
-                            {showCancel && (
-                              <button
-                                onClick={() => cancelEditing(field)}
-                                className={`${FIELD_ACTION_BASE} ${FIELD_ACTION_OUTLINE}`}
-                              >
-                                {t('common.cancel')}
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()
-                    )}
-                  </div>
-                );
-              })}
-              {provider.fields.length === 0 && (
-                <p className="text-xs text-neutral-400 italic">
-                  {t('settings.providers.noCredentials')}
-                </p>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'credentials' && (
-            <div className="space-y-2">
-              <BrutalButton
-                size="sm"
-                variant="primary"
-                disabled={
-                  verifying[provider.id] ||
-                  provider.fields.some(
-                    (field) => keyDrafts[field.key] !== undefined || editingFields.has(field.key)
-                  )
-                }
-                onClick={() => onVerify(provider)}
-              >
-                {verifying[provider.id]
-                  ? t('settings.providers.fetching')
-                  : t('settings.providers.testConnection')}
-              </BrutalButton>
-              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                {t('settings.providers.connectionHint')}
-              </p>
-            </div>
-          )}
-          {verification[provider.id] && (
-            <p
-              role="status"
-              className={`border-l-4 px-3 py-2 text-xs ${verification[provider.id].success ? 'border-brutal-green' : 'border-brutal-red'}`}
-            >
-              {verification[provider.id].message}
-            </p>
-          )}
-          {provider.fields.some(
-            (field) => keyDrafts[field.key] !== undefined || editingFields.has(field.key)
-          ) && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
-              {t('settings.providers.unsavedCredentials')}
-            </p>
-          )}
-          {activeTab === 'models' && (
-            <div className="flex flex-col h-full pt-2">
-              {/* Input Row with Fetch Button */}
-              <div className="flex flex-col sm:flex-row gap-2 mb-4 min-w-0">
-                <div className="flex flex-1 min-w-0 gap-0">
-                  <input
-                    type="text"
-                    aria-label={t('settings.providers.addModelIdPlaceholder')}
-                    value={modelDrafts[provider.id] || ''}
-                    onChange={(event) =>
-                      setModelDrafts((prev) => ({
-                        ...prev,
-                        [provider.id]: event.target.value,
-                      }))
-                    }
-                    placeholder={t('settings.providers.addModelIdPlaceholder')}
-                    className="flex-1 min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
-                    onKeyDown={(e) => {
-                      if (isImeComposing(e)) return;
-                      if (e.key === 'Enter') {
-                        onAddCustomModel(provider.id, e.currentTarget.value);
-                        setModelDrafts((prev) => ({ ...prev, [provider.id]: '' }));
-                      }
+        {/* Expanded Workspace */}
+        <div className="border-t border-neutral-200 bg-neutral-50/40 dark:border-zinc-800 dark:bg-zinc-950/30">
+          <div className="flex flex-1 flex-col gap-4 p-4">
+            <BrutalSegmentedTabs<'credentials' | 'models'>
+              tabs={[
+                {
+                  id: 'credentials',
+                  label: t('settings.providers.apiKeysTab'),
+                },
+                {
+                  id: 'models',
+                  label: t('settings.providers.modelsTab'),
+                  trailing: (
+                    <span className="font-mono text-[11px] font-normal tabular-nums text-neutral-400 dark:text-zinc-400">
+                      {allModels.length}
+                    </span>
+                  ),
+                },
+              ]}
+              value={activeTab}
+              onChange={(next) => onTabChange(provider.id, next)}
+              className="w-full"
+              tabClassName="flex-1 gap-1.5 px-3 py-1.5 text-xs font-semibold normal-case tracking-normal"
+            />
+            {activeTab === 'credentials' && (
+              <div className="space-y-4">
+                {regionField && (
+                  <RegionPicker
+                    provider={provider}
+                    selected={region}
+                    custom={customBaseUrl}
+                    onSelect={(picked) => {
+                      setCustomRegion((prev) => {
+                        const next = new Set(prev);
+                        next.delete(provider.id);
+                        return next;
+                      });
+                      onKeyChange(regionField.key, picked.base_url);
+                    }}
+                    onCustom={() => {
+                      setCustomRegion((prev) => new Set(prev).add(provider.id));
+                      startEditing(regionField.key);
                     }}
                   />
-                  <button
-                    type="button"
-                    aria-label={t('settings.providers.addModelIdPlaceholder')}
-                    disabled={!modelDrafts[provider.id]?.trim()}
-                    onClick={() => {
-                      onAddCustomModel(provider.id, modelDrafts[provider.id]);
-                      setModelDrafts((prev) => ({ ...prev, [provider.id]: '' }));
-                    }}
-                    className="disabled:opacity-40 bg-brutal-black text-white w-10 font-bold border-2 border-brutal-black hover:bg-neutral-800 flex items-center justify-center text-lg"
+                )}
+                {keyUrl && (
+                  <a
+                    href={keyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block text-xs font-medium underline underline-offset-2 text-neutral-600 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                   >
-                    +
-                  </button>
-                </div>
+                    {t('settings.providers.getKey', { provider: provider.label })}
+                  </a>
+                )}
+                {provider.fields.map((field) => {
+                  // A picked region already says where requests go.
+                  if (field.key === regionField?.key && !customBaseUrl) return null;
+                  const val = keyDrafts[field.key] ?? apiKeys[field.key] ?? '';
+                  const isConfigured =
+                    (field.isSet || !!apiKeys[field.key]) &&
+                    !editingFields.has(field.key) &&
+                    keyDrafts[field.key] === undefined;
+                  const isEnvKey = field.source === 'env'; // display-only hint
+
+                  return (
+                    <div key={field.key} className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-medium text-neutral-600 dark:text-zinc-400">
+                          {field.label}
+                        </label>
+                        {isConfigured && (
+                          <span className="text-[11px] text-neutral-400 dark:text-zinc-500">
+                            {t(
+                              `settings.providers.${isEnvKey ? 'environmentValue' : 'savedValue'}`
+                            )}
+                          </span>
+                        )}
+                      </div>
+
+                      {isConfigured ? (
+                        /* Locked/display state */
+                        <div className="flex gap-0 min-w-0">
+                          <div className="flex-1 min-w-0 flex items-center bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2">
+                            <span className="font-mono text-xs text-neutral-500 dark:text-neutral-400 truncate">
+                              {field.type === 'secret' ? '••••••••' : val}
+                            </span>
+                          </div>
+                          <button
+                            onClick={() => startEditing(field.key)}
+                            className={`border-l-0 ${FIELD_ACTION_BASE} ${FIELD_ACTION_OUTLINE}`}
+                          >
+                            {t('settings.providers.changeKey')}
+                          </button>
+                        </div>
+                      ) : (
+                        /* Edit state */
+                        (() => {
+                          const isEditing = editingFields.has(field.key);
+                          const showToggle = field.type === 'secret' && val.length > 0;
+                          // Confirm/Cancel pair only when actively editing a previously-set field
+                          const showConfirm = keyDrafts[field.key] !== undefined;
+                          const showCancel = isEditing || keyDrafts[field.key] !== undefined;
+                          const canConfirm = val.trim().length > 0;
+                          const hasRight = showToggle || showConfirm || showCancel;
+                          return (
+                            <div className="flex gap-0">
+                              <div className="relative flex-1">
+                                <input
+                                  type={
+                                    field.type === 'secret'
+                                      ? showKey[field.key]
+                                        ? 'text'
+                                        : 'password'
+                                      : 'text'
+                                  }
+                                  aria-label={field.label}
+                                  autoComplete="off"
+                                  value={val}
+                                  onChange={(e) =>
+                                    setKeyDrafts((prev) => ({
+                                      ...prev,
+                                      [field.key]: e.target.value,
+                                    }))
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (isImeComposing(e)) return;
+                                    if (e.key === 'Enter' && canConfirm) confirmEditing(field);
+                                  }}
+                                  placeholder={field.placeholder}
+                                  autoFocus={isEditing}
+                                  className={`w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 transition-colors dark:text-white ${hasRight ? 'border-r-0' : ''}`}
+                                />
+                              </div>
+                              {showToggle && (
+                                <button
+                                  onClick={() => onToggleShowKey(field.key)}
+                                  className={`w-9 flex items-center justify-center bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 hover:bg-neutral-50 dark:hover:bg-zinc-800 font-mono text-xs dark:text-white select-none ${showConfirm || showCancel ? 'border-r-0' : ''}`}
+                                  title={
+                                    showKey[field.key]
+                                      ? t('settings.providers.hideKey')
+                                      : t('settings.providers.showKey')
+                                  }
+                                >
+                                  {showKey[field.key] ? '○' : '●'}
+                                </button>
+                              )}
+                              {showConfirm && (
+                                <button
+                                  onClick={() => confirmEditing(field)}
+                                  disabled={!canConfirm}
+                                  className={`${FIELD_ACTION_BASE} ${FIELD_ACTION_PRIMARY} ${showCancel ? 'border-r-0' : ''}`}
+                                >
+                                  {t('common.save')}
+                                </button>
+                              )}
+                              {showCancel && (
+                                <button
+                                  onClick={() => cancelEditing(field)}
+                                  className={`${FIELD_ACTION_BASE} ${FIELD_ACTION_OUTLINE}`}
+                                >
+                                  {t('common.cancel')}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()
+                      )}
+                    </div>
+                  );
+                })}
+                {provider.fields.length === 0 && (
+                  <p className="text-xs text-neutral-400 italic">
+                    {t('settings.providers.noCredentials')}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'credentials' && (
+              <div className="space-y-2">
                 <BrutalButton
-                  variant="primary"
-                  onClick={() => onVerify(provider)}
+                  size="sm"
+                  variant="default"
+                  surface="flat"
                   disabled={
                     verifying[provider.id] ||
                     provider.fields.some(
                       (field) => keyDrafts[field.key] !== undefined || editingFields.has(field.key)
                     )
                   }
-                  className="text-xs px-4 py-2 font-black uppercase shrink-0"
+                  onClick={() => onVerify(provider)}
                 >
                   {verifying[provider.id]
                     ? t('settings.providers.fetching')
-                    : t('settings.providers.fetch')}
+                    : t('settings.providers.testConnection')}
                 </BrutalButton>
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  {t('settings.providers.connectionHint')}
+                </p>
               </div>
-
-              <input
-                type="search"
-                value={modelQueries[provider.id] || ''}
-                onChange={(event) =>
-                  setModelQueries((prev) => ({
-                    ...prev,
-                    [provider.id]: event.target.value,
-                  }))
-                }
-                placeholder={t('settings.providers.searchModels')}
-                aria-label={t('settings.providers.searchModels')}
-                className="mb-3 border-2 border-brutal-black bg-white px-3 py-2 text-xs dark:bg-zinc-900 dark:text-white"
-              />
-              <p className="mb-2 text-xs text-neutral-500 dark:text-neutral-400">
-                {t('settings.providers.enabledCount', {
-                  count: conf.enabled_models.length,
-                })}
+            )}
+            {verification[provider.id] && (
+              <p
+                role="status"
+                className={`border-l-2 px-3 py-2 text-xs ${verification[provider.id].success ? 'border-emerald-500' : 'border-brutal-red'}`}
+              >
+                {verification[provider.id].message}
               </p>
-              {/* Models List (Scrollable) */}
-              <BrutalMultiSelect
-                variant="list"
-                indicator="star"
-                value={conf.enabled_models}
-                onChange={(newVal) =>
-                  onConfigChange(provider.id, { ...conf, enabled_models: newVal })
-                }
-                options={allModels
-                  .filter((m) =>
+            )}
+            {provider.fields.some(
+              (field) => keyDrafts[field.key] !== undefined || editingFields.has(field.key)
+            ) && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                {t('settings.providers.unsavedCredentials')}
+              </p>
+            )}
+            {activeTab === 'models' && (
+              <div className="flex flex-col gap-3">
+                {/* Single compact toolbar: Search + Add custom ID + Fetch */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
+                  <div className="relative flex-1 min-w-0">
+                    <MagnifyingGlassIcon
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400 dark:text-zinc-500"
+                    />
+                    <input
+                      type="search"
+                      value={modelQueries[provider.id] || ''}
+                      onChange={(event) =>
+                        setModelQueries((prev) => ({
+                          ...prev,
+                          [provider.id]: event.target.value,
+                        }))
+                      }
+                      placeholder={t('settings.providers.searchModels')}
+                      aria-label={t('settings.providers.searchModels')}
+                      className="w-full border border-neutral-300 bg-white py-1.5 pl-8 pr-3 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-zinc-400"
+                    />
+                  </div>
+
+                  <div className="flex sm:w-52 shrink-0">
+                    <input
+                      type="text"
+                      aria-label={t('settings.providers.addModelIdPlaceholder')}
+                      value={modelDrafts[provider.id] || ''}
+                      onChange={(event) =>
+                        setModelDrafts((prev) => ({
+                          ...prev,
+                          [provider.id]: event.target.value,
+                        }))
+                      }
+                      placeholder={t('settings.providers.addModelIdPlaceholder')}
+                      className="min-w-0 flex-1 border border-r-0 border-neutral-300 bg-white px-2.5 py-1.5 font-mono text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-zinc-400"
+                      onKeyDown={(e) => {
+                        if (isImeComposing(e)) return;
+                        if (e.key === 'Enter' && e.currentTarget.value.trim()) {
+                          onAddCustomModel(provider.id, e.currentTarget.value);
+                          setModelDrafts((prev) => ({ ...prev, [provider.id]: '' }));
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={t('settings.providers.addModelIdPlaceholder')}
+                      disabled={!modelDrafts[provider.id]?.trim()}
+                      onClick={() => {
+                        onAddCustomModel(provider.id, modelDrafts[provider.id]);
+                        setModelDrafts((prev) => ({ ...prev, [provider.id]: '' }));
+                      }}
+                      className="inline-flex w-8 shrink-0 items-center justify-center border border-neutral-300 bg-neutral-100 text-neutral-700 transition-colors hover:border-neutral-400 hover:bg-neutral-200/70 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-700"
+                    >
+                      <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <BrutalButton
+                    type="button"
+                    variant="default"
+                    surface="flat"
+                    size="xs"
+                    onClick={() => onVerify(provider)}
+                    disabled={
+                      verifying[provider.id] ||
+                      provider.fields.some(
+                        (field) =>
+                          keyDrafts[field.key] !== undefined || editingFields.has(field.key)
+                      )
+                    }
+                    className="h-[30px] shrink-0 px-3"
+                  >
+                    <ArrowPathIcon
+                      className={`h-3.5 w-3.5 ${verifying[provider.id] ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    {verifying[provider.id]
+                      ? t('settings.providers.fetching')
+                      : t('settings.providers.fetch')}
+                  </BrutalButton>
+                </div>
+
+                {/* Quiet summary row */}
+                <div className="flex items-center justify-between text-[11px] text-neutral-500 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <StarSolidIcon
+                      aria-hidden="true"
+                      className={`h-3 w-3 ${
+                        conf.enabled_models.length > 0
+                          ? 'text-amber-500 dark:text-amber-400'
+                          : 'text-neutral-300 dark:text-zinc-600'
+                      }`}
+                    />
+                    <span className="tabular-nums">
+                      {t('settings.providers.enabledCount', {
+                        count: conf.enabled_models.length,
+                      })}
+                    </span>
+                  </span>
+                  <span className="tabular-nums text-neutral-400 dark:text-zinc-500">
+                    {t('settings.providers.modelsAvailable', {
+                      count: String(allModels.length),
+                    })}
+                  </span>
+                </div>
+
+                {/* Flat Starred Models List */}
+                <ModelStarList
+                  models={allModels.filter((m) =>
                     `${m.name} ${m.id}`
                       .toLowerCase()
                       .includes((modelQueries[provider.id] || '').trim().toLowerCase())
-                  )
-                  .map((m) => ({
-                    value: m.id,
-                    label: m.name || m.id,
-                    description: modelDetails(m, t),
-                  }))}
-                emptyMessage={t('settings.providers.noModelsFound')}
-                emptyAction={
-                  !(modelQueries[provider.id] || '').trim() && (
-                    <button
-                      disabled={
-                        verifying[provider.id] ||
-                        provider.fields.some(
-                          (field) =>
-                            keyDrafts[field.key] !== undefined || editingFields.has(field.key)
-                        )
-                      }
-                      onClick={() => onVerify(provider)}
-                      className="underline hover:text-black"
-                    >
-                      {t('settings.providers.fetchModels')}
-                    </button>
-                  )
-                }
-                dropdownClassName="max-h-80"
-              />
-
-              {/* Footer */}
-              <div className="flex justify-between items-center px-1 mt-2">
-                <span className="text-[10px] text-neutral-500 dark:text-neutral-400 font-bold uppercase tracking-wider">
-                  {t('settings.providers.modelsAvailable', {
-                    count: String(allModels.length),
-                  })}
-                </span>
+                  )}
+                  selected={conf.enabled_models}
+                  onChange={(newVal) =>
+                    onConfigChange(provider.id, { ...conf, enabled_models: newVal })
+                  }
+                  emptyMessage={t('settings.providers.noModelsFound')}
+                  emptyAction={
+                    !(modelQueries[provider.id] || '').trim() && (
+                      <button
+                        type="button"
+                        disabled={
+                          verifying[provider.id] ||
+                          provider.fields.some(
+                            (field) =>
+                              keyDrafts[field.key] !== undefined || editingFields.has(field.key)
+                          )
+                        }
+                        onClick={() => onVerify(provider)}
+                        className="underline hover:text-neutral-900 dark:hover:text-white"
+                      >
+                        {t('settings.providers.fetchModels')}
+                      </button>
+                    )
+                  }
+                />
               </div>
-            </div>
-          )}
-          {provider.user_defined && !onboarding && (
-            <div className="border-t border-neutral-200 pt-3 dark:border-zinc-700">
-              <BrutalButton
-                size="xs"
-                variant="danger"
-                disabled={deletingId === provider.id}
-                onClick={() => handleDelete(provider.id)}
-              >
-                {t('settings.providers.deleteProvider')}
-              </BrutalButton>
-            </div>
-          )}
+            )}
+            {provider.user_defined && !onboarding && (
+              <div className="border-t border-neutral-200 pt-3 dark:border-zinc-800">
+                <BrutalButton
+                  size="xs"
+                  variant="danger"
+                  surface="flat"
+                  disabled={deletingId === provider.id}
+                  onClick={() => handleDelete(provider.id)}
+                >
+                  {t('settings.providers.deleteProvider')}
+                </BrutalButton>
+              </div>
+            )}
+          </div>
         </div>
       </details>
     );
@@ -1386,63 +1551,103 @@ export function ProvidersTab({
     <SettingsPage>
       {!onboarding && <SettingsHeader title={t('settings.providers.title')} />}
 
-      <details className="border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white">
-        <summary className="cursor-pointer px-3.5 py-3 text-sm font-bold hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue">
-          {t('settings.providers.enabledSummary', {
-            models: enabledCount,
-            providers: enabledGroups.length,
-          })}
+      <details className="group border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 dark:text-white">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 group-open:bg-neutral-50/70 dark:text-zinc-200 dark:hover:bg-zinc-800/50 dark:group-open:bg-zinc-800/40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <StarSolidIcon
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 shrink-0 ${
+                enabledCount > 0
+                  ? 'text-amber-500 dark:text-amber-400'
+                  : 'text-neutral-300 dark:text-zinc-600'
+              }`}
+            />
+            <span className="truncate tabular-nums">
+              {t('settings.providers.enabledSummary', {
+                models: enabledCount,
+                providers: enabledGroups.length,
+              })}
+            </span>
+          </span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180 dark:text-zinc-500"
+          />
         </summary>
-        <div className="space-y-3 border-t-2 border-brutal-black p-3.5 dark:border-zinc-600">
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            {t('settings.providers.enabledSummaryHint')}
-          </p>
-          {enabledCount === 0 && <p className="text-xs">{t('settings.providers.enabledEmpty')}</p>}
-          {enabledGroups.map(({ provider, models }) => (
-            <div key={provider.id}>
-              <h3 className="mb-2 text-xs font-black uppercase">{provider.label}</h3>
-              <div className="flex flex-wrap gap-2">
-                {models.map((id) => {
-                  const model = [...provider.models, ...provider.default_models].find(
-                    (item) => item.id === id
-                  );
-                  return (
-                    <BrutalButton
-                      key={id}
-                      size="xs"
-                      surface="flat"
-                      title={id}
-                      onClick={() => {
-                        setQuery('');
-                        setModelQueries((prev) => ({ ...prev, [provider.id]: '' }));
-                        onTabChange(provider.id, 'models');
-                        setJumpTarget(provider.id);
-                      }}
-                      className="max-w-full break-all text-left"
-                    >
-                      {model?.name || id}
-                      <span aria-hidden="true">↗</span>
-                    </BrutalButton>
-                  );
-                })}
-              </div>
+        <div className="space-y-3 border-t border-neutral-200 bg-neutral-50/40 px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+          {enabledCount === 0 && (
+            <p className="text-xs text-neutral-500 dark:text-zinc-400">
+              {t('settings.providers.enabledEmpty')}
+            </p>
+          )}
+          {enabledGroups.length > 0 && (
+            <div className="divide-y divide-neutral-200/70 dark:divide-zinc-800">
+              {enabledGroups.map(({ provider, models }) => (
+                <div
+                  key={provider.id}
+                  className="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-4"
+                >
+                  <h3 className="shrink-0 truncate text-xs font-medium text-neutral-600 dark:text-zinc-400 sm:w-36 sm:pt-0.5">
+                    {provider.label}
+                  </h3>
+                  <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                    {models.map((id) => {
+                      const model = [...provider.models, ...provider.default_models].find(
+                        (item) => item.id === id
+                      );
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          title={id}
+                          onClick={() => {
+                            setQuery('');
+                            setModelQueries((prev) => ({ ...prev, [provider.id]: '' }));
+                            onTabChange(provider.id, 'models');
+                            setJumpTarget(provider.id);
+                          }}
+                          className="group/chip inline-flex max-w-full items-center gap-1 border border-neutral-200 bg-white px-2 py-0.5 text-left text-xs font-medium text-neutral-800 transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
+                        >
+                          <span className="break-all">{model?.name || id}</span>
+                          <span
+                            aria-hidden="true"
+                            className="text-[10px] text-neutral-400 transition-colors group-hover/chip:text-neutral-700 dark:text-zinc-500 dark:group-hover/chip:text-zinc-200"
+                          >
+                            ↗
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       </details>
 
-      <input
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        aria-label={t('settings.providers.searchProviders')}
-        placeholder={t('settings.providers.searchProviders')}
-        className="w-full border-2 border-brutal-black focus:outline-hidden bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-400"
-      />
+      <div className="relative">
+        <MagnifyingGlassIcon
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 dark:text-zinc-500"
+        />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label={t('settings.providers.searchProviders')}
+          placeholder={t('settings.providers.searchProviders')}
+          className="w-full border border-neutral-300 focus:outline-hidden focus:border-neutral-500 bg-white py-2 pl-9 pr-3 text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-400 dark:focus:border-zinc-400"
+        />
+      </div>
       {!providers.some(matches) && (
         <p className="text-sm dark:text-white">{t('settings.providers.noMatchingProviders')}</p>
       )}
-      <div className="space-y-3">{listed.map(renderProvider)}</div>
+      {listed.length > 0 && (
+        <div className={listed.some(matches) ? UNIFIED_PROVIDER_LIST_CLASS : 'hidden'}>
+          {listed.map(renderProvider)}
+        </div>
+      )}
       {showCatalog && (
         <ProviderCatalog
           providers={catalog.filter(matches)}

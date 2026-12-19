@@ -873,7 +873,7 @@ function AppInner(): React.ReactElement {
             className={`${mobile && !mobileNavigation.detail && !isSettingsOpen ? 'hidden' : 'flex'} app-main flex-1 min-w-0 flex-col overflow-hidden w-full`}
           >
             <header
-              className={`app-header relative border-b-3 border-brutal-black px-4 md:px-6 flex items-center justify-between gap-4 md:gap-6 bg-brutal-white dark:bg-zinc-800 shrink-0 h-12`}
+              className={`app-header relative border-b border-neutral-200 dark:border-zinc-700 px-4 md:px-6 flex items-center justify-between gap-4 md:gap-6 bg-brutal-white dark:bg-zinc-800 shrink-0 h-12`}
               onMouseDown={handleHeaderMouseDown}
               data-window-drag={isWindowsDesktop || showMacWindowControls ? '' : undefined}
             >

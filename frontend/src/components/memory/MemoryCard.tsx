@@ -49,7 +49,7 @@ export const NoteList: React.FC<{ count: number; children: React.ReactNode }> = 
 }) => {
   const { t } = useI18n();
   return (
-    <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
+    <section className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800">
       <h5 className="flex items-center gap-1.5 border-b border-neutral-200 px-3 py-1.5 text-[11px] font-bold text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
         <DocumentTextIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
         {t('memoryCard.notesHeading', { count })}
@@ -64,28 +64,28 @@ export const NoteList: React.FC<{ count: number; children: React.ReactNode }> = 
  * constant so the list still reads as one list, not six competing ones.
  */
 const CATEGORY_ACCENTS: Record<string, string> = {
-  personal: 'bg-brutal-yellow text-brutal-black',
-  preference: 'bg-brutal-yellow text-brutal-black',
-  project: 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black',
-  knowledge: 'bg-white text-brutal-black dark:bg-zinc-700 dark:text-white',
-  concept: 'bg-white text-brutal-black dark:bg-zinc-700 dark:text-white',
-  synthesis: 'bg-white text-brutal-black dark:bg-zinc-700 dark:text-white',
-  entity: 'bg-white text-brutal-black dark:bg-zinc-700 dark:text-white',
-  literature: 'bg-white text-brutal-black dark:bg-zinc-700 dark:text-white',
-  documentation: 'bg-white text-brutal-black dark:bg-zinc-700 dark:text-white',
-  inbox: 'bg-neutral-200 text-brutal-black dark:bg-zinc-600 dark:text-white',
-  archive: 'bg-neutral-200 text-brutal-black dark:bg-zinc-600 dark:text-white',
-  asset: 'bg-neutral-200 text-brutal-black dark:bg-zinc-600 dark:text-white',
-  profile: 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black',
+  personal: 'bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300',
+  preference: 'bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300',
+  project: 'bg-neutral-900 text-white dark:bg-zinc-200 dark:text-zinc-900',
+  knowledge: 'bg-neutral-50 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  concept: 'bg-neutral-50 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  synthesis: 'bg-neutral-50 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  entity: 'bg-neutral-50 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  literature: 'bg-neutral-50 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  documentation: 'bg-neutral-50 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  inbox: 'bg-neutral-100 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  archive: 'bg-neutral-100 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  asset: 'bg-neutral-100 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
+  profile: 'bg-neutral-900 text-white dark:bg-zinc-200 dark:text-zinc-900',
 };
 
-const DEFAULT_ACCENT = 'bg-neutral-100 text-brutal-black dark:bg-zinc-700 dark:text-white';
+const DEFAULT_ACCENT = 'bg-neutral-100 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200';
 
 /** A typed memory is labelled by what it is about rather than by its category. */
 const KIND_ACCENTS: Record<string, string> = {
-  user: 'bg-brutal-yellow text-brutal-black',
-  experience: 'bg-brutal-blue text-white',
-  world: 'bg-white text-brutal-black dark:bg-zinc-700 dark:text-white',
+  user: 'bg-amber-50 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300',
+  experience: 'bg-sky-50 text-sky-900 dark:bg-sky-500/15 dark:text-sky-300',
+  world: 'bg-neutral-100 text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200',
 };
 
 /**
@@ -299,7 +299,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
 
   if (compact) {
     return (
-      <div className="border-2 border-brutal-black bg-white dark:bg-zinc-800 hover:bg-neutral-50 dark:hover:bg-zinc-700 transition-all group relative">
+      <div className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 hover:bg-neutral-50 dark:hover:bg-zinc-700 transition-all group relative">
         {/* Inline delete confirmation overlay */}
         {showConfirm && (
           <BrutalDeleteOverlay
@@ -327,7 +327,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
             <div className="flex items-center gap-2 text-[10px] text-neutral-500 dark:text-neutral-400 mt-0.5">
               {badgeLabel && (
                 <span
-                  className={`border border-brutal-black px-1 font-bold uppercase ${categoryAccent}`}
+                  className={`border border-neutral-300 px-1 font-bold uppercase dark:border-zinc-600 ${categoryAccent}`}
                 >
                   {badgeLabel}
                 </span>
@@ -360,7 +360,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
     return (
       <article
         className={`group relative transition-colors hover:bg-neutral-50 dark:hover:bg-zinc-700/50 ${
-          asRow ? '' : 'border-2 border-brutal-black bg-white dark:bg-zinc-800'
+          asRow ? '' : 'border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800'
         }`}
       >
         {showConfirm && (
@@ -412,12 +412,12 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
   // else is one quiet line: a day header already says when, so no "new" badge.
   const kindDot =
     typedKind === 'user'
-      ? 'bg-brutal-yellow'
+      ? 'bg-amber-400/85'
       : typedKind === 'experience'
-        ? 'bg-brutal-blue'
+        ? 'bg-sky-500/80'
         : 'bg-neutral-400 dark:bg-zinc-500';
   return (
-    <article className="group relative border-2 border-brutal-black bg-white transition-colors dark:bg-zinc-800">
+    <article className="group relative border border-neutral-200 bg-white transition-colors dark:border-zinc-700 dark:bg-zinc-800">
       {showConfirm && (
         <BrutalDeleteOverlay
           onConfirm={handleDelete}
@@ -434,7 +434,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
         <header className="mb-1.5 flex items-center gap-2 pr-7 text-[11px]">
           {badgeLabel && (
             <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wide text-brutal-black dark:text-white">
-              <span className={`h-2.5 w-2.5 border border-brutal-black ${kindDot}`} />
+              <span className={`h-2 w-2 border border-black/15 dark:border-white/15 ${kindDot}`} />
               {badgeLabel}
             </span>
           )}

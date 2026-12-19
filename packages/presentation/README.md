@@ -29,16 +29,17 @@ compatibility allows retaining our iOS 17 minimum. See the
 ## Elevation, border, and shadow hierarchy
 
 Desktop (`frontend/`) and native mobile (`apps/ios`, `apps/android`) share a strict
-three-tier elevation and border budget sourced from `tokens.json`. Neo-brutalist
-character is concentrated on structural shell rules (`0px` radii, `2px–3px` pane edges,
-`yellow` active highlights, monospace labels) and primary interactive controls — while
-editorial sections, list rows, and icon actions stay borderless or hairline-divided:
+three-tier elevation and border budget sourced from `tokens.json`. Calm neo-brutalist
+character is concentrated on sharp `0px` corners, monospace labels, disciplined
+monochrome ink notifications, and primary interactive controls — while desktop shell
+panes, chat reading surfaces, editorial sections, list rows, and icon actions stay
+borderless or `1px` hairline-divided:
 
 | Tier | Shadow (`tokens.json`) | Border rule | Usage |
 | --- | --- | --- | --- |
-| **L0 · Calm chrome (`0px`)** | No shadow | `0px` on icon actions (`BrutalIconButton` / `Icon action`) and mobile conversation rows; `1px` hairlines (`line-*`) between settings sections (`SettingsCard`), never an outer section box; uniform `2px` (`borderWidth`) black outlines on discrete desktop cards (`SettingsListItem`, `<details>`), colored/brand icon stamps, status badges, inputs, switches, selects, and flat buttons (`BrutalButton surface="flat"`). | Headers, settings pages, conversation/project/provider rows, search inputs, and mode toggles. |
-| **L1 · Primary CTA & focal surfaces (`2px`)** | `shadowOffset` (`shadow-brutal-sm`) | `2px` (`borderWidth`) | At most one primary call-to-action per surface (`Save`, composer send, approval decision), the composer, user message bubbles, and pressable cards that translate onto their shadow when clicked. |
-| **L2 · Floating overlays (`3px` / `4px`)** | `shadowOffsetOverlay` / `shadowOffsetHeavy` | `2px–3px` (`borderWidth` / `borderWidthHeavy`) | Menus, dropdowns, dialogs, bottom sheets, and detached badges floating above document flow. |
+| **L0 · Calm chrome & chat stream (`0px`)** | No shadow | `0px` on icon actions (`BrutalIconButton` / `Icon action`), mobile conversation rows, and desktop user message bubbles (`bg-neutral-100` / `dark:bg-zinc-800`); `1px` hairlines (`line-*` / `border-neutral-200`) for desktop shell pane/header dividers, settings sections (`SettingsCard`), inline chat attachments/images, and A2UI surfaces; uniform `2px` (`borderWidth`) black outlines on discrete desktop settings cards (`SettingsListItem`, `<details>`), colored/brand icon stamps, inputs, switches, selects, and flat buttons (`BrutalButton surface="flat"`). | Headers, shell pane rules, chat bubbles & inline media, settings pages, conversation/project/provider rows, search inputs, and mode toggles. |
+| **L1 · Primary CTA & focal surfaces (`2px`)** | `shadowOffset` (`shadow-brutal-sm`) | `2px` (`borderWidth`) | At most one primary call-to-action per surface (`Save`, composer send, approval decision), the composer, mobile user message bubbles, and pressable cards that translate onto their shadow when clicked. |
+| **L2 · Floating overlays (`3px` / `4px`, or soft shadow for reading popovers)** | `shadowOffsetOverlay` / `shadowOffsetHeavy` (or soft `shadow-md`/`shadow-lg` on quiet reading popovers like `SelectionQuoteButton`) | `2px–3px` (`borderWidth` / `borderWidthHeavy`) for menus/dialogs; `1px` neutral border for quiet reading popovers | Menus, dropdowns, dialogs, bottom sheets, reading popovers, and detached badges floating above document flow. |
 
 Panel headers stay single-row wherever possible: inline mode toggles sit beside the
 title, separated from trailing borderless icon actions by a `1px` vertical rule, with
