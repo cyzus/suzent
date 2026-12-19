@@ -3138,37 +3138,62 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     const hasNativeApprovalSeed = !!savedSeed?.parts.some(
       (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
     );
+    const reconcilePendingPermissions = (opts?: { ignoreBusStreaming?: boolean }): Promise<void> =>
+      getChatPermissionState(chatIdAtMount)
+        .then((state) => {
+          if (
+            cancelled ||
+            isLiveStreamRef.current ||
+            (!opts?.ignoreBusStreaming && isBusStreaming(chatIdAtMount))
+          ) {
+            return;
+          }
+          if (state.pendingApprovals.length > 0) {
+            const restoredParts = permissionApprovalsToParts(state.pendingApprovals);
+            restorePendingApprovals(chatIdAtMount, restoredParts);
+            // If cached history does not yet contain the restored tool calls (e.g. a
+            // multi-approval turn paused again while we were away), pull an authoritative
+            // snapshot so earlier steps and the pending call stay aligned.
+            const knownToolIds = new Set(
+              messagesRef.current.flatMap((m) =>
+                m.role === 'assistant'
+                  ? (m.parts ?? []).flatMap((p) =>
+                      p.type === 'tool' && p.toolCallId ? [p.toolCallId] : []
+                    )
+                  : []
+              )
+            );
+            const missingInHistory = restoredParts.some(
+              (p) => p.type === 'tool' && p.toolCallId && !knownToolIds.has(p.toolCallId)
+            );
+            if (missingInHistory) {
+              void loadChat(chatIdAtMount, { authoritative: true }).catch(() => {});
+            }
+            return;
+          }
+
+          const hasRestoredApprovals = getStreamingParts().some(
+            (part) =>
+              part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
+          );
+          if (hasRestoredApprovals && streamingChatIdRef.current === chatIdAtMount) {
+            setIsStreaming(false, chatIdAtMount);
+            streamingChatIdRef.current = null;
+            abandonedPartsRef.current.delete(chatIdAtMount);
+            streamStartByChatRef.current.delete(chatIdAtMount);
+            clearParts();
+          }
+        })
+        .catch(() => {
+          // Keep the local seed visible when authoritative validation fails.
+        });
+
     const permissionCheckPromise: Promise<void> = shouldCheckNativeChatPermissions({
       isBusStreaming: isBusStreaming(chatIdAtMount),
       isAcpChat,
       hasNativeApprovalSeed,
     })
-      ? getChatPermissionState(chatIdAtMount)
-          .then((state) => {
-            if (cancelled || isBusStreaming(chatIdAtMount)) return;
-            if (state.pendingApprovals.length > 0) {
-              restorePendingApprovals(
-                chatIdAtMount,
-                permissionApprovalsToParts(state.pendingApprovals)
-              );
-              return;
-            }
-
-            const hasRestoredApprovals = getStreamingParts().some(
-              (part) =>
-                part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
-            );
-            if (hasRestoredApprovals && streamingChatIdRef.current === chatIdAtMount) {
-              setIsStreaming(false, chatIdAtMount);
-              streamingChatIdRef.current = null;
-              abandonedPartsRef.current.delete(chatIdAtMount);
-              streamStartByChatRef.current.delete(chatIdAtMount);
-              clearParts();
-            }
-          })
-          .catch(() => {
-            // Keep the local seed visible when authoritative validation fails.
-          })
+      ? reconcilePendingPermissions()
       : Promise.resolve();
 
     // On entry: reload from DB so any stream that completed while we were away
@@ -3281,6 +3306,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           ) {
             hadAbandoned = false;
             await loadChat(chatIdAtMount, { force: true }).catch(() => {});
+            if (!cancelled && !isAcpChat && !isLiveStreamRef.current) {
+              await reconcilePendingPermissions({ ignoreBusStreaming: true });
+            }
           }
         }
         return;
@@ -3377,7 +3405,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       abandonedPartsRef.current.delete(chatIdAtMount);
       seeds.clear();
       clearParts();
-      loadChat(chatIdAtMount, { force: true, replaceInFlight: true }).catch(() => {});
+      loadChat(chatIdAtMount, { force: true, replaceInFlight: true })
+        .then(() => {
+          if (!cancelled && !isAcpChat && !isLiveStreamRef.current) {
+            void reconcilePendingPermissions({ ignoreBusStreaming: true });
+          }
+        })
+        .catch(() => {});
     };
 
     // A run paused on approvals leaves streamingChatIdRef pinned here, which

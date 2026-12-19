@@ -90,11 +90,22 @@ describe('answering an approval saved with its turn', () => {
     };
 
     renderToStaticMarkup(<Probe />);
-    await captured!.handleToolApproval('req-1', 'call-1', true);
+    await captured!.handleToolApproval('req-1', 'call-1', true, null, 'run_command', 'allow_once');
 
     expect(updateMessage).toHaveBeenCalledTimes(1);
     const [index, update] = updateMessage.mock.calls[0];
     expect(index).toBe(0);
-    expect(update.parts[0]).toMatchObject({ state: 'running', approvalId: undefined });
+    expect(update.parts[0]).toMatchObject({
+      state: 'running',
+      approvalId: undefined,
+      permissionResolution: {
+        toolCallId: 'call-1',
+        toolName: 'run_command',
+        behavior: 'allow',
+        source: 'user',
+        actionId: 'allow_once',
+        scope: 'once',
+      },
+    });
   });
 });

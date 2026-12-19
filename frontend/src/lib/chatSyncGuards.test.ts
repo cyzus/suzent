@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../types/api';
-import { shouldKeepLocalAssistantContent } from './chatSyncGuards';
+import {
+  shouldKeepLocalAssistantContent,
+  shouldKeepLocallyResolvedApproval,
+} from './chatSyncGuards';
 
 describe('shouldKeepLocalAssistantContent', () => {
   it('keeps local final answer when server regresses to tool-only intermediate content', () => {
@@ -175,5 +178,140 @@ describe('shouldKeepLocalAssistantContent', () => {
     ];
     const server: Message[] = [...local, { role: 'assistant', content: 'Nothing new today.' }];
     expect(shouldKeepLocalAssistantContent(local, server)).toBe(false);
+  });
+});
+
+describe('shouldKeepLocallyResolvedApproval', () => {
+  const user: Message = { role: 'user', content: 'ship both PRs' };
+
+  it('rejects a stale server snapshot that still asks for the same locally-resolved call', () => {
+    const local: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content: '',
+        parts: [{ type: 'tool', toolCallId: 'call-1', toolName: 'run_command', state: 'running' }],
+      },
+    ];
+    const server: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content: '',
+        parts: [
+          {
+            type: 'tool',
+            toolCallId: 'call-1',
+            toolName: 'run_command',
+            state: 'approval-requested',
+            approvalId: 'call-1',
+          },
+        ],
+      },
+    ];
+
+    expect(shouldKeepLocallyResolvedApproval(local, server)).toBe(true);
+  });
+
+  it('accepts a newer multi-approval snapshot when the server moved to a new toolCallId', () => {
+    const local: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content: '',
+        parts: [{ type: 'tool', toolCallId: 'call-1', toolName: 'run_command', state: 'running' }],
+      },
+    ];
+    const server: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content: '',
+        parts: [
+          {
+            type: 'tool',
+            toolCallId: 'call-1',
+            toolName: 'run_command',
+            state: 'completed',
+            output: 'ok',
+          },
+          {
+            type: 'tool',
+            toolCallId: 'call-2',
+            toolName: 'run_command',
+            state: 'approval-requested',
+            approvalId: 'call-2',
+          },
+        ],
+      },
+    ];
+
+    expect(shouldKeepLocallyResolvedApproval(local, server)).toBe(false);
+  });
+
+  it('keeps local state during parallel approvals when one of the server-pending calls is already resolved locally', () => {
+    const local: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content: '',
+        parts: [
+          { type: 'tool', toolCallId: 'call-1', toolName: 'run_command', state: 'running' },
+          {
+            type: 'tool',
+            toolCallId: 'call-2',
+            toolName: 'run_command',
+            state: 'approval-requested',
+            approvalId: 'call-2',
+          },
+        ],
+      },
+    ];
+    const server: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content: '',
+        parts: [
+          {
+            type: 'tool',
+            toolCallId: 'call-1',
+            toolName: 'run_command',
+            state: 'approval-requested',
+            approvalId: 'call-1',
+          },
+          {
+            type: 'tool',
+            toolCallId: 'call-2',
+            toolName: 'run_command',
+            state: 'approval-requested',
+            approvalId: 'call-2',
+          },
+        ],
+      },
+    ];
+
+    expect(shouldKeepLocallyResolvedApproval(local, server)).toBe(true);
+  });
+
+  it('accepts a newer legacy HTML pending approval with a distinct toolCallId', () => {
+    const local: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content:
+          '<details data-tool-call-id="call-1" data-approval-id="call-1" data-approval-state="approved"><summary>🔧 run_command</summary></details>',
+      },
+    ];
+    const server: Message[] = [
+      user,
+      {
+        role: 'assistant',
+        content:
+          '<details data-tool-call-id="call-2" data-approval-id="call-2" data-approval-state="pending"><summary>🔧 run_command</summary></details>',
+      },
+    ];
+
+    expect(shouldKeepLocallyResolvedApproval(local, server)).toBe(false);
   });
 });
