@@ -41,31 +41,34 @@ interface StatusStyle {
 const STYLES: Record<SubAgentStatus, StatusStyle> = {
   queued: {
     badge:
-      'bg-white dark:bg-zinc-900 text-neutral-500 dark:text-neutral-400 border-neutral-400 dark:border-zinc-500',
+      'border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-400',
     icon: ClockIcon,
     iconTone: 'text-neutral-400',
   },
   running: {
-    badge: 'bg-brutal-yellow text-brutal-black border-brutal-black',
+    badge:
+      'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900',
     icon: CpuChipIcon,
-    iconTone: 'text-brutal-black dark:text-white',
+    iconTone: 'text-zinc-900 dark:text-zinc-100',
   },
   completed: {
-    badge: 'bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300 border-green-600',
+    badge:
+      'border-emerald-200 bg-emerald-50/70 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-400',
     icon: CheckIcon,
-    iconTone: 'text-green-600 dark:text-green-400',
+    iconTone: 'text-emerald-600 dark:text-emerald-400',
   },
   failed: {
-    badge: 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 border-red-600',
+    badge:
+      'border-red-200 bg-red-50/70 text-red-700 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-400',
     // A warning triangle, never a cross: the cross in these panels closes them.
     icon: ExclamationTriangleIcon,
     iconTone: 'text-red-600 dark:text-red-400',
   },
   cancelled: {
     badge:
-      'bg-neutral-100 dark:bg-zinc-800 text-neutral-600 dark:text-neutral-300 border-neutral-500 dark:border-zinc-500',
+      'border-neutral-200 bg-neutral-100/80 text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
     icon: NoSymbolIcon,
-    iconTone: 'text-neutral-500 dark:text-neutral-400',
+    iconTone: 'text-neutral-500 dark:text-zinc-400',
   },
 };
 
@@ -115,18 +118,18 @@ export const SubAgentStatusIcon: React.FC<{ status: string | undefined; classNam
   );
 };
 
-/** The uppercase state chip: `⏱ RUNNING`, `DONE`, `STOPPED`. */
+/** The calm state chip: `Running`, `Done`, `Stopped`. */
 export const SubAgentStatusBadge: React.FC<{
   status: string | undefined;
   t: TranslateFn;
   className?: string;
 }> = ({ status, t, className = '' }) => (
   <span
-    className={`inline-flex items-center gap-1 border-2 px-1.5 py-px text-[9px] font-mono font-bold uppercase tracking-wide rounded-xs shrink-0 ${styleFor(status).badge} ${className}`}
+    className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-sans text-[10px] font-medium leading-none shrink-0 ${styleFor(status).badge} ${className}`}
   >
-    {subAgentStatusLabel(status, t)}
     {isSubAgentActive(status) && (
-      <span className="inline-block w-1 h-1 rounded-full bg-current animate-pulse" />
+      <span className="inline-block h-1.5 w-1.5 bg-current motion-safe:animate-pulse" />
     )}
+    {subAgentStatusLabel(status, t)}
   </span>
 );

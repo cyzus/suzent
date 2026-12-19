@@ -21,6 +21,19 @@ async function stopBackgroundTask(taskId: string): Promise<void> {
   if (!res.ok) throw new Error();
 }
 
+function cleanDescription(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function compactModelName(model: string): string {
+  const slash = model.indexOf('/');
+  return slash > 0 && slash < model.length - 1 ? model.slice(slash + 1) : model;
+}
+
 export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
   tasks,
   loading,
@@ -49,13 +62,13 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
   const activeCount = tasks.filter((task) => isSubAgentActive(task.status)).length;
 
   return (
-    <div className="flex flex-col h-full min-h-0">
-      <div className="px-3 py-2 border-b border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0 flex items-center justify-between">
-        <span className="text-xs font-semibold text-neutral-600 dark:text-zinc-300">
+    <div className="flex flex-col h-full min-h-0 bg-white dark:bg-zinc-900">
+      <div className="px-3.5 py-2.5 border-b border-neutral-200 dark:border-zinc-800 shrink-0 flex items-center justify-between">
+        <span className="font-sans text-xs font-semibold text-zinc-800 dark:text-zinc-200 tabular-nums">
           {t('backgroundTasks.heading', { count: tasks.length })}
         </span>
         {activeCount > 0 && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+          <span className="inline-flex items-center gap-1.5 font-sans text-[11px] font-medium tabular-nums text-zinc-700 dark:text-zinc-300">
             <span className="w-1.5 h-1.5 bg-zinc-900 dark:bg-zinc-100 motion-safe:animate-pulse" />
             {activeCount} {t('subAgents.live')}
           </span>
@@ -64,15 +77,32 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
       {stopError && (
         <p
           role="alert"
-          className="text-xs text-brutal-red px-3 py-1.5 border-b border-brutal-red/30 bg-red-50/70 dark:bg-red-950/20"
+          className="text-xs text-brutal-red px-3.5 py-1.5 border-b border-brutal-red/30 bg-red-50/70 dark:bg-red-950/20"
         >
           {t('backgroundTasks.stopFailed')}
         </p>
       )}
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2 min-h-0">
+      <div className="flex-1 overflow-y-auto scrollbar-thin divide-y divide-neutral-200/70 dark:divide-zinc-800 min-h-0">
         {tasks.map((task) => {
           const isActive = isSubAgentActive(task.status);
           const hasWorktree = task.isolation === 'worktree';
+          const title = cleanDescription(task.description);
+          const provenance =
+            task.kind === 'shell'
+              ? t('backgroundTasks.shell')
+              : task.model_override
+                ? compactModelName(task.model_override)
+                : null;
+          const provenanceTitle =
+            task.kind === 'shell'
+              ? t('backgroundTasks.shell')
+              : task.model_override
+                ? `${t('subAgents.model')}: ${task.model_override}`
+                : undefined;
+
+          const hasElapsed =
+            Number.isFinite(Date.parse(task.started_at ?? '')) &&
+            (isActive || Number.isFinite(Date.parse(task.finished_at ?? '')));
 
           return (
             <div
@@ -86,104 +116,117 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                   onSelect(task.task_id, task.chat_id);
                 }
               }}
-              className={`w-full text-left px-3 py-2.5 border border-neutral-200 dark:border-zinc-800 hover:border-neutral-300 dark:hover:border-zinc-700 transition-colors cursor-pointer group focus:outline-hidden ${
+              className={`w-full text-left px-3.5 py-3 transition-colors cursor-pointer group focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brutal-blue ${
                 isActive
-                  ? 'bg-white dark:bg-zinc-900 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/80'
-                  : 'bg-neutral-50/60 dark:bg-zinc-900/60 hover:bg-neutral-100/80 dark:hover:bg-zinc-800/70'
+                  ? 'bg-neutral-50/60 hover:bg-neutral-100/70 dark:bg-zinc-800/40 dark:hover:bg-zinc-800/70'
+                  : 'bg-white hover:bg-neutral-50/80 dark:bg-zinc-900 dark:hover:bg-zinc-800/50'
               }`}
             >
-              <div className="flex items-start gap-2">
+              <div className="flex items-start gap-2.5">
                 {task.kind === 'shell' ? (
-                  <CommandLineIcon className="w-6 h-6 shrink-0 text-neutral-500" />
+                  <div
+                    className="flex h-6 w-6 shrink-0 items-center justify-center border border-neutral-200 bg-neutral-100/80 text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                    aria-hidden="true"
+                  >
+                    <CommandLineIcon className="h-3.5 w-3.5" />
+                  </div>
                 ) : (
                   <AgentAvatar model={task.model_override} status={task.status} />
                 )}
                 <div className="flex-1 min-w-0">
-                  {/* What this agent was sent to do -- its name, in effect. */}
-                  <div className="font-sans text-xs font-semibold wrap-break-word text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-neutral-900 dark:group-hover:text-white">
-                    {task.description}
+                  {/* Top row: clean task description + status badge (and stop button if active) */}
+                  <div className="flex items-start gap-2">
+                    <div
+                      title={title}
+                      className="flex-1 min-w-0 font-sans text-xs font-semibold wrap-break-word text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2 group-hover:text-black dark:group-hover:text-white"
+                    >
+                      {title}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0 pt-px">
+                      {isActive && (
+                        <button
+                          onKeyDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setStopping((s) => new Set(s).add(task.task_id));
+                            setStopError(false);
+                            stopBackgroundTask(task.task_id)
+                              .catch(() => setStopError(true))
+                              .finally(() =>
+                                setStopping((s) => {
+                                  const n = new Set(s);
+                                  n.delete(task.task_id);
+                                  return n;
+                                })
+                              );
+                          }}
+                          disabled={stopping.has(task.task_id)}
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
+                          type="button"
+                          title={t(
+                            stopping.has(task.task_id) ? 'subAgents.stopping' : 'subAgents.stop'
+                          )}
+                          aria-label={t(
+                            stopping.has(task.task_id) ? 'subAgents.stopping' : 'subAgents.stop'
+                          )}
+                          aria-busy={stopping.has(task.task_id)}
+                        >
+                          {stopping.has(task.task_id) ? (
+                            <ArrowPathIcon className="h-3 w-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <StopIcon className="h-3 w-3" aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
+                      <SubAgentStatusBadge status={task.status} t={t} />
+                    </div>
                   </div>
 
-                  {/* One quiet line of provenance: who ran it, and for how
-                      long. The model belongs up here beside the agent rather
-                      than trailing the card as an afterthought. */}
-                  {(task.model_override || task.kind === 'shell') && (
-                    <div
-                      className="mt-0.5 text-[9px] text-neutral-500 dark:text-neutral-400 truncate"
-                      title={
-                        task.kind === 'shell'
-                          ? t('backgroundTasks.shell')
-                          : `${t('subAgents.model')}: ${task.model_override}`
-                      }
-                    >
-                      {task.kind === 'shell' ? t('backgroundTasks.shell') : task.model_override}
-                    </div>
-                  )}
-
-                  {/* Meta row: status + time + stop button */}
-                  <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                    <SubAgentStatusBadge status={task.status} t={t} />
-                    {isActive && (
-                      <button
-                        onKeyDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setStopping((s) => new Set(s).add(task.task_id));
-                          setStopError(false);
-                          stopBackgroundTask(task.task_id)
-                            .catch(() => setStopError(true))
-                            .finally(() =>
-                              setStopping((s) => {
-                                const n = new Set(s);
-                                n.delete(task.task_id);
-                                return n;
-                              })
-                            );
-                        }}
-                        disabled={stopping.has(task.task_id)}
-                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
-                        type="button"
-                        title={t(
-                          stopping.has(task.task_id) ? 'subAgents.stopping' : 'subAgents.stop'
-                        )}
-                        aria-label={t(
-                          stopping.has(task.task_id) ? 'subAgents.stopping' : 'subAgents.stop'
-                        )}
-                        aria-busy={stopping.has(task.task_id)}
-                      >
-                        {stopping.has(task.task_id) ? (
-                          <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <StopIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                      </button>
+                  {/* Quiet single-line provenance + timestamp + elapsed */}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-sans text-[11px] text-neutral-500 dark:text-zinc-400">
+                    {provenance && (
+                      <span className="truncate max-w-[160px]" title={provenanceTitle}>
+                        {provenance}
+                      </span>
                     )}
-
+                    {provenance && task.started_at && (
+                      <span className="text-neutral-300 dark:text-zinc-600" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
                     {task.started_at && (
-                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                      <span className="tabular-nums">
                         {new Date(task.started_at).toLocaleTimeString()}
                       </span>
                     )}
-
+                    {hasElapsed && (provenance || task.started_at) && (
+                      <span className="text-neutral-300 dark:text-zinc-600" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
                     <BackgroundTaskElapsed task={task} />
                   </div>
 
-                  {/* What it was allowed to do. Named, not counted: "1 tools"
-                      says nothing about the agent, "RunCommand" says what it
-                      is for. */}
+                  {/* Subtle inline tool list without repetitive bordered boxes */}
                   {task.tools_allowed.length > 0 && (
-                    <div className="flex items-center gap-1 mt-1 flex-wrap">
-                      {task.tools_allowed.slice(0, 3).map((tool) => (
-                        <span
-                          key={tool}
-                          className="text-[9px] px-1 py-px bg-neutral-100 dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 text-neutral-600 dark:text-neutral-300 rounded-xs truncate max-w-30"
-                          title={tool}
-                        >
-                          {toolLabel(tool)}
-                        </span>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[10px] text-neutral-400 dark:text-zinc-500">
+                      {task.tools_allowed.slice(0, 3).map((tool, idx) => (
+                        <React.Fragment key={tool}>
+                          {idx > 0 && (
+                            <span
+                              className="text-neutral-300 dark:text-zinc-700"
+                              aria-hidden="true"
+                            >
+                              ·
+                            </span>
+                          )}
+                          <span className="truncate max-w-30" title={tool}>
+                            {toolLabel(tool)}
+                          </span>
+                        </React.Fragment>
                       ))}
                       {task.tools_allowed.length > 3 && (
-                        <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                        <span className="tabular-nums text-neutral-400 dark:text-zinc-500">
                           +{task.tools_allowed.length - 3}
                         </span>
                       )}
@@ -193,10 +236,10 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                   {/* Why a stopped or failed run ended, right on the row. */}
                   {!isActive && task.status !== 'completed' && task.error && (
                     <div
-                      className={`mt-1 text-[10px] leading-snug line-clamp-2 ${
+                      className={`mt-1.5 text-[11px] leading-snug line-clamp-2 ${
                         task.status === 'failed'
                           ? 'text-red-600 dark:text-red-400'
-                          : 'text-neutral-500 dark:text-neutral-400'
+                          : 'text-neutral-500 dark:text-zinc-400'
                       }`}
                     >
                       {task.error}
@@ -205,14 +248,14 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
 
                   {/* Context / Isolation badges */}
                   {(task.inherit_context || hasWorktree) && (
-                    <div className="flex items-center gap-1 mt-1 flex-wrap">
+                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                       {task.inherit_context && (
-                        <span className="text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-700 text-neutral-600 dark:text-neutral-300 font-medium">
+                        <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 dark:bg-zinc-800 border border-neutral-200 dark:border-zinc-700 text-neutral-600 dark:text-zinc-300 font-medium">
                           {t('subAgents.contextForked')}
                         </span>
                       )}
                       {hasWorktree && (
-                        <span className="text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-700 text-neutral-600 dark:text-neutral-300 font-mono truncate max-w-full">
+                        <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 dark:bg-zinc-800 border border-neutral-200 dark:border-zinc-700 text-neutral-600 dark:text-zinc-300 font-mono truncate max-w-full">
                           {task.worktree_branch ?? t('subAgents.worktree')}
                         </span>
                       )}
