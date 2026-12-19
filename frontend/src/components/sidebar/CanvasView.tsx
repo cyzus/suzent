@@ -92,30 +92,35 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
 
   if (!activeSurface) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-2">
-        <p className="text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-400 dark:text-neutral-500">
+      <div className="flex h-full flex-col items-center justify-center gap-1.5 bg-white px-6 py-12 text-center font-sans dark:bg-zinc-900">
+        <p className="font-sans text-xs font-semibold text-neutral-600 dark:text-zinc-300">
           {t('a2uiSurface.emptyCanvas')}
         </p>
-        <p className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
+        <p className="max-w-xs font-sans text-xs text-neutral-400 dark:text-zinc-500">
           {t('a2uiSurface.emptyCanvasHint')}
         </p>
       </div>
     );
   }
 
+  const activeTitle = activeSurface.title ?? activeSurface.id;
   const surfaceNav = hasMultipleSurfaces ? (
     <BrutalSelect
       value={activeSurface.id}
       onChange={setActiveSurface}
       options={surfaces.map((s) => ({ value: s.id, label: s.title ?? s.id }))}
       variant="ghost"
+      menuSize="compact"
       className="min-w-0 max-w-full"
-      buttonClassName="h-8! gap-2! px-2! py-0! font-mono text-[10px]! uppercase tracking-widest hover:bg-neutral-100! dark:hover:bg-zinc-700! [&>svg]:w-3.5! [&>svg]:h-3.5! [&>svg]:shrink-0"
-      dropdownClassName="min-w-[200px] font-mono [&_button]:text-[10px]! [&_button]:tracking-widest"
+      buttonClassName="h-8! gap-2! px-2.5! py-0! font-sans text-xs! font-semibold! normal-case! tracking-normal! text-neutral-800! dark:text-zinc-100! hover:bg-neutral-100! dark:hover:bg-zinc-800! [&>svg]:h-3.5! [&>svg]:w-3.5! [&>svg]:shrink-0"
+      dropdownClassName="min-w-[200px] font-sans [&_button]:font-sans! [&_button]:text-xs!"
     />
   ) : (
-    <span className="block truncate px-3 text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-500 dark:text-neutral-400">
-      {activeSurface.title ?? activeSurface.id}
+    <span
+      title={activeTitle}
+      className="block truncate px-3 font-sans text-xs font-semibold text-neutral-800 dark:text-zinc-100"
+    >
+      {activeTitle}
     </span>
   );
 
@@ -140,10 +145,10 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
 
   return (
     <>
-      <div className="flex flex-col h-full min-h-0 min-w-0 bg-neutral-50 dark:bg-zinc-900">
-        <div className="flex items-center border-b border-neutral-200 dark:border-zinc-800 shrink-0 bg-white dark:bg-zinc-900">
-          <div className="flex-1 min-w-0 pl-1">{surfaceNav}</div>
-          <div className="px-3 py-2 flex items-start justify-center gap-2 shrink-0">
+      <div className="flex h-full min-h-0 min-w-0 flex-col bg-neutral-50 font-sans dark:bg-zinc-900">
+        <div className="flex shrink-0 items-center border-b border-neutral-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="min-w-0 flex-1 pl-1">{surfaceNav}</div>
+          <div className="flex shrink-0 items-center justify-center gap-1.5 px-3 py-2">
             <SaveSurfaceButton surface={activeSurface} />
             <FullscreenButton
               expanded={sidebarExpansion?.expanded}
@@ -153,12 +158,12 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
           </div>
         </div>
         {shownInChat && (
-          <div className="flex items-center justify-between gap-3 p-4 text-xs">
+          <div className="flex items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-3 font-sans text-xs text-neutral-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <span>{t('a2uiSurface.inChat')}</span>
             <BrutalButton
               type="button"
+              surface="flat"
               size="xs"
-
               onClick={() => ctx?.openInCanvas(activeSurface)}
             >
               {t('a2uiSurface.showHere')}
@@ -167,20 +172,31 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
         )}
         <div
           ref={attachCanvas}
-          className={`flex-1 min-h-0 ${fixedHtml ? 'overflow-hidden' : 'overflow-y-auto scrollbar-thin'}`}
+          className={`min-h-0 flex-1 ${fixedHtml ? 'overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}
         />
       </div>
       {!workspace && createPortal(content, host)}
 
       <WorkspacePanel open={isFullscreen} onClose={() => setIsFullscreen(false)}>
         <ExpandedSurfaceCard
-          title={activeSurface.title ?? activeSurface.id}
-          navigation={hasMultipleSurfaces ? surfaceNav : undefined}
+          title={activeTitle}
+          navigation={
+            hasMultipleSurfaces ? (
+              surfaceNav
+            ) : (
+              <h2
+                title={activeTitle}
+                className="truncate font-sans text-sm font-semibold leading-snug text-neutral-900 dark:text-zinc-100"
+              >
+                {activeTitle}
+              </h2>
+            )
+          }
           onShrink={() => setIsFullscreen(false)}
         >
           <div
             ref={attachFullscreen}
-            className={`flex-1 min-h-0 ${fixedHtml ? 'overflow-hidden' : 'overflow-y-auto scrollbar-thin'}`}
+            className={`min-h-0 flex-1 ${fixedHtml ? 'overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}
           />
         </ExpandedSurfaceCard>
       </WorkspacePanel>

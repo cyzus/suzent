@@ -107,7 +107,7 @@ export function CapabilityToolPicker({
 
   if (capabilities.length === 0) {
     return (
-      <div className="py-8 text-center text-xs font-bold uppercase text-neutral-500">
+      <div className="px-4 py-8 text-center font-sans text-xs font-medium text-neutral-500 dark:text-zinc-400">
         {emptyMessage ?? t('config.toolsEmpty')}
       </div>
     );
@@ -138,12 +138,15 @@ export function CapabilityToolPicker({
   };
 
   return (
-    <div className="flex flex-col bg-neutral-50 dark:bg-zinc-900">
+    <div className="flex flex-col divide-y divide-neutral-200 dark:divide-zinc-800">
       {capabilities.map((capability) => {
         // The header never re-enables a denied tool; that takes the tool's own button.
         const toolIds = capability.tools.map((tool) => tool.id).filter((id) => !deniedSet.has(id));
         const allSelected = toolIds.every((tool) => selected.includes(tool));
         const someSelected = toolIds.some((tool) => selected.includes(tool));
+        const activeCount = capability.tools.filter(
+          (tool) => selected.includes(tool.id) || locked.has(tool.id) || Boolean(tool.builtin)
+        ).length;
         const capabilityName = translated(
           `config.toolCatalog.capabilities.${capability.id}.name`,
           capability.label
@@ -160,36 +163,47 @@ export function CapabilityToolPicker({
             <button
               type="button"
               onClick={() => toggleCapability(toolIds)}
-              className="flex w-full items-start gap-2 border-b border-brutal-black/20 bg-neutral-100 px-3 py-2 text-left hover:bg-neutral-200 dark:bg-zinc-800 dark:hover:bg-zinc-700"
+              className="flex w-full items-start gap-2.5 border-b border-neutral-200 bg-neutral-50 px-3 py-2 text-left transition-colors hover:bg-neutral-100/80 focus:outline-hidden dark:border-zinc-800 dark:bg-zinc-800/50 dark:hover:bg-zinc-800"
             >
               <span
-                className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center border-2 border-brutal-black ${allSelected ? 'bg-brutal-black' : someSelected ? 'bg-brutal-black/40' : 'bg-white dark:bg-zinc-900'}`}
+                className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center border transition-colors ${
+                  allSelected
+                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                    : someSelected
+                      ? 'border-zinc-500 bg-zinc-500 text-white dark:border-zinc-400 dark:bg-zinc-400 dark:text-zinc-900'
+                      : 'border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-900'
+                }`}
               >
                 {allSelected && (
                   <svg
-                    className="h-2.5 w-2.5 text-white"
+                    className="h-2.5 w-2.5"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
-                    strokeWidth={4}
+                    strokeWidth={3}
                   >
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                 )}
-                {someSelected && !allSelected && <span className="h-1.5 w-1.5 bg-white" />}
+                {someSelected && !allSelected && <span className="h-0.5 w-2 bg-current" />}
               </span>
-              <span className="min-w-0">
-                <span className="block text-[10px] font-black uppercase tracking-widest text-neutral-600 dark:text-neutral-300">
-                  {capabilityName}
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="truncate font-sans text-xs font-semibold leading-tight text-zinc-900 dark:text-zinc-100">
+                    {capabilityName}
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                    {activeCount}/{capability.tools.length}
+                  </span>
                 </span>
                 {capabilityDescription && (
-                  <span className="mt-0.5 block text-[10px] font-medium leading-snug text-neutral-500 dark:text-neutral-400">
+                  <span className="mt-0.5 block font-sans text-[11px] font-normal leading-snug text-neutral-500 dark:text-zinc-400">
                     {capabilityDescription}
                   </span>
                 )}
               </span>
             </button>
-            <div className={`flex flex-col gap-1.5 ${compact ? 'p-1.5 pl-3' : 'p-2 pl-4'}`}>
+            <div className={`flex flex-col gap-1.5 ${compact ? 'px-2.5 py-2' : 'p-2.5 pl-4'}`}>
               {capability.tools.map((tool) => {
                 const isLocked = locked.has(tool.id) || Boolean(tool.builtin);
                 // A builtin reads as on whatever the saved selection says — the
@@ -210,48 +224,66 @@ export function CapabilityToolPicker({
                 return (
                   <div
                     key={tool.id}
-                    className={`flex w-full border-2 text-left transition-all ${isLocked ? 'border-brutal-black bg-neutral-300 text-brutal-black dark:bg-zinc-700 dark:text-white' : isDenied ? 'border-brutal-black bg-neutral-100 text-neutral-500 dark:bg-zinc-900 dark:text-neutral-400' : active ? 'border-brutal-black bg-brutal-green text-brutal-black' : aiActive ? 'border-brutal-black bg-brutal-yellow text-brutal-black' : 'border-brutal-black bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700'}`}
+                    className={`flex w-full border text-left transition-colors ${
+                      isLocked
+                        ? 'border-neutral-200 bg-neutral-300/35 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-800/50 dark:text-zinc-300'
+                        : isDenied
+                          ? 'border-neutral-200 bg-neutral-50/70 text-neutral-500 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-500'
+                          : active || aiActive
+                            ? 'border-neutral-300 bg-neutral-50 text-zinc-900 hover:border-neutral-400 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-100 dark:hover:border-zinc-500'
+                            : 'border-neutral-200 bg-white text-zinc-800 hover:border-neutral-400 hover:bg-neutral-50/60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800/40'
+                    }`}
                   >
                     <button
                       type="button"
                       onClick={() => toggleTool(tool.id)}
                       disabled={isLocked}
                       title={isLocked ? t('config.toolCatalog.builtinHint') : undefined}
-                      className={`flex min-w-0 flex-1 items-start gap-2.5 bg-transparent px-2.5 py-2 text-left ${isLocked ? 'cursor-default' : ''}`}
+                      className={`flex min-w-0 flex-1 items-start gap-2.5 bg-transparent px-2.5 py-2 text-left focus:outline-hidden ${isLocked ? 'cursor-default' : ''}`}
                     >
                       <span
-                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border-2 border-brutal-black ${active || aiActive ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border transition-colors ${
+                          isLocked
+                            ? 'border-neutral-400 bg-neutral-500 text-white dark:border-zinc-500 dark:bg-zinc-500 dark:text-zinc-950'
+                            : active || aiActive
+                              ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                              : 'border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-900'
+                        }`}
                       >
                         {active && (
                           <svg
-                            className="h-3 w-3 text-white"
+                            className="h-2.5 w-2.5"
                             fill="none"
                             viewBox="0 0 24 24"
                             stroke="currentColor"
-                            strokeWidth={4}
+                            strokeWidth={3}
                           >
                             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                           </svg>
                         )}
                         {aiActive && (
-                          <span className="text-[7px] font-black leading-none text-white">AI</span>
+                          <span className="font-mono text-[8px] font-semibold leading-none">
+                            AI
+                          </span>
                         )}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`text-[11px] font-black uppercase leading-tight ${isDenied ? 'line-through' : ''}`}
+                            className={`font-sans text-xs leading-tight ${
+                              active || aiActive ? 'font-semibold' : 'font-medium'
+                            } ${isDenied ? 'line-through' : ''}`}
                           >
                             {toolName}
                           </span>
                           {isLocked && (
-                            <span className="flex items-center gap-0.5 border border-current px-1 py-px text-[8px] font-bold uppercase">
+                            <span className="inline-flex items-center gap-1 border border-neutral-300 bg-white/80 px-1.5 py-px font-sans text-[10px] font-medium text-neutral-600 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                               <svg
-                                className="h-2 w-2"
+                                className="h-2.5 w-2.5"
                                 viewBox="0 0 24 24"
                                 fill="none"
                                 stroke="currentColor"
-                                strokeWidth={3}
+                                strokeWidth={2.2}
                                 aria-hidden="true"
                               >
                                 <rect x="5" y="11" width="14" height="10" rx="1" />
@@ -263,7 +295,7 @@ export function CapabilityToolPicker({
                           {isDenied && (
                             <span
                               title={t('config.toolCatalog.deniedHint')}
-                              className="border border-brutal-red px-1 py-px text-[8px] font-bold uppercase text-brutal-red"
+                              className="border border-brutal-red/30 bg-brutal-red/6 px-1.5 py-px font-sans text-[10px] font-medium text-brutal-red dark:border-brutal-red/35 dark:bg-brutal-red/12"
                             >
                               {t('config.toolCatalog.denied')}
                             </span>
@@ -271,24 +303,24 @@ export function CapabilityToolPicker({
                           {isOff && (
                             <span
                               title={t('config.toolCatalog.offHint')}
-                              className="border border-current px-1 py-px text-[8px] font-bold uppercase opacity-70"
+                              className="border border-neutral-200 bg-neutral-100 px-1.5 py-px font-sans text-[10px] font-medium text-neutral-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
                             >
                               {t('config.toolCatalog.off')}
                             </span>
                           )}
                           {tool.requiresApproval && (
-                            <span className="border border-current px-1 py-px text-[8px] font-bold uppercase opacity-70">
+                            <span className="border border-neutral-200 bg-white px-1.5 py-px font-sans text-[10px] font-medium text-neutral-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
                               {t('config.toolCatalog.approval')}
                             </span>
                           )}
                         </span>
                         {toolDescription && (
-                          <span className="mt-1 block text-[10px] font-medium normal-case leading-snug opacity-75">
+                          <span className="mt-0.5 block font-sans text-[11px] font-normal leading-snug text-neutral-500 dark:text-zinc-400">
                             {toolDescription}
                           </span>
                         )}
                         {tool.runtimeName && (
-                          <span className="mt-1 block font-mono text-[9px] normal-case opacity-50">
+                          <span className="mt-1 block font-mono text-[10px] text-neutral-400 dark:text-zinc-500">
                             {tool.runtimeName}
                           </span>
                         )}
@@ -306,14 +338,18 @@ export function CapabilityToolPicker({
                         )}
                         aria-pressed={isDenied}
                         onClick={() => toggleDenied(tool.id)}
-                        className={`flex w-8 shrink-0 items-center justify-center border-l-2 border-brutal-black ${isDenied ? 'bg-brutal-red text-white' : 'opacity-60 hover:bg-black/10 hover:opacity-100'}`}
+                        className={`flex w-8 shrink-0 items-center justify-center border-l border-neutral-200 transition-colors focus:outline-hidden dark:border-zinc-800 ${
+                          isDenied
+                            ? 'bg-brutal-red/8 text-brutal-red hover:bg-brutal-red/15 dark:bg-brutal-red/15 dark:hover:bg-brutal-red/25'
+                            : 'text-neutral-400 hover:bg-neutral-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+                        }`}
                       >
                         <svg
-                          className="h-3 w-3"
+                          className="h-3.5 w-3.5"
                           fill="none"
                           viewBox="0 0 24 24"
                           stroke="currentColor"
-                          strokeWidth={3}
+                          strokeWidth={2}
                           aria-hidden="true"
                         >
                           <circle cx="12" cy="12" r="9" />
@@ -327,14 +363,14 @@ export function CapabilityToolPicker({
                         title={t('config.toolCatalog.deactivate')}
                         aria-label={t('config.toolCatalog.deactivateTool', { name: toolName })}
                         onClick={() => onDeactivate(tool.id)}
-                        className="flex w-8 shrink-0 items-center justify-center border-l-2 border-brutal-black hover:bg-black/10"
+                        className="flex w-8 shrink-0 items-center justify-center border-l border-neutral-200 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-zinc-900 focus:outline-hidden dark:border-zinc-700/80 dark:text-zinc-400 dark:hover:bg-zinc-700/60 dark:hover:text-zinc-100"
                       >
                         <svg
-                          className="h-3 w-3"
+                          className="h-3.5 w-3.5"
                           fill="none"
                           viewBox="0 0 24 24"
                           stroke="currentColor"
-                          strokeWidth={3}
+                          strokeWidth={2}
                         >
                           <path
                             strokeLinecap="round"
@@ -351,7 +387,7 @@ export function CapabilityToolPicker({
           </section>
         );
       })}
-      <p className="border-t border-brutal-black/20 px-3 py-2 text-[10px] font-medium leading-snug text-neutral-500 dark:text-neutral-400">
+      <p className="px-3 py-2.5 font-sans text-[11px] font-normal leading-relaxed text-neutral-500 dark:text-zinc-400">
         {t('config.toolCatalog.searchableNote')}
       </p>
     </div>

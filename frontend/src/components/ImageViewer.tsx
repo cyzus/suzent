@@ -13,10 +13,10 @@ import { downloadFileFromUrl } from '../lib/api';
 import { isImeComposing } from '../lib/ime';
 
 const viewerButtonClass =
-  'h-9! w-9! rounded-xs border! border-white/20! bg-zinc-900/70! text-neutral-200! shadow-none! hover:border-white/40! hover:bg-zinc-800! hover:text-white! focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900';
+  'h-9! w-9! border! border-zinc-700/80! bg-zinc-900/85! text-zinc-200! shadow-sm! backdrop-blur-md hover:border-zinc-500! hover:bg-zinc-800! hover:text-white! focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900';
 
 const navigationButtonClass =
-  'h-8! w-8! rounded-xs border-0! bg-transparent! text-neutral-300! shadow-none! hover:bg-white/10! hover:text-white! focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-white/60';
+  'h-8! w-8! border-0! bg-transparent! text-zinc-300! shadow-none! hover:bg-zinc-800! hover:text-white! focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue';
 
 interface ImageViewerProps {
   src: string | null;
@@ -104,7 +104,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
               imageRef={image}
             />
             {canNavigate && (
-              <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-md border border-white/10 bg-zinc-900/85 p-1 text-neutral-300 shadow-lg backdrop-blur-md">
+              <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 border border-zinc-700/80 bg-zinc-900/90 p-1 text-zinc-200 shadow-lg backdrop-blur-md">
                 <BrutalIconButton
                   type="button"
                   variant="ghost"
@@ -116,7 +116,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
                 </BrutalIconButton>
                 <span
                   aria-live="polite"
-                  className="shrink-0 whitespace-nowrap text-center font-mono text-[11px] font-normal tracking-wide tabular-nums"
+                  className="shrink-0 whitespace-nowrap text-center font-mono text-[11px] font-medium tabular-nums text-zinc-300"
                   style={{ width: `${String(images.length).length * 2 + 5}ch` }}
                 >
                   {index + 1} / {images.length}

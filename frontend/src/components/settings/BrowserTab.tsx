@@ -138,11 +138,11 @@ export function BrowserTab(): React.ReactElement {
                           option.value === 'chromium'),
                     }))}
                   />
-                  <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-                    {t('settings.browser.channelHelp')}
-                  </p>
                   {!data.available_browsers[data.settings.channel] && (
-                    <p role="alert" className="mt-2 text-sm font-bold">
+                    <p
+                      role="alert"
+                      className="mt-2 text-xs font-medium text-red-700 dark:text-red-300"
+                    >
                       {t('settings.browser.selectedUnavailable')}
                     </p>
                   )}
@@ -157,25 +157,25 @@ export function BrowserTab(): React.ReactElement {
                 {data.settings.connection_mode === 'managed' && (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="flex items-center gap-3 font-bold">
+                      <label className="flex items-center gap-2.5 text-sm font-medium">
                         <input
                           type="checkbox"
-                          className="h-5 w-5 accent-black"
+                          className="h-4 w-4 accent-neutral-900 dark:accent-zinc-200"
                           checked={data.settings.persistent}
                           disabled={busy || data.environment_overrides.includes('persistent')}
                           onChange={(event) => void update({ persistent: event.target.checked })}
                         />
                         {t('settings.browser.persistent')}
                       </label>
-                      <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
+                      <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
                         {t('settings.browser.persistentHelp')}
                       </p>
                     </div>
                     <div>
-                      <label className="flex items-center gap-3 font-bold">
+                      <label className="flex items-center gap-2.5 text-sm font-medium">
                         <input
                           type="checkbox"
-                          className="h-5 w-5 accent-black"
+                          className="h-4 w-4 accent-neutral-900 dark:accent-zinc-200"
                           checked={!data.settings.headless}
                           disabled={busy || data.environment_overrides.includes('headless')}
                           onChange={(event) => void update({ headless: !event.target.checked })}
@@ -188,18 +188,18 @@ export function BrowserTab(): React.ReactElement {
               </>
             )}
             {data.environment_overrides.length > 0 && (
-              <p className="text-sm">{t('settings.browser.overrides')}</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                {t('settings.browser.overrides')}
+              </p>
             )}
-            <p
-              role="status"
-              className="border-t-2 border-brutal-black pt-3 text-xs text-neutral-500 dark:text-neutral-400"
-            >
-              {busy
-                ? t('settings.browser.saving')
-                : saved
-                  ? t('settings.browser.saved')
-                  : t('settings.browser.restart')}
-            </p>
+            {(busy || saved) && (
+              <p
+                role="status"
+                className="border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400"
+              >
+                {busy ? t('settings.browser.saving') : t('settings.browser.saved')}
+              </p>
+            )}
           </div>
         </SettingsCard>
       )}

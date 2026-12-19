@@ -50,10 +50,10 @@ export function SidebarOverview({
 
         if (!collapsible) {
           return (
-            <section key={section.id} className="px-4 py-3">
+            <section key={section.id} className="px-4 py-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400" />
+                <span className="flex min-w-0 items-center gap-1.5 font-sans text-[11px] font-normal text-neutral-500 dark:text-zinc-400">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500" />
                   <span className="truncate">{section.label}</span>
                   {section.activityClass && (
                     <span
@@ -61,7 +61,7 @@ export function SidebarOverview({
                     />
                   )}
                   {section.summary !== undefined && (
-                    <span className="shrink-0 font-mono text-[10px] font-semibold normal-case tracking-normal text-neutral-500 dark:text-zinc-400">
+                    <span className="shrink-0 font-mono text-[10.5px] font-normal tabular-nums text-neutral-400 dark:text-zinc-500">
                       {section.summary}
                     </span>
                   )}
@@ -70,7 +70,7 @@ export function SidebarOverview({
                   <button
                     type="button"
                     onClick={() => onOpenFull(section.id)}
-                    className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-500 transition-colors hover:text-brutal-black dark:text-zinc-400 dark:hover:text-white"
+                    className="inline-flex shrink-0 items-center gap-0.5 font-sans text-[11px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
                   >
                     {openFullLabel}
                     <ChevronRightIcon className="h-3 w-3" />
@@ -89,11 +89,11 @@ export function SidebarOverview({
               type="button"
               onClick={() => onToggle(section.id)}
               aria-expanded={isExpanded}
-              className="group w-full rounded-md px-2 py-2 text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-800/80"
+              className="group w-full px-2 py-1.5 text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-800/80"
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400" />
+                <span className="flex min-w-0 items-center gap-1.5 font-sans text-[11px] font-normal text-neutral-500 dark:text-zinc-400">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500" />
                   <span className="truncate">{section.label}</span>
                   {section.activityClass && (
                     <span
@@ -105,7 +105,7 @@ export function SidebarOverview({
                   />
                 </span>
                 {section.summary !== undefined && (
-                  <span className="shrink-0 font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400">
+                  <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-neutral-500 dark:text-zinc-400">
                     {section.summary}
                   </span>
                 )}
@@ -120,7 +120,7 @@ export function SidebarOverview({
                   <button
                     type="button"
                     onClick={() => onOpenFull(section.id)}
-                    className="mt-2 inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-500 transition-colors hover:text-brutal-black dark:text-zinc-400 dark:hover:text-white"
+                    className="mt-2 inline-flex items-center gap-0.5 font-sans text-[11px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
                   >
                     {openFullLabel}
                     <ChevronRightIcon className="h-3 w-3" />
@@ -224,10 +224,12 @@ export function OverviewBackBar({
 
 export function planStatusColor(status: string): string {
   return status === 'completed'
-    ? 'bg-brutal-green'
+    ? 'bg-emerald-500/80 dark:bg-emerald-400/80'
     : status === 'in_progress'
-      ? 'bg-brutal-yellow'
-      : 'bg-neutral-300 dark:bg-zinc-600';
+      ? 'bg-zinc-900 dark:bg-zinc-100'
+      : status === 'blocked'
+        ? 'bg-amber-500 dark:bg-amber-400'
+        : 'bg-neutral-300 dark:bg-zinc-600';
 }
 
 interface PlanProgressProps {
@@ -238,9 +240,9 @@ interface PlanProgressProps {
 export function PlanProgress({ statuses, caption }: PlanProgressProps): React.ReactElement {
   return (
     <>
-      <div className="mt-2 flex gap-0.5">
+      <div className="mt-2 flex gap-1">
         {statuses.map((status, index) => (
-          <span key={index} className={`h-1.5 flex-1 rounded-full ${planStatusColor(status)}`} />
+          <span key={index} className={`h-1 flex-1 ${planStatusColor(status)}`} />
         ))}
       </div>
       {caption && (

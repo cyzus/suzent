@@ -5,3 +5,4 @@ description: Chat with Suzent from Feishu or Lark.
 aliases: [lark]
 channel: feishu
 extras: [feishu]
+icon: icon.svg

@@ -29,7 +29,7 @@ import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
 
 const CHECK_COUNT = 3;
 const inputClass =
-  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
+  'w-full border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:focus:border-zinc-400';
 
 const CLIPBOARD_CLEAR_MS = 30_000;
 
@@ -59,7 +59,7 @@ function PhraseGrid({ phrase }: { phrase: string }): React.ReactElement {
         {phrase.split(' ').map((word, index) => (
           <li
             key={index}
-            className="flex items-baseline gap-2 border-2 border-brutal-black bg-white px-2 py-1.5 font-mono text-sm dark:border-zinc-600 dark:bg-zinc-800"
+            className="flex items-baseline gap-2 border border-neutral-200 bg-white px-2 py-1.5 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-800"
           >
             <span className="w-5 select-none text-right text-[11px] text-neutral-500">
               {index + 1}
@@ -267,7 +267,7 @@ function CreateIdentity({
               </label>
             </div>
             {(restoring || withKey) && (
-              <div className="flex flex-wrap items-start gap-2 border-2 border-brutal-black bg-[#FFF4E5] p-3 text-xs dark:border-zinc-500 dark:bg-zinc-800">
+              <div className="flex flex-wrap items-start gap-2 border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
                 <p className="min-w-0 flex-1">{t('identity.restoreOtherDevices')}</p>
                 <BrutalButton
                   type="button"
@@ -471,7 +471,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
         {state?.removed && isDesktop() && (
           <div
             role="status"
-            className="mb-4 flex flex-wrap items-center gap-3 border-2 border-brutal-black bg-[#FFF4E5] p-4 text-sm dark:border-zinc-500 dark:bg-zinc-800"
+            className="mb-4 flex flex-wrap items-center gap-3 border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100"
           >
             <p className="min-w-0 flex-1">{t('identity.removedNotice')}</p>
             <BrutalButton
@@ -502,7 +502,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('identity.title')} subtitle={t('identity.subtitle')} />
+      <SettingsHeader title={t('identity.title')} />
 
       <div className="space-y-2">
         <IdentityStarChart
@@ -512,7 +512,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
           onOpenDevices={onOpenDevices}
           justCreated={justCreated}
         />
-        {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+        {error && <p className="text-xs font-medium text-red-700 dark:text-red-300">{error}</p>}
       </div>
 
       {state.rejoin && (
@@ -542,38 +542,41 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       {isDesktop() && (
         <SettingsCard>
           <SectionCardHeader
+            className="mb-0!"
             icon={<ArrowRightStartOnRectangleIcon className="h-5 w-5 stroke-2" />}
             title={t('identity.leaveTitle')}
             description={t('identity.leaveDescription')}
-          />
-          <BrutalButton
-            size="sm"
-            surface="flat"
-            variant="danger"
-            onClick={() =>
-              void act(async () => {
-                const others = identity.devices.filter((d) => !d.this_device);
-                const warning =
-                  others.length === 0
-                    ? t('identity.leaveOnly')
-                    : others.some((d) => d.can_link)
-                      ? t('identity.leaveOthers')
-                      : t('identity.leaveLastLinker');
-                // The warning matters even when the OS can verify the user.
-                if (!window.confirm(warning)) return;
-                if ((await verifyUser(t('identity.leaveReason'))) === 'denied') return;
-                const received = await fetchSharedApiKeys()
-                  .then((status) => status.received)
-                  .catch(() => 0);
-                const forget =
-                  received > 0 &&
-                  window.confirm(t('identity.leaveForgetKeys', { count: received }));
-                return leaveIdentity(forget);
-              })
+            actions={
+              <BrutalButton
+                size="sm"
+                surface="flat"
+                variant="danger"
+                onClick={() =>
+                  void act(async () => {
+                    const others = identity.devices.filter((d) => !d.this_device);
+                    const warning =
+                      others.length === 0
+                        ? t('identity.leaveOnly')
+                        : others.some((d) => d.can_link)
+                          ? t('identity.leaveOthers')
+                          : t('identity.leaveLastLinker');
+                    // The warning matters even when the OS can verify the user.
+                    if (!window.confirm(warning)) return;
+                    if ((await verifyUser(t('identity.leaveReason'))) === 'denied') return;
+                    const received = await fetchSharedApiKeys()
+                      .then((status) => status.received)
+                      .catch(() => 0);
+                    const forget =
+                      received > 0 &&
+                      window.confirm(t('identity.leaveForgetKeys', { count: received }));
+                    return leaveIdentity(forget);
+                  })
+                }
+              >
+                {t('identity.leaveButton')}
+              </BrutalButton>
             }
-          >
-            {t('identity.leaveButton')}
-          </BrutalButton>
+          />
         </SettingsCard>
       )}
     </SettingsPage>

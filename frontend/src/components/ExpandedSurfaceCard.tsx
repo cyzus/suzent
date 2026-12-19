@@ -42,7 +42,7 @@ export function ExpandedSurfaceCard({
     <header
       ref={header}
       style={padding}
-      className="flex min-h-12 min-w-0 shrink-0 items-center gap-1.5 border-b-3 border-brutal-black bg-white px-4 py-1.5 sm:px-6 dark:bg-zinc-800"
+      className="flex min-h-12 min-w-0 shrink-0 items-center gap-1.5 border-b border-neutral-200 dark:border-zinc-700 bg-white px-4 py-1.5 sm:px-6 dark:bg-zinc-800"
     >
       <div className="min-w-0 min-h-7 flex-1 flex flex-col justify-center pr-1">
         {navigation ?? (

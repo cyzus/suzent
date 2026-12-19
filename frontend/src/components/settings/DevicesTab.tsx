@@ -1,8 +1,10 @@
 import { useI18n } from '../../i18n';
 import React, { useCallback, useEffect, useState } from 'react';
-import { LinkIcon, TvIcon } from '@heroicons/react/24/outline';
+import { LinkIcon, TrashIcon, TvIcon } from '@heroicons/react/24/outline';
+import { BrutalIconButton } from '../BrutalButton';
 
 import {
+  fetchIdentity,
   fetchNodes,
   fetchPendingNodes,
   fetchApprovedDevices,
@@ -19,7 +21,9 @@ import {
   type NodeAuthConfig,
   type ControlledPeer,
   type UnauthorizedTrigger,
+  type UserIdentity,
 } from '../../lib/api';
+import { onIdentityChanged } from '../identity/identityEvents';
 import { BrutalSelect } from '../BrutalSelect';
 import { SettingsHeader } from './SettingsHeader';
 import { MyDevicesCard } from './MyDevicesCard';
@@ -89,14 +93,17 @@ function AccessoriesCard({
       />
       <div className="space-y-3">
         {pending.map((p) => (
-          <SettingsListItem key={`pending:${p.pairing_code}`} className="border-brutal-blue p-3">
+          <SettingsListItem
+            key={`pending:${p.pairing_code}`}
+            className="border-neutral-400 p-3 dark:border-zinc-500"
+          >
             <div className="flex w-full items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="truncate font-bold">
+                <div className="truncate font-semibold">
                   {p.display_name}{' '}
                   <span className="font-normal text-neutral-400">({p.platform})</span>
                 </div>
-                <div className="truncate font-mono text-xs text-brutal-blue">
+                <div className="truncate font-mono text-xs text-neutral-600 dark:text-zinc-300">
                   {t('settings.concise.accessoryWantsToConnect', { code: p.pairing_code })}
                 </div>
               </div>
@@ -127,22 +134,24 @@ function AccessoriesCard({
               <div className="flex w-full flex-col">
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="h-3 w-3 shrink-0 border border-brutal-black bg-brutal-green" />
-                    <span className="truncate font-bold">{node.display_name}</span>
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80" />
+                    <span className="truncate font-semibold">{node.display_name}</span>
                     <span className="text-sm text-neutral-400">{node.platform}</span>
                   </div>
                   {token && (
-                    <SettingsListAction
-                      tone="red"
+                    <BrutalIconButton
+                      variant="default"
                       disabled={busy === token.device_id}
                       onClick={() => act(token.device_id, () => revokeDevice(token.device_id))}
+                      label={t('settings.concise.remove')}
+                      className="hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
                     >
-                      {t('settings.concise.remove')}
-                    </SettingsListAction>
+                      <TrashIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+                    </BrutalIconButton>
                   )}
                 </div>
                 {node.capabilities.length > 0 && (
-                  <div className="border-t-2 border-brutal-black px-3 py-3 dark:border-zinc-600">
+                  <div className="border-t border-neutral-200 px-3 py-3 dark:border-zinc-700">
                     <NodeInvokePanel nodeId={node.node_id} capabilities={node.capabilities} />
                   </div>
                 )}
@@ -155,17 +164,19 @@ function AccessoriesCard({
           <SettingsListItem key={d.device_id} className="p-3">
             <div className="flex w-full items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="h-3 w-3 shrink-0 border border-brutal-black bg-neutral-300 dark:bg-zinc-700" />
-                <span className="truncate font-bold">{d.display_name}</span>
+                <span className="h-2 w-2 shrink-0 rounded-full bg-neutral-300 dark:bg-zinc-600" />
+                <span className="truncate font-semibold">{d.display_name}</span>
                 <span className="text-sm text-neutral-400">{d.platform}</span>
               </div>
-              <SettingsListAction
-                tone="red"
+              <BrutalIconButton
+                variant="default"
                 disabled={busy === d.device_id}
                 onClick={() => act(d.device_id, () => revokeDevice(d.device_id))}
+                label={t('settings.concise.remove')}
+                className="hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
               >
-                {t('settings.concise.remove')}
-              </SettingsListAction>
+                <TrashIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+              </BrutalIconButton>
             </div>
           </SettingsListItem>
         ))}
@@ -177,10 +188,10 @@ function AccessoriesCard({
         )}
 
         {selected?.host && (
-          <div className="border-2 border-brutal-black bg-neutral-50 dark:border-white dark:bg-zinc-900">
+          <div className="border border-neutral-200 bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-900">
             <button
               type="button"
-              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs font-black uppercase tracking-wide hover:bg-neutral-100 dark:hover:bg-zinc-800"
+              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-zinc-800"
               aria-expanded={showScreen}
               onClick={() => setShowScreen((open) => !open)}
             >
@@ -188,7 +199,7 @@ function AccessoriesCard({
               <span aria-hidden="true">{showScreen ? '−' : '+'}</span>
             </button>
             {showScreen && (
-              <div className="border-t-2 border-brutal-black p-3 dark:border-white">
+              <div className="border-t border-neutral-200 p-3 dark:border-zinc-700">
                 {addressPicker && <div className="mb-3">{addressPicker}</div>}
                 <BrowserNodeQR host={selected.host} port={config?.port ?? 25314} />
               </div>
@@ -197,7 +208,7 @@ function AccessoriesCard({
         )}
 
         <details className="group">
-          <summary className="cursor-pointer text-xs font-bold uppercase text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white">
+          <summary className="cursor-pointer text-xs font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">
             {t('settings.concise.pairManually')}
           </summary>
           <div className="mt-2 space-y-2">
@@ -206,7 +217,7 @@ function AccessoriesCard({
             </p>
             {addressPicker}
             <div className="flex items-start gap-2">
-              <pre className="flex-1 overflow-x-auto whitespace-pre-wrap break-all border-2 border-brutal-black bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-white dark:bg-zinc-900">
+              <pre className="flex-1 overflow-x-auto whitespace-pre-wrap break-all border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900">
                 {hostCommand}
               </pre>
               <CopyButton value={hostCommand} tone="blue" />
@@ -242,50 +253,60 @@ function OtherLinksCard({
         title={t('settings.concise.otherLinksTitle')}
         description={t('settings.concise.otherLinksDescription')}
       />
-      <div className="space-y-2">
-        {peers.map((peer) => (
-          <SettingsListItem key={`peer:${peer.peer_id}`} className="p-3">
-            <div className="flex w-full items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="truncate font-bold">{peer.name}</div>
-                <div className="truncate font-mono text-[11px] text-neutral-500">
-                  {t('settings.concise.otherLinkControls', { address: peer.base_url })}
-                </div>
-              </div>
-              <SettingsListAction
-                tone="red"
-                disabled={busy === peer.peer_id}
-                onClick={() => act(peer.peer_id, () => removePeer(peer.peer_id))}
+      <div className="space-y-3">
+        {(peers.length > 0 || grants.length > 0) && (
+          <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+            {peers.map((peer) => (
+              <div
+                key={`peer:${peer.peer_id}`}
+                className="flex items-center justify-between gap-3 px-4 py-3"
               >
-                {t('settings.concise.remove')}
-              </SettingsListAction>
-            </div>
-          </SettingsListItem>
-        ))}
-        {grants.map((grant) => (
-          <SettingsListItem key={`grant:${grant.device_id}`} className="p-3">
-            <div className="flex w-full items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="truncate font-bold">{grant.display_name}</div>
-                <div className="truncate font-mono text-[11px] text-neutral-500">
-                  {grant.scope === 'full'
-                    ? t('settings.concise.otherLinkHostToken', { hint: grant.token_hint ?? '' })
-                    : t('settings.concise.otherLinkControlsMe')}
-                  {grant.last_triggered_at
-                    ? ` · ${t('settings.concise.otherLinkLastUsed', { when: relativeTime(grant.last_triggered_at) })}`
-                    : ''}
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold">{peer.name}</div>
+                  <div className="truncate font-mono text-xs text-neutral-500 dark:text-zinc-400">
+                    {t('settings.concise.otherLinkControls', { address: peer.base_url })}
+                  </div>
                 </div>
+                <BrutalIconButton
+                  variant="default"
+                  disabled={busy === peer.peer_id}
+                  onClick={() => act(peer.peer_id, () => removePeer(peer.peer_id))}
+                  label={t('settings.concise.remove')}
+                  className="hover:border-red-300 hover:bg-red-50/70 hover:text-red-700 dark:hover:border-red-400/50 dark:hover:bg-red-950/30 dark:hover:text-red-300"
+                >
+                  <TrashIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                </BrutalIconButton>
               </div>
-              <SettingsListAction
-                tone="red"
-                disabled={busy === grant.device_id}
-                onClick={() => act(grant.device_id, () => revokeDevice(grant.device_id))}
+            ))}
+            {grants.map((grant) => (
+              <div
+                key={`grant:${grant.device_id}`}
+                className="flex items-center justify-between gap-3 px-4 py-3"
               >
-                {t('settings.concise.revoke')}
-              </SettingsListAction>
-            </div>
-          </SettingsListItem>
-        ))}
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold">{grant.display_name}</div>
+                  <div className="truncate font-mono text-xs text-neutral-500 dark:text-zinc-400">
+                    {grant.scope === 'full'
+                      ? t('settings.concise.otherLinkHostToken', { hint: grant.token_hint ?? '' })
+                      : t('settings.concise.otherLinkControlsMe')}
+                    {grant.last_triggered_at
+                      ? ` · ${t('settings.concise.otherLinkLastUsed', { when: relativeTime(grant.last_triggered_at) })}`
+                      : ''}
+                  </div>
+                </div>
+                <BrutalIconButton
+                  variant="default"
+                  disabled={busy === grant.device_id}
+                  onClick={() => act(grant.device_id, () => revokeDevice(grant.device_id))}
+                  label={t('settings.concise.revoke')}
+                  className="hover:border-red-300 hover:bg-red-50/70 hover:text-red-700 dark:hover:border-red-400/50 dark:hover:bg-red-950/30 dark:hover:text-red-300"
+                >
+                  <TrashIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                </BrutalIconButton>
+              </div>
+            ))}
+          </div>
+        )}
         {unauthorized.length > 0 && (
           <details className="font-mono text-[11px] text-neutral-400">
             <summary className="cursor-pointer select-none hover:text-neutral-500 dark:hover:text-neutral-300">
@@ -311,6 +332,7 @@ function OtherLinksCard({
 
 export function DevicesTab(): React.ReactElement {
   const { t } = useI18n();
+  const [identity, setIdentity] = useState<UserIdentity | null>(null);
   const [nodes, setNodes] = useState<ConnectedNode[]>([]);
   const [pending, setPending] = useState<PendingNode[]>([]);
   const [tokens, setTokens] = useState<ApprovedDevice[]>([]);
@@ -319,6 +341,17 @@ export function DevicesTab(): React.ReactElement {
   const [config, setConfig] = useState<NodeAuthConfig | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const loadIdentity = useCallback(() => {
+    fetchIdentity()
+      .then((state) => setIdentity(state.identity))
+      .catch(() => setIdentity(null));
+  }, []);
+
+  useEffect(() => {
+    loadIdentity();
+    return onIdentityChanged(loadIdentity);
+  }, [loadIdentity]);
 
   const refresh = useCallback(async () => {
     const [n, p, d, pe, ua] = await Promise.all([
@@ -364,16 +397,22 @@ export function DevicesTab(): React.ReactElement {
       <SettingsHeader title={t('settings.categories.devices')} />
 
       {error && (
-        <div className="border-2 border-brutal-red bg-red-50 px-3 py-2 font-mono text-xs text-brutal-red dark:bg-red-900/20">
+        <div className="border border-red-300 bg-red-50 px-3 py-2 font-mono text-xs text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200">
           {error}
         </div>
       )}
 
       {/* Network status — the toggle lives in Mesh; this is read-only. */}
       <NetworkAccessStrip />
-      <MyDevicesCard peers={ownComputers} localNode={nodes.find(isLocalNode)} />
+      <MyDevicesCard
+        peers={ownComputers}
+        localNode={nodes.find(isLocalNode)}
+        config={config}
+        identity={identity}
+        onIdentityChange={setIdentity}
+      />
       <SharedKeysCard />
-      <MobileAccessCard config={config} />
+      {!identity && <MobileAccessCard config={config} />}
       <RelayCard />
       <AccessoriesCard
         nodes={nodes.filter((node) => !isLocalNode(node))}

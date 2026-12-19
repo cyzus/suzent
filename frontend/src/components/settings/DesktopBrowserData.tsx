@@ -37,31 +37,28 @@ export function DesktopBrowserData({
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div>
-        <label className="flex items-center gap-3 font-bold">
+        <label className="flex items-center gap-2.5 text-sm font-medium">
           <input
             type="checkbox"
-            className="h-5 w-5 accent-black"
+            className="h-4 w-4 accent-neutral-900 dark:accent-zinc-200"
             checked={keep}
             disabled={disabled}
             onChange={(event) => onKeepChange(event.target.checked)}
           />
           {t('settings.browser.desktopPersistent')}
         </label>
-        <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
+        <p className="mt-1.5 text-xs text-neutral-500 dark:text-neutral-400">
           {t('settings.browser.desktopPersistentHelp')}
         </p>
       </div>
       {/* Clearing acts on this app's own browser, not the shown computer's. */}
       {desktopShell() === 'electron' && !shownComputer() && (
-        <div>
-          <BrutalButton size="sm" disabled={clearing} onClick={() => void clear()}>
+        <div className="flex flex-col items-start justify-center gap-1.5">
+          <BrutalButton size="sm" surface="flat" disabled={clearing} onClick={() => void clear()}>
             {t('settings.browser.clearData')}
           </BrutalButton>
-          <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-            {t('settings.browser.clearDataHelp')}
-          </p>
           {result && (
-            <p role="status" className="mt-1 text-sm font-bold">
+            <p role="status" className="text-xs font-medium text-neutral-600 dark:text-zinc-300">
               {t(`settings.browser.${result}`)}
             </p>
           )}

@@ -597,7 +597,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                   onClick={() => onThinkingChange(item.value)}
                   className={`h-7 px-2 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                     selected
-                      ? 'bg-white text-brutal-black font-bold shadow-xs ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
+                      ? 'bg-neutral-100 text-neutral-900 font-semibold dark:bg-zinc-700 dark:text-white'
                       : 'text-neutral-600 dark:text-neutral-300 font-semibold hover:text-brutal-black dark:hover:text-white'
                   }`}
                 >
@@ -646,7 +646,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                 onClick={() => onThinkingChange(level)}
                 className={`h-7 px-1 text-xs truncate transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   selected
-                    ? 'bg-white text-brutal-black font-bold shadow-xs ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
+                    ? 'bg-neutral-100 text-neutral-900 font-semibold dark:bg-zinc-700 dark:text-white'
                     : 'text-neutral-600 dark:text-neutral-300 font-semibold hover:text-brutal-black dark:hover:text-white'
                 }`}
               >
@@ -697,7 +697,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                     onClick={() => onAcpConfigOptionChange(opt.id, opt.currentValue, choice.value)}
                     className={`flex-1 h-7 px-1.5 text-xs truncate transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       selected
-                        ? 'bg-white text-brutal-black font-bold shadow-xs ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
+                        ? 'bg-neutral-100 text-neutral-900 font-semibold dark:bg-zinc-700 dark:text-white'
                         : 'text-neutral-600 dark:text-neutral-300 font-semibold hover:text-brutal-black dark:hover:text-white'
                     }`}
                   >
@@ -720,7 +720,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                     onClick={() => onAcpConfigOptionChange(opt.id, opt.currentValue, choice.value)}
                     className={`h-7 px-2 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       selected
-                        ? 'bg-brutal-black text-white font-bold dark:bg-brutal-yellow dark:text-brutal-black'
+                        ? 'bg-neutral-900 text-white font-semibold dark:bg-zinc-200 dark:text-zinc-900'
                         : 'bg-neutral-200/70 dark:bg-zinc-800 text-neutral-600 dark:text-neutral-300 font-semibold hover:bg-neutral-200 dark:hover:bg-zinc-700 hover:text-brutal-black dark:hover:text-white'
                     }`}
                   >
@@ -825,7 +825,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
               bottom: pos.bottom,
               maxHeight: pos.maxHeight,
             }}
-            className="fixed z-9999 w-[min(368px,calc(100vw-16px))] bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay flex flex-col overflow-hidden animate-brutal-drop text-left"
+            className="fixed z-9999 w-[min(368px,calc(100vw-16px))] bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 shadow-lg flex flex-col overflow-hidden animate-brutal-drop text-left"
           >
             {/* Upper split: bounded height so both Left Rail and Right List fill 100% with zero dead whitespace */}
             <div className="flex min-h-0 flex-1 h-[292px] overflow-hidden">
@@ -851,7 +851,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                       isSearching
                         ? 'text-neutral-400 dark:text-neutral-500 opacity-45 hover:opacity-100'
                         : activeTab === 'starred'
-                          ? 'bg-brutal-black text-white dark:bg-brutal-yellow dark:text-brutal-black'
+                          ? 'bg-neutral-900 text-white dark:bg-zinc-200 dark:text-zinc-900'
                           : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-zinc-700 hover:text-brutal-black dark:hover:text-white'
                     }`}
                   >
@@ -878,7 +878,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                       isSearching
                         ? 'text-neutral-400 dark:text-neutral-500 opacity-45 hover:opacity-100'
                         : activeTab === 'acp'
-                          ? 'bg-brutal-black text-white dark:bg-brutal-yellow dark:text-brutal-black'
+                          ? 'bg-neutral-900 text-white dark:bg-zinc-200 dark:text-zinc-900'
                           : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-zinc-700 hover:text-brutal-black dark:hover:text-white'
                     }`}
                   >
@@ -911,7 +911,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                         isSearching
                           ? 'text-neutral-400 dark:text-neutral-500 opacity-45 hover:opacity-100'
                           : active
-                            ? 'bg-brutal-black text-white dark:bg-brutal-yellow dark:text-brutal-black'
+                            ? 'bg-neutral-900 text-white dark:bg-zinc-200 dark:text-zinc-900'
                             : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-zinc-700 hover:text-brutal-black dark:hover:text-white'
                       }`}
                     >

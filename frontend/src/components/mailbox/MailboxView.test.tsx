@@ -59,7 +59,8 @@ describe('MailboxView notification helpers & deep-link defaults', () => {
     );
     expect(unreadHtml).not.toContain('sky-');
     expect(unreadHtml).not.toContain('bg-brutal-yellow');
-    expect(unreadHtml).toContain('border-brutal-black');
+    expect(unreadHtml).not.toContain('border-brutal-black');
+    expect(unreadHtml).toContain('bg-neutral-100');
     expect(unreadHtml).toContain('aria-label="Unread"');
     expect(unreadHtml).toContain('bg-neutral-900');
     expect(unreadHtml).toContain('ml-auto');

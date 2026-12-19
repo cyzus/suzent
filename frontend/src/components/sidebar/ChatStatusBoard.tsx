@@ -146,7 +146,7 @@ export function ChatStatusBoard({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white text-brutal-black dark:bg-zinc-900 dark:text-white">
-      <header className="shrink-0 space-y-2 border-b-3 border-brutal-black bg-white px-4 py-3 dark:bg-zinc-800">
+      <header className="shrink-0 space-y-2 border-b border-neutral-200 dark:border-zinc-700 bg-white px-4 py-3 dark:bg-zinc-800">
         {projects.length > 1 && (
           <BrutalSelect
             label={t('taskFlow.projectFilter')}

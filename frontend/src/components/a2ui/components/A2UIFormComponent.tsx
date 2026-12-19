@@ -10,7 +10,7 @@ interface Props {
 }
 
 const inputBase =
-  'w-full border-2 border-brutal-black px-3 py-2 text-sm bg-white dark:bg-zinc-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow';
+  'w-full border border-neutral-300 px-3 py-2 text-sm bg-white focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:focus:border-zinc-300';
 
 function isTypingTarget(target: EventTarget): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
@@ -50,7 +50,7 @@ function OtherInput({
         ref={inputRef}
         autoFocus
         type="text"
-        className="w-full border-2 border-brutal-black px-3 py-2 text-sm bg-white dark:bg-zinc-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-brutal-black"
+        className="w-full border border-neutral-300 px-3 py-2 text-sm bg-white focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:focus:border-zinc-300"
         placeholder={t('a2uiForm.otherPlaceholder')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -108,49 +108,66 @@ function SelectOptionList({
         e.preventDefault();
         choose(i);
       }}
-      className="flex flex-col border-2 border-brutal-black overflow-hidden focus:outline-hidden"
+      className="flex flex-col border border-neutral-300 dark:border-zinc-700 overflow-hidden focus:outline-hidden"
     >
-      {options.map((opt, i) => (
-        <button
-          key={opt}
-          type="button"
-          onClick={() => choose(i)}
-          className={[
-            'flex items-center justify-between px-4 py-3 text-sm font-bold text-left transition-colors',
-            'border-t-2 border-brutal-black first:border-t-0',
-            value === opt && !otherActive
-              ? 'bg-brutal-yellow text-brutal-black'
-              : 'bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700',
-          ].join(' ')}
-        >
-          <span>{opt}</span>
-          <span className="text-xs font-mono text-neutral-400 border-2 border-neutral-300 dark:border-neutral-600 w-6 h-6 flex items-center justify-center shrink-0">
-            {i + 1}
-          </span>
-        </button>
-      ))}
+      {options.map((opt, i) => {
+        const selected = value === opt && !otherActive;
+        return (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => choose(i)}
+            className={[
+              'flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm text-left transition-colors',
+              'border-t border-neutral-200 dark:border-zinc-700 first:border-t-0',
+              selected
+                ? 'bg-neutral-100 font-semibold text-brutal-black dark:bg-zinc-700 dark:text-white'
+                : 'bg-white font-medium text-neutral-800 hover:bg-neutral-50 dark:bg-zinc-800/80 dark:text-neutral-200 dark:hover:bg-zinc-700/70',
+            ].join(' ')}
+          >
+            <span>{opt}</span>
+            <span
+              className={`text-[11px] font-mono w-5 h-5 flex items-center justify-center shrink-0 border ${
+                selected
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'border-neutral-300 text-neutral-400 dark:border-zinc-600 dark:text-neutral-500'
+              }`}
+            >
+              {i + 1}
+            </span>
+          </button>
+        );
+      })}
       {allowFreeText && (
         <div
           className={[
-            'border-t-2 border-brutal-black transition-colors',
+            'border-t border-neutral-200 dark:border-zinc-700 transition-colors',
             otherActive
-              ? 'bg-brutal-yellow'
-              : 'bg-white dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700',
+              ? 'bg-neutral-100 dark:bg-zinc-700'
+              : 'bg-white hover:bg-neutral-50 dark:bg-zinc-800/80 dark:hover:bg-zinc-700/70',
           ].join(' ')}
         >
           <button
             type="button"
             onClick={() => choose(options.length)}
-            className="flex items-center justify-between px-4 py-3 text-sm font-bold text-left w-full"
+            className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm text-left w-full"
           >
             <span
               className={
-                otherActive ? 'text-brutal-black' : 'text-neutral-400 dark:text-neutral-500'
+                otherActive
+                  ? 'font-semibold text-brutal-black dark:text-white'
+                  : 'font-medium text-neutral-400 dark:text-neutral-500'
               }
             >
               {t('a2uiForm.typeSomethingElse')}
             </span>
-            <span className="text-xs font-mono text-neutral-400 border-2 border-neutral-300 dark:border-neutral-600 w-6 h-6 flex items-center justify-center shrink-0">
+            <span
+              className={`text-[11px] font-mono w-5 h-5 flex items-center justify-center shrink-0 border ${
+                otherActive
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'border-neutral-300 text-neutral-400 dark:border-zinc-600 dark:text-neutral-500'
+              }`}
+            >
               {options.length + 1}
             </span>
           </button>
@@ -225,7 +242,7 @@ function MultiSelectList({
         if (i < options.length) toggle(options[i]);
         else toggleOther();
       }}
-      className="flex flex-col border-2 border-brutal-black overflow-hidden focus:outline-hidden"
+      className="flex flex-col border border-neutral-300 dark:border-zinc-700 overflow-hidden focus:outline-hidden"
     >
       {options.map((opt, i) => {
         const active = value.includes(opt);
@@ -235,30 +252,40 @@ function MultiSelectList({
             type="button"
             onClick={() => toggle(opt)}
             className={[
-              'flex items-center gap-3 px-4 py-3 text-sm font-bold text-left transition-colors',
-              i > 0 ? 'border-t-2 border-brutal-black' : '',
+              'flex items-center gap-3 px-3.5 py-2.5 text-sm text-left transition-colors',
+              i > 0 ? 'border-t border-neutral-200 dark:border-zinc-700' : '',
               active
-                ? 'bg-brutal-yellow text-brutal-black'
-                : 'bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700',
+                ? 'bg-neutral-100 font-semibold text-brutal-black dark:bg-zinc-700 dark:text-white'
+                : 'bg-white font-medium text-neutral-800 hover:bg-neutral-50 dark:bg-zinc-800/80 dark:text-neutral-200 dark:hover:bg-zinc-700/70',
             ].join(' ')}
           >
             <div
-              className={`w-4 h-4 border-2 border-brutal-black flex items-center justify-center shrink-0 ${active ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+              className={`w-4 h-4 border flex items-center justify-center shrink-0 ${
+                active
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'border-neutral-400 bg-white dark:border-zinc-500 dark:bg-zinc-900'
+              }`}
             >
               {active && (
                 <svg
-                  className="w-3 h-3 text-white"
+                  className="w-3 h-3"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
-                  strokeWidth={4}
+                  strokeWidth={3.5}
                 >
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                 </svg>
               )}
             </div>
             <span className="flex-1">{opt}</span>
-            <span className="text-xs font-mono text-neutral-400 border-2 border-neutral-300 dark:border-neutral-600 w-6 h-6 flex items-center justify-center shrink-0">
+            <span
+              className={`text-[11px] font-mono w-5 h-5 flex items-center justify-center shrink-0 border ${
+                active
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'border-neutral-300 text-neutral-400 dark:border-zinc-600 dark:text-neutral-500'
+              }`}
+            >
               {i + 1}
             </span>
           </button>
@@ -267,36 +294,48 @@ function MultiSelectList({
       {allowFreeText && (
         <div
           className={[
-            'border-t-2 border-brutal-black',
-            otherActive ? 'bg-brutal-yellow' : 'bg-white dark:bg-zinc-800',
+            'border-t border-neutral-200 dark:border-zinc-700 transition-colors',
+            otherActive
+              ? 'bg-neutral-100 dark:bg-zinc-700'
+              : 'bg-white hover:bg-neutral-50 dark:bg-zinc-800/80 dark:hover:bg-zinc-700/70',
           ].join(' ')}
         >
           <button
             type="button"
             onClick={toggleOther}
-            className="flex items-center gap-3 px-4 py-3 text-sm font-bold text-left w-full"
+            className="flex items-center gap-3 px-3.5 py-2.5 text-sm text-left w-full"
           >
             <div
-              className={`w-4 h-4 border-2 border-brutal-black flex items-center justify-center shrink-0 ${otherActive ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+              className={`w-4 h-4 border flex items-center justify-center shrink-0 ${
+                otherActive
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'border-neutral-400 bg-white dark:border-zinc-500 dark:bg-zinc-900'
+              }`}
             >
               {otherActive && (
                 <svg
-                  className="w-3 h-3 text-white"
+                  className="w-3 h-3"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
-                  strokeWidth={4}
+                  strokeWidth={3.5}
                 >
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                 </svg>
               )}
             </div>
             <span
-              className={`flex-1 ${otherActive ? 'text-brutal-black' : 'text-neutral-400 dark:text-neutral-500'}`}
+              className={`flex-1 ${otherActive ? 'font-semibold text-brutal-black dark:text-white' : 'font-medium text-neutral-400 dark:text-neutral-500'}`}
             >
               {t('a2uiForm.typeSomethingElse')}
             </span>
-            <span className="text-xs font-mono text-neutral-400 border-2 border-neutral-300 dark:border-neutral-600 w-6 h-6 flex items-center justify-center shrink-0">
+            <span
+              className={`text-[11px] font-mono w-5 h-5 flex items-center justify-center shrink-0 border ${
+                otherActive
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+                  : 'border-neutral-300 text-neutral-400 dark:border-zinc-600 dark:text-neutral-500'
+              }`}
+            >
               {options.length + 1}
             </span>
           </button>
@@ -370,22 +409,26 @@ function FieldInput({ field, value, onChange, autoFocus }: FieldInputProps) {
         type="button"
         onClick={() => onChange(!checked)}
         className={[
-          'flex items-center gap-3 px-3 py-2 border-2 border-brutal-black text-sm font-bold transition-all w-full text-left',
+          'flex items-center gap-3 px-3 py-2 border border-neutral-300 dark:border-zinc-700 text-sm transition-colors w-full text-left',
           checked
-            ? 'bg-brutal-yellow text-brutal-black'
-            : 'bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700',
+            ? 'bg-neutral-100 font-semibold text-brutal-black dark:bg-zinc-700 dark:text-white'
+            : 'bg-white font-medium text-neutral-800 hover:bg-neutral-50 dark:bg-zinc-800/80 dark:text-neutral-200 dark:hover:bg-zinc-700/70',
         ].join(' ')}
       >
         <div
-          className={`w-4 h-4 border-2 border-brutal-black flex items-center justify-center shrink-0 ${checked ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+          className={`w-4 h-4 border flex items-center justify-center shrink-0 ${
+            checked
+              ? 'border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+              : 'border-neutral-400 bg-white dark:border-zinc-500 dark:bg-zinc-900'
+          }`}
         >
           {checked && (
             <svg
-              className="w-3 h-3 text-white"
+              className="w-3 h-3"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
-              strokeWidth={4}
+              strokeWidth={3.5}
             >
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>

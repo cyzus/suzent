@@ -27,13 +27,13 @@ export const BrutalDeleteOverlay: React.FC<BrutalDeleteOverlayProps> = ({
   const isVertical = layout === 'vertical';
 
   return (
-    <div className={`absolute inset-0 bg-brutal-red z-30 animate-brutal-pop`}>
-      <div className="absolute pointer-events-none inset-0 border-[3px] border-brutal-black" />
+    <div className="absolute inset-0 bg-red-50/95 dark:bg-zinc-900/95 z-30 animate-brutal-pop">
+      <div className="absolute pointer-events-none inset-0 border border-brutal-red/40" />
       <div
         className={`relative h-full flex ${isVertical ? 'flex-col items-center justify-center gap-2 p-2' : 'items-center justify-between px-3'} z-10`}
       >
         <span
-          className={`${isVertical ? 'text-sm' : 'text-xs'} font-extrabold text-white text-center animate-brutal-glitch`}
+          className={`${isVertical ? 'text-sm' : 'text-xs'} font-semibold text-brutal-red text-center`}
         >
           {effectiveTitle}
         </span>
@@ -41,13 +41,13 @@ export const BrutalDeleteOverlay: React.FC<BrutalDeleteOverlayProps> = ({
           <button
             onClick={onConfirm}
             disabled={isDeleting}
-            className="px-2.5 py-1 bg-brutal-black text-white text-[10px] font-extrabold disabled:opacity-50 hover:bg-neutral-800 transition-colors border border-brutal-black"
+            className="px-2.5 py-1 bg-brutal-red text-white text-[11px] font-semibold disabled:opacity-50 hover:opacity-90 transition-opacity border border-brutal-red"
           >
             {isDeleting ? '...' : effectiveConfirmText}
           </button>
           <button
             onClick={onCancel}
-            className="px-2.5 py-1 bg-white border border-brutal-black text-brutal-black text-[10px] font-extrabold hover:bg-neutral-100 transition-colors"
+            className="px-2.5 py-1 bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 text-neutral-700 dark:text-neutral-200 text-[11px] font-medium hover:border-neutral-400 hover:bg-neutral-50 dark:hover:bg-zinc-700 transition-colors"
           >
             {effectiveCancelText}
           </button>

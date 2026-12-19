@@ -302,7 +302,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
       {!isRaw && <RecentChanges />}
 
       {/* Search and Filters Header */}
-      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-4">
+      <div className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-4">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
             <h3 className="font-brutal text-lg uppercase tracking-tight leading-none text-brutal-black dark:text-white">
@@ -312,7 +312,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
               {isRaw ? t('archival.rawDesc') : t('memoryView.archivalDesc')}
             </p>
           </div>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 gap-1.5">
             <BrutalButton
               onClick={() => setIsCompact(!isCompact)}
               size="xs"
@@ -337,7 +337,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
 
         {/* Shelf tabs — what kind of memory you are reading */}
         {!isRaw && (
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="mb-3 flex flex-wrap gap-1.5">
             {SHELF_TABS.map((tab) => (
               <BrutalButton
                 key={tab.value}
@@ -362,12 +362,12 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('archival.searchPlaceholder')}
-            className="w-full pl-3 pr-10 py-2 border-3 border-brutal-black rounded-none focus:outline-hidden focus:ring-4 focus:ring-brutal-black text-sm font-sans transition-all bg-white dark:bg-zinc-700 text-brutal-black dark:text-white placeholder:text-neutral-400"
+            className="w-full pl-3 pr-9 py-1.5 border border-neutral-300 dark:border-zinc-600 rounded-none focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 text-sm font-sans transition-colors bg-white dark:bg-zinc-900 text-brutal-black dark:text-white placeholder:text-neutral-400"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 border-2 border-brutal-black bg-white dark:bg-zinc-600 dark:text-white hover:bg-brutal-black hover:text-white flex items-center justify-center font-bold transition-colors"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 text-neutral-400 hover:text-brutal-black dark:hover:text-white flex items-center justify-center font-bold transition-colors"
             >
               ×
             </button>
@@ -377,7 +377,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
         {/* Topics — one row, the commonest first */}
         {topics.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[10px] font-bold uppercase text-neutral-600 dark:text-neutral-400">
+            <span className="mr-1 text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
               {t('archival.topicsLabel')}
             </span>
             {visibleTopics.map(([topic, count]) => (
@@ -385,10 +385,10 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
                 key={topic}
                 onClick={() => toggleTopic(topic)}
                 aria-pressed={selectedTopics.includes(topic)}
-                className={`border-2 border-brutal-black px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                className={`border px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
                   selectedTopics.includes(topic)
-                    ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black'
-                    : 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-700 dark:text-white dark:hover:bg-zinc-600'
+                    ? 'border-brutal-black bg-brutal-black text-white dark:border-white dark:bg-white dark:text-brutal-black'
+                    : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-800 dark:text-neutral-300 dark:hover:border-zinc-500 dark:hover:bg-zinc-700'
                 }`}
               >
                 {topic}
@@ -418,7 +418,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
 
         {/* Filters Panel */}
         {showFilters && (
-          <div className="mt-3 pt-3 border-t-2 border-brutal-black space-y-3 animate-brutal-slide">
+          <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-zinc-700 space-y-3 animate-brutal-slide">
             {/* Sort By */}
             <div className="flex items-center gap-3">
               <label className="w-24 shrink-0 text-[10px] font-bold uppercase text-neutral-600 dark:text-neutral-400">
@@ -514,7 +514,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
 
       {/* Error State */}
       {archivalError && (
-        <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-6 animate-brutal-shake">
+        <div className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-6 animate-brutal-shake">
           <div className="flex items-start gap-3">
             <span className="text-3xl">⚠️</span>
             <div>
@@ -529,7 +529,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
 
       {/* Empty State */}
       {processedMemories.length === 0 && !archivalLoading && (
-        <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-12 text-center">
+        <div className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-12 text-center">
           <h4 className="font-brutal text-2xl uppercase mb-2 dark:text-white">
             {debouncedQuery || activeFiltersCount > 0
               ? t('archival.empty.noMatchesTitle')
@@ -552,7 +552,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
                 setSearchQuery('');
                 clearAll();
               }}
-              className="mt-4 px-4 py-2 border-2 border-brutal-black bg-white dark:bg-zinc-700 dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600 font-bold text-xs uppercase"
+              className="mt-4 px-4 py-2 border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-700 dark:text-white hover:border-neutral-400 hover:bg-neutral-50 dark:hover:bg-zinc-600 font-semibold text-xs"
             >
               {t('archival.clearAllFilters')}
             </button>
@@ -588,9 +588,9 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
 
       {/* Loading State */}
       {archivalLoading && (
-        <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-8 text-center">
+        <div className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-8 text-center">
           <div className="flex items-center justify-center gap-3 mb-2">
-            <div className="w-4 h-4 border-3 border-brutal-black dark:border-white border-t-transparent animate-spin rounded-full"></div>
+            <div className="w-4 h-4 border-2 border-neutral-700 dark:border-white border-t-transparent animate-spin rounded-full"></div>
             <p className="text-neutral-800 dark:text-white font-bold uppercase">
               {t('archival.loading')}
             </p>
@@ -600,7 +600,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
 
       {/* Load More Button */}
       {archivalHasMore && !archivalLoading && archivalMemories.length > 0 && (
-        <BrutalButton onClick={handleLoadMore} className="w-full py-3">
+        <BrutalButton onClick={handleLoadMore} surface="flat" className="w-full py-2.5 text-xs">
           {t('archival.loadMore')}
         </BrutalButton>
       )}

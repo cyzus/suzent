@@ -103,7 +103,7 @@ const QueuedMessageEditor: React.FC<QueuedMessageEditorProps> = ({
         }}
         className="block w-full max-h-48 resize-none overflow-y-auto bg-transparent text-sm leading-5 text-brutal-black dark:text-white focus:outline-hidden"
       />
-      <div className="mt-0.5 text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
+      <div className="mt-0.5 text-[11px] font-sans text-neutral-400 dark:text-neutral-500">
         {t('chatInput.editQueuedHint')}
       </div>
     </div>
@@ -193,14 +193,14 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
       onDrop={handleDrop}
     >
       <div className="flex items-center justify-between gap-2 px-1">
-        <span className="text-[10px] font-mono font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+        <span className="text-[11px] font-sans text-neutral-500 dark:text-neutral-400">
           {t('chatInput.queuedCount', { count: items.length })}
         </span>
         {items.length > 1 && (
           <button
             type="button"
             onClick={onClear}
-            className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+            className="shrink-0 px-1.5 py-0.5 text-[11px] font-sans text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white focus:outline-hidden focus-visible:ring-1 focus-visible:ring-neutral-400"
           >
             {t('chatInput.cancelAllQueued')}
           </button>
@@ -220,10 +220,10 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
             }}
             onDragEnd={endDrag}
             onDragOver={(event) => handleRowDragOver(event, index)}
-            className={`group relative flex items-start gap-2 min-w-0 pl-1.5 pr-1 py-1 bg-white dark:bg-zinc-800 border-2 transition-colors ${
+            className={`group relative flex items-start gap-2 min-w-0 pl-1.5 pr-1 py-1 bg-white dark:bg-zinc-800 border transition-colors ${
               editing
-                ? 'border-brutal-black dark:border-white'
-                : 'border-neutral-300 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-zinc-400'
+                ? 'border-neutral-400 dark:border-zinc-500'
+                : 'border-neutral-200 dark:border-zinc-700 hover:border-neutral-300 dark:hover:border-zinc-600'
             } ${canReorder ? 'cursor-grab active:cursor-grabbing' : ''} ${
               item.id === draggingId ? 'opacity-40' : ''
             }`}
@@ -296,10 +296,10 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
                 <button
                   type="button"
                   onClick={() => onSteer(item.id)}
-                  className="shrink-0 inline-flex h-6 items-center gap-1 px-1.5 text-[10px] font-bold uppercase tracking-wide border-2 border-brutal-black bg-brutal-yellow hover:brightness-95 text-brutal-black focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+                  className="shrink-0 inline-flex h-6 items-center gap-1 px-2 font-sans text-[11px] border border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors focus:outline-hidden focus-visible:ring-1 focus-visible:ring-neutral-400"
                   title={t('chatInput.steerQueuedHint')}
                 >
-                  <ArrowUturnRightIcon className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
+                  <ArrowUturnRightIcon className="w-3 h-3 stroke-2" aria-hidden="true" />
                   {t('chatInput.steerQueued')}
                 </button>
                 <button

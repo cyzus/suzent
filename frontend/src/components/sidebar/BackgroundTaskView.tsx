@@ -67,10 +67,12 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 font-mono">
-      <div className="flex items-center gap-2 p-3 border-b-2 border-brutal-black">
-        <CommandLineIcon className="w-5 h-5 shrink-0" />
-        <span className="text-xs font-bold flex-1">{t('backgroundTasks.shell')}</span>
+    <div className="flex flex-col h-full min-h-0">
+      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+        <CommandLineIcon className="w-4 h-4 shrink-0 text-neutral-500 dark:text-zinc-400" />
+        <span className="text-xs font-semibold flex-1 text-zinc-900 dark:text-zinc-100">
+          {t('backgroundTasks.shell')}
+        </span>
         {task && isSubAgentActive(task.status) && (
           <button
             disabled={stopping}
@@ -109,7 +111,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
         {!task && !error && <p>{t('subAgents.loading')}</p>}
         {task && (
           <>
-            <section className="space-y-3 border-2 border-brutal-black bg-white p-3 dark:bg-zinc-800">
+            <section className="space-y-3 border border-neutral-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
               <h2 className="font-sans text-sm font-semibold leading-snug wrap-anywhere">
                 {task.description}
               </h2>
@@ -154,12 +156,12 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
                 {task.error}
               </p>
             )}
-            <section className="overflow-hidden border-2 border-brutal-black bg-white text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-              <h3 className="flex items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-zinc-600 dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-200 text-[11px] font-semibold">
-                <CommandLineIcon className="h-4 w-4" />
+            <section className="overflow-hidden border border-neutral-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+              <h3 className="flex items-center gap-2 border-b border-neutral-200 bg-neutral-50 px-3 py-2 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-800/70 dark:text-zinc-200 text-xs font-medium">
+                <CommandLineIcon className="h-3.5 w-3.5" />
                 {t('backgroundTasks.output')}
               </h3>
-              <pre className="whitespace-pre-wrap px-3 py-3 text-[11px] leading-relaxed wrap-anywhere">
+              <pre className="whitespace-pre-wrap px-3 py-3 font-mono text-[11px] leading-relaxed wrap-anywhere">
                 {task.result_summary || t('backgroundTasks.noOutput')}
               </pre>
             </section>

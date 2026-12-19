@@ -71,12 +71,12 @@ export const BrutalDialog: React.FC<BrutalDialogProps> = ({
   const toneClass = (tone: BrutalDialogAction['tone']) => {
     switch (tone) {
       case 'primary':
-        return 'bg-brutal-black text-white hover:bg-neutral-800 dark:bg-brutal-yellow dark:text-brutal-black dark:hover:brightness-95';
+        return 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200';
       case 'danger':
-        return 'bg-brutal-red text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500';
+        return 'bg-brutal-red text-white hover:opacity-90';
       case 'default':
       default:
-        return 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700';
+        return 'bg-white text-neutral-800 hover:bg-neutral-50 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700';
     }
   };
 
@@ -102,11 +102,11 @@ export const BrutalDialog: React.FC<BrutalDialogProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? 'brutal-dialog-title' : undefined}
-        className="relative w-full max-w-sm bg-white dark:bg-zinc-900 border-2 border-brutal-black dark:border-zinc-500 shadow-brutal"
+        className="relative w-full max-w-sm bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 shadow-xl"
       >
         {/* Header */}
         {(title || !hideClose) && (
-          <div className="flex items-center gap-2 px-4 py-3 border-b-2 border-brutal-black dark:border-zinc-500">
+          <div className="flex items-center gap-2 px-4 py-3 border-b border-neutral-200 dark:border-zinc-700">
             {title && (
               <h2
                 id="brutal-dialog-title"
@@ -142,7 +142,7 @@ export const BrutalDialog: React.FC<BrutalDialogProps> = ({
         </div>
 
         {/* Actions — cancel leftmost, destructive rightmost */}
-        <div className="flex items-stretch border-t-2 border-brutal-black dark:border-zinc-500">
+        <div className="flex items-stretch border-t border-neutral-200 dark:border-zinc-700">
           {actions.map((action, i) => (
             <button
               key={action.label + i}
@@ -151,7 +151,7 @@ export const BrutalDialog: React.FC<BrutalDialogProps> = ({
                 action.tone === 'primary' || action.tone === 'danger' ? 'true' : undefined
               }
               onClick={() => handleActionClick(action)}
-              className={`flex-1 py-3 text-xs font-bold uppercase tracking-wide transition-colors ${i > 0 ? 'border-l-2 border-brutal-black dark:border-zinc-500' : ''} ${toneClass(action.tone)}`}
+              className={`flex-1 py-3 text-xs font-bold uppercase tracking-wide transition-colors ${i > 0 ? 'border-l border-neutral-200 dark:border-zinc-700' : ''} ${toneClass(action.tone)}`}
             >
               {action.label}
             </button>

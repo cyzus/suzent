@@ -77,7 +77,7 @@ export function OrganizePanel(): React.ReactElement {
 
   return (
     <div className="space-y-4">
-      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-5">
+      <div className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h3 className="font-brutal text-xl uppercase tracking-tight leading-tight">
@@ -91,10 +91,11 @@ export function OrganizePanel(): React.ReactElement {
           </div>
           <BrutalButton
             type="button"
-            variant="success"
+            variant="dark"
+            surface="flat"
             onClick={() => void runIngest()}
             disabled={!canRun}
-            className="shrink-0 px-4 py-2 text-xs uppercase whitespace-nowrap disabled:opacity-40"
+            className="shrink-0 px-4 py-2 text-xs whitespace-nowrap disabled:opacity-40"
           >
             {runningIngest || status?.phase === 'running_agent'
               ? t('memoryView.organize.runningButton')
@@ -102,7 +103,7 @@ export function OrganizePanel(): React.ReactElement {
           </BrutalButton>
         </div>
 
-        <div className="mt-5 border-t-2 border-brutal-black pt-4">
+        <div className="mt-5 border-t border-neutral-200 dark:border-zinc-700 pt-4">
           <div className="mb-2 flex items-baseline justify-between gap-3">
             <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
               {t('memoryView.organize.lastTime')}
@@ -125,19 +126,21 @@ export function OrganizePanel(): React.ReactElement {
         {error && <p className="mt-3 font-mono text-[11px] text-brutal-red">{error}</p>}
       </div>
 
-      <details className="group border-3 border-brutal-black bg-white dark:bg-zinc-800">
+      <details className="group border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800">
         <summary className="cursor-pointer select-none px-4 py-3 text-xs font-bold uppercase tracking-wide">
           {t('memoryView.organize.details')}
         </summary>
-        <div className="grid grid-cols-1 gap-6 border-t-2 border-brutal-black p-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 border-t border-neutral-200 dark:border-zinc-700 p-4 lg:grid-cols-2">
           <section>
             <h4 className="mb-2 text-sm font-black uppercase">
               {t('memoryView.organize.backlogTitle')}
             </h4>
-            <div className="mb-3 h-3 border-2 border-brutal-black bg-neutral-100 dark:bg-zinc-900 overflow-hidden">
+            <div className="mb-3 h-2.5 border border-neutral-200 bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-900 overflow-hidden">
               <div
                 className={`h-full transition-all duration-500 ${
-                  progressPercent >= 100 ? 'bg-brutal-green' : 'bg-brutal-yellow'
+                  progressPercent >= 100
+                    ? 'bg-emerald-600/70 dark:bg-emerald-500/60'
+                    : 'bg-neutral-700 dark:bg-neutral-300'
                 }`}
                 style={{ width: `${progressPercent}%` }}
               />

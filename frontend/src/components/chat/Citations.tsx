@@ -525,7 +525,7 @@ export const CitationBadge: React.FC<{ sourceIds: string[] }> = ({ sourceIds }) 
         className="inline-flex items-center gap-1 max-w-[180px] h-[18px] pl-1 pr-1.5
           align-[-0.2em] rounded-full border border-neutral-300 dark:border-zinc-600
           bg-neutral-50 dark:bg-zinc-800 text-neutral-700 dark:text-neutral-200
-          hover:border-brutal-black dark:hover:border-white hover:bg-brutal-yellow/40 dark:hover:bg-zinc-700
+          hover:border-neutral-400 dark:hover:border-white hover:bg-brutal-yellow/40 dark:hover:bg-zinc-700
           transition-colors cursor-pointer no-underline"
         title={[...sources.map(sourceName), ...unresolvedIds].join(', ')}
       >

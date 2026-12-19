@@ -7,6 +7,7 @@
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { isQuestionSurface } from '../lib/questionAnswer';
 import type { A2UISurface } from '../types/a2ui';
 
 const storageKey = (chatId: string) => `a2ui_surfaces:${chatId}`;
@@ -17,7 +18,14 @@ function loadFromStorage(chatId: string): A2UISurface[] {
     const raw = localStorage.getItem(storageKey(chatId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Purge legacy ask_question surfaces that should never live in the Canvas sidebar.
+    const filtered = parsed.filter((item): item is A2UISurface => !isQuestionSurface(item));
+    if (filtered.length !== parsed.length) {
+      if (filtered.length > 0) saveToStorage(chatId, filtered);
+      else localStorage.removeItem(storageKey(chatId));
+    }
+    return filtered;
   } catch {
     return [];
   }
@@ -84,6 +92,12 @@ export function useCanvas(chatId: string | null): CanvasState {
 
   const setSurface = useCallback(
     (surface: A2UISurface, targetChatId?: string | null) => {
+      if (surface.deferred) {
+        setDeferredIds((prev) => new Set([...prev, surface.id]));
+      }
+      // Question prompts (ask_question) live inline in the transcript, never in the Canvas sidebar.
+      if (isQuestionSurface(surface)) return;
+
       const effectiveChatId = targetChatId ?? chatId;
       setSurfaces((prev) => {
         const base = surfacesChatId === effectiveChatId ? prev : [];
@@ -96,9 +110,6 @@ export function useCanvas(chatId: string | null): CanvasState {
       setActiveSurfaceId((prev) =>
         surfacesChatId === effectiveChatId ? (prev ?? surface.id) : surface.id
       );
-      if (surface.deferred) {
-        setDeferredIds((prev) => new Set([...prev, surface.id]));
-      }
     },
     [chatId, surfacesChatId]
   );

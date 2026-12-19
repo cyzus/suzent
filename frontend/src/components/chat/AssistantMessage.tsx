@@ -617,15 +617,15 @@ const AGUIPartsContent: React.FC<{
                 <summary
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-xs transition-all select-none cursor-pointer max-w-full ${
                     isChunkStreaming
-                      ? 'running-surface running-surface--generic text-brutal-black! dark:text-white! border-brutal-black dark:border-white shadow-none!'
-                      : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
+                      ? 'running-surface running-surface--generic text-neutral-900! dark:text-neutral-100! border-neutral-300 dark:border-zinc-600 shadow-none!'
+                      : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-neutral-500 dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                   }`}
                 >
                   <span className="truncate flex items-center gap-1.5 flex-1 min-w-0 font-mono">
                     {header}
                   </span>
                 </summary>
-                <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-xs border-brutal-black dark:border-white w-full overflow-x-hidden">
+                <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border rounded-xs border-neutral-200 dark:border-zinc-700 w-full overflow-x-hidden">
                   <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed md:leading-5 wrap-break-word opacity-90">
                     <MarkdownRenderer
                       content={reasoningText}
@@ -1248,7 +1248,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
       </span>
     </div>
   ) : isThinking ? (
-    <div className="sticky top-2 z-20 isolate transform-gpu ml-0 mr-auto mb-3 w-[320px] max-w-full h-[108px] overflow-hidden bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-lg">
+    <div className="sticky top-2 z-20 isolate transform-gpu ml-0 mr-auto mb-3 w-[320px] max-w-full h-[108px] overflow-hidden border border-neutral-200 bg-white/95 shadow-sm backdrop-blur-xs dark:border-zinc-700 dark:bg-zinc-900/95">
       <ThinkingAnimation isThinking={isThinking} />
     </div>
   ) : null;
@@ -1631,15 +1631,15 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                             <summary
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-xs transition-all select-none cursor-pointer max-w-full ${
                                 isChunkStreaming
-                                  ? 'running-surface running-surface--generic text-brutal-black! dark:text-white! border-brutal-black dark:border-white shadow-none!'
-                                  : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
+                                  ? 'running-surface running-surface--generic text-neutral-900! dark:text-neutral-100! border-neutral-300 dark:border-zinc-600 shadow-none!'
+                                  : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-neutral-500 dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                               }`}
                             >
                               <span className="truncate flex items-center gap-1.5 flex-1 min-w-0 font-mono">
                                 {getReasoningHeader(rb.content, !!isChunkStreaming)}
                               </span>
                             </summary>
-                            <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-xs border-brutal-black dark:border-white w-full overflow-x-hidden">
+                            <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border rounded-xs border-neutral-200 dark:border-zinc-700 w-full overflow-x-hidden">
                               <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed md:leading-5 wrap-break-word opacity-90">
                                 <MarkdownRenderer
                                   content={rb.content}

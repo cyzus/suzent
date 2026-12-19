@@ -92,14 +92,14 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ code }) => {
 
   if (error) {
     return (
-      <div className="my-3 border-2 border-brutal-black bg-white dark:bg-zinc-900">
-        <div className="px-3 py-1.5 bg-brutal-black text-white font-black uppercase text-[10px]">
+      <div className="my-3 border border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+        <div className="px-3 py-1.5 border-b border-neutral-200 dark:border-zinc-800 bg-neutral-50 dark:bg-zinc-800/60 text-brutal-red font-medium text-xs">
           Mermaid error
         </div>
-        <pre className="px-3 py-2 text-[12px] text-red-600 dark:text-red-400 whitespace-pre-wrap font-mono m-0">
+        <pre className="px-3 py-2 text-[12px] text-brutal-red whitespace-pre-wrap font-mono m-0">
           {error}
         </pre>
-        <pre className="px-3 py-2 text-[12px] text-brutal-black dark:text-neutral-200 whitespace-pre overflow-x-auto font-mono m-0 border-t-2 border-brutal-black">
+        <pre className="px-3 py-2 text-[12px] text-zinc-800 dark:text-neutral-200 whitespace-pre overflow-x-auto font-mono m-0 border-t border-neutral-200 dark:border-zinc-800">
           {code}
         </pre>
       </div>
@@ -109,7 +109,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ code }) => {
   return (
     <div
       ref={containerRef}
-      className="my-3 flex justify-center overflow-x-auto border-2 border-brutal-black bg-white dark:bg-zinc-900 p-3"
+      className="my-3 flex justify-center overflow-x-auto border border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3"
     />
   );
 };
