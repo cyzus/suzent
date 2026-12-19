@@ -732,12 +732,24 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
 
   controlsSent.length = 0;
   elements.get('btn-stop')!.emit('pointerdown', { button: 0 });
+  elements.get('btn-stop')!.emit('mousedown', { button: 0 });
   // Even after a 450ms button hold before release, trailing click is suppressed for the same gesture
   advanceMs(450);
   elements.get('btn-stop')!.emit('pointerup', { button: 0 });
+  elements.get('btn-stop')!.emit('mouseup', { button: 0 });
   elements.get('btn-stop')!.emit('click', { button: 0 });
   advanceMs(10);
   assert.deepEqual(controlsSent, ['stop']);
+
+  // mousedown-only delivery on WS_EX_NOACTIVATE layered windows also fires btn-mute & btn-hangup once
+  elements.get('btn-mute')!.emit('mousedown', { button: 0 });
+  elements.get('btn-mute')!.emit('mouseup', { button: 0 });
+  elements.get('btn-mute')!.emit('click', { button: 0 });
+  advanceMs(10);
+  elements.get('btn-hangup')!.emit('pointerdown', { button: 0 });
+  advanceMs(10);
+  assert.deepEqual(controlsSent, ['stop', 'toggle_mute', 'hangup']);
+  assert.doesNotMatch(html, /#hud-controls\s*\{[^}]*pointer-events:\s*none/);
 });
 
 test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {

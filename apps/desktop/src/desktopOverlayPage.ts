@@ -304,9 +304,9 @@ export function buildOverlayHtml(): string {
     gap: 2px;
     flex-shrink: 0;
     border-radius: 10px;
-    /* Non-zero alpha (~1.2%) prevents Windows 11 DirectComposition per-pixel alpha
+    /* Non-zero alpha (~2.4%) prevents Windows 11 DirectComposition / HDR per-pixel alpha
        hit-testing from treating Bayer-8 dither holes and control gaps as click-through. */
-    background: rgba(128, 128, 128, 0.012);
+    background: rgba(128, 128, 128, 0.024);
     pointer-events: auto;
   }
 
@@ -319,7 +319,7 @@ export function buildOverlayHtml(): string {
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    background: rgba(128, 128, 128, 0.012);
+    background: rgba(128, 128, 128, 0.024);
     pointer-events: auto;
     touch-action: none;
     cursor: grab;
@@ -340,9 +340,9 @@ export function buildOverlayHtml(): string {
     -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--sz-rule);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-    opacity: 0;
-    transform: translate3d(0, -2px, 0);
-    pointer-events: none;
+    opacity: 0.78;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
     transition: opacity 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   #voxel-column.hovered #hud-controls,
@@ -356,7 +356,7 @@ export function buildOverlayHtml(): string {
   .hud-btn {
     appearance: none;
     border: none;
-    background: rgba(128, 128, 128, 0.015);
+    background: rgba(128, 128, 128, 0.03);
     color: var(--sz-muted);
     width: 26px;
     height: 22px;
@@ -942,7 +942,11 @@ export function buildOverlayHtml(): string {
         choreo.phase === 'observing' ||
         hasActivePhysicalCua()
     );
+    const changed = hudEl.classList.contains('cua-busy') !== busy;
     hudEl.classList.toggle('cua-busy', busy);
+    if (changed && hudVisible) {
+      reportInteractiveRects();
+    }
   }
 
   function syncCompanionState() {
@@ -2204,36 +2208,41 @@ export function buildOverlayHtml(): string {
       });
     }
 
-    // Bind both pointerdown (instant response on WS_EX_NOACTIVATE windows without
-    // requiring down+up stability during hover transitions) and click (with dedup guard).
+    // Bind pointerdown, mousedown, and click (with gesture dedup guard) so micro-buttons
+    // fire reliably on the very first press on WS_EX_NOACTIVATE / WS_EX_LAYERED windows.
     const bindInstantButton = (btn, handler) => {
       if (!btn || typeof btn.addEventListener !== 'function') return;
-      let suppressNextClick = false;
-      const clearSuppressionSoon = () => {
-        if (!suppressNextClick) return;
+      let gestureActive = false;
+      const releaseGestureSoon = () => {
+        if (!gestureActive) return;
         setTimeout(() => {
-          suppressNextClick = false;
+          gestureActive = false;
         }, 0);
       };
-      btn.addEventListener('pointerdown', (ev) => {
+      const onPress = (ev) => {
         if (ev && typeof ev.button === 'number' && ev.button !== 0) return;
         if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-        suppressNextClick = true;
+        if (gestureActive) return;
+        gestureActive = true;
         handler();
-      });
-      btn.addEventListener('pointerup', clearSuppressionSoon);
-      btn.addEventListener('pointercancel', clearSuppressionSoon);
+      };
+      btn.addEventListener('pointerdown', onPress);
+      btn.addEventListener('mousedown', onPress);
+      btn.addEventListener('pointerup', releaseGestureSoon);
+      btn.addEventListener('pointercancel', releaseGestureSoon);
+      btn.addEventListener('mouseup', releaseGestureSoon);
       if (typeof window.addEventListener === 'function') {
-        window.addEventListener('pointerup', clearSuppressionSoon);
-        window.addEventListener('pointercancel', clearSuppressionSoon);
+        window.addEventListener('pointerup', releaseGestureSoon);
+        window.addEventListener('pointercancel', releaseGestureSoon);
+        window.addEventListener('mouseup', releaseGestureSoon);
       }
       btn.addEventListener('click', (ev) => {
         if (ev && typeof ev.button === 'number' && ev.button !== 0) return;
         if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-        if (suppressNextClick) {
-          suppressNextClick = false;
+        if (gestureActive) {
+          gestureActive = false;
           return;
         }
         handler();
