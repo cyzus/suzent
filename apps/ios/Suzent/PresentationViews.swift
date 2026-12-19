@@ -648,7 +648,7 @@ private struct TriggerLine: View {
                     Image(systemName: triggerSymbol(last.trigger.kind)).font(.system(size: 13)).accessibilityHidden(true)
                     Text(triggerSource(last.trigger)).suzentFont(PresentationTokens.typeCaption, weight: .medium)
                         .foregroundStyle(Color.primary).lineLimit(1).frame(maxWidth: 180, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-                    Text(triggerPreview(last.trigger.body)).suzentFont(PresentationTokens.typeCaption).lineLimit(inline ? 2 : 1)
+                    Text(triggerPreview(last.trigger.body)).suzentFont(PresentationTokens.typeCaption).lineLimit(inline ? nil : 1)
                     Spacer(minLength: 4)
                     if entries.count > 1 {
                         Text(verbatim: "×\(entries.count)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)

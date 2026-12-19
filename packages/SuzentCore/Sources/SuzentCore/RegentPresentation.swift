@@ -268,7 +268,8 @@ public func regentMessages(_ rows: [DisplayMessage], liveParts: [MessagePart] = 
     }
     var stacked: [DisplayMessage] = []
     for row in result {
-        if let previous = stacked.last, isReminder(previous), isReminder(row) {
+        // Rows citing different sources stay apart: a stack renders every entry against one source list.
+        if let previous = stacked.last, isReminder(previous), isReminder(row), row.citationSources == previous.citationSources {
             stacked[stacked.count - 1].triggers = entries(previous) + entries(row)
             stacked[stacked.count - 1].timestamp = row.timestamp
         } else {

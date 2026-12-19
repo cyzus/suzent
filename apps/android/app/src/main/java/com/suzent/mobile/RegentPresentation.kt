@@ -209,7 +209,8 @@ fun regentMessages(rows: List<DisplayMessage>, liveParts: List<MessagePart> = em
     val stacked = mutableListOf<DisplayMessage>()
     for (row in result) {
         val previous = stacked.lastOrNull()
-        if (previous != null && previous.isReminderRow() && row.isReminderRow())
+        // Rows citing different sources stay apart: a stack renders every entry against one source list.
+        if (previous != null && previous.isReminderRow() && row.isReminderRow() && row.citationSources == previous.citationSources)
             stacked[stacked.lastIndex] = previous.copy(triggers = previous.reminderEntries() + row.reminderEntries(), timestamp = row.timestamp)
         else stacked.add(row)
     }

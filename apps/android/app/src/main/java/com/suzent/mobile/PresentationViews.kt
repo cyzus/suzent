@@ -842,7 +842,7 @@ private fun TriggerLine(entries: List<TriggerEntry>, sources: List<CitationSourc
             Text(triggerSource(last.trigger), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium,
                 fontSize = PresentationTokens.typeCaption.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
-            Text(preview, color = muted, fontSize = PresentationTokens.typeCaption.sp, maxLines = if (inline) 2 else 1,
+            Text(preview, color = muted, fontSize = PresentationTokens.typeCaption.sp, maxLines = if (inline) Int.MAX_VALUE else 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (entries.size > 1) Text(stringResource(R.string.trigger_count, entries.size), color = muted,
                 fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp)

@@ -49,6 +49,13 @@ class RegentPresentationTest {
         assertEquals("t4", rows.last().timestamp)
     }
 
+    @Test fun remindersCitingDifferentSourcesStayApart() {
+        val cited = DisplayMessage("system_triggered", listOf(MessagePart("text", text = "[Agent message from B (b)]\ntwo")),
+            citationSources = listOf(CitationSource("1", "web", "Doc")))
+        val plain = DisplayMessage("system_triggered", listOf(MessagePart("text", text = "[Agent message from A (a)]\none")))
+        assertEquals(2, regentMessages(listOf(plain, cited)).size)
+    }
+
     @Test fun metadataIsOptionalForOlderBackends() {
         val old = Chat.parse(JSONObject("""{"id":"old","title":"Old"}"""))
         assertFalse(old.isRegent)
