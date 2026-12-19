@@ -1,16 +1,49 @@
 import type { AGUIPart } from '../types/agui';
 import type { Message } from '../types/api';
+import { hasToolContinuation } from './toolContinuation';
+
+function hasTriggerPart(parts: AGUIPart[]): boolean {
+  return parts.some((part) => part.type === 'incoming-message');
+}
+
+function hasUnsettledToolPart(parts: AGUIPart[]): boolean {
+  return parts.some(
+    (part) =>
+      part.type === 'tool' &&
+      (part.state === 'approval-requested' || (part.state === 'running' && !part.output))
+  );
+}
+
+function hasApprovalContinuationPart(parts: AGUIPart[]): boolean {
+  return parts.some(
+    (part) =>
+      part.type === 'tool' &&
+      (part.state === 'approval-requested' ||
+        part.permissionResolution?.source === 'user' ||
+        part.permission?.behavior === 'ask')
+  );
+}
+
+function settleSupersededToolParts(parts: AGUIPart[]): AGUIPart[] {
+  return parts.map((part) =>
+    part.type === 'tool' &&
+    (part.state === 'approval-requested' || (part.state === 'running' && !part.output))
+      ? { ...part, state: 'completed' as const, approvalId: undefined }
+      : part
+  );
+}
 
 export function mergeLiveToolContinuation(
   messages: Message[],
   liveParts: AGUIPart[]
 ): { messages: Message[]; parts: AGUIPart[] } {
   const unchanged = { messages, parts: liveParts };
+  if (liveParts.length === 0 || hasTriggerPart(liveParts)) return unchanged;
+
   const liveTools = new Map<string, number>();
   liveParts.forEach((part, i) => {
     if (part.type === 'tool' && part.toolCallId) liveTools.set(part.toolCallId, i);
   });
-  if (liveTools.size === 0) return unchanged;
 
   let index = messages.length - 1;
   for (; index >= 0; index--) {
@@ -22,13 +55,31 @@ export function mergeLiveToolContinuation(
     )
       break;
   }
-  const stored = messages[index]?.parts;
-  if (
-    messages[index]?.role !== 'assistant' ||
-    !stored?.some(
+  const target = messages[index];
+  const stored = target?.parts;
+  if (target?.role !== 'assistant' || !stored?.length) {
+    return unchanged;
+  }
+
+  const sharesToolCall =
+    liveTools.size > 0 &&
+    stored.some(
       (part) => part.type === 'tool' && part.toolCallId && liveTools.has(part.toolCallId)
-    )
-  ) {
+    );
+  if (!sharesToolCall) {
+    // In a multi-approval turn, cached history can lag by an approval step while
+    // `getChatPermissionState` or the resumed stream already carries a newer tool
+    // call (or resumed reasoning/prose). Keep the unfinished tool turn as one
+    // bubble instead of splitting into a stale "waiting" bubble above `liveTurn`.
+    if (
+      hasToolContinuation(target) &&
+      (hasUnsettledToolPart(stored) || hasApprovalContinuationPart(liveParts))
+    ) {
+      return {
+        messages: messages.filter((_, i) => i !== index),
+        parts: [...settleSupersededToolParts(stored), ...liveParts],
+      };
+    }
     return unchanged;
   }
 
