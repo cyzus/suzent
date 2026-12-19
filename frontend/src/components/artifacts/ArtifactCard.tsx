@@ -91,7 +91,7 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
             className="h-full w-full bg-black object-cover"
           />
         )}
-        <span className="absolute inset-0 m-auto flex h-10 w-10 items-center justify-center border border-neutral-200 bg-white/90 text-neutral-900 shadow-sm transition-transform group-hover:scale-105">
+        <span className="absolute inset-0 m-auto flex h-10 w-10 items-center justify-center border border-zinc-700/80 bg-zinc-900/85 text-white shadow-sm backdrop-blur-md transition-colors group-hover:border-zinc-500 group-hover:bg-zinc-800">
           <PlayIcon className="ml-0.5 h-4 w-4 stroke-2" />
         </span>
       </div>

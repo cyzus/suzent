@@ -502,7 +502,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
               src={src}
               alt={props.alt || ''}
               title={props.title}
-              className="max-w-full max-h-[60vh] object-contain border-2 border-brutal-black bg-white"
+              className="block max-w-full max-h-[60vh] object-contain border border-neutral-200 bg-neutral-50 transition-colors hover:border-neutral-400 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500"
               loading="lazy"
             />
           );

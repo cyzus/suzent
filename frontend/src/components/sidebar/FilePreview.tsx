@@ -1,9 +1,14 @@
 import { useSidebarExpansion } from './SidebarExpansionContext';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MinusIcon, PlusIcon } from '@heroicons/react/24/outline';
 import { TextFileEditor } from './TextFileEditor';
 import { isImageFile, isPdfFile, isVideoFile, isAudioFile } from '../../lib/fileUtils';
-import { getApiBase, getSandboxParams, getSandboxServeUrl } from '../../lib/api';
+import { getApiBase, getSandboxParams, getSandboxServeUrl, shownComputer } from '../../lib/api';
 import { useChatStore } from '../../hooks/useChatStore';
+import { useI18n } from '../../i18n';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { ZoomableImage, type ZoomableImageHandle } from '../ZoomableImage';
+import { VideoPlayer } from '../VideoPlayer';
 
 interface FilePreviewProps {
   line?: number;
@@ -15,6 +20,114 @@ interface FilePreviewProps {
   snapshot?: string;
   version?: string;
 }
+
+const ImageStagePreview: React.FC<{
+  src: string;
+  filename: string;
+  expanded: boolean;
+}> = ({ src, filename, expanded }) => {
+  const { t } = useI18n();
+  const imageRef = useRef<HTMLImageElement>(null);
+  const controllerRef = useRef<ZoomableImageHandle>(null);
+  const [scale, setScale] = useState(1);
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    setScale(1);
+    setDimensions(null);
+    setFailed(false);
+    setRetryKey(0);
+  }, [src]);
+
+  const zoomPercent = Math.round(scale * 100);
+  const isZoomed = zoomPercent > 100;
+  const zoomBtnClass =
+    'h-7! w-7! p-1! text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100';
+
+  return (
+    <div className="flex h-full w-full flex-col bg-neutral-50 dark:bg-zinc-950/60">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {failed ? (
+          <div className="flex h-full w-full items-center justify-center p-6">
+            <div className="flex flex-col items-center gap-3 border border-neutral-200 bg-white px-5 py-4 text-center dark:border-zinc-700 dark:bg-zinc-900">
+              <p role="alert" className="text-xs text-neutral-600 dark:text-zinc-300">
+                {t('imageViewer.loadFailed')}
+              </p>
+              <BrutalButton
+                type="button"
+                size="xs"
+                surface="flat"
+                onClick={() => {
+                  setFailed(false);
+                  setRetryKey((k) => k + 1);
+                }}
+              >
+                {t('imageViewer.retry')}
+              </BrutalButton>
+            </div>
+          </div>
+        ) : (
+          <ZoomableImage
+            key={`${src}:${retryKey}`}
+            src={src}
+            alt={filename}
+            imageRef={imageRef}
+            controllerRef={controllerRef}
+            menuTarget={{ name: filename }}
+            imageClassName={
+              expanded
+                ? 'max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] object-contain will-change-transform'
+                : 'max-h-[calc(100%-1.5rem)] max-w-[calc(100%-1.5rem)] border border-neutral-200 bg-white object-contain will-change-transform dark:border-zinc-800 dark:bg-zinc-900'
+            }
+            onScaleChange={setScale}
+            onLoadMeta={setDimensions}
+            onError={() => setFailed(true)}
+          />
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-neutral-200 bg-white px-3 py-1 font-mono text-[11px] tabular-nums text-neutral-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+        <span className="min-w-0 truncate">
+          {dimensions ? `${dimensions.width} × ${dimensions.height}` : ''}
+        </span>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <BrutalIconButton
+            type="button"
+            variant="ghost"
+            disabled={scale <= 1 || failed}
+            onClick={() => controllerRef.current?.zoomOut()}
+            label={t('imageViewer.zoomOut')}
+            className={zoomBtnClass}
+          >
+            <MinusIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </BrutalIconButton>
+          <button
+            type="button"
+            disabled={!isZoomed || failed}
+            onClick={() => controllerRef.current?.reset()}
+            title={t('imageViewer.resetZoom')}
+            aria-label={t('imageViewer.resetZoom')}
+            className="h-7 min-w-[3rem] px-1 text-center font-mono text-[11px] font-medium tabular-nums text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-900 disabled:cursor-default disabled:hover:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white dark:disabled:hover:bg-transparent"
+          >
+            {zoomPercent}%
+          </button>
+          <BrutalIconButton
+            type="button"
+            variant="ghost"
+            disabled={scale >= 8 || failed}
+            onClick={() => controllerRef.current?.zoomIn()}
+            label={t('imageViewer.zoomIn')}
+            className={zoomBtnClass}
+          >
+            <PlusIcon className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </BrutalIconButton>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const FilePreview: React.FC<FilePreviewProps> = ({
   filename,
@@ -54,33 +167,29 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
 
   // 1. Images
   if (isImageFile(filename)) {
-    return (
-      <div className="flex items-center justify-center p-8 bg-neutral-50 dark:bg-zinc-900/50 h-full w-full">
-        <img
-          src={serveUrl}
-          alt={filename}
-          className={
-            expanded
-              ? 'max-w-full max-h-full object-contain'
-              : 'max-w-full max-h-full object-contain border border-neutral-200 dark:border-zinc-800'
-          }
-        />
-      </div>
-    );
+    return <ImageStagePreview src={serveUrl} filename={filename} expanded={expanded} />;
   }
 
   if (isVideoFile(filename)) {
+    const onReveal = !shownComputer()
+      ? async (): Promise<void> => {
+          const response = await fetch(`${getApiBase()}/system/open_explorer`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path, chat_id: chatId }),
+          });
+          if (!response.ok) throw new Error('Reveal failed');
+        }
+      : undefined;
+
     return (
-      <div className="flex items-center justify-center p-4 bg-zinc-950 h-full w-full">
-        <video
-          key={serveUrl}
-          src={serveUrl}
-          controls
-          playsInline
-          preload="metadata"
-          className="max-w-full max-h-full"
-        />
-      </div>
+      <VideoPlayer
+        key={serveUrl}
+        src={serveUrl}
+        title={filename}
+        variant="stage"
+        onReveal={onReveal}
+      />
     );
   }
 
