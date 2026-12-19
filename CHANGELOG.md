@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.33.3] - 2026-12-19
 
 ### Release notes
+- Keep multi-approval turns unified in a single assistant message across chat switches and slow reloads, restore missed pending approvals, and mark approved calls as user-allowed immediately.
 - Add an icon-toggled word-wrap control to chat code blocks, fix inner code whitespace override, add thin scrollbars, and use CJK-safe sans-serif for line counts.
 - Fix DPI-virtualized window screenshots, post-click HWND 0x0 false errors, 0-UIA game click hold timing, passthrough overlay filtering, and inline multimodal observe screenshots.
 - Replace voice overlay buttons with bidirectional mic mute, dynamic stop, and call hangup, and add live Light/Dark theme plus screen-backdrop luminance contrast adaptation.

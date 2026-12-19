@@ -44,6 +44,7 @@
     ".releases/changes/approval-shows-at-once.json",
     ".releases/changes/approval-single-badge.json",
     ".releases/changes/approval-sync-from-phone.json",
+    ".releases/changes/approval-turn-split-fix.json",
     ".releases/changes/approved-tool-names.json",
     ".releases/changes/artifact-preview-media-back.json",
     ".releases/changes/artifacts-file-open-perf.json",
