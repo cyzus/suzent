@@ -596,6 +596,8 @@
     ".releases/changes/subagent-parent-model.json",
     ".releases/changes/subagent-stall-recovery.json",
     ".releases/changes/subchat-entry-in-chat.json",
+    ".releases/changes/subchat-panel-list.json",
+    ".releases/changes/subchat-status-marks.json",
     ".releases/changes/subdued-markdown-colors.json",
     ".releases/changes/suzent-acp-launcher.json",
     ".releases/changes/suzent-bot-physics-engine.json",
