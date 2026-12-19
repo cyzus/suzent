@@ -638,6 +638,25 @@ async def test_overlay_voice_mute_hangup_sync_and_luma_grid_downsampling() -> No
         "muted": True,
     }
 
+    # While muted, incoming PCM chunks are scrubbed to digital silence (0x00) rather than
+    # dropped so server-side VAD still receives trailing silence to finalize any utterance.
+    forwarded_pcm: list[bytes] = []
+    rx_queue = [
+        {"type": "websocket.receive", "bytes": b"\x12\x34\x56\x78"},
+        {"type": "websocket.disconnect"},
+    ]
+
+    async def _fake_rx() -> dict:
+        return rx_queue.pop(0)
+
+    fake_ws.receive = _fake_rx
+    fake_rt_sess = SimpleNamespace(
+        send_audio=AsyncMock(side_effect=lambda b: forwarded_pcm.append(b))
+    )
+    await vb._mic_loop(fake_rt_sess)
+    assert forwarded_pcm == [b"\x00\x00\x00\x00"]
+    vb._stopping.clear()
+
     out_unmute = await handle_overlay_control({"action": "toggle_mute"})
     assert out_unmute["ok"] is True
     assert vb._mic_muted is False

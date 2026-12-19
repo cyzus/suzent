@@ -1202,8 +1202,7 @@ class VoiceBridge:
                 self._stopping.set()
                 return
             if data := message.get("bytes"):
-                if not self._mic_muted:
-                    await session.send_audio(data)
+                await session.send_audio(bytes(len(data)) if self._mic_muted else data)
                 continue
             text = message.get("text")
             if not text or len(text) > _MAX_CONTROL_BYTES:

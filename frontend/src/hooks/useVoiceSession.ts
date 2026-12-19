@@ -317,11 +317,17 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       // Frames still queued from an ended call must not reach the next one.
       if (cancelled()) return;
+      const frame = new Float32Array(event.data);
       if (mutedRef.current) {
+        // Stream continuous digital silence while muted (matching EchoGate) so the
+        // realtime provider's server-side VAD receives trailing silence immediately
+        // if the user mutes right at the end of an utterance.
+        frame.fill(0);
         micLevelRef.current = 0;
+        const samples = resampler.process(frame);
+        if (samples.length) client?.sendAudio(float32ToInt16(samples));
         return;
       }
-      const frame = new Float32Array(event.data);
       // The meter shows what the mic hears, gated or not.
       micLevelRef.current = frameLevel(frame);
       const frameMs = (frame.length / context.sampleRate) * 1000;
