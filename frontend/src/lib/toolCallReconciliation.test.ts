@@ -145,4 +145,113 @@ describe('mergeLiveToolContinuation', () => {
       parts: [thought, resumed, parallel, next],
     });
   });
+
+  it('merges a newer approval call into a lagged suspended turn and clears stale pending state', () => {
+    const newerPending: AGUIPart = {
+      type: 'tool',
+      toolCallId: 'push-pr',
+      toolName: 'run_command',
+      state: 'running',
+      permission: {
+        behavior: 'ask',
+        reason: 'Push to remote',
+        reasonCode: 'auto_classifier_high_risk',
+        risk: 'high',
+        actions: [],
+      },
+    };
+
+    expect(mergeLiveToolContinuation([user, suspended], [newerPending])).toEqual({
+      messages: [user],
+      parts: [
+        thought,
+        priorTool,
+        { ...pending, state: 'completed', approvalId: undefined },
+        newerPending,
+      ],
+    });
+  });
+
+  it('merges resumed prose into a lagged unsettled tool turn without splitting bubbles', () => {
+    const reply: AGUIPart = { type: 'text', text: 'All checks passed.' };
+
+    expect(mergeLiveToolContinuation([user, suspended], [reply])).toEqual({
+      messages: [user],
+      parts: [thought, priorTool, { ...pending, state: 'completed', approvalId: undefined }, reply],
+    });
+  });
+
+  it('does not merge an incoming trigger turn into an earlier suspended tool turn', () => {
+    const triggerParts: AGUIPart[] = [
+      { type: 'incoming-message', text: 'Sub-agent finished', persisted: true },
+      { type: 'tool', toolCallId: 'followup', state: 'running' },
+    ];
+    const messages = [user, suspended];
+
+    expect(mergeLiveToolContinuation(messages, triggerParts)).toEqual({
+      messages,
+      parts: triggerParts,
+    });
+  });
+
+  it('does not merge an unrelated live turn into a completed tool-only turn', () => {
+    const completedToolTurn: Message = {
+      role: 'assistant',
+      content: '',
+      parts: [{ type: 'tool', toolCallId: 'send-1', state: 'completed', output: 'sent' }],
+    };
+    const nextTurnParts: AGUIPart[] = [{ type: 'tool', toolCallId: 'other-1', state: 'running' }];
+    const messages = [user, completedToolTurn];
+
+    expect(mergeLiveToolContinuation(messages, nextTurnParts)).toEqual({
+      messages,
+      parts: nextTurnParts,
+    });
+  });
+
+  it('treats canvas_action as a turn boundary and does not merge across it', () => {
+    const completedToolTurn: Message = {
+      role: 'assistant',
+      content: '',
+      parts: [{ type: 'tool', toolCallId: 'render-1', state: 'completed', output: 'ok' }],
+    };
+    const canvasAction: Message = {
+      role: 'canvas_action',
+      content: '[canvas: apply] "Apply"',
+    };
+    const nextApproval: AGUIPart[] = [
+      {
+        type: 'tool',
+        toolCallId: 'apply-cmd',
+        state: 'approval-requested',
+        approvalId: 'apply-cmd',
+      },
+    ];
+    const messages = [user, completedToolTurn, canvasAction];
+
+    expect(mergeLiveToolContinuation(messages, nextApproval)).toEqual({
+      messages,
+      parts: nextApproval,
+    });
+  });
+
+  it('still merges shared tool calls when the live buffer includes a mid-run incoming message', () => {
+    const incoming: AGUIPart = { type: 'incoming-message', text: 'Steer: check tests too' };
+    const resumed: AGUIPart = {
+      ...pending,
+      state: 'completed',
+      approvalId: undefined,
+      output: 'ok',
+    };
+    const storedWithProse: Message = {
+      role: 'assistant',
+      content: 'Running checks',
+      parts: [{ type: 'text', text: 'Running checks' }, pending],
+    };
+
+    expect(mergeLiveToolContinuation([user, storedWithProse], [resumed, incoming])).toEqual({
+      messages: [user],
+      parts: [{ type: 'text', text: 'Running checks' }, resumed, incoming],
+    });
+  });
 });

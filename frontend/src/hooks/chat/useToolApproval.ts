@@ -30,7 +30,11 @@ interface UseToolApprovalOptions {
   updateMessage: (index: number, update: Partial<Message>, chatId?: string | null) => void;
   setIsStreaming: (streaming: boolean, chatId?: string | null) => void;
   resumeStream: (body: Record<string, unknown>) => Promise<void>;
-  resolveApproval: (approvalId: string, approved: boolean) => void;
+  resolveApproval: (
+    approvalId: string,
+    approved: boolean,
+    opts?: { scope?: 'once' | 'session' | 'global'; actionId?: string }
+  ) => void;
   addApprovalDecision: (
     approvalId: string,
     toolCallId: string,
@@ -75,10 +79,23 @@ function parseToolArgs(rawArgs: string | undefined): Record<string, unknown> | n
 export function resolvedApprovalPart(
   part: AGUIPart,
   approvalId: string,
-  approved: boolean
+  approved: boolean,
+  opts?: { scope?: 'once' | 'session' | 'global'; actionId?: string }
 ): AGUIPart {
   if (part.type !== 'tool' || part.approvalId !== approvalId) return part;
-  return { ...part, state: approved ? 'running' : 'error', approvalId: undefined };
+  return {
+    ...part,
+    state: approved ? 'running' : 'error',
+    approvalId: undefined,
+    permissionResolution: part.permissionResolution ?? {
+      toolCallId: part.toolCallId || approvalId,
+      toolName: part.toolName || 'unknown',
+      behavior: approved ? 'allow' : 'deny',
+      source: 'user',
+      actionId: opts?.actionId || 'legacy',
+      scope: opts?.scope || 'once',
+    },
+  };
 }
 
 function normalizeLegacyRememberScope(
@@ -135,6 +152,12 @@ export function useToolApproval(options: UseToolApprovalOptions): UseToolApprova
 
       if (!targetChatId) return;
 
+      const effectiveRemember = normalizeLegacyRememberScope(remember);
+      const resolutionOpts = {
+        scope: effectiveRemember ?? ('once' as const),
+        actionId,
+      };
+
       const updateApprovalStateInHistory = (id: string, state: 'approved' | 'denied') => {
         messagesRef.current.forEach((m, idx) => {
           // A turn that paused for this approval is saved with its call still
@@ -146,7 +169,11 @@ export function useToolApproval(options: UseToolApprovalOptions): UseToolApprova
           ) {
             updateMessage(
               idx,
-              { parts: m.parts.map((p) => resolvedApprovalPart(p, id, state === 'approved')) },
+              {
+                parts: m.parts.map((p) =>
+                  resolvedApprovalPart(p, id, state === 'approved', resolutionOpts)
+                ),
+              },
               targetChatId
             );
             return;
@@ -166,7 +193,7 @@ export function useToolApproval(options: UseToolApprovalOptions): UseToolApprova
         });
       };
 
-      resolveApproval(approvalId, approved);
+      resolveApproval(approvalId, approved, resolutionOpts);
 
       const newState = approved ? 'approved' : 'denied';
       updateApprovalStateInHistory(approvalId, newState);
@@ -175,8 +202,6 @@ export function useToolApproval(options: UseToolApprovalOptions): UseToolApprova
         (p) => p.type === 'tool' && p.toolCallId === toolCallId
       );
       const toolArgs = parseToolArgs(matchingPart?.args);
-
-      const effectiveRemember = normalizeLegacyRememberScope(remember);
 
       const allDecided = addApprovalDecision(
         approvalId,
