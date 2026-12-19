@@ -3742,6 +3742,8 @@ export const en = {
     preview: 'Preview',
     viewSource: 'View source',
     viewPreview: 'View preview',
+    wrapLines: 'Wrap lines',
+    unwrapLines: 'Disable line wrap',
   },
   logBlock: {
     systemLog: 'System log',

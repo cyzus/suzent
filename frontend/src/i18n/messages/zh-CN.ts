@@ -3555,6 +3555,8 @@ export const zhCN = {
     preview: '预览',
     viewSource: '查看源码',
     viewPreview: '查看预览',
+    wrapLines: '自动换行',
+    unwrapLines: '取消自动换行',
   },
   logBlock: {
     systemLog: '系统日志',
