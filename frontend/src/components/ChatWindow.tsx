@@ -1282,19 +1282,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // for whatever is in here, so the two requests arrive in the order the user
   // issued them.
   const pendingStartRef = useRef<{ settled: Promise<unknown>; abort: () => void } | null>(null);
-  const trackPendingStart = useCallback(
-    <T,>(started: Promise<T>, abort: () => void): Promise<T> => {
-      const entry = { settled: started as Promise<unknown>, abort };
-      entry.settled = started.finally(() => {
-        // Only if nothing newer has taken its place: a redirect starts its own
-        // turn while this one is still settling.
-        if (pendingStartRef.current === entry) pendingStartRef.current = null;
-      });
-      pendingStartRef.current = entry;
-      return entry.settled as Promise<T>;
-    },
-    []
-  );
   // True while a steer is in flight — prevents the normal-send finally from hiding the bubble
   const steeringRef = useRef(false);
   // True from the moment a send is accepted until it has handed off to the
@@ -1896,6 +1883,33 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [getStreamingParts]);
 
+  const {
+    restorePendingApprovals,
+    clearIfResolved,
+    beginPermissionCheck,
+    invalidatePermissionCheck,
+  } = useApprovalRestore({
+    restorePartsFromSeed,
+    setIsStreaming,
+    clearParts,
+    streamingChatIdRef,
+  });
+
+  const trackPendingStart = useCallback(
+    <T,>(started: Promise<T>, abort: () => void): Promise<T> => {
+      invalidatePermissionCheck();
+      const entry = { settled: started as Promise<unknown>, abort };
+      entry.settled = started.finally(() => {
+        // Only if nothing newer has taken its place: a redirect starts its own
+        // turn while this one is still settling.
+        if (pendingStartRef.current === entry) pendingStartRef.current = null;
+      });
+      pendingStartRef.current = entry;
+      return entry.settled as Promise<T>;
+    },
+    [invalidatePermissionCheck]
+  );
+
   // Resume a tool-approval stream via the background queue so it is
   // reconnectable after a page refresh (same pattern as /chat/send).
   const resumeViaQueue = useCallback(
@@ -2057,16 +2071,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     updateMessage,
     setIsStreaming,
     resumeStream: resumeViaQueue,
-    resolveApproval,
+    resolveApproval: useCallback<typeof resolveApproval>(
+      (...args) => {
+        invalidatePermissionCheck();
+        resolveApproval(...args);
+      },
+      [invalidatePermissionCheck, resolveApproval]
+    ),
     addApprovalDecision,
     consumeApprovalDecisions,
-  });
-
-  const { restorePendingApprovals, clearIfResolved } = useApprovalRestore({
-    restorePartsFromSeed,
-    setIsStreaming,
-    clearParts,
-    streamingChatIdRef,
   });
 
   // Remove a tool from the approval policy
@@ -3148,15 +3161,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       );
     const reconcilePendingPermissions = (opts?: {
       ignoreBusStreaming?: boolean;
-      expectedParts?: AGUIPart[];
-    }): Promise<void> =>
-      getChatPermissionState(chatIdAtMount)
+    }): Promise<void> => {
+      const isCurrent = beginPermissionCheck();
+      return getChatPermissionState(chatIdAtMount)
         .then((state) => {
           if (
             cancelled ||
             isLiveStreamRef.current ||
-            // A decision or a new turn supersedes the check started on entry.
-            (opts?.expectedParts && getStreamingParts() !== opts.expectedParts) ||
+            !isCurrent() ||
             (!opts?.ignoreBusStreaming && isBusStreaming(chatIdAtMount))
           ) {
             return;
@@ -3200,13 +3212,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         .catch(() => {
           // Keep the local seed visible when authoritative validation fails.
         });
+    };
 
     const permissionCheckPromise: Promise<void> = shouldCheckNativeChatPermissions({
       isBusStreaming: isBusStreaming(chatIdAtMount),
       isAcpChat,
       hasNativeApprovalSeed,
     })
-      ? reconcilePendingPermissions({ expectedParts: paused })
+      ? reconcilePendingPermissions()
       : Promise.resolve();
 
     // On entry: reload from DB so any stream that completed while we were away
@@ -3432,8 +3445,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // a decision (or a new message) from another device -- the phone -- starts
     // a run this window never asked for, and its card stayed pending forever.
     const handleStreamStart = () => {
+      if (cancelled) return;
+      invalidatePermissionCheck();
       if (
-        !cancelled &&
         streamingChatIdRef.current === chatIdAtMount &&
         !isLiveStreamRef.current &&
         !connectingRef.current &&
