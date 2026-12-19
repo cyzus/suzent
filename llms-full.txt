@@ -15359,24 +15359,51 @@ finds its backend.
 
 ## Surface, border, and shadow hierarchy
 
-Suzent's neo-brutalist identity comes from sharp `0px` corners, structural pane rules,
-monospace metadata, and high-contrast yellow/black selection accents — not from putting
-hard drop shadows and `2px` black boxes around every element. Desktop (`frontend/`) and
-mobile (`packages/presentation/`) surfaces pair a three-tier shadow budget with selective
+Suzent's calm neo-brutalist identity comes from sharp `0px` corners, crisp hairline
+pane rules, monospace metadata, and disciplined monochrome ink with deliberate
+yellow/black selection accents — not from putting hard drop shadows and `2px–3px`
+black boxes around every element. Desktop (`frontend/`) and mobile
+(`packages/presentation/`) surfaces pair a three-tier shadow budget with selective
 border discipline:
 
 | Tier | Shadow token | Border rule | Allowed on |
 | --- | --- | --- | --- |
-| **L0 · Calm chrome & editorial sections** | `shadow-none` | **Chrome icon actions (`BrutalIconButton` default `variant="ghost"`, close `×`, row delete)**: `0px` borderless at rest, hover fill only.<br/>**Settings sections (`SettingsCard`)**: `0px` outer box; separate sections with `1px` top hairlines (`border-neutral-200` / `dark:border-zinc-800`) and whitespace.<br/>**Neo-brutalist UI cards, icon stamps, badges, inputs, switches, selects, flat buttons & framed icon actions**: uniform `2px` `border-brutal-black` (`dark:border-zinc-600`) without drop shadows (`SettingsListItem`, `GridCard`, `<details>`, `SectionCardHeader` icon tiles, `ProviderIcon`, `BrutalButton surface="flat"`, `BrutalIconButton` with non-ghost `variant`, `CopyButton`, `BrutalSelect`, `BrutalOnOff`, `BrutalSegmentedTabs`). | Header/toolbar icons, settings pages, discrete item/provider cards, filter bars, search inputs, mode toggles, settings card/toolbar actions |
-| **L1 · Primary action / focal surface** | `shadow-brutal-sm` (`shadowOffset`: `2px`) | `2px` `border-brutal-black` | At most one primary CTA per view (e.g. unsaved `Save`, composer submit, approval decision, `+ Add`), user message bubbles, composer, and pressable interactive cards (`.brutal-btn`) |
-| **L2 · Floating overlay** | `shadow-brutal-overlay` / `shadow-brutal` (`3px` / `4px`) | `2px–3px` `border-brutal-black` | Context menus, dropdown panels, popovers, modals, and floating badges detached from document flow |
+| **L0 · Calm chrome, chat flow & editorial sections** | `shadow-none` | **Chrome icon actions (`BrutalIconButton` default `variant="ghost"`, close `×`, row delete)** & **desktop user message bubbles (`UserMessage`)**: `0px` borderless (`UserMessage` uses a flat `bg-neutral-100` / `dark:bg-zinc-800` tinted surface with `0px` corners).<br/>**Shared primitives, shell dividers & cards**: `1px` neutral/semantic hairlines (`border-neutral-200` / `border-neutral-300`, `dark:border-zinc-600`–`dark:border-zinc-800`) across `BrutalButton surface="flat"`, `BrutalIconButton` non-ghost variants, `BrutalSegmentedTabs` (light neutral track with crisp `bg-white shadow-xs` / `dark:bg-zinc-700` active slider), `BrutalSelect`, `BrutalMultiSelect`, `BrutalOnOff` (monochrome ink-filled ON state, muted neutral OFF state), desktop shell dividers, `SettingsCard` section separators, Memory panels/cards, workspace footers, sidebar Git/PR cards, inline attachments/images, and A2UI surfaces.<br/>**Settings item cards & icon stamps**: uniform `2px` `border-brutal-black` (`dark:border-zinc-600`) without drop shadows (`SettingsListItem`, `GridCard`, `SectionCardHeader` icon tiles, `ProviderIcon`, `CopyButton`). | Header/toolbar icons, shell pane boundaries, shared buttons/tabs/selects/switches, chat bubbles & inline cards, Memory views, settings pages, filter bars, search inputs |
+| **L1 · Primary action / focal surface** | Subtle `shadow-xs` (`BrutalButton surface="raised"`) or `shadow-sm` (desktop composer `ChatInputPanel`); mobile retains `shadowOffset` (`2px`) | `1px` neutral/semantic (`border-neutral-300`/`border-neutral-900`, `dark:border-zinc-600`) | Primary CTAs (`Save`, composer send, approval decision, `+ Add`), desktop composer, and mobile user bubbles |
+| **L2 · Floating overlay** | Soft `shadow-sm`/`shadow-md`/`shadow-lg`/`shadow-xl` on unified floating overlays (`BrutalSelect`/`BrutalMultiSelect` menus, `ContextMenu`, `InformationPopover`, `BrutalDialog`, `ComposerEnginePicker`, `ComposerAddMenu`, slash/`@mention` popovers, `NewChatView` project menu, `SelectionQuoteButton`, inspector popover, thinking assembly-line strip) | `1px` `border-neutral-200`/`border-neutral-300` (`dark:border-zinc-600`/`dark:border-zinc-700`) | Context menus, dropdown panels, popovers, dialogs, sticky status strips, and floating actions detached from document flow |
 
-Where neo-brutalist framing stays bold and deliberate:
+Where calm neo-brutalist framing stays sharp and deliberate:
 
-- **Architectural shell rules (`3px`).** Major column and header boundaries (left sidebar
-  trailing edge, right sidebar leading edge across every tab including overview, top app/panel
-  header rules, status bar rule, and active navigation `border-l-4` + `bg-brutal-yellow`
-  highlight) retain uniform `3px` black orthogonal lines and `0px` radii.
+- **Lightweight desktop shell hairlines (`1px`).** Major column and header boundaries
+  (left sidebar trailing edge, right sidebar and peek panel leading edge, top app/panel
+  headers, settings rail, and status bar) use `1px` neutral hairlines
+  (`border-neutral-200` / `dark:border-zinc-700` or `dark:border-zinc-800`) and `0px`
+  radii so the workspace stays airy while retaining crisp orthogonal geometry.
+- **Monochrome ink-first actions, notifications & empty states.** Primary CTA buttons
+  (`BrutalButton variant="primary"`), unread indicators, inbox/sidebar counters, filter tabs,
+  and delivery/status badges follow a unified monochrome ink rule (`bg-zinc-900 text-white` /
+  `dark:bg-zinc-100 dark:text-zinc-900` for primary or active emphasis, `1px` neutral borders
+  for passive states) — never glaring electric `#0066FF` blue buttons or mixed yellow/black
+  chrome. Avoid generic "bordered square tile wrapping an icon" (`h-10 w-10 border`) empty
+  states; prefer clean, quiet typography. Keep semantic red (`#C93B3B` light / `#D85E5E` dark)
+  and blue (`#2B5EA7`) desaturated and reserved for destructive/error feedback and links/focus
+  rings.
+- **Borderless & `1px` chat reading stream.** Desktop user message bubbles stay
+  borderless and shadowless (`bg-neutral-100 dark:bg-zinc-800`, `0px` corners); inline
+  attachments, image tiles, and A2UI surfaces use `1px` neutral hairlines without drop
+  shadows; floating text-selection actions (`SelectionQuoteButton`) use a quiet `1px`
+  gray-bordered white/zinc-900 surface with soft `shadow-md`.
+- **No `1px` black hover/focus/selection outlines.** Never use `1px` solid black lines
+  (`hover:border-brutal-black`, `focus:border-brutal-black`, `ring-1 ring-brutal-black`,
+  `border border-brutal-black bg-white`, or browser-default `:focus` black rings) to
+  indicate hover, focus, or selected states. Use neutral border deepens
+  (`hover:border-neutral-400` / `hover:bg-neutral-50`), filled ink/tinted surfaces for
+  selected states, and soft blue `:focus-visible` outlines (suppressed on pointer clicks
+  via `:focus:not(:focus-visible)` in `styles.css`).
+- **Uniform `1px` sidebar status cards.** Git repository and linked pull-request status
+  cards (`EnvironmentGitCard`, `PullRequestCard`) share `1px` neutral outlines
+  (`border border-neutral-200 dark:border-zinc-700/80`) — never mixing `2px` black boxes
+  below `1px` hairline status cards.
 - **No outer-section box nesting, uniform `2px` control borders.** Settings sections
   (`SettingsCard`) carry no outer 4-sided box so discrete cards (`SettingsListItem`,
   `GridCard`, `<details>`), colored icon stamps, inputs, selects, and `surface="flat"`
