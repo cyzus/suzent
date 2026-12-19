@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Keep multi-approval turns unified in a single assistant message across chat switches and slow reloads, restore missed pending approvals, and mark approved calls as user-allowed immediately."
+}

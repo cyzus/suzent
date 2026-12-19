@@ -13,7 +13,6 @@ import os
 import re
 import shlex
 import shutil
-import struct
 import subprocess
 import sys
 import time
@@ -23,7 +22,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from suzent.desktop.elements import (
@@ -239,9 +238,7 @@ def is_blocked_shell_spec(spec: InstalledAppSpec | None) -> bool:
         spec.process_stem,
         spec.path,
         spec.display_name,
-        spec.aumid,
         spec.bundle_id,
-        spec.desktop_id,
         *spec.args,
         *arg_tails,
     )
@@ -276,17 +273,26 @@ class DesktopUnavailableError(RuntimeError):
     """Raised when ``cua-driver`` is not installed or no GUI session is available."""
 
 
+class DesktopToolError(RuntimeError):
+    """A ``cua_driver`` tool call that failed or was refused, with its structured code."""
+
+    def __init__(self, message: str, *, tool: str, error_code: str | None) -> None:
+        super().__init__(message)
+        self.tool = tool
+        self.error_code = error_code
+
+
 @dataclass(frozen=True)
 class InstalledAppSpec:
-    """Resolved cross-platform launch specification for an installed desktop app."""
+    """An installed or running app as ``cua_driver`` ``list_apps`` reports it."""
 
     display_name: str
     process_stem: str
+    launch_path: str | None = None
+    bundle_id: str | None = None
+    pid: int | None = None
     path: str | None = None
     args: tuple[str, ...] = ()
-    desktop_id: str | None = None
-    aumid: str | None = None
-    bundle_id: str | None = None
 
 
 _DRIVER_PASSWORD_LABEL_RE = re.compile(
@@ -961,87 +967,21 @@ def _is_uninstaller(display: str, target: str) -> bool:
     return any(word in combined for word in _UNINSTALL_WORDS)
 
 
-def _parse_windows_lnk_target(lnk_path: Path) -> str | None:
-    """Extract local ``.exe`` target path from a Windows Shell Link (.lnk) binary."""
-    try:
-        raw = lnk_path.read_bytes()
-    except OSError:
-        return None
-    if len(raw) < 78 or raw[:4] != b"\x4c\x00\x00\x00":
-        return None
-    flags = struct.unpack_from("<I", raw, 20)[0]
-    pos = 76
-    if flags & 0x01:  # HasLinkTargetIDList
-        if pos + 2 > len(raw):
-            return None
-        id_list_size = struct.unpack_from("<H", raw, pos)[0]
-        pos += 2 + id_list_size
-    if flags & 0x02 and pos + 28 <= len(raw):  # HasLinkInfo
-        info_size, header_size, info_flags = struct.unpack_from("<III", raw, pos)
-        if info_flags & 0x01:  # VolumeIDAndLocalBasePath
-            base_off = struct.unpack_from("<I", raw, pos + 16)[0]
-            unicode_base_off = (
-                struct.unpack_from("<I", raw, pos + 28)[0]
-                if header_size >= 36 and pos + 32 <= len(raw)
-                else 0
-            )
-            if unicode_base_off and pos + unicode_base_off < len(raw):
-                end = pos + min(info_size, len(raw) - pos)
-                chunk = raw[pos + unicode_base_off : end]
-                u16 = chunk.decode("utf-16-le", errors="ignore").split("\x00", 1)[0]
-                if u16.lower().endswith(".exe") and os.path.exists(u16):
-                    return u16
-            if base_off and pos + base_off < len(raw):
-                end = raw.find(b"\x00", pos + base_off)
-                if end > pos + base_off:
-                    mbcs = raw[pos + base_off : end].decode("mbcs", errors="ignore")
-                    if mbcs.lower().endswith(".exe") and os.path.exists(mbcs):
-                        return mbcs
+def _scan_windows_registry_install_location_apps() -> list[InstalledAppSpec]:
+    """Supplement ``cua_driver.list_apps`` on Windows with Registry ``InstallLocation`` executables.
 
-    u16_matches = re.findall(
-        r"[A-Za-z]:\\[^\x00-\x1f\"*?<>|]{2,220}\.exe",
-        raw.decode("utf-16-le", errors="ignore"),
-        flags=re.IGNORECASE,
-    )
-    for candidate in u16_matches:
-        if os.path.exists(candidate):
-            return candidate
-    return None
-
-
-def _scan_windows_apps() -> list[InstalledAppSpec]:
+    Steam, GOG, Epic, and standalone installers often set ``DisplayIcon`` to an ``.ico`` asset
+    and omit Start Menu ``.lnk`` files (using ``steam://`` ``.url`` files instead), leaving
+    ``InstallLocation`` as the sole pointer to ``<App>.exe``.
+    """
+    if os.name != "nt":
+        return []
     items: list[InstalledAppSpec] = []
     seen: set[tuple[str, str]] = set()
-
-    # 1. Start Menu .lnk shortcuts (user + common)
-    roots = [
-        os.environ.get("APPDATA", "") + r"\Microsoft\Windows\Start Menu\Programs",
-        os.environ.get("PROGRAMDATA", "") + r"\Microsoft\Windows\Start Menu\Programs",
-    ]
-    for root_str in roots:
-        root = Path(root_str)
-        if not root.is_dir():
-            continue
-        try:
-            lnks = list(root.rglob("*.lnk"))
-        except OSError:
-            continue
-        for lnk in lnks[:400]:
-            disp = lnk.stem.strip()
-            target = _parse_windows_lnk_target(lnk)
-            if not disp or not target or _is_uninstaller(disp, target):
-                continue
-            stem = Path(target).stem
-            key = (_norm_key(disp), target.lower())
-            if key not in seen:
-                seen.add(key)
-                items.append(InstalledAppSpec(disp, stem, path=target))
-
-    # 2. Registry Uninstall entries (DisplayName + DisplayIcon .exe)
     try:
         import winreg
 
-        reg_locations = [
+        reg_locations = (
             (
                 winreg.HKEY_CURRENT_USER,
                 r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
@@ -1054,118 +994,45 @@ def _scan_windows_apps() -> list[InstalledAppSpec]:
                 winreg.HKEY_LOCAL_MACHINE,
                 r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
             ),
-        ]
+        )
         for hive, subkey in reg_locations:
             try:
                 with winreg.OpenKey(hive, subkey) as parent:
                     count = winreg.QueryInfoKey(parent)[0]
                     for idx in range(min(count, 500)):
-                        disp: Any = ""
-                        icon: Any = ""
-                        install_loc: Any = ""
                         try:
                             child_name = winreg.EnumKey(parent, idx)
                             with winreg.OpenKey(parent, child_name) as child:
                                 disp, _ = winreg.QueryValueEx(child, "DisplayName")
-                                try:
-                                    icon, _ = winreg.QueryValueEx(child, "DisplayIcon")
-                                except OSError:
-                                    icon = ""
-                                try:
-                                    install_loc, _ = winreg.QueryValueEx(
-                                        child, "InstallLocation"
-                                    )
-                                except OSError:
-                                    install_loc = ""
+                                install_loc, _ = winreg.QueryValueEx(
+                                    child, "InstallLocation"
+                                )
                         except OSError:
                             continue
                         disp_s = str(disp or "").strip()
                         if not disp_s:
                             continue
-                        icon_s = str(icon or "").strip().strip('"')
-                        exe_path = icon_s.split(",", 1)[0].strip().strip('"')
-                        if (
-                            not exe_path.lower().endswith(".exe")
-                            or _is_uninstaller(disp_s, exe_path)
-                            or not os.path.exists(exe_path)
-                        ):
-                            resolved_exe = _pick_install_location_exe(
-                                disp_s, str(install_loc or "")
-                            )
-                            if not resolved_exe:
-                                continue
-                            exe_path = resolved_exe
-                        stem = Path(exe_path).stem
+                        exe_path = _pick_install_location_exe(
+                            disp_s, str(install_loc or "")
+                        )
+                        if not exe_path:
+                            continue
+                        stem = PureWindowsPath(exe_path).stem
                         key = (_norm_key(disp_s), exe_path.lower())
                         if key not in seen:
                             seen.add(key)
-                            items.append(InstalledAppSpec(disp_s, stem, path=exe_path))
+                            items.append(
+                                InstalledAppSpec(
+                                    display_name=disp_s,
+                                    process_stem=stem or disp_s,
+                                    launch_path=f'"{exe_path}"',
+                                    path=exe_path,
+                                )
+                            )
             except OSError:
                 continue
     except ImportError:
         pass
-
-    # 3. Get-StartApps (MSIX / Store packaged apps such as NetEase Cloud Music AUMID)
-    try:
-        proc = subprocess.run(
-            [
-                "powershell.exe",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-                "Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress",
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=4.0,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            parsed = json.loads(proc.stdout)
-            entries = parsed if isinstance(parsed, list) else [parsed]
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    continue
-                disp_s = str(entry.get("Name") or "").strip()
-                app_id = str(entry.get("AppID") or "").strip()
-                if not disp_s or not app_id or _is_uninstaller(disp_s, app_id):
-                    continue
-                if "!" in app_id:
-                    stem = app_id.rsplit("!", 1)[-1].lower()
-                    key = (_norm_key(disp_s), app_id.lower())
-                    if key not in seen:
-                        seen.add(key)
-                        items.append(InstalledAppSpec(disp_s, stem, aumid=app_id))
-                elif app_id.lower().endswith(".exe") and os.path.exists(app_id):
-                    stem = Path(app_id).stem
-                    key = (_norm_key(disp_s), app_id.lower())
-                    if key not in seen:
-                        seen.add(key)
-                        items.append(InstalledAppSpec(disp_s, stem, path=app_id))
-    except Exception:
-        pass
-
-    return items
-
-
-def _scan_macos_apps() -> list[InstalledAppSpec]:
-    items: list[InstalledAppSpec] = []
-    for folder in (
-        Path("/Applications"),
-        Path("/System/Applications"),
-        Path.home() / "Applications",
-    ):
-        if not folder.is_dir():
-            continue
-        try:
-            bundles = list(folder.glob("*.app"))
-        except OSError:
-            continue
-        for app_dir in bundles:
-            stem = app_dir.stem
-            items.append(InstalledAppSpec(stem, stem, path=str(app_dir)))
     return items
 
 
@@ -1283,115 +1150,127 @@ def _infer_linux_process_stem(
     return bin_stem
 
 
-def _scan_linux_apps(folders: list[Path] | None = None) -> list[InstalledAppSpec]:
-    items: list[InstalledAppSpec] = []
-    search_folders = (
-        folders
-        if folders is not None
-        else [
-            Path("/usr/share/applications"),
-            Path("/usr/local/share/applications"),
-            Path.home() / ".local/share/applications",
-        ]
-    )
-    for folder in search_folders:
-        if not folder.is_dir():
-            continue
-        for desktop_file in folder.glob("*.desktop"):
-            try:
-                content = desktop_file.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
-            entry_block = content.split("\n[Desktop Action", 1)[0]
-            name_m = re.search(r"^Name=(.+)$", entry_block, flags=re.MULTILINE)
-            exec_m = re.search(r"^Exec=(.+)$", entry_block, flags=re.MULTILINE)
-            if not name_m or not exec_m:
-                continue
-            disp = name_m.group(1).strip()
-            parsed_exec = _parse_linux_desktop_exec_argv(exec_m.group(1))
-            if parsed_exec is None:
-                continue
-            cmd_bin, cmd_args = parsed_exec
-            wmc_m = re.search(r"^StartupWMClass=(.+)$", entry_block, flags=re.MULTILINE)
-            wm_class = wmc_m.group(1).strip() if wmc_m else None
-            stem = _infer_linux_process_stem(cmd_bin, cmd_args, wm_class)
-            items.append(
-                InstalledAppSpec(
-                    disp,
-                    stem,
-                    path=cmd_bin,
-                    args=cmd_args,
-                    desktop_id=desktop_file.stem,
-                )
-            )
-    return items
+def _host_platform() -> str:
+    if os.name == "nt":
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
 
 
-_app_catalog_cache: tuple[float, list[InstalledAppSpec]] | None = None
+def _launch_path_argv(launch_path: str) -> tuple[str, tuple[str, ...]]:
+    """Split a ``list_apps`` ``launch_path`` into ``(executable, args)`` for identity checks."""
+    raw = launch_path.strip()
+    plat = _host_platform()
+    if plat == "windows":
+        if raw.startswith('"') and '"' in raw[1:]:
+            end = raw.index('"', 1)
+            return raw[1:end], tuple(raw[end + 1 :].split())
+        exe_m = re.match(r"(.+?\.exe)(?:\s+(.*))?$", raw, re.IGNORECASE)
+        if exe_m:
+            return exe_m.group(1), tuple((exe_m.group(2) or "").split())
+        return raw, ()
+    if plat == "macos":
+        return raw, ()
+    parsed = _parse_linux_desktop_exec_argv(raw)
+    return parsed if parsed is not None else (raw, ())
 
 
-def _get_app_catalog() -> list[InstalledAppSpec]:
-    global _app_catalog_cache
-    now = time.monotonic()
-    if (
-        _app_catalog_cache is None
-        or (now - _app_catalog_cache[0]) > _APP_CATALOG_TTL_SECONDS
-    ):
-        if os.name == "nt":
-            catalog = _scan_windows_apps()
-        elif sys.platform == "darwin":
-            catalog = _scan_macos_apps()
-        else:
-            catalog = _scan_linux_apps()
-        _app_catalog_cache = (now, catalog)
-    return _app_catalog_cache[1]
-
-
-def reset_app_catalog_cache() -> None:
-    global _app_catalog_cache
-    _app_catalog_cache = None
-
-
-def resolve_installed_app(query: str) -> InstalledAppSpec | None:
-    """Resolve an app display name (e.g. '网易云音乐', 'VS Code', 'Safari') to launch spec."""
-    raw = (query or "").strip()
-    if not raw:
+def _installed_app_from_entry(entry: dict[str, Any]) -> InstalledAppSpec | None:
+    """Build a launch spec from one ``cua_driver`` ``list_apps`` entry."""
+    name = str(entry.get("name") or "").strip()
+    if not name or name == "<unknown>":
         return None
-    if os.path.exists(raw):
-        p = Path(raw)
-        return InstalledAppSpec(p.stem, p.stem, path=str(p))
+    launch_path = str(entry.get("launch_path") or "").strip() or None
+    if _is_uninstaller(name, launch_path or ""):
+        return None
+    bundle_id = str(entry.get("bundle_id") or "").strip() or None
+    pid = int(entry.get("pid") or 0) or None
+    exe: str | None = None
+    args: tuple[str, ...] = ()
+    if launch_path:
+        exe, args = _launch_path_argv(launch_path)
+    plat = _host_platform()
+    if exe is None or plat == "macos" or exe.lower().startswith("shell:"):
+        stem = _strip_app_ext(PurePosixPath(launch_path).name if launch_path else name)
+    elif plat == "windows":
+        stem = PureWindowsPath(exe).stem
+    else:
+        stem = _infer_linux_process_stem(exe, args)
+    return InstalledAppSpec(
+        display_name=name,
+        process_stem=stem or name,
+        launch_path=launch_path,
+        bundle_id=bundle_id,
+        pid=pid,
+        path=exe,
+        args=args,
+    )
 
-    q_key = _norm_key(_strip_app_ext(raw))
+
+def _explicit_launch_spec(path: str) -> InstalledAppSpec:
+    """Launch spec for an executable or app bundle the caller named by its filesystem path."""
+    plat = _host_platform()
+    stem = (PureWindowsPath if plat == "windows" else PurePosixPath)(path).stem
+    if plat == "windows":
+        launch_path = f'"{path}"'
+    elif plat == "macos":
+        launch_path = path
+    else:
+        launch_path = shlex.quote(path)
+    return InstalledAppSpec(stem, stem, launch_path=launch_path, path=path)
+
+
+def match_installed_app(
+    query: str, catalog: list[InstalledAppSpec]
+) -> InstalledAppSpec | None:
+    """Pick the catalog app best matching a display name (e.g. '网易云音乐', 'VS Code', 'Safari')."""
+    q_key = _norm_key(_strip_app_ext((query or "").strip()))
     if not q_key:
         return None
-
     best: tuple[int, InstalledAppSpec] | None = None
-    for spec in _get_app_catalog():
+    for spec in catalog:
         d_key = _norm_key(spec.display_name)
         s_key = _norm_key(spec.process_stem)
         initials = "".join(
             w[0].lower() for w in re.findall(r"[A-Za-z0-9]+", spec.display_name)
         )
+        launchable_bias = 0 if spec.launch_path else 1
         if q_key in {d_key, s_key} or (len(q_key) >= 3 and q_key == initials):
-            # Prefer concrete .exe / .app paths slightly when tie-breaking equal length
-            rank = len(d_key) * 2 + (0 if spec.path else 1)
+            rank = len(d_key) * 2 + launchable_bias
         elif len(q_key) >= 2 and (
             q_key in d_key or (len(d_key) >= 3 and d_key in q_key)
         ):
-            rank = 10_000 + len(d_key) * 2 + (0 if spec.path else 1)
+            rank = 10_000 + len(d_key) * 2 + launchable_bias
         else:
             continue
         if best is None or rank < best[0]:
             best = (rank, spec)
+    return best[1] if best is not None else None
 
-    if best is not None:
-        return best[1]
 
-    which_path = shutil.which(raw)
-    if which_path:
-        p = Path(which_path)
-        return InstalledAppSpec(p.stem, p.stem, path=which_path)
-    return None
+def launch_app_payload(spec: InstalledAppSpec) -> dict[str, Any]:
+    """Arguments for ``cua_driver`` ``launch_app``, whose accepted fields differ per OS."""
+    plat = _host_platform()
+    if plat == "macos":
+        if spec.bundle_id:
+            return {"bundle_id": spec.bundle_id}
+        return {"name": spec.launch_path or spec.display_name}
+    if plat == "windows" and spec.bundle_id and "!" in spec.bundle_id:
+        return {"aumid": spec.bundle_id}
+    if spec.launch_path:
+        return {"launch_path": spec.launch_path}
+    return {"name": spec.display_name}
+
+
+def _tool_failure_code(res: dict[str, Any]) -> str | None:
+    data = res.get("data") or {}
+    refusal = data.get("refusal") if isinstance(data, dict) else None
+    if isinstance(refusal, dict) and refusal.get("code"):
+        return str(refusal["code"])
+    if isinstance(data, dict) and isinstance(data.get("error"), str):
+        return data["error"]
+    return res.get("error_code")
 
 
 def encode_screenshot_jpeg_and_thumb(
@@ -2015,6 +1894,7 @@ class CuaDesktopDriver:
         self._virtual_cursor_pos: tuple[float, float] | None = None
         self._last_click_foregrounded: bool = True
         self._launch_window_timeout_s = 8.0
+        self._app_catalog: tuple[float, list[InstalledAppSpec]] | None = None
 
     def _load_cua_module(self) -> Any:
         try:
@@ -2079,6 +1959,51 @@ class CuaDesktopDriver:
             "error_code": getattr(res, "error_code", None),
             "data": parsed,
         }
+
+    async def installed_apps(self) -> list[InstalledAppSpec]:
+        """Installed and running apps from ``list_apps``, cached for a short while."""
+        now = time.monotonic()
+        if (
+            self._app_catalog is not None
+            and now - self._app_catalog[0] <= _APP_CATALOG_TTL_SECONDS
+        ):
+            return self._app_catalog[1]
+        res = await self._call_tool_json("list_apps", {"session": self._session_name})
+        if not res["ok"]:
+            logger.warning(
+                "cua-driver list_apps failed (code={})",
+                _tool_failure_code(res) or "-",
+            )
+            return self._app_catalog[1] if self._app_catalog is not None else []
+        entries = res["data"].get("apps") or []
+        catalog = [
+            spec
+            for entry in entries
+            if isinstance(entry, dict)
+            and (spec := _installed_app_from_entry(entry)) is not None
+        ]
+        self._app_catalog = (now, catalog)
+        return catalog
+
+    async def resolve_app(self, query: str) -> InstalledAppSpec | None:
+        """Resolve an app name or filesystem path to something ``launch_app`` can start."""
+        raw = (query or "").strip()
+        if not raw:
+            return None
+        if os.path.exists(raw):
+            return _explicit_launch_spec(raw)
+        hit = match_installed_app(raw, await self.installed_apps())
+        if hit is not None:
+            return hit
+        if _host_platform() == "windows" and self._owns_driver:
+            reg_apps = await asyncio.to_thread(
+                _scan_windows_registry_install_location_apps
+            )
+            reg_hit = match_installed_app(raw, reg_apps)
+            if reg_hit is not None:
+                return reg_hit
+        which_path = await asyncio.to_thread(shutil.which, raw)
+        return _explicit_launch_spec(which_path) if which_path else None
 
     async def screen_geometry(self) -> tuple[float, float, float]:
         """Return ``(physical_width, physical_height, scale_factor)`` of primary screen."""
@@ -2225,10 +2150,16 @@ class CuaDesktopDriver:
         if direct is not None:
             return direct
 
-        resolved = await asyncio.to_thread(resolve_installed_app, q_raw)
+        resolved = await self.resolve_app(q_raw)
         if resolved is None:
             return None
-        return _match_windows(_norm_key(resolved.process_stem))
+        hit = _match_windows(_norm_key(resolved.process_stem))
+        if hit is None and resolved.pid:
+            owned = [w for w in windows if w.pid == resolved.pid]
+            hit = next((w for w in owned if not w.minimized), None) or next(
+                iter(owned), None
+            )
+        return hit
 
     async def _focus_window_handle(
         self, pid: int, window_id: int, *, restore: bool = False
@@ -2438,7 +2369,7 @@ class CuaDesktopDriver:
             )
             return await self.bring_to_front(existing)
 
-        spec = await asyncio.to_thread(resolve_installed_app, app_query)
+        spec = await self.resolve_app(app_query)
         if is_blocked_shell_spec(spec):
             raise PermissionError(
                 f"Launching terminal or command interpreter '{app_query}' is blocked."
@@ -2450,60 +2381,27 @@ class CuaDesktopDriver:
             duration_ms=1600,
             space="physical",
         )
-        payload: dict[str, Any] = {"session": self._session_name}
-        if spec is not None:
-            if spec.aumid:
-                payload["aumid"] = spec.aumid
-            elif spec.path:
-                payload["path"] = spec.path
-            elif spec.bundle_id:
-                payload["bundle_id"] = spec.bundle_id
-            else:
-                payload["name"] = spec.display_name
-            if spec.args:
-                payload["additional_arguments"] = list(spec.args)
-        else:
-            payload["name"] = app_query.strip()
-
+        payload = (
+            launch_app_payload(spec)
+            if spec is not None
+            else {"name": app_query.strip()}
+        )
+        payload["session"] = self._session_name
         launch_res = await self._call_tool_json("launch_app", payload)
-        if not launch_res["ok"] and os.name == "nt" and spec and spec.aumid:
-            # Fallback via Windows shell AppsFolder activation for Store/MSIX packages
-            await asyncio.to_thread(
-                subprocess.run,
-                ["explorer.exe", f"shell:AppsFolder\\{spec.aumid}"],
-                capture_output=True,
-                timeout=5.0,
-            )
-        elif (
-            not launch_res["ok"]
-            and sys.platform.startswith("linux")
-            and spec is not None
-            and (spec.desktop_id or spec.path)
-        ):
-            gtk_launch = shutil.which("gtk-launch") if spec.desktop_id else None
-            if gtk_launch and spec.desktop_id:
-                await asyncio.to_thread(
-                    subprocess.Popen,
-                    [gtk_launch, spec.desktop_id],
-                    start_new_session=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            elif spec.path:
-                await asyncio.to_thread(
-                    subprocess.Popen,
-                    [spec.path, *spec.args],
-                    start_new_session=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-        elif not launch_res["ok"]:
-            raise RuntimeError(
-                f"Failed to launch '{app_query}': {launch_res['text'] or launch_res['error_code']}"
+        self._app_catalog = None
+        if not launch_res["ok"]:
+            code = _tool_failure_code(launch_res)
+            raise DesktopToolError(
+                f"Failed to launch '{app_query}': {launch_res['text'] or code}",
+                tool="launch_app",
+                error_code=code,
             )
 
         deadline = time.monotonic() + self._launch_window_timeout_s
         while time.monotonic() < deadline:
+            # The new process may not be in list_apps yet; a cached entry without its
+            # pid would hide a window named differently from the app until the TTL ends.
+            self._app_catalog = None
             win = await self.find_window(app_query, include_minimized=True)
             if win is not None and is_blocked_shell_window(win):
                 raise PermissionError(
