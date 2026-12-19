@@ -1,5 +1,5 @@
 {
-  "version": "0.33.2",
+  "version": "0.33.3",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -118,6 +118,7 @@
     ".releases/changes/citations-inside-bold.json",
     ".releases/changes/classifier-chat-model-fallback.json",
     ".releases/changes/cn-plan-presets.json",
+    ".releases/changes/code-block-line-wrap.json",
     ".releases/changes/code-mode.json",
     ".releases/changes/compact-sub-agent-runs.json",
     ".releases/changes/compaction-500k.json",
