@@ -93,6 +93,7 @@
     ".releases/changes/chat-index-contention.json",
     ".releases/changes/chat-jsonl-store.json",
     ".releases/changes/chat-load-connection-starvation.json",
+    ".releases/changes/chat-loading-handoff.json",
     ".releases/changes/chat-log-base-snapshots.json",
     ".releases/changes/chat-math-rendering.json",
     ".releases/changes/chat-mentions.json",
