@@ -207,43 +207,54 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
   const meta = (item: IndexedArtifact): string =>
     `${formatRelativeTime(new Date(item.modified * 1000).toISOString(), locale)} · ${formatSize(item.size)}`;
 
-  const row = (item: IndexedArtifact): React.ReactNode => (
-    <li
-      key={item.path}
-      className="group flex min-w-0 items-center gap-3 px-2 py-1.5 transition-colors hover:bg-brutal-yellow/30 dark:hover:bg-zinc-700/60"
-    >
-      <button
-        type="button"
-        onClick={() => open(item)}
-        title={item.path}
-        aria-label={item.name}
-        className="relative h-10 w-14 shrink-0 overflow-hidden border-2 border-brutal-black bg-neutral-100 dark:bg-zinc-900 [&_div[aria-hidden]]:hidden [&_span]:scale-50"
+  const extLabel = (name: string): string => {
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(dot + 1).toUpperCase().slice(0, 5) : 'FILE';
+  };
+
+  const row = (item: IndexedArtifact): React.ReactNode => {
+    const hasVisualThumb =
+      (item.kind === 'image' || item.kind === 'video') && Boolean(item.serve_chat_id);
+    return (
+      <li
+        key={item.path}
+        className="group flex min-w-0 items-center gap-3 px-2.5 py-2 transition-colors hover:bg-neutral-50 dark:hover:bg-zinc-800/60"
       >
-        <ArtifactCover
-          kind={item.kind}
-          name={item.name}
-          src={item.serve_chat_id ? serveUrl(item) : null}
-        />
-      </button>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-4">
         <button
           type="button"
           onClick={() => open(item)}
-          title={item.name}
-          className="min-w-0 truncate text-left font-mono text-xs font-bold text-brutal-black hover:underline dark:text-white sm:w-2/5 sm:shrink-0"
+          title={item.path}
+          aria-label={item.name}
+          className="relative flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-800/70"
         >
-          {item.name}
+          {hasVisualThumb ? (
+            <ArtifactCover kind={item.kind} name={item.name} src={serveUrl(item)} />
+          ) : (
+            <span className="font-mono text-[10px] font-medium uppercase tracking-wide text-neutral-500 dark:text-zinc-400">
+              {extLabel(item.name)}
+            </span>
+          )}
         </button>
-        <div className="min-w-0 flex-1">{chatLink(item)}</div>
-      </div>
-      <span className="hidden shrink-0 font-mono text-[10px] text-neutral-400 md:block">
-        {meta(item)}
-      </span>
-      <div className="flex shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-        {actions(item)}
-      </div>
-    </li>
-  );
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-4">
+          <button
+            type="button"
+            onClick={() => open(item)}
+            title={item.name}
+            className="min-w-0 truncate text-left font-mono text-xs font-medium text-neutral-800 hover:text-neutral-950 hover:underline dark:text-zinc-100 dark:hover:text-white sm:w-2/5 sm:shrink-0"
+          >
+            {item.name}
+          </button>
+          <div className="min-w-0 flex-1">{chatLink(item)}</div>
+        </div>
+        <span className="hidden shrink-0 font-sans text-[11px] tabular-nums text-neutral-400 dark:text-zinc-500 md:block">
+          {meta(item)}
+        </span>
+        <div className="flex shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+          {actions(item)}
+        </div>
+      </li>
+    );
+  };
 
   const card = (item: IndexedArtifact): React.ReactNode => (
     <ArtifactCard
@@ -256,7 +267,9 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
       actions={actions(item)}
     >
       {chatLink(item)}
-      <span className="shrink-0 font-mono text-[10px] text-neutral-400">{meta(item)}</span>
+      <span className="shrink-0 font-sans text-[11px] tabular-nums text-neutral-400 dark:text-zinc-500">
+        {meta(item)}
+      </span>
     </ArtifactCard>
   );
 
@@ -268,11 +281,17 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
         type="button"
         aria-pressed={selected}
         onClick={() => setProjectId(id)}
-        className={`flex max-w-[16rem] shrink-0 items-center gap-2 border-2 border-brutal-black px-2.5 py-1 text-xs transition-colors duration-150 ${selected ? 'bg-brutal-yellow font-bold text-brutal-black' : 'bg-white text-neutral-700 hover:bg-neutral-100 dark:bg-zinc-800 dark:text-neutral-300 dark:hover:bg-zinc-700'}`}
+        className={`flex max-w-[16rem] shrink-0 items-center gap-1.5 border px-2.5 py-1 font-sans text-xs transition-colors duration-150 ${
+          selected
+            ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+            : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300 hover:text-neutral-900 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:text-white'
+        }`}
       >
         <span className="min-w-0 truncate">{label}</span>
         <span
-          className={`font-mono text-[10px] tabular-nums ${selected ? 'text-brutal-black' : 'text-neutral-400'}`}
+          className={`font-mono text-[10.5px] tabular-nums ${
+            selected ? 'opacity-75' : 'text-neutral-400 dark:text-zinc-500'
+          }`}
         >
           {count}
         </span>
@@ -289,17 +308,15 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
   const canCollapse = showAllProjects && visibleProjects.length > MAX_PROJECT_CHIPS;
 
   return (
-    <div className="h-full w-full overflow-y-auto scrollbar-thin px-4 md:px-8 py-8 space-y-6 max-w-7xl mx-auto">
+    <div className="h-full w-full overflow-y-auto scrollbar-thin px-4 md:px-8 py-7 space-y-5 max-w-7xl mx-auto">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-yellow">
-            <RectangleStackIcon className="h-6 w-6 stroke-2 text-brutal-black" />
-          </span>
+        <div className="flex items-center gap-2.5">
+          <RectangleStackIcon className="h-6 w-6 shrink-0 text-neutral-700 dark:text-zinc-200" />
           <div>
-            <h2 className="font-brutal text-2xl uppercase leading-none tracking-tighter">
+            <h2 className="font-sans text-xl font-semibold leading-tight tracking-tight text-neutral-900 dark:text-white">
               {t('artifactsPage.title')}
             </h2>
-            <p className="mt-1 font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+            <p className="mt-0.5 font-sans text-xs tabular-nums text-neutral-500 dark:text-zinc-400">
               {t('artifactsPage.summary', {
                 count: items.length,
                 projects: visibleProjects.length,
@@ -319,27 +336,32 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
               }}
               placeholder={t('artifactsPage.search')}
               aria-label={t('artifactsPage.search')}
-              className="w-full border border-neutral-300 bg-white py-1.5 pl-8 pr-2 font-mono text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400 sm:w-64"
+              className="w-full border border-neutral-200 bg-white py-1.5 pl-8 pr-2.5 font-sans text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500 sm:w-64"
             />
           </div>
           <div
             role="group"
             aria-label={t('artifactsPage.view')}
-            className="flex shrink-0 border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-800"
+            className="flex shrink-0 border border-neutral-200 bg-neutral-100/80 p-0.5 dark:border-zinc-700 dark:bg-zinc-900"
           >
             {(['grid', 'list'] as const).map((mode) => {
               const Icon = mode === 'grid' ? Squares2X2Icon : ListBulletIcon;
+              const active = view === mode;
               return (
                 <button
                   key={mode}
                   type="button"
-                  aria-pressed={view === mode}
+                  aria-pressed={active}
                   title={t(`artifactsPage.views.${mode}`)}
                   aria-label={t(`artifactsPage.views.${mode}`)}
                   onClick={() => changeView(mode)}
-                  className={`flex h-[30px] w-8 items-center justify-center transition-colors ${view === mode ? 'bg-brutal-black text-white dark:bg-brutal-yellow dark:text-brutal-black' : 'text-brutal-black hover:bg-brutal-yellow dark:text-white dark:hover:bg-zinc-700'}`}
+                  className={`flex h-7 w-7 items-center justify-center transition-colors ${
+                    active
+                      ? 'bg-white text-neutral-900 shadow-xs dark:bg-zinc-700 dark:text-white'
+                      : 'text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white'
+                  }`}
                 >
-                  <Icon className="h-4 w-4 stroke-2" />
+                  <Icon className="h-4 w-4" />
                 </button>
               );
             })}
@@ -353,26 +375,26 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
           id: filter,
           label: kindLabel[filter],
           trailing: (
-            <span className="font-mono text-[10px] font-normal tabular-nums opacity-60">
+            <span className="font-mono text-[10.5px] font-normal tabular-nums opacity-60">
               {kindCount(filter)}
             </span>
           ),
         }))}
         value={kind}
         onChange={setKind}
-        tabClassName="flex-1 gap-1.5 px-2 py-2 font-semibold text-[11px] md:text-xs"
+        tabClassName="flex-1 gap-1.5 px-2 py-2 font-sans text-xs font-medium normal-case tracking-normal"
       />
 
       {error ? (
-        <div className="border border-brutal-red/40 bg-red-50/70 p-4 font-mono text-sm text-brutal-red dark:bg-red-950/20">
+        <div className="border border-brutal-red/40 bg-red-50/70 p-4 font-sans text-xs text-brutal-red dark:bg-red-950/20">
           {error}
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {(visibleProjects.length > 1 || projectId !== null) && (
             <nav
               aria-label={t('artifactsPage.projects')}
-              className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 scrollbar-thin md:flex-wrap md:overflow-visible"
+              className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-thin md:flex-wrap md:overflow-visible"
             >
               {projectChip(null, t('artifactsPage.allProjects'), items.length)}
               {chipProjects.map((project) => projectChip(project.id, project.name, project.count))}
@@ -381,7 +403,7 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
                   type="button"
                   aria-expanded={showAllProjects}
                   onClick={() => setShowAllProjects((current) => !current)}
-                  className="shrink-0 border-2 border-dashed border-brutal-black px-2.5 py-1 font-mono text-xs font-bold text-brutal-black transition-colors hover:border-solid hover:bg-brutal-yellow dark:border-zinc-400 dark:text-white dark:hover:text-brutal-black"
+                  className="shrink-0 border border-dashed border-neutral-300 px-2.5 py-1 font-sans text-xs text-neutral-600 transition-colors hover:border-neutral-400 hover:text-neutral-900 dark:border-zinc-600 dark:text-zinc-300 dark:hover:border-zinc-400 dark:hover:text-white"
                 >
                   {showAllProjects
                     ? t('artifactsPage.fewerProjects')
@@ -391,17 +413,15 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
             </nav>
           )}
 
-          <div className="min-w-0 space-y-8">
+          <div className="min-w-0 space-y-7">
             {loaded && visible.length === 0 && (
-              <div className="flex flex-col items-center border-2 border-dashed border-neutral-400 px-6 py-16 text-center dark:border-zinc-600">
-                <span className="mb-4 flex h-14 w-14 items-center justify-center border-2 border-brutal-black bg-white dark:bg-zinc-800">
-                  <RectangleStackIcon className="h-7 w-7 stroke-2" />
-                </span>
-                <p className="font-brutal text-lg uppercase tracking-tight">
+              <div className="flex flex-col items-center border border-dashed border-neutral-200 px-6 py-14 text-center dark:border-zinc-700">
+                <RectangleStackIcon className="mb-3 h-7 w-7 text-neutral-400 dark:text-zinc-500" />
+                <p className="font-sans text-sm font-medium text-neutral-700 dark:text-zinc-200">
                   {items.length === 0 ? t('artifactsPage.empty') : t('artifactsPage.noMatches')}
                 </p>
                 {items.length === 0 && (
-                  <p className="mt-2 max-w-sm text-sm text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-1.5 max-w-sm text-xs text-neutral-500 dark:text-zinc-400">
                     {t('artifactsPage.emptyHint')}
                   </p>
                 )}
@@ -412,19 +432,21 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
               <section key={section.id} className="space-y-3">
                 {!projectId && (
                   <div className="flex items-center gap-3">
-                    <h3 className="font-brutal text-sm uppercase tracking-tight">{section.name}</h3>
-                    <span className="h-px flex-1 bg-neutral-200 dark:bg-zinc-800" />
-                    <span className="bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 dark:bg-zinc-800 dark:text-zinc-300">
+                    <h3 className="font-sans text-xs font-semibold tracking-wide text-neutral-700 dark:text-zinc-200">
+                      {section.name}
+                    </h3>
+                    <span className="h-px flex-1 bg-neutral-200/80 dark:bg-zinc-800" />
+                    <span className="font-mono text-[11px] tabular-nums text-neutral-400 dark:text-zinc-500">
                       {section.items.length}
                     </span>
                   </div>
                 )}
                 {view === 'grid' ? (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] md:gap-5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(190px,1fr))] md:gap-4">
                     {section.items.map(card)}
                   </div>
                 ) : (
-                  <ul className="divide-y divide-neutral-200 border-y border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+                  <ul className="divide-y divide-neutral-200/80 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
                     {section.items.map(row)}
                   </ul>
                 )}
