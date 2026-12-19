@@ -44,6 +44,22 @@ def is_plugin_websocket(path: str) -> bool:
     )
 
 
+def is_plugin_event_stream(path: str) -> bool:
+    """Whether ``path`` is a plugin's event stream, ``/plugins/<id>/api/stream``.
+
+    Plugin APIs need a full-access token either way; this only lets the
+    browser's ``EventSource`` carry it in the query string.
+    """
+    parts = path.split("/")
+    return (
+        len(parts) == 5
+        and parts[0] == ""
+        and parts[1] == "plugins"
+        and bool(parts[2])
+        and parts[3:] == ["api", "stream"]
+    )
+
+
 def websocket_needs_full_access(path: str) -> bool:
     return path in _WS_FULL_ONLY_PATHS or is_plugin_websocket(path)
 
@@ -206,7 +222,8 @@ def extract_token(headers: list[tuple[bytes, bytes]]) -> str:
 # and these two endpoints are how the web UI receives everything the agent does.
 # Both are read-only GET streams. WebSockets are the same case: the browser's
 # WebSocket cannot set headers either, so the voice sockets and plugin sockets
-# (/plugins/<id>/ws/<path>) take one too.
+# (/plugins/<id>/ws/<path>) take one too, as do plugin event streams
+# (/plugins/<id>/api/stream).
 QUERY_TOKEN_PATHS = {
     "/events/stream",
     "/subagents/stream",
@@ -232,6 +249,7 @@ def extract_query_token(path: str, query_string: bytes | str) -> str:
     if (
         path not in QUERY_TOKEN_PATHS
         and not is_plugin_websocket(path)
+        and not is_plugin_event_stream(path)
         and not _own_computer_stream(path)
     ):
         return ""

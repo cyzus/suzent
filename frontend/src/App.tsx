@@ -40,6 +40,9 @@ import { Sidebar } from './components/sidebar/Sidebar';
 import { PluginsView } from './components/plugins/PluginsView';
 import { ArtifactsPage } from './components/artifacts/ArtifactsPage';
 import { MailboxView, type MailboxFocusRequest } from './components/mailbox/MailboxView';
+import { CirclesProvider } from './components/circles/CirclesProvider';
+import { CirclesSidebar } from './components/circles/CirclesSidebar';
+import { CirclesView } from './components/circles/CirclesView';
 import { ConversationIdentity, StatusBar } from './components/StatusBar';
 import { RegentLogoSlot } from './components/regent/RegentHeader';
 import { ChatProvider, useChatCoreStore } from './hooks/useChatStore';
@@ -205,7 +208,7 @@ function HeaderTitle({ text, onUnlock }: HeaderTitleProps): React.ReactElement {
   );
 }
 
-type MainView = 'chat' | 'mailbox' | 'memory' | 'skills' | 'artifacts' | 'emotes';
+type MainView = 'chat' | 'mailbox' | 'circles' | 'memory' | 'skills' | 'artifacts' | 'emotes';
 
 const STAGED_UPDATE_POLL_MS = 5 * 60_000;
 // Matches the backend's agent idle window, so an untouched window and quiet
@@ -837,7 +840,16 @@ function AppInner(): React.ReactElement {
             onWidthChange={setPreferredLeftWidth}
             chatsContent={
               <>
-                <div className={isSettingsOpen ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+                {mainView === 'circles' && !isSettingsOpen && (
+                  <CirclesSidebar onBack={() => setMainView('chat')} />
+                )}
+                <div
+                  className={
+                    isSettingsOpen || mainView === 'circles'
+                      ? 'hidden'
+                      : 'flex min-h-0 flex-1 flex-col'
+                  }
+                >
                   <ChatList
                     mobile={mobile}
                     onOpenChat={handleSidebarNavigate}
@@ -961,11 +973,13 @@ function AppInner(): React.ReactElement {
                         ? t('nav.artifacts')
                         : mainView === 'mailbox'
                           ? t('nav.mailbox')
-                          : mainView === 'memory'
-                            ? t('nav.memory')
-                            : mainView === 'skills'
-                              ? t('nav.plugins')
-                              : 'SUZENT'}
+                          : mainView === 'circles'
+                            ? t('nav.circles')
+                            : mainView === 'memory'
+                              ? t('nav.memory')
+                              : mainView === 'skills'
+                                ? t('nav.plugins')
+                                : 'SUZENT'}
                     </span>
                   </div>
                 ) : currentChatId ? (
@@ -1040,6 +1054,14 @@ function AppInner(): React.ReactElement {
                   }}
                   onOpenSettings={() => openSettings('automation')}
                 />
+              </div>
+            )}
+            {mainView === 'circles' && (
+              <div
+                key="circles"
+                className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
+              >
+                <CirclesView />
               </div>
             )}
             {mainView === 'memory' && (
@@ -1757,7 +1779,9 @@ export default function App(): React.ReactElement {
           <ChatProvider>
             <GoalTasksProvider>
               <SetupGate>
-                <AppInner />
+                <CirclesProvider>
+                  <AppInner />
+                </CirclesProvider>
               </SetupGate>
             </GoalTasksProvider>
           </ChatProvider>
