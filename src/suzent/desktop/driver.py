@@ -2008,6 +2008,9 @@ class CuaDesktopDriver:
         self._cua_window_no_shot_context: set[tuple[int, int]] = set()
         self._zero_uia_windows: set[tuple[int, int]] = set()
         self._zero_uia_order: list[tuple[int, int]] = []
+        # Maps (pid, window_id) -> (consecutive_empty_streak, next_uia_recheck_monotonic)
+        # so transient splash/loading windows revalidate UIA once controls finish mounting.
+        self._zero_uia_recheck_at: dict[tuple[int, int], tuple[int, float]] = {}
         self._cursor_initialized = False
         self._virtual_cursor_pos: tuple[float, float] | None = None
         self._last_click_foregrounded: bool = True
@@ -2636,6 +2639,7 @@ class CuaDesktopDriver:
         region: CaptureRegion,
         *,
         frame_seq: int,
+        from_cached_empty_uia: bool = False,
     ) -> ElementTable:
         raw_elements = getattr(ws, "elements", None) or []
         elements: dict[int, TrackedElement] = {}
@@ -2746,6 +2750,14 @@ class CuaDesktopDriver:
             if win_key not in self._zero_uia_windows:
                 self._zero_uia_windows.add(win_key)
                 self._zero_uia_order.append(win_key)
+            if not from_cached_empty_uia:
+                prev_streak = self._zero_uia_recheck_at.get(win_key, (0, 0.0))[0]
+                streak = min(prev_streak + 1, 5)
+                ttl_s = min(15.0, 2.0 * (2 ** (streak - 1)))
+                self._zero_uia_recheck_at[win_key] = (
+                    streak,
+                    time.monotonic() + ttl_s,
+                )
             while len(self._zero_uia_windows) > 32:
                 oldest = (
                     self._zero_uia_order.pop(0)
@@ -2753,8 +2765,10 @@ class CuaDesktopDriver:
                     else next(iter(self._zero_uia_windows))
                 )
                 self._zero_uia_windows.discard(oldest)
+                self._zero_uia_recheck_at.pop(oldest, None)
         else:
             self._zero_uia_windows.discard(win_key)
+            self._zero_uia_recheck_at.pop(win_key, None)
             if win_key in self._zero_uia_order:
                 self._zero_uia_order.remove(win_key)
         return table
@@ -2854,6 +2868,29 @@ class CuaDesktopDriver:
 
         # Window-scoped co-capture: window screenshot + window accessibility tree in one coordinate frame.
         win_key = (target_win.pid, target_win.window_id)
+        phys_bounds = (
+            _get_win32_hwnd_physical_bounds(target_win.window_id)
+            if (self._owns_driver and os.name == "nt")
+            else None
+        )
+        cand_x, cand_y, cand_w, cand_h = (
+            phys_bounds
+            if phys_bounds is not None
+            else (
+                target_win.x,
+                target_win.y,
+                target_win.width,
+                target_win.height,
+            )
+        )
+        within_primary_desktop = bool(
+            cand_w >= 32.0
+            and cand_h >= 32.0
+            and cand_x >= -2.0
+            and cand_y >= -2.0
+            and (cand_x + cand_w) <= (screen_w + 2.0)
+            and (cand_y + cand_h) <= (screen_h + 2.0)
+        )
         known_dpi_virt = bool(
             self._owns_driver
             and scale > 1.05
@@ -2863,12 +2900,20 @@ class CuaDesktopDriver:
             include_screenshot
             and self._owns_driver
             and os.name == "nt"
+            and within_primary_desktop
             and not target_win.minimized
             and hasattr(drv, "get_desktop_state")
             and _is_win32_hwnd_foreground(target_win.window_id)
             and (known_dpi_virt or win_key in self._zero_uia_windows)
         )
-        if fg_direct_dwm and win_key in self._zero_uia_windows:
+        recheck_entry = self._zero_uia_recheck_at.get(win_key)
+        can_use_cached_empty_uia = bool(
+            fg_direct_dwm
+            and win_key in self._zero_uia_windows
+            and recheck_entry is not None
+            and time.monotonic() < recheck_entry[1]
+        )
+        if can_use_cached_empty_uia:
             from types import SimpleNamespace as _NS
 
             ws: Any = _NS(
@@ -2888,11 +2933,6 @@ class CuaDesktopDriver:
                 target_win,
                 include_screenshot=include_screenshot and not fg_direct_dwm,
             )
-        phys_bounds = (
-            _get_win32_hwnd_physical_bounds(target_win.window_id)
-            if (self._owns_driver and os.name == "nt")
-            else None
-        )
         wb = getattr(ws, "window_bounds", None)
         if phys_bounds is not None:
             wx, wy, ww, wh = phys_bounds
@@ -2970,6 +3010,7 @@ class CuaDesktopDriver:
                 self._cua_window_no_shot_context.add(win_key)
                 can_dwm_crop = (
                     os.name == "nt"
+                    and within_primary_desktop
                     and _is_win32_hwnd_foreground(target_win.window_id)
                     and not target_win.minimized
                     and hasattr(drv, "get_desktop_state")
@@ -3126,7 +3167,78 @@ class CuaDesktopDriver:
                 capture_id=getattr(ws, "snapshot_id", None),
             )
 
-        table = self._build_element_table(ws, target_win, region, frame_seq=seq)
+        # If fg_direct_dwm skipped PrintWindow expecting get_desktop_state to succeed,
+        # but get_desktop_state returned no frame (e.g. locked/power-save HDC), recover via PrintWindow.
+        if include_screenshot and frame is None and fg_direct_dwm:
+            try:
+                ws_pw = await drv.get_window_state(
+                    cd.GetWindowStateInput(
+                        pid=target_win.pid,
+                        window_id=target_win.window_id,
+                        session=self._session_name,
+                        query=None,
+                        include_accessibility_tree=False,
+                        include_screenshot=True,
+                        screenshot_out_file=None,
+                        max_elements=1,
+                        max_depth=1,
+                        max_dimension=None,
+                        max_image_dimension=None,
+                    )
+                )
+                pw_imgs = getattr(ws_pw, "images", None) or []
+                if pw_imgs:
+                    pw_raw = base64.b64decode(pw_imgs[0].data_base64)
+                    pw_crop = (
+                        (
+                            0.0,
+                            0.0,
+                            eff_ww / region.scale_factor,
+                            eff_wh / region.scale_factor,
+                            eff_ww,
+                            eff_wh,
+                        )
+                        if known_dpi_virt and region.scale_factor > 1.05
+                        else None
+                    )
+                    jpeg_pw, iw_pw, ih_pw, thumb_pw = await asyncio.to_thread(
+                        encode_screenshot_jpeg_and_thumb,
+                        pw_raw,
+                        crop_phys_box=pw_crop,
+                    )
+                    if not _is_blank_swapchain_luma(thumb_pw):
+                        region = CaptureRegion(
+                            x=wx,
+                            y=wy,
+                            width=eff_ww,
+                            height=eff_wh,
+                            image_width=iw_pw,
+                            image_height=ih_pw,
+                            scale_factor=region.scale_factor,
+                        )
+                        frame = DesktopFrame(
+                            seq=seq,
+                            jpeg=jpeg_pw,
+                            region=region,
+                            captured_at=time.monotonic(),
+                            thumb_luma=thumb_pw,
+                            window_pid=target_win.pid,
+                            window_id=target_win.window_id,
+                            app_name=target_win.app_name,
+                            window_title=target_win.title,
+                            capture_id=getattr(ws_pw, "snapshot_id", None)
+                            or getattr(ws, "snapshot_id", None),
+                        )
+            except Exception:
+                pass
+
+        table = self._build_element_table(
+            ws,
+            target_win,
+            region,
+            frame_seq=seq,
+            from_cached_empty_uia=can_use_cached_empty_uia,
+        )
         store.update(frame=frame, table=table)
         return frame, table
 

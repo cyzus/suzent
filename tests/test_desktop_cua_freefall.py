@@ -6228,7 +6228,14 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
     dwm_b64 = base64.b64encode(dwm_buf.getvalue()).decode("ascii")
 
     ws_calls = 0
+    ws_screenshot_flags: list[bool] = []
     ds_calls = 0
+    mounted_elements: list[Any] = []
+    pw_img = Image.new("RGB", (2880, 1800), (0, 0, 0))
+    pw_img.paste(Image.new("RGB", (1440, 900), (35, 110, 210)), (0, 0))
+    pw_buf = io.BytesIO()
+    pw_img.save(pw_buf, format="PNG")
+    pw_b64 = base64.b64encode(pw_buf.getvalue()).decode("ascii")
 
     class _FakeCD:
         class ListWindowsInput:
@@ -6260,16 +6267,21 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
                 ]
             )
 
-        async def get_window_state(self, _inp):
+        async def get_window_state(self, inp):
             nonlocal ws_calls
             ws_calls += 1
+            inc_shot = bool(getattr(inp, "include_screenshot", False))
+            ws_screenshot_flags.append(inc_shot)
             return SimpleNamespace(
-                snapshot_id="snap-1",
+                snapshot_id=f"snap-{ws_calls}",
                 app_name="Balatro.exe",
                 window_title="Balatro",
                 window_bounds=SimpleNamespace(x=0.0, y=0.0, width=1440.0, height=900.0),
-                images=[],
-                elements=[],
+                screenshot_width=2880,
+                screenshot_height=1800,
+                screenshot_scale=2.0,
+                images=[SimpleNamespace(data_base64=pw_b64)] if inc_shot else [],
+                elements=list(mounted_elements),
                 truncated=False,
             )
 
@@ -6282,7 +6294,7 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
     drv._owns_driver = True
     drv._cursor_initialized = True
     drv._screen_size_cache = (2880.0, 1800.0, 2.0)
-    drv._zero_uia_windows.add((9900, 4400))
+    phys_box = {"rect": (0.0, 0.0, 2880.0, 1800.0)}
     monkeypatch.setattr(drv, "_load_cua_module", lambda: _FakeCD)
     monkeypatch.setattr(driver_mod, "_is_win32_overlay_hwnd", lambda _wid: False)
     monkeypatch.setattr(
@@ -6296,13 +6308,54 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
     monkeypatch.setattr(
         driver_mod,
         "_get_win32_hwnd_physical_bounds",
-        lambda wid: (0.0, 0.0, 2880.0, 1800.0) if wid == 4400 else None,
+        lambda wid: phys_box["rect"] if wid == 4400 else None,
     )
 
     store = ElementStore()
-    f_fast, t_fast = await drv.observe(store, app="Balatro.exe")
-    assert ws_calls == 0  # Slow UIA/PrintWindow completely bypassed!
+    # 3A. Initial observe checks UIA once WITH include_screenshot=False (skipping PrintWindow)
+    #     and records the TTL lease; immediate follow-up observe skips get_window_state completely!
+    f_init, t_init = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 1 and ws_screenshot_flags == [False]
     assert ds_calls == 1
+    assert f_init is not None and t_init is not None and len(t_init) == 0
+    assert (f_init.region.width, f_init.region.height) == (2880.0, 1800.0)
+
+    f_fast, t_fast = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 1  # Cached within TTL lease: UIA & PrintWindow both skipped!
+    assert ds_calls == 2
     assert f_fast is not None and t_fast is not None
-    # True 2880x1800 physical bounds override logical 1440x900 bounds!
-    assert (f_fast.region.width, f_fast.region.height) == (2880.0, 1800.0)
+
+    # 3B. Once TTL expires, observe() revalidates UIA (without PrintWindow) so apps whose controls
+    #     mounted after splash screen populate their ElementTable and exit _zero_uia_windows!
+    drv._zero_uia_recheck_at[(9900, 4400)] = (1, 0.0)
+    mounted_elements.append(
+        SimpleNamespace(
+            element_token="tok-play",
+            role="button",
+            label="Play",
+            value="",
+            actions=["click"],
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            frame=SimpleNamespace(x=1000.0, y=1400.0, w=260.0, h=90.0),
+            depth=1,
+        )
+    )
+    f_recheck, t_recheck = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 2 and ws_screenshot_flags[-1] is False
+    assert t_recheck is not None and len(t_recheck) == 1
+    assert (9900, 4400) not in drv._zero_uia_windows
+
+    # 3C. Secondary-monitor foreground window (outside primary [0, 2880] x [0, 1800]) does NOT
+    #     bypass per-window PrintWindow screenshot, preserving full secondary-monitor capture!
+    phys_box["rect"] = (2880.0, 0.0, 2880.0, 1800.0)
+    f_sec, _ = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 3 and ws_screenshot_flags[-1] is True
+    assert ds_calls == 3  # get_desktop_state NOT called for secondary-monitor window!
+    assert f_sec is not None
+    assert (f_sec.region.x, f_sec.region.width, f_sec.region.height) == (
+        2880.0,
+        2880.0,
+        1800.0,
+    )
