@@ -67,6 +67,14 @@ describe('voice session reducer', () => {
     expect(voiceSessionReducer(busy, { type: 'start' }).transcripts).toEqual([]);
     expect(voiceSessionReducer(busy, { type: 'stop' })).toEqual(initialVoiceSessionState);
   });
+
+  it('tracks microphone mute state and resets muted on start or stop', () => {
+    const muted = run([{ type: 'start' }, { type: 'muted', muted: true }]);
+    expect(muted.muted).toBe(true);
+    expect(voiceSessionReducer(muted, { type: 'muted', muted: false }).muted).toBe(false);
+    expect(voiceSessionReducer(muted, { type: 'stop' }).muted).toBe(false);
+    expect(voiceSessionReducer(muted, { type: 'start' }).muted).toBe(false);
+  });
 });
 
 describe('shownStatus', () => {

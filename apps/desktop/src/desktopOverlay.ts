@@ -20,6 +20,7 @@ import {
   resolveOverlayCommand,
   shouldAcceptIdle,
   type DisplayMetrics,
+  type OverlayControlAction,
   type OverlayPoint,
   type OverlayRect,
   type ResolvedOverlayCommand,
@@ -28,10 +29,20 @@ import { OVERLAY_ORIGIN } from './desktopOverlayPage';
 
 export const OVERLAY_EMERGENCY_STOP_SHORTCUT = 'CommandOrControl+Shift+.';
 
+const VALID_CONTROL_ACTIONS = new Set<OverlayControlAction>([
+  'stop',
+  'close',
+  'toggle_mute',
+  'mute',
+  'unmute',
+  'hangup',
+]);
+
 export interface DesktopOverlayOptions {
   url?: string;
-  onControl?: (action: 'stop' | 'close') => void;
+  onControl?: (action: OverlayControlAction) => void;
   isAppForeground?: () => boolean;
+  initialThemeDark?: boolean;
 }
 
 function toDisplayMetrics(display: Display): DisplayMetrics {
@@ -94,7 +105,7 @@ function applyClickThrough(window: BrowserWindow): void {
 
 export class DesktopOverlay {
   private readonly url: string;
-  private readonly onControl?: (action: 'stop' | 'close') => void;
+  private readonly onControl?: (action: OverlayControlAction) => void;
   private readonly isAppForegroundFn?: () => boolean;
   private window: BrowserWindow | null = null;
   private loaded = false;
@@ -106,6 +117,9 @@ export class DesktopOverlay {
   private fallbackHideTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionPinned = false;
   private appForeground = false;
+  private themeDark = false;
+  private pinnedMuted = false;
+  private pinnedLumaGrid: number[] | undefined = undefined;
   private lastPinnedStatus: ResolvedOverlayCommand | null = null;
   private pinnedUserTranscript: string | undefined = undefined;
   private pinnedAssistantTranscript: string | undefined = undefined;
@@ -133,8 +147,13 @@ export class DesktopOverlay {
   private readonly onControlIpc = (event: IpcMainEvent, rawAction: unknown): void => {
     if (!this.window || this.window.isDestroyed()) return;
     if (event.sender !== this.window.webContents) return;
-    if (rawAction !== 'stop' && rawAction !== 'close') return;
-    this.triggerControl(rawAction);
+    if (
+      typeof rawAction !== 'string' ||
+      !VALID_CONTROL_ACTIONS.has(rawAction as OverlayControlAction)
+    ) {
+      return;
+    }
+    this.triggerControl(rawAction as OverlayControlAction);
   };
 
   private readonly onInteractiveIpc = (event: IpcMainEvent, rawState: unknown): void => {
@@ -160,11 +179,32 @@ export class DesktopOverlay {
       this.url = options.url ?? `${OVERLAY_ORIGIN}/index.html`;
       this.onControl = options.onControl;
       this.isAppForegroundFn = options.isAppForeground;
+      this.themeDark = Boolean(options.initialThemeDark);
     }
     this.refreshAppForeground();
     ipcMain.on('suzent:overlay-idle', this.onIdle);
     ipcMain.on('suzent:overlay-control', this.onControlIpc);
     ipcMain.on('suzent:overlay-interactive', this.onInteractiveIpc);
+  }
+
+  /** Synchronizes Light / Dark theme changes from Suzent / Electron nativeTheme in real time. */
+  public setThemeDark(dark: boolean): void {
+    if (this.destroyed) return;
+    const next = Boolean(dark);
+    if (next === this.themeDark) return;
+    this.themeDark = next;
+    if (this.pending.length > 0) {
+      this.pending = this.pending.map((item) => ({ ...item, themeDark: next }));
+    }
+    if (this.lastPinnedStatus) {
+      this.lastPinnedStatus = { ...this.lastPinnedStatus, themeDark: next };
+    }
+    if (this.loaded && this.window && !this.window.isDestroyed()) {
+      this.window.webContents.send('suzent:overlay-command', {
+        type: 'theme',
+        dark: next,
+      });
+    }
   }
 
   public isCompanionVisible(): boolean {
@@ -224,6 +264,9 @@ export class DesktopOverlay {
         ...this.lastPinnedStatus,
         seq: ++this.lastDispatchSeq,
         appForeground: false,
+        themeDark: this.themeDark,
+        muted: this.pinnedMuted,
+        lumaGrid: this.pinnedLumaGrid ?? this.lastPinnedStatus.lumaGrid,
         userTranscript: this.pinnedUserTranscript,
         assistantTranscript: this.pinnedAssistantTranscript,
         step: this.lastPinnedStatus.step ?? this.pinnedStep,
@@ -279,6 +322,8 @@ export class DesktopOverlay {
     const seq = ++this.lastDispatchSeq;
     this.pending = [];
     this.sessionPinned = false;
+    this.pinnedMuted = false;
+    this.pinnedLumaGrid = undefined;
     this.lastPinnedStatus = null;
     this.pinnedUserTranscript = undefined;
     this.pinnedAssistantTranscript = undefined;
@@ -323,14 +368,25 @@ export class DesktopOverlay {
     }
   }
 
-  private triggerControl(action: 'stop' | 'close'): void {
+  private triggerControl(action: OverlayControlAction): void {
     try {
       this.onControl?.(action);
     } catch {
       // Never throw inside IPC or globalShortcut handlers.
     }
-    if (action === 'close') {
+    if (action === 'close' || action === 'hangup') {
       this.reset();
+    } else if (action === 'toggle_mute' || action === 'mute' || action === 'unmute') {
+      this.pinnedMuted = action === 'toggle_mute' ? !this.pinnedMuted : action === 'mute';
+      if (this.lastPinnedStatus) {
+        this.lastPinnedStatus = { ...this.lastPinnedStatus, muted: this.pinnedMuted };
+      }
+      if (this.loaded && this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('suzent:overlay-command', {
+          type: 'muted',
+          muted: this.pinnedMuted,
+        });
+      }
     } else if (this.loaded && this.window && !this.window.isDestroyed()) {
       this.window.webContents.send('suzent:overlay-command', { type: 'stopped' });
     }
@@ -348,6 +404,8 @@ export class DesktopOverlay {
       this.armSessionLease(45_000);
     } else if (command.sessionActive === false) {
       this.sessionPinned = false;
+      this.pinnedMuted = false;
+      this.pinnedLumaGrid = undefined;
       this.lastPinnedStatus = null;
       this.pinnedUserTranscript = undefined;
       this.pinnedAssistantTranscript = undefined;
@@ -375,11 +433,21 @@ export class DesktopOverlay {
       }
     }
 
+    if (typeof command.muted === 'boolean') {
+      this.pinnedMuted = command.muted;
+    }
+    if (Array.isArray(command.lumaGrid)) {
+      this.pinnedLumaGrid = command.lumaGrid;
+    }
+
     const seq = ++this.lastDispatchSeq;
     const payload: ResolvedOverlayCommand = {
       ...command,
       seq,
       appForeground: this.appForeground,
+      themeDark: this.themeDark,
+      muted: command.muted ?? (this.sessionPinned ? this.pinnedMuted : undefined),
+      lumaGrid: command.lumaGrid ?? this.pinnedLumaGrid,
     };
 
     if (this.sessionPinned && command.kind === 'status') {
@@ -539,7 +607,12 @@ export class DesktopOverlay {
       const queued = this.pending.splice(0).map((item) => ({
         ...item,
         appForeground: this.appForeground,
+        themeDark: this.themeDark,
       }));
+      win.webContents.send('suzent:overlay-command', {
+        type: 'theme',
+        dark: this.themeDark,
+      });
       if (queued.length > 0) {
         const suppressVoiceHud =
           this.sessionPinned && this.appForeground && Date.now() >= this.activeCuaUntil;

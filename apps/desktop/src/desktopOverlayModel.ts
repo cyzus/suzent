@@ -34,6 +34,18 @@ export type OverlaySessionPhase =
 
 export type CoordinateSpace = 'auto' | 'physical' | 'dip';
 
+export type OverlayControlAction =
+  | 'stop'
+  | 'close'
+  | 'toggle_mute'
+  | 'mute'
+  | 'unmute'
+  | 'hangup';
+
+export const LUMA_GRID_COLS = 12;
+export const LUMA_GRID_ROWS = 8;
+export const LUMA_GRID_CELLS = LUMA_GRID_COLS * LUMA_GRID_ROWS;
+
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
 
 export interface OverlayPoint {
@@ -77,6 +89,8 @@ export interface DesktopOverlayEvent {
   watchingScreen?: boolean;
   watchTick?: boolean;
   working?: boolean;
+  muted?: boolean;
+  lumaGrid?: number[];
   speaker?: 'user' | 'assistant';
   transcript?: string;
   transcriptFinal?: boolean;
@@ -107,6 +121,9 @@ export interface ResolvedOverlayCommand {
   watchingScreen?: boolean;
   watchTick?: boolean;
   working?: boolean;
+  muted?: boolean;
+  themeDark?: boolean;
+  lumaGrid?: number[];
   speaker?: 'user' | 'assistant';
   transcript?: string;
   userTranscript?: string;
@@ -125,6 +142,55 @@ export function isVoxelCompanionAllowed(
   appForeground: boolean
 ): boolean {
   return Boolean(sessionPinned && !appForeground);
+}
+
+/**
+ * Samples local screen backdrop luminance (0..255) from a 12x8 luma grid around
+ * normalized viewport coordinates `(normX, normY)` in `[0..1]`.
+ */
+export function sampleBackdropLuma(
+  lumaGrid: readonly number[] | undefined | null,
+  normX: number,
+  normY: number
+): number | null {
+  if (!Array.isArray(lumaGrid) || lumaGrid.length !== LUMA_GRID_CELLS) {
+    return null;
+  }
+  const nx = Math.min(1, Math.max(0, Number.isFinite(normX) ? normX : 0.9));
+  const ny = Math.min(1, Math.max(0, Number.isFinite(normY) ? normY : 0.9));
+  const gx = nx * (LUMA_GRID_COLS - 1);
+  const gy = ny * (LUMA_GRID_ROWS - 1);
+  const c0 = Math.max(0, Math.min(LUMA_GRID_COLS - 1, Math.floor(gx)));
+  const c1 = Math.max(0, Math.min(LUMA_GRID_COLS - 1, Math.ceil(gx)));
+  const r0 = Math.max(0, Math.min(LUMA_GRID_ROWS - 1, Math.floor(gy)));
+  const r1 = Math.max(0, Math.min(LUMA_GRID_ROWS - 1, Math.ceil(gy)));
+  const tx = gx - c0;
+  const ty = gy - r0;
+  const v00 = lumaGrid[r0 * LUMA_GRID_COLS + c0] ?? 128;
+  const v10 = lumaGrid[r0 * LUMA_GRID_COLS + c1] ?? 128;
+  const v01 = lumaGrid[r1 * LUMA_GRID_COLS + c0] ?? 128;
+  const v11 = lumaGrid[r1 * LUMA_GRID_COLS + c1] ?? 128;
+  const top = v00 + (v10 - v00) * tx;
+  const bot = v01 + (v11 - v01) * tx;
+  return Math.round(top + (bot - top) * ty);
+}
+
+/**
+ * Decides whether the frameless 3D voxel monolith should render in high-contrast
+ * Light Porcelain polarity (`true`, for dark backdrops) or Dark Obsidian polarity
+ * (`false`, for light backdrops), with hysteresis `[112..144]` to prevent flicker.
+ */
+export function resolveLightVoxelPolarity(
+  themeDark: boolean,
+  backdropLuma: number | null,
+  previousLightPolarity: boolean | null = null
+): boolean {
+  if (backdropLuma === null || !Number.isFinite(backdropLuma)) {
+    return Boolean(themeDark);
+  }
+  if (backdropLuma < 112) return true;
+  if (backdropLuma > 144) return false;
+  return previousLightPolarity !== null ? previousLightPolarity : Boolean(themeDark);
 }
 
 /** True only when an idle IPC notification belongs to the latest dispatched command. */
@@ -333,6 +399,19 @@ export function parseOverlayEvent(raw: unknown): DesktopOverlayEvent | null {
   if (typeof data.watchingScreen === 'boolean') event.watchingScreen = data.watchingScreen;
   if (data.watchTick === true) event.watchTick = true;
   if (typeof data.working === 'boolean') event.working = data.working;
+  if (typeof data.muted === 'boolean') event.muted = data.muted;
+  if (Array.isArray(data.lumaGrid) && data.lumaGrid.length === LUMA_GRID_CELLS) {
+    const grid: number[] = [];
+    let valid = true;
+    for (const cell of data.lumaGrid) {
+      if (typeof cell !== 'number' || !Number.isFinite(cell)) {
+        valid = false;
+        break;
+      }
+      grid.push(Math.max(0, Math.min(255, Math.round(cell))));
+    }
+    if (valid) event.lumaGrid = grid;
+  }
   if (data.speaker === 'user' || data.speaker === 'assistant') {
     event.speaker = data.speaker;
   }
@@ -741,6 +820,8 @@ export function resolveOverlayCommand(
   if (event.watchingScreen !== undefined) resolved.watchingScreen = event.watchingScreen;
   if (event.watchTick) resolved.watchTick = true;
   if (event.working !== undefined) resolved.working = event.working;
+  if (event.muted !== undefined) resolved.muted = event.muted;
+  if (event.lumaGrid !== undefined) resolved.lumaGrid = event.lumaGrid;
   if (event.speaker !== undefined) resolved.speaker = event.speaker;
   if (event.transcript !== undefined) resolved.transcript = event.transcript;
   if (event.transcriptFinal !== undefined) resolved.transcriptFinal = event.transcriptFinal;

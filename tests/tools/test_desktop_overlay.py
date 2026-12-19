@@ -588,3 +588,66 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
         ["scroll down 3"], app="Browser", observe_after=False
     )
     assert not other_app_scroll.startswith("stuck:")
+
+
+@pytest.mark.asyncio
+async def test_overlay_voice_mute_hangup_sync_and_luma_grid_downsampling() -> None:
+    from suzent.tools.desktop_overlay import (
+        LUMA_GRID_CELLS,
+        downsample_luma_grid,
+        handle_overlay_control,
+    )
+    from suzent.voice.realtime import VoiceBridge
+
+    # 1. 96x60 luma buffer downsamples accurately to 12x8 (96 cells): left dark (18), right bright (242)
+    rows = []
+    for _y in range(60):
+        rows.append(bytes([18] * 48 + [242] * 48))
+    raw_thumb = b"".join(rows)
+    grid = downsample_luma_grid(raw_thumb)
+    assert grid is not None and len(grid) == LUMA_GRID_CELLS
+    assert grid[0] == 18
+    assert grid[11] == 242
+
+    ev = build_overlay_event("status", phase="listening", muted=True, luma_grid=grid)
+    assert ev["muted"] is True
+    assert ev["lumaGrid"] == grid
+
+    # 2. VoiceBridge bidirectional mute & hangup control from overlay
+    sent_ws: list[dict] = []
+
+    async def _rec_json(msg: dict) -> None:
+        sent_ws.append(msg)
+
+    fake_ws = SimpleNamespace(
+        send_json=_rec_json, send_bytes=AsyncMock(), close=AsyncMock()
+    )
+    vb = VoiceBridge(
+        fake_ws,
+        "c-mute-hangup",
+        persist=lambda _e: None,
+        desktop_enabled=lambda: True,
+    )
+
+    out_mute = await handle_overlay_control({"action": "toggle_mute"})
+    assert out_mute["ok"] is True
+    assert vb._mic_muted is True
+    assert sent_ws[-1] == {
+        "type": "voice_control",
+        "action": "set_muted",
+        "muted": True,
+    }
+
+    out_unmute = await handle_overlay_control({"action": "toggle_mute"})
+    assert out_unmute["ok"] is True
+    assert vb._mic_muted is False
+    assert sent_ws[-1] == {
+        "type": "voice_control",
+        "action": "set_muted",
+        "muted": False,
+    }
+
+    out_hangup = await handle_overlay_control({"action": "hangup"})
+    assert out_hangup["ok"] is True
+    assert vb._stopping.is_set() is True
+    assert sent_ws[-1] == {"type": "voice_control", "action": "hangup"}

@@ -55,6 +55,11 @@ export interface VoiceDesktopActionMessage {
   type: 'desktop_action';
   summary: string;
 }
+export interface VoiceControlMessage {
+  type: 'voice_control';
+  action: 'set_muted' | 'hangup';
+  muted?: boolean;
+}
 export type VoiceServerMessage =
   | VoiceReadyMessage
   | VoiceStateMessage
@@ -65,12 +70,14 @@ export type VoiceServerMessage =
   | VoiceErrorMessage
   | VoiceClosedMessage
   | VoiceScreenWatchMessage
-  | VoiceDesktopActionMessage;
+  | VoiceDesktopActionMessage
+  | VoiceControlMessage;
 
 export type VoiceClientMessage =
   | { type: 'interrupt'; played_ms: number }
   | { type: 'stop' }
   | { type: 'text'; text: string }
+  | { type: 'mute'; muted: boolean }
   | { type: 'screen_watch'; enabled: boolean; app?: string };
 
 export function parseVoiceServerMessage(value: string): VoiceServerMessage | null {

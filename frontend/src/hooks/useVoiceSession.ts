@@ -32,6 +32,8 @@ export interface VoiceSessionState {
   workingStep?: string | null;
   /** Whether host-side live screen watching is active for this voice call. */
   watchingScreen: boolean;
+  /** Whether the local microphone is muted for this voice call. */
+  muted: boolean;
   /** Latest live desktop CUA action status line (auto-clears after ~3.5s). */
   desktopAction: string | null;
   /** Whether the model streams the user's words while they speak (null: unknown). */
@@ -47,6 +49,7 @@ export type VoiceSessionAction =
   | { type: 'working'; active: boolean }
   | { type: 'working_step'; step: string | null }
   | { type: 'screen_watch'; enabled: boolean }
+  | { type: 'muted'; muted: boolean }
   | { type: 'desktop_action'; summary: string | null }
   | { type: 'transcript'; transcript: VoiceTranscript }
   | { type: 'interrupted' }
@@ -61,6 +64,7 @@ export const initialVoiceSessionState: VoiceSessionState = {
   working: false,
   workingStep: null,
   watchingScreen: false,
+  muted: false,
   desktopAction: null,
   liveCaptions: null,
   errorKey: null,
@@ -100,6 +104,8 @@ export function voiceSessionReducer(
       return state.watchingScreen === action.enabled
         ? state
         : { ...state, watchingScreen: action.enabled };
+    case 'muted':
+      return state.muted === action.muted ? state : { ...state, muted: action.muted };
     case 'desktop_action':
       return state.desktopAction === action.summary
         ? state
@@ -211,6 +217,7 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
   // Input loudness 0..1, written per 30ms mic frame. A ref, not state: the
   // meter reads it every animation frame without re-rendering the chat.
   const micLevelRef = useRef(0);
+  const mutedRef = useRef(false);
   const gateRef = useRef<EchoGate | null>(null);
   const desktopActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onChatBoundRef = useRef(onChatBound);
@@ -218,6 +225,21 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
   // Bumped by every cleanup, so a capture still awaiting the mic permission
   // prompt can tell its call has ended and release what it opened.
   const generationRef = useRef(0);
+
+  const applyMuteState = useCallback((nextMuted: boolean, notifyServer: boolean) => {
+    const next = Boolean(nextMuted);
+    mutedRef.current = next;
+    if (next) {
+      micLevelRef.current = 0;
+    }
+    streamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = !next;
+    });
+    dispatch({ type: 'muted', muted: next });
+    if (notifyServer) {
+      clientRef.current?.setMuted(next);
+    }
+  }, []);
 
   const cleanup = useCallback(async () => {
     generationRef.current += 1;
@@ -234,6 +256,7 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     playerRef.current = null;
     clientRef.current = null;
     micLevelRef.current = 0;
+    mutedRef.current = false;
     reportEchoGate(gateRef, client);
     client?.close();
     worklet?.disconnect();
@@ -260,6 +283,11 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
       return;
     }
     streamRef.current = stream;
+    if (mutedRef.current) {
+      stream.getAudioTracks().forEach((t) => {
+        t.enabled = false;
+      });
+    }
     // What the browser actually granted: if echoCancellation is false here,
     // Suzent's voice reaches the provider unfiltered (the echo gate is all
     // that stands in the way). Logged server-side for diagnosis.
@@ -289,6 +317,10 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       // Frames still queued from an ended call must not reach the next one.
       if (cancelled()) return;
+      if (mutedRef.current) {
+        micLevelRef.current = 0;
+        return;
+      }
       const frame = new Float32Array(event.data);
       // The meter shows what the mic hears, gated or not.
       micLevelRef.current = frameLevel(frame);
@@ -356,6 +388,15 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
             dispatch({ type: 'desktop_action', summary: null });
           }, 3800);
         }
+      } else if (message.type === 'voice_control') {
+        if (message.action === 'set_muted') {
+          applyMuteState(Boolean(message.muted), false);
+        } else if (message.action === 'hangup') {
+          reportEchoGate(gateRef, clientRef.current);
+          clientRef.current?.stop();
+          void cleanup();
+          dispatch({ type: 'stop' });
+        }
       } else if (message.type === 'interrupted') {
         playerRef.current?.flush();
         dispatch({ type: 'interrupted' });
@@ -365,7 +406,7 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
         dispatch({ type: 'closed' });
       }
     },
-    [cleanup, startCapture]
+    [applyMuteState, cleanup, startCapture]
   );
 
   const start = useCallback(
@@ -420,6 +461,10 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     clientRef.current?.setScreenWatch(next);
   }, [state.watchingScreen]);
 
+  const toggleMute = useCallback(() => {
+    applyMuteState(!mutedRef.current, true);
+  }, [applyMuteState]);
+
   const stop = useCallback(() => {
     reportEchoGate(gateRef, clientRef.current);
     clientRef.current?.stop();
@@ -439,6 +484,7 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     start,
     stop,
     interrupt,
+    toggleMute,
     toggleScreenWatch,
   };
 }

@@ -411,8 +411,11 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
     'voxel-column',
     'voxel-wrap',
     'hud-controls',
+    'mute-pill',
+    'mute-slash',
+    'btn-mute',
     'btn-stop',
-    'btn-captions',
+    'btn-hangup',
     'btn-close',
   ]) {
     elements.set(id, new FakeEl(id, id === 'hud-card' ? ['quiet-rest'] : []));
@@ -607,19 +610,38 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
   assert.equal(elements.get('hud')!.classList.contains('left-docked'), false);
   assert.equal(elements.get('hud')!.style.right, '20px');
 
-  // 7. Interactive micro-buttons: Captions toggle, Stop, and Close
-  elements.get('btn-captions')!.emit('click');
-  assert.equal(elements.get('btn-captions')!.classList.contains('captions-muted'), true);
-  assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), true);
-  elements.get('btn-captions')!.emit('click');
-  assert.equal(elements.get('btn-captions')!.classList.contains('captions-muted'), false);
+  // 7. Interactive micro-buttons: Mute toggle (with corner pill), Stop, Hang up, and Close
+  assert.equal(elements.get('btn-mute')!.classList.contains('active-mute'), false);
+  assert.equal(elements.get('mute-pill')!.classList.contains('visible'), false);
+  elements.get('btn-mute')!.emit('click');
+  assert.equal(elements.get('btn-mute')!.classList.contains('active-mute'), true);
+  assert.equal(elements.get('mute-pill')!.classList.contains('visible'), true);
+  assert.deepEqual(controlsSent, ['toggle_mute']);
+
+  // Server-pushed mute state syncs overlay visual cleanly too
+  dispatch({ type: 'muted', muted: false });
+  assert.equal(elements.get('btn-mute')!.classList.contains('active-mute'), false);
+  assert.equal(elements.get('mute-pill')!.classList.contains('visible'), false);
+
+  // Busy CUA state dynamically exposes Stop button in voice mode via `cua-busy` class
+  assert.equal(elements.get('hud')!.classList.contains('cua-busy'), false);
+  dispatch({
+    seq: 61,
+    kind: 'status',
+    phase: 'acting',
+    working: true,
+    sessionActive: true,
+    hudTag: 'ACTING',
+    hudInset: { right: 20, bottom: 20 },
+  });
+  assert.equal(elements.get('hud')!.classList.contains('cua-busy'), true);
 
   elements.get('btn-stop')!.emit('click');
-  assert.deepEqual(controlsSent, ['stop']);
+  assert.deepEqual(controlsSent, ['toggle_mute', 'stop']);
   assert.equal(elements.get('hud-tag')!.textContent, 'STOPPED');
 
-  elements.get('btn-close')!.emit('click');
-  assert.deepEqual(controlsSent, ['stop', 'close']);
+  elements.get('btn-hangup')!.emit('click');
+  assert.deepEqual(controlsSent, ['toggle_mute', 'stop', 'hangup']);
   assert.equal(elements.get('hud')!.classList.contains('visible'), false);
 
   // 8. Standalone CUA action without voice hides 3D voxel companion while keeping cursor, target box, and HUD summary
@@ -724,6 +746,42 @@ test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {
   assert.equal(shouldAcceptIdle(undefined, 3), false);
   assert.equal(shouldAcceptIdle(0, 0), false);
   assert.equal(shouldAcceptIdle('3', 3), false);
+});
+
+test('sampleBackdropLuma and resolveLightVoxelPolarity adapt 3D monolith contrast with hysteresis', () => {
+  const {
+    LUMA_GRID_CELLS,
+    parseOverlayEvent,
+    resolveLightVoxelPolarity,
+    sampleBackdropLuma,
+  } = require('../src/desktopOverlayModel') as typeof import('../src/desktopOverlayModel');
+
+  // Left half dark (20), right half bright (235)
+  const splitGrid = Array.from({ length: LUMA_GRID_CELLS }, (_, idx) => (idx % 12 < 6 ? 20 : 235));
+  const parsed = parseOverlayEvent({
+    kind: 'status',
+    phase: 'listening',
+    muted: true,
+    lumaGrid: splitGrid,
+  });
+  assert.equal(parsed?.muted, true);
+  assert.equal(parsed?.lumaGrid?.length, LUMA_GRID_CELLS);
+
+  const leftLuma = sampleBackdropLuma(splitGrid, 0.08, 0.85);
+  const rightLuma = sampleBackdropLuma(splitGrid, 0.92, 0.85);
+  assert.equal(leftLuma, 20);
+  assert.equal(rightLuma, 235);
+
+  // Dark backdrop (<112) -> Light Porcelain monolith (true), even if UI theme is light!
+  assert.equal(resolveLightVoxelPolarity(false, leftLuma, null), true);
+  // Bright backdrop (>144) -> Dark Obsidian monolith (false), even if UI theme is dark!
+  assert.equal(resolveLightVoxelPolarity(true, rightLuma, null), false);
+  // Mid-tone backdrop (128) preserves previous polarity (hysteresis prevents flicker)
+  assert.equal(resolveLightVoxelPolarity(false, 128, true), true);
+  assert.equal(resolveLightVoxelPolarity(true, 128, false), false);
+  // No screen capture -> follows UI themeDark
+  assert.equal(resolveLightVoxelPolarity(true, null, null), true);
+  assert.equal(resolveLightVoxelPolarity(false, null, null), false);
 });
 
 test('AgentBrowserLink delivers overlay frames out-of-band only after authentication', async () => {
