@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.33.2] - 2026-12-19
 
+<!-- highlights -->
+### Highlights
+
+- **Calm Neo-Brutalist UI unification across the desktop.** Design tokens, chat, sidebars, Regent queue dividers, background tasks, shell command details, citation popovers, browser, memory, and settings now share one cohesive monochrome-first style, with cleaner CJK-safe typography and `ask_question` forms kept out of the Canvas sidebar.
+- **Upgraded image and video previews.** File and chat media gain a unified custom video player, a zoomable image stage, macOS-safe lightbox controls, and a dedicated footer so captions and gallery arrows never cover wide or tall images.
+- **Clearer sub-agent tracking and Browser history.** Sub-chats started by a reply appear in a framed list with live status marks matching the chat list (no premature finished ticks), and the Browser sidebar restores newest-first web search and fetch history for AG-UI and Code Mode chats.
+- **Refreshed companion phone apps.** Paired iOS and Android clients get rounded chats and composers, a calmer chat list with last-message previews and progress rings, and agent cards matching the desktop.
+
+**中文版：**
+
+- **桌面端界面全面统一为克制的 Neo-Brutalist 风格。** 设计 token、对话区、左右侧边栏、Regent 队列细分隔线、后台任务、shell 命令详情、引用气泡、浏览器、记忆与设置页面统一为一致的单色克制体系，优化中文排版，并防止 `ask_question` 表单误入 Canvas 侧栏。
+- **图片与视频预览体验升级。** 新增统一自定义视频播放器、可缩放图片舞台与 macOS 适配的灯箱控件，宽图/长图的多图切换与标题移至底部栏，不再遮挡画面内容。
+- **子会话状态与浏览器历史更清晰。** 回复派生的子会话以带框列表集中展示，采用与对话列表一致的实时状态标（不再误显已完成对勾）；浏览器侧栏恢复按最新优先排列的 AG-UI / Code Mode 搜索与网页抓取历史。
+- **配套手机端同步焕新。** iOS 与 Android 端换上圆角对话与输入框、更清爽的末条消息预览与进度环，以及与桌面一致的 Agent 卡片与提问样式。
+<!-- /highlights -->
+
 ### Release notes
 - Align background task list, shell command detail view, sub-agent status badges, and agent avatars to Suzent's calm Neo-Brutalist style with monochrome icons, hairline dividers, cleaned descriptions, and CJK-safe sans-serif labels.
 - Align image and video previews with the calm Neo-Brutalist design system, adding a unified custom video player, zoomable file image stage, and macOS-safe lightbox controls.
