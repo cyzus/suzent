@@ -31,7 +31,28 @@ describe('image viewer navigation', () => {
   it('keeps single-image callers compatible without navigation controls', () => {
     const html = renderToStaticMarkup(<ImageViewer src="a.png" onClose={() => {}} />);
     expect(html).toContain('src="a.png"');
+    expect(html).toContain('a.png');
+    expect(html).toContain('100%');
+    expect(html).toContain('imageViewer.zoomIn');
+    expect(html).toContain('imageViewer.zoomOut');
+    expect(html).toContain('imageViewer.resetZoom');
     expect(html).not.toContain('imageViewer.next');
     expect(renderToStaticMarkup(<ImageViewer src={null} onClose={() => {}} />)).toBe('');
+  });
+
+  it('extracts decoded filenames from sandbox serve URLs without displaying raw data URLs', () => {
+    const served = renderToStaticMarkup(
+      <ImageViewer src="/sandbox/serve?path=%2Fworkspace%2Fdemo%20shot.png" onClose={() => {}} />
+    );
+    expect(served).toContain('demo shot.png');
+    expect(served).toContain('data-no-drag');
+    // Visible filename sits in the bottom dock after the image, leaving macOS top-left traffic lights clear.
+    expect(served.indexOf('<img')).toBeLessThan(served.indexOf('>demo shot.png</span>'));
+
+    const dataHtml = renderToStaticMarkup(
+      <ImageViewer src="data:image/png;base64,AAAA" onClose={() => {}} />
+    );
+    expect(dataHtml).toContain('imageViewer.fullScreenAlt');
+    expect(dataHtml).not.toContain('base64,AAAA</span>');
   });
 });

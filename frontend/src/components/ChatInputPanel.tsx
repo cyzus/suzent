@@ -197,7 +197,7 @@ const ImagePreviewThumbnail: React.FC<{
       }
       src={previewUrl}
       alt={file.name}
-      className="w-16 h-16 object-cover border border-neutral-200 dark:border-zinc-700 cursor-pointer hover:opacity-85 transition-opacity"
+      className="w-16 h-16 object-cover border border-neutral-200 dark:border-zinc-700 cursor-zoom-in transition-colors hover:border-neutral-400 dark:hover:border-zinc-500"
       onClick={() => onImageClick?.(previewUrl)}
     />
   );
