@@ -6171,11 +6171,38 @@ async def test_zero_uia_canvas_frame_safe_physical_click_hold(monkeypatch) -> No
     assert out_canvas == "ok: double-clicked (640,480)"
     assert focused == [(1034, 2034)]
     assert raw_clicks == []  # drv.click skipped!
-    # SetCursorPos(640,480) -> DOWN -> UP -> DOWN -> UP (plus cursor restore)
+    # 1px micro-nudge -> SetCursorPos(640,480) -> MOVE -> DOWN -> UP -> DOWN -> UP (no cursor yank-back on canvas!)
+    assert ("cursor", 639, 480) in events
     assert ("cursor", 640, 480) in events
+    assert events[-1] != ("cursor", 100, 120)
     mouse_ops = [ev[1] for ev in events if ev[0] == "mouse"]
-    assert mouse_ops == [0x0002, 0x0004, 0x0002, 0x0004]
-    assert sleeps == [0.028, 0.042, 0.045, 0.042, 0.016]
+    assert mouse_ops == [0x0001, 0x0001, 0x0002, 0x0004, 0x0002, 0x0004]
+    assert sleeps == [0.055, 0.048, 0.05, 0.048, 0.045]
+
+    # 4. Windowed game exposing only OS chrome controls (Minimize/Maximize/Close) also stays in _zero_uia_windows!
+    t_chrome_only = drv._build_element_table(
+        SimpleNamespace(
+            elements=[
+                SimpleNamespace(
+                    element_token="tok-close",
+                    role="button",
+                    label="关闭",
+                    value="",
+                    actions=["click"],
+                    is_password=False,
+                    in_web_content=False,
+                    enabled=True,
+                    frame=SimpleNamespace(x=1880.0, y=10.0, w=32.0, h=24.0),
+                    depth=1,
+                )
+            ]
+        ),
+        w_game,
+        reg,
+        frame_seq=100,
+    )
+    assert len(t_chrome_only) == 1
+    assert (1034, 2034) in drv._zero_uia_windows
 
 
 @pytest.mark.asyncio
@@ -6282,3 +6309,219 @@ async def test_list_windows_filters_passthrough_topmost_overlays_and_parent_elec
     drv._cursor_initialized = True
     wins_real = await drv.list_windows(exclude_suzent=True)
     assert [(w.window_id, w.app_name) for w in wins_real] == [(303, "love.exe")]
+
+
+@pytest.mark.asyncio
+async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_location_exe(
+    monkeypatch, tmp_path
+) -> None:
+    """Verify Per-Monitor DPI v2 thread context, DWM fast-path skipping PrintWindow, and Steam InstallLocation .exe scan."""
+    import suzent.desktop.driver as driver_mod
+
+    # 1. _pick_install_location_exe finds primary game .exe when DisplayIcon was an .ico (Steam pattern)
+    game_dir = tmp_path / "Balatro"
+    game_dir.mkdir()
+    (game_dir / "UnityCrashHandler64.exe").write_bytes(b"MZ")
+    (game_dir / "unins000.exe").write_bytes(b"MZ")
+    main_exe = game_dir / "Balatro.exe"
+    main_exe.write_bytes(b"MZ")
+    assert driver_mod._pick_install_location_exe("Balatro", str(game_dir)) == str(
+        main_exe
+    )
+
+    # 2. _win32_per_monitor_dpi_context promotes thread to -4 and restores previous context on exit
+    dpi_transitions: list[int] = []
+
+    class _FakeThreadDpiUser32:
+        def SetThreadDpiAwarenessContext(self, ctx_ptr):
+            raw = getattr(ctx_ptr, "value", ctx_ptr) or 0
+            # c_void_p(-4).value on 64-bit is 0xFFFFFFFFFFFFFFFC
+            signed = int(raw) - (1 << 64) if int(raw) >= (1 << 63) else int(raw)
+            dpi_transitions.append(signed)
+            return 0x1001 if signed == -4 else 0x2002
+
+        def GetCursorPos(self, pt_ref):
+            assert dpi_transitions[-1] == -4
+            pt_ref._obj.x = 2400
+            pt_ref._obj.y = 1500
+            return 1
+
+        def SetCursorPos(self, x: int, y: int):
+            assert dpi_transitions[-1] == -4
+            dpi_transitions.append(x + y)
+            return 1
+
+    monkeypatch.setattr(driver_mod.os, "name", "nt")
+    monkeypatch.setattr(
+        driver_mod,
+        "ctypes",
+        SimpleNamespace(
+            c_void_p=driver_mod.ctypes.c_void_p,
+            c_int=driver_mod.ctypes.c_int,
+            c_long=driver_mod.ctypes.c_long,
+            c_uint32=driver_mod.ctypes.c_uint32,
+            byref=driver_mod.ctypes.byref,
+            sizeof=driver_mod.ctypes.sizeof,
+            POINTER=driver_mod.ctypes.POINTER,
+            windll=SimpleNamespace(
+                user32=_FakeThreadDpiUser32(),
+                dwmapi=None,
+            ),
+        ),
+    )
+    assert driver_mod._get_os_cursor_phys() == (2400, 1500)
+    assert dpi_transitions == [-4, 0x1001]
+    dpi_transitions.clear()
+    assert driver_mod._set_os_cursor_phys(1800, 1200) is True
+    assert dpi_transitions == [-4, 3000, 0x1001]
+
+    # 3. Foreground known 0-UIA / DPI-virtualized window skips slow get_window_state/PrintWindow
+    #    completely on owned driver and crops DWM desktop capture using physical DWM bounds!
+    dwm_img = Image.new("RGB", (2880, 1800), (190, 40, 60))
+    dwm_buf = io.BytesIO()
+    dwm_img.save(dwm_buf, format="PNG")
+    dwm_b64 = base64.b64encode(dwm_buf.getvalue()).decode("ascii")
+
+    ws_calls = 0
+    ws_screenshot_flags: list[bool] = []
+    ds_calls = 0
+    ds_should_raise = {"value": False}
+    mounted_elements: list[Any] = []
+    pw_img = Image.new("RGB", (2880, 1800), (0, 0, 0))
+    pw_img.paste(Image.new("RGB", (1440, 900), (35, 110, 210)), (0, 0))
+    pw_buf = io.BytesIO()
+    pw_img.save(pw_buf, format="PNG")
+    pw_b64 = base64.b64encode(pw_buf.getvalue()).decode("ascii")
+
+    class _FakeCD:
+        class ListWindowsInput:
+            def __init__(self, **kw):
+                pass
+
+        class GetWindowStateInput:
+            def __init__(self, **kw):
+                self.__dict__.update(kw)
+
+        class GetDesktopStateInput:
+            def __init__(self, **kw):
+                pass
+
+    class _RawFastGameDriver:
+        async def list_windows(self, _inp):
+            return SimpleNamespace(
+                windows=[
+                    SimpleNamespace(
+                        pid=9900,
+                        window_id=4400,
+                        app_name="Balatro.exe",
+                        title="Balatro",
+                        bounds=SimpleNamespace(
+                            x=0.0, y=0.0, width=1440.0, height=900.0
+                        ),
+                        minimized=False,
+                    )
+                ]
+            )
+
+        async def get_window_state(self, inp):
+            nonlocal ws_calls
+            ws_calls += 1
+            inc_shot = bool(getattr(inp, "include_screenshot", False))
+            ws_screenshot_flags.append(inc_shot)
+            return SimpleNamespace(
+                snapshot_id=f"snap-{ws_calls}",
+                app_name="Balatro.exe",
+                window_title="Balatro",
+                window_bounds=SimpleNamespace(x=0.0, y=0.0, width=1440.0, height=900.0),
+                screenshot_width=2880,
+                screenshot_height=1800,
+                screenshot_scale=2.0,
+                images=[SimpleNamespace(data_base64=pw_b64)] if inc_shot else [],
+                elements=list(mounted_elements),
+                truncated=False,
+            )
+
+        async def get_desktop_state(self, _inp):
+            nonlocal ds_calls
+            ds_calls += 1
+            if ds_should_raise["value"]:
+                raise RuntimeError("DWM HDC unavailable")
+            return SimpleNamespace(images=[SimpleNamespace(data_base64=dwm_b64)])
+
+    drv = CuaDesktopDriver(raw_driver=_RawFastGameDriver())
+    drv._owns_driver = True
+    drv._cursor_initialized = True
+    drv._screen_size_cache = (2880.0, 1800.0, 2.0)
+    phys_box = {"rect": (0.0, 0.0, 2880.0, 1800.0)}
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: _FakeCD)
+    monkeypatch.setattr(driver_mod, "_is_win32_overlay_hwnd", lambda _wid: False)
+    monkeypatch.setattr(
+        driver_mod, "_is_win32_hwnd_foreground", lambda wid: wid == 4400
+    )
+    monkeypatch.setattr(
+        driver_mod,
+        "_is_win32_hwnd_dpi_virtualized",
+        lambda wid, sc: wid == 4400 and sc > 1.5,
+    )
+    monkeypatch.setattr(
+        driver_mod,
+        "_get_win32_hwnd_physical_bounds",
+        lambda wid: phys_box["rect"] if wid == 4400 else None,
+    )
+
+    store = ElementStore()
+    # 3A. Initial observe checks UIA once WITH include_screenshot=False (skipping PrintWindow)
+    #     and records the TTL lease; immediate follow-up observe skips get_window_state completely!
+    f_init, t_init = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 1 and ws_screenshot_flags == [False]
+    assert ds_calls == 1
+    assert f_init is not None and t_init is not None and len(t_init) == 0
+    assert (f_init.region.width, f_init.region.height) == (2880.0, 1800.0)
+
+    f_fast, t_fast = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 1  # Cached within TTL lease: UIA & PrintWindow both skipped!
+    assert ds_calls == 2
+    assert f_fast is not None and t_fast is not None
+
+    # 3B. Once TTL expires, observe() revalidates UIA (without PrintWindow) so apps whose controls
+    #     mounted after splash screen populate their ElementTable and exit _zero_uia_windows!
+    drv._zero_uia_recheck_at[(9900, 4400)] = (1, 0.0)
+    mounted_elements.append(
+        SimpleNamespace(
+            element_token="tok-play",
+            role="button",
+            label="Play",
+            value="",
+            actions=["click"],
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            frame=SimpleNamespace(x=1000.0, y=1400.0, w=260.0, h=90.0),
+            depth=1,
+        )
+    )
+    f_recheck, t_recheck = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 2 and ws_screenshot_flags[-1] is False
+    assert t_recheck is not None and len(t_recheck) == 1
+    assert (9900, 4400) not in drv._zero_uia_windows
+
+    # 3C. Secondary-monitor foreground window (outside primary [0, 2880] x [0, 1800]) does NOT
+    #     bypass per-window PrintWindow screenshot, preserving full secondary-monitor capture!
+    phys_box["rect"] = (2880.0, 0.0, 2880.0, 1800.0)
+    f_sec, _ = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 3 and ws_screenshot_flags[-1] is True
+    assert ds_calls == 3  # get_desktop_state NOT called for secondary-monitor window!
+    assert f_sec is not None
+    assert (f_sec.region.x, f_sec.region.width, f_sec.region.height) == (
+        2880.0,
+        2880.0,
+        1800.0,
+    )
+
+    # 3D. Primary-monitor fg_direct_dwm window recovers cleanly via PrintWindow when get_desktop_state raises!
+    phys_box["rect"] = (0.0, 0.0, 2880.0, 1800.0)
+    ds_should_raise["value"] = True
+    f_recov, _ = await drv.observe(store, app="Balatro.exe")
+    assert f_recov is not None
+    assert ws_screenshot_flags[-1] is True
+    assert (f_recov.region.width, f_recov.region.height) == (2880.0, 1800.0)
