@@ -7,6 +7,7 @@
 import React from 'react';
 import { getProviderInitials, getProviderVisualForModel } from '../../lib/providerVisuals';
 import { isSubAgentActive } from '../chat/subAgentStatus';
+import { ChatStatusMark } from '../ChatStatusMark';
 
 /**
  * Identity tile. The provider's own colour with its bundled logo, or its
@@ -35,13 +36,13 @@ export const AgentAvatar: React.FC<{
           initials
         )}
       </div>
-      {/* Presence, the way a roster shows it -- additive to the status badge,
-          which stays the shared vocabulary across every surface. */}
-      <span
-        className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-zinc-800 ${
-          active ? 'bg-brutal-blue animate-pulse' : 'bg-neutral-300 dark:bg-zinc-600'
-        }`}
-      />
+      {/* The chat list's running mark, so a live agent reads the same here
+          as on its row there; a settled one carries no mark, as in the list. */}
+      {active && (
+        <span className="absolute -bottom-0.5 -right-0.5 flex rounded-xs ring-2 ring-white dark:ring-zinc-800">
+          <ChatStatusMark status="running" decorative />
+        </span>
+      )}
     </div>
   );
 };

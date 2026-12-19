@@ -47,6 +47,18 @@ describe('SubAgentReference', () => {
     expect(html).toContain('subAgents.referenceMany:{&quot;count&quot;:2}');
   });
 
+  it('marks a running sub-chat the way the chat list does, and a settled one not at all', () => {
+    const running = renderToStaticMarkup(
+      <SubAgentReference parts={[agentCall('call-live', 'Two')]} onOpen={() => {}} />
+    );
+    expect(running).toContain('aria-label="chatList.labels.running"');
+
+    const done = renderToStaticMarkup(
+      <SubAgentReference parts={[agentCall('c1', 'One', 'sub_a')]} onOpen={() => {}} />
+    );
+    expect(done).not.toContain('chatList.labels.running');
+  });
+
   it('renders nothing without agent calls or a way to open them', () => {
     expect(renderToStaticMarkup(<SubAgentReference parts={[]} onOpen={() => {}} />)).toBe('');
     expect(

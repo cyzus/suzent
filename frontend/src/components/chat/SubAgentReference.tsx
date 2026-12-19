@@ -2,14 +2,22 @@ import React, { useMemo, useState } from 'react';
 import { UserGroupIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { useSubAgentStatus } from '../../hooks/useSubAgentStatus';
+import { useEventBus } from '../../hooks/useEventBus';
+import {
+  pickHigherChatStatus,
+  useChatsNeedingInput,
+  type ActiveChatStatus,
+} from '../../lib/sidebarChatStatus';
+import { ChatStatusMark } from '../ChatStatusMark';
 import type { AGUIPart } from '../../types/agui';
 import { DisclosureChevron } from '../DisclosureChevron';
 import { parseSubAgentArgs } from './SubAgentCallBlock';
 import { parseSubAgentResult } from './subAgentResult';
-import { SubAgentStatusIcon, subAgentStatusLabel } from './subAgentStatus';
+import { isSubAgentActive, subAgentStatusLabel } from './subAgentStatus';
 
 interface SubChat {
   taskId: string;
+  chatId: string;
   title: string;
   status?: string;
 }
@@ -53,6 +61,7 @@ export const SubAgentReference: React.FC<{
       seen.add(taskId);
       result.push({
         taskId,
+        chatId: taskStates[taskId]?.chat_id || `subagent-${taskId}`,
         title: shortTitle(parseSubAgentArgs(part.args).description, t('subAgents.title')),
         status: taskStates[taskId]?.status ?? persisted.status,
       });
@@ -60,9 +69,27 @@ export const SubAgentReference: React.FC<{
     return result;
   }, [parts, taskStates, t]);
 
+  const { isChatRunning } = useEventBus();
+  const waits = useChatsNeedingInput();
+  // The same marks the chat list puts on these chats' rows: waiting on you,
+  // running, or nothing once settled. Only a run that ended badly says so,
+  // since the list has no mark for that.
+  const markFor = (chat: SubChat): ActiveChatStatus | null =>
+    waits.get(chat.chatId) ??
+    (isSubAgentActive(chat.status) || isChatRunning(chat.chatId) ? 'running' : null);
+  const endNote = (chat: SubChat): string | null =>
+    chat.status === 'failed' || chat.status === 'cancelled'
+      ? subAgentStatusLabel(chat.status, t)
+      : null;
+
   if (!onOpen || subChats.length === 0) return null;
 
   const single = subChats.length === 1 ? subChats[0] : null;
+  const summaryMark = subChats.reduce<ActiveChatStatus | null>(
+    (highest, chat) => pickHigherChatStatus(highest, markFor(chat)),
+    null
+  );
+  const singleNote = single ? endNote(single) : null;
   const label = single
     ? t('subAgents.referenceOne', { title: single.title })
     : t('subAgents.referenceMany', { count: subChats.length });
@@ -80,7 +107,8 @@ export const SubAgentReference: React.FC<{
       >
         <UserGroupIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 truncate">{label}</span>
-        {single && <SubAgentStatusIcon status={single.status} className="h-3 w-3" />}
+        {summaryMark && (!expanded || single) && <ChatStatusMark status={summaryMark} />}
+        {singleNote && <span className="shrink-0 text-[11px]">· {singleNote}</span>}
         {!single && (
           <DisclosureChevron
             expanded={expanded}
@@ -90,19 +118,23 @@ export const SubAgentReference: React.FC<{
       </button>
       {expanded && !single && (
         <div className="mt-0.5 max-h-60 overflow-y-auto border-l-2 border-neutral-200 pl-3 dark:border-zinc-700">
-          {subChats.map((chat) => (
-            <button
-              key={chat.taskId}
-              type="button"
-              className={rowClass}
-              onClick={() => onOpen(chat.taskId)}
-              title={`${t('subAgents.openChat')} · ${chat.title}`}
-            >
-              <SubAgentStatusIcon status={chat.status} className="h-3 w-3" />
-              <span className="sr-only">{subAgentStatusLabel(chat.status, t)}</span>
-              <span className="min-w-0 truncate">{chat.title}</span>
-            </button>
-          ))}
+          {subChats.map((chat) => {
+            const mark = markFor(chat);
+            const note = endNote(chat);
+            return (
+              <button
+                key={chat.taskId}
+                type="button"
+                className={rowClass}
+                onClick={() => onOpen(chat.taskId)}
+                title={`${t('subAgents.openChat')} · ${chat.title}`}
+              >
+                <span className="min-w-0 truncate">{chat.title}</span>
+                {mark && <ChatStatusMark status={mark} />}
+                {note && <span className="shrink-0 text-[11px]">· {note}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

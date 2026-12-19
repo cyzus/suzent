@@ -8,6 +8,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { RunningEffect } from './RunningEffect';
+import { ActivityRailItem } from './ActivityRail';
 import { useI18n } from '../../i18n';
 import { AgentAvatar } from '../sidebar/subAgentDisplay';
 import { useSubAgentStatus, watchSubAgentTask } from '../../hooks/useSubAgentStatus';
@@ -349,3 +350,38 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
  * context and its poll, neither of which the memo blocks.
  */
 export const SubAgentCallBlock = React.memo(SubAgentCallBlockComponent);
+
+type RailState = React.ComponentProps<typeof ActivityRailItem>['state'];
+
+/**
+ * The rail beside a delegated task follows the sub-agent, not the call that
+ * spawned it. A background spawn returns at once, so going by the call put a
+ * finished tick beside work that was still running, or had stopped.
+ */
+export const SubAgentRailItem: React.FC<{
+  taskId?: string;
+  toolCallId?: string;
+  status: SubAgentStatus;
+  /** What the call alone says: pending approval wins over the child's state. */
+  callState: RailState;
+  children: React.ReactNode;
+}> = ({ taskId, toolCallId, status: fallbackStatus, callState, children }) => {
+  const { taskStates } = useSubAgentStatus();
+  const task =
+    (taskId ? taskStates[taskId] : undefined) ??
+    (toolCallId
+      ? Object.values(taskStates).find((item) => item.tool_call_id === toolCallId)
+      : undefined);
+  const status = task?.status ?? fallbackStatus;
+  const state: RailState =
+    callState === 'pending'
+      ? 'pending'
+      : isSubAgentActive(status)
+        ? 'active'
+        : status === 'failed'
+          ? 'error'
+          : status === 'cancelled'
+            ? 'neutral'
+            : callState;
+  return <ActivityRailItem state={state}>{children}</ActivityRailItem>;
+};
