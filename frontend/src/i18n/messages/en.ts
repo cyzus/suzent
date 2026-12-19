@@ -2213,6 +2213,12 @@ export const en = {
         localGroup: 'Device fonts',
         presetGroup: 'Presets',
       },
+      textSize: 'Interface text size',
+      textSizes: {
+        '100': 'Compact · 100%',
+        '108': 'Default · 108%',
+        '116': 'Large · 116%',
+      },
       replyFont: 'Reply font',
       replyFonts: {
         'match-ui': 'Same as interface',

@@ -39,6 +39,8 @@
       : replyFont === 'mono'
         ? uiStacks.mono
         : uiStack;
+    var textScales = { '100': '1', '108': '1.08', '116': '1.16' };
+    var textScale = textScales[app.textScale] ? app.textScale : '108';
     var chatSize = app.chatFontSize === 'small' || app.chatFontSize === 'large' ? app.chatFontSize : 'medium';
     var chatWidth = app.chatWidth === 'narrow' || app.chatWidth === 'wide' ? app.chatWidth : 'medium';
     var motionPref = app.motion === 'reduced' ? 'reduced' : 'system';
@@ -48,11 +50,13 @@
     root.dataset.uiFont = uiFont;
     if (customFont) root.dataset.customUiFont = customFont;
     root.dataset.replyFont = replyFont;
+    root.dataset.textScale = textScale;
     root.dataset.chatFontSize = chatSize;
     root.dataset.chatWidth = chatWidth;
     root.dataset.motionPreference = motionPref;
     root.dataset.motion = motion;
     root.style.setProperty('--suzent-font-ui', uiStack);
     root.style.setProperty('--suzent-font-reply', replyStack);
+    root.style.setProperty('--suzent-text-scale', textScales[textScale]);
   } catch (e) {}
 })();

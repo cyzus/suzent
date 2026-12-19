@@ -5,6 +5,8 @@ import {
   CHAT_WIDTH_VALUES,
   DEFAULT_APPEARANCE_PREFERENCES,
   REPLY_SERIF_FONT_STACK,
+  TEXT_SIZE_SCALE_FACTORS,
+  TEXT_SIZE_SCALE_OPTIONS,
   UI_FONT_STACKS,
   applyAppearancePreferencesToDocument,
   isLocalFontPickerSupported,
@@ -63,12 +65,15 @@ describe('appearancePreferences', () => {
         uiFont: 'invalid',
         customUiFontFamily: '@SimSun',
         replyFont: 'unknown',
+        textScale: '999',
         chatFontSize: 'huge',
         chatWidth: 'ultra',
         motion: 'off',
       })
     );
     expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
+    expect(TEXT_SIZE_SCALE_OPTIONS).toEqual(['100', '108', '116']);
+    expect(DEFAULT_APPEARANCE_PREFERENCES.textScale).toBe('108');
   });
 
   it('resolves interface font stacks and appends the preset stack after a local font', () => {
@@ -158,6 +163,7 @@ describe('appearancePreferences', () => {
       uiFont: 'sans' as const,
       customUiFontFamily: 'MiSans',
       replyFont: 'serif' as const,
+      textScale: '116' as const,
       chatFontSize: 'large' as const,
       chatWidth: 'narrow' as const,
       motion: 'reduced' as const,
@@ -168,6 +174,7 @@ describe('appearancePreferences', () => {
     expect(fakeRoot.dataset.uiFont).toBe('sans');
     expect(fakeRoot.dataset.customUiFont).toBe('MiSans');
     expect(fakeRoot.dataset.replyFont).toBe('serif');
+    expect(fakeRoot.dataset.textScale).toBe('116');
     expect(fakeRoot.dataset.chatFontSize).toBe('large');
     expect(fakeRoot.dataset.chatWidth).toBe('narrow');
     expect(fakeRoot.dataset.motionPreference).toBe('reduced');
@@ -175,6 +182,7 @@ describe('appearancePreferences', () => {
 
     expect(styleMap.get('--suzent-font-ui')).toBe(`"MiSans", ${UI_FONT_STACKS.sans}`);
     expect(styleMap.get('--suzent-font-reply')).toBe(REPLY_SERIF_FONT_STACK);
+    expect(styleMap.get('--suzent-text-scale')).toBe(String(TEXT_SIZE_SCALE_FACTORS['116']));
     expect(styleMap.get('--suzent-chat-font-size')).toBe(CHAT_FONT_METRICS.large.fontSize);
     expect(styleMap.get('--suzent-chat-line-height')).toBe(CHAT_FONT_METRICS.large.lineHeight);
     expect(styleMap.get('--suzent-chat-code-font-size')).toBe(CHAT_FONT_METRICS.large.codeFontSize);
@@ -197,11 +205,13 @@ describe('appearancePreferences', () => {
   it('persists updates and resolves reduced motion from either explicit setting or system media query', () => {
     writeAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES);
     const updated = updateAppearancePreferences({
+      textScale: '100',
       chatFontSize: 'small',
       chatWidth: 'wide',
       motion: 'reduced',
     });
 
+    expect(updated.textScale).toBe('100');
     expect(updated.chatFontSize).toBe('small');
     expect(updated.chatWidth).toBe('wide');
     expect(updated.motion).toBe('reduced');

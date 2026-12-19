@@ -2241,6 +2241,12 @@ export const zhCN = {
         localGroup: '本机字体',
         presetGroup: '预设',
       },
+      textSize: '界面文字大小',
+      textSizes: {
+        '100': '紧凑 · 100%',
+        '108': '默认 · 108%',
+        '116': '大号 · 116%',
+      },
       replyFont: '回复字体',
       replyFonts: {
         'match-ui': '与界面一致',

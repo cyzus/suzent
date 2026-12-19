@@ -11,6 +11,7 @@ import {
   CHAT_WIDTH_OPTIONS,
   MOTION_OPTIONS,
   REPLY_FONT_OPTIONS,
+  TEXT_SIZE_SCALE_OPTIONS,
   UI_FONT_OPTIONS,
   isLocalFontPickerSupported,
   queryAvailableLocalFonts,
@@ -19,6 +20,7 @@ import {
   type ChatWidth,
   type MotionMode,
   type ReplyFontPreset,
+  type TextSizeScale,
   type UiFontPreset,
 } from '../../lib/appearancePreferences';
 import { useI18n, type Locale } from '../../i18n';
@@ -113,8 +115,15 @@ function AppearanceRow({ label, children }: AppearanceRowProps): React.ReactElem
 export function AppearanceTab(): React.ReactElement {
   const { scheme, setScheme, mode, setMode } = useTheme();
   const { locale, setLocale, t } = useI18n();
-  const { preferences, setUiFont, setReplyFont, setChatFontSize, setChatWidth, setMotion } =
-    useAppearancePreferences();
+  const {
+    preferences,
+    setUiFont,
+    setReplyFont,
+    setTextScale,
+    setChatFontSize,
+    setChatWidth,
+    setMotion,
+  } = useAppearancePreferences();
 
   const [localFonts, setLocalFonts] = useState<string[] | null>(null);
   const [loadingLocalFonts, setLoadingLocalFonts] = useState(false);
@@ -259,6 +268,23 @@ export function AppearanceTab(): React.ReactElement {
               keepOpenOnSelect={(val) => val === LOCAL_FONT_ACTION_VALUE}
               onChange={handleUiFontChange}
               options={uiFontOptions}
+            />
+          </AppearanceRow>
+
+          <AppearanceRow label={t('settings.appearance.textSize')}>
+            <BrutalSelect
+              ariaLabel={t('settings.appearance.textSize')}
+              value={preferences.textScale}
+              menuAlign="end"
+              variant="ghost"
+              showCheckmark
+              buttonClassName={ROW_SELECT_BUTTON_CLASS}
+              dropdownClassName="min-w-[168px] [&_button]:normal-case!"
+              onChange={(val) => setTextScale(val as TextSizeScale)}
+              options={TEXT_SIZE_SCALE_OPTIONS.map((scale) => ({
+                value: scale,
+                label: t(`settings.appearance.textSizes.${scale}`),
+              }))}
             />
           </AppearanceRow>
 
