@@ -1481,6 +1481,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // Snapshot of streaming parts at the moment we abandoned a chat's live stream,
   // so reconnecting can seed them back (preserving steps and in-flight tools).
   const abandonedPartsRef = useRef<Map<string, AGUIPart[]>>(new Map());
+  const pausedApprovalsRef = useRef(new Map<string, AGUIPart[]>());
   // The suspended run's parts when a resume after approval starts. The resumed
   // run's replay covers only itself, so these stay underneath it -- otherwise
   // the approved card loses its args and badges and the turn splits in two.
@@ -3101,6 +3102,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // (a) seed an in-progress reconnect with prior visual state, or
     // (b) detect that the stream completed while we were gone and reload from DB.
     const savedSeed = seeds.load(chatIdAtMount);
+    const paused = pausedApprovalsRef.current.get(chatIdAtMount);
+    pausedApprovalsRef.current.delete(chatIdAtMount);
+    if (paused && !isBusStreaming(chatIdAtMount)) {
+      restorePendingApprovals(chatIdAtMount, paused);
+    }
     if (savedSeed) {
       seeds.clear();
       if (savedSeed.parts.length > 0) {
@@ -3120,7 +3126,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       // /chat/live returns 204 for a suspended run, so the seed is the only
       // carrier of the approvalId across a chat switch. The pending UI persists
       // until the user acts or a DB reload proves it resolved — no auto-clear.
-      if (!isBusStreaming(chatIdAtMount)) {
+      if (!paused && !isBusStreaming(chatIdAtMount)) {
         restorePendingApprovals(chatIdAtMount, savedSeed.parts);
       }
     }
@@ -3135,15 +3141,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       currentChatSummary?.acpAgentId ||
       (currentChatSummary as { acp_agent_id?: string | null } | undefined)?.acp_agent_id
     );
-    const hasNativeApprovalSeed = !!savedSeed?.parts.some(
-      (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
-    );
-    const reconcilePendingPermissions = (opts?: { ignoreBusStreaming?: boolean }): Promise<void> =>
+    const hasNativeApprovalSeed =
+      !!paused ||
+      !!savedSeed?.parts.some(
+        (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
+      );
+    const reconcilePendingPermissions = (opts?: {
+      ignoreBusStreaming?: boolean;
+      expectedParts?: AGUIPart[];
+    }): Promise<void> =>
       getChatPermissionState(chatIdAtMount)
         .then((state) => {
           if (
             cancelled ||
             isLiveStreamRef.current ||
+            // A decision or a new turn supersedes the check started on entry.
+            (opts?.expectedParts && getStreamingParts() !== opts.expectedParts) ||
             (!opts?.ignoreBusStreaming && isBusStreaming(chatIdAtMount))
           ) {
             return;
@@ -3193,7 +3206,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       isAcpChat,
       hasNativeApprovalSeed,
     })
-      ? reconcilePendingPermissions()
+      ? reconcilePendingPermissions({ expectedParts: paused })
       : Promise.resolve();
 
     // On entry: reload from DB so any stream that completed while we were away
@@ -3492,9 +3505,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           (p) => p.type === 'tool' && p.state === 'approval-requested' && !!p.approvalId
         )
       ) {
-        // Paused on approvals with no connection open. The streaming flag is
-        // global, so leaving it set here refuses every send in the next chat.
-        // Coming back re-reads the pending approvals from the backend.
+        // A paused turn has no live stream to replay. Keep its card available
+        // while the permission endpoint checks the transcript on return.
+        pausedApprovalsRef.current.set(chatIdAtMount, getStreamingParts());
         streamingChatIdRef.current = null;
         clearParts();
         setIsStreaming(false, chatIdAtMount);
