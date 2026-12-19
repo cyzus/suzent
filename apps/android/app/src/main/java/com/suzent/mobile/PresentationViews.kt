@@ -605,7 +605,7 @@ fun DispatchReferenceView(chats: List<LinkedChat>, onOpenChat: (String, String) 
 fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Boolean = false, showRegentHeader: Boolean = false, fallbackModel: String? = null,
                 canRetry: Boolean = false, canEdit: Boolean = false, canFork: Boolean = false,
                 onAction: (String, String?) -> Unit = { _, _ -> },
-                onOpenChat: ((String, String) -> Unit)? = null) {
+                onOpenChat: ((String, String) -> Unit)? = null, foldOnAppear: Boolean = false) {
     val view = LocalView.current
     var menu by remember { mutableStateOf(false) }
     var menuAnchor by remember { mutableStateOf<Offset?>(null) }
@@ -665,7 +665,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         // Regent's replies open actions on long press, like the user's own messages.
         val turn = @Composable {
             ActivityTurn(message.parts, regent = regent, compact = !isLatest, workedSeconds = message.workedSeconds, citationSources = message.citationSources,
-                onBubbleLongPress = { point -> menuAnchor = point; menuBottom = null; view.suzentHaptic(SuzentHaptic.LongPress); menu = true })
+                foldOnAppear = foldOnAppear, onBubbleLongPress = { point -> menuAnchor = point; menuBottom = null; view.suzentHaptic(SuzentHaptic.LongPress); menu = true })
         }
         if (regent) {
             val dispatched = remember(message.parts) { linkedChatsFromParts(message.parts) }
@@ -712,29 +712,36 @@ private fun triggerSource(trigger: ParsedTrigger): String = when {
 }
 
 @Composable
-private fun Modifier.triggerToggle(hasDetails: Boolean, expanded: Boolean, onToggle: () -> Unit): Modifier {
+private fun Modifier.triggerToggle(hasDetails: Boolean, expanded: Boolean, minHeight: androidx.compose.ui.unit.Dp = 44.dp, onToggle: () -> Unit): Modifier {
     if (!hasDetails) return this
     val expandedLabel = stringResource(R.string.reminder_expanded)
     val collapsedLabel = stringResource(R.string.reminder_collapsed)
     return clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onToggle)
         .semantics { stateDescription = if (expanded) expandedLabel else collapsedLabel }
-        .heightIn(min = 44.dp)
+        .heightIn(min = minHeight)
 }
 
-/** Each merged trigger's time and body, under a rule like a quote. */
+private fun Modifier.triggerOpener(hasDetails: Boolean, minHeight: androidx.compose.ui.unit.Dp = 44.dp, onOpen: () -> Unit): Modifier =
+    if (!hasDetails) this.heightIn(min = 28.dp)
+    else clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen).heightIn(min = minHeight)
+
+/** A reminder's full text in a sheet: reports run long, and opening them inline pushed the whole chat around. */
 @Composable
-private fun TriggerDetails(entries: List<TriggerEntry>, sources: List<CitationSource>) {
-    val outline = MaterialTheme.colorScheme.outlineVariant
+private fun TriggerSheet(entries: List<TriggerEntry>, sources: List<CitationSource>, dismiss: () -> Unit) {
+    val last = entries.last()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().drawBehind {
-        drawRect(outline, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
-    }.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        entries.forEach { entry ->
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (entries.size > 1 && entry.timestamp != null)
-                    Text(formattedTimestamp(entry.timestamp), color = muted, fontSize = PresentationTokens.typeMeta.sp)
-                if (entry.trigger.body.isNotEmpty())
-                    MarkdownText(entry.trigger.body, citationSources = sources, textSize = PresentationTokens.typeLabel.toFloat())
+    SuzentDetailSheet(triggerSource(last.trigger), dismiss) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            entries.asReversed().forEach { entry ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(triggerIcon(entry.trigger.kind)), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
+                        Text(entry.timestamp?.let { formattedTimestamp(it) } ?: triggerSource(entry.trigger), color = muted, fontSize = PresentationTokens.typeMeta.sp)
+                    }
+                    if (entry.trigger.body.isNotEmpty())
+                        SelectionContainer { MarkdownText(entry.trigger.body, citationSources = sources) }
+                }
             }
         }
     }
@@ -773,28 +780,76 @@ private fun IncomingMessageRow(text: String, sources: List<CitationSource>) {
     }
 }
 
+/** Consecutive repeats of one trigger, kept together: a stack lists each source once. */
+private fun triggerGroups(entries: List<TriggerEntry>): List<List<TriggerEntry>> =
+    entries.fold(mutableListOf<MutableList<TriggerEntry>>()) { groups, entry ->
+        if (groups.lastOrNull()?.last()?.trigger?.key == entry.trigger.key) groups.last().add(entry) else groups.add(mutableListOf(entry))
+        groups
+    }
+
 @Composable
 private fun TriggerRowView(entries: List<TriggerEntry>, sources: List<CitationSource>) {
+    val groups = remember(entries) { triggerGroups(entries) }
+    if (groups.size > 1) TriggerStack(groups, sources) else TriggerLine(entries, sources)
+}
+
+/**
+ * Several background reminders in a row: one quiet line naming them, opening into a tight list. Shown one
+ * message apart each, a busy morning of reminders filled the screen with gaps.
+ */
+@Composable
+private fun TriggerStack(groups: List<List<TriggerEntry>>, sources: List<CitationSource>) {
+    var expanded by remember(groups) { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val names = groups.asReversed().map { triggerSource(it.last().trigger) }.distinct()
+    val last = groups.last().last()
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().triggerToggle(true, expanded) { expanded = !expanded },
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(R.drawable.ic_bell), contentDescription = null, tint = muted, modifier = Modifier.size(15.dp))
+            Text(stringResource(R.string.trigger_stack, groups.sumOf { it.size }), color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium, fontSize = PresentationTokens.typeCaption.sp, maxLines = 1)
+            Text(names.joinToString(" · "), color = muted, fontSize = PresentationTokens.typeCaption.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            last.timestamp?.let { Text(formattedTimestamp(it), color = muted, fontSize = PresentationTokens.typeMeta.sp) }
+            SuzentChevron(expanded, size = 12.dp, tint = muted)
+        }
+        androidx.compose.animation.AnimatedVisibility(expanded,
+            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+            val outline = MaterialTheme.colorScheme.outlineVariant
+            Column(Modifier.fillMaxWidth().padding(start = 7.dp).drawBehind {
+                drawRect(outline, size = androidx.compose.ui.geometry.Size(1.dp.toPx(), size.height))
+            }.padding(start = 14.dp)) {
+                groups.forEach { group -> TriggerLine(group, sources, compact = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TriggerLine(entries: List<TriggerEntry>, sources: List<CitationSource>, compact: Boolean = false) {
     val last = entries.last()
-    var expanded by remember(entries) { mutableStateOf(false) }
-    val hasDetails = entries.any { it.trigger.body.isNotEmpty() }
+    var open by remember(entries) { mutableStateOf(false) }
+    val inline = remember(entries) { triggerFitsInline(entries) }
+    val hasDetails = !inline && entries.any { it.trigger.body.isNotEmpty() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val preview = triggerPreview(last.trigger.body)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().triggerToggle(hasDetails, expanded) { expanded = !expanded },
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().triggerOpener(hasDetails, minHeight = if (compact) 36.dp else 44.dp) { open = true },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(painterResource(triggerIcon(last.trigger.kind)), contentDescription = null, tint = muted, modifier = Modifier.size(15.dp))
             Text(triggerSource(last.trigger), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium,
                 fontSize = PresentationTokens.typeCaption.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
-            Text(preview, color = muted, fontSize = PresentationTokens.typeCaption.sp, maxLines = 1,
+            Text(preview, color = muted, fontSize = PresentationTokens.typeCaption.sp, maxLines = if (inline) Int.MAX_VALUE else 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (entries.size > 1) Text(stringResource(R.string.trigger_count, entries.size), color = muted,
                 fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp)
             last.timestamp?.let { Text(formattedTimestamp(it), color = muted, fontSize = PresentationTokens.typeMeta.sp) }
-            if (hasDetails) SuzentChevron(expanded, size = 12.dp, tint = muted)
+            if (hasDetails) SuzentChevron(false, size = 12.dp, tint = muted)
         }
-        if (expanded) TriggerDetails(entries, sources)
+        if (open) TriggerSheet(entries, sources) { open = false }
     }
 }
 
@@ -802,11 +857,11 @@ private fun TriggerRowView(entries: List<TriggerEntry>, sources: List<CitationSo
 @Composable
 private fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<CitationSource>) {
     val last = entries.last()
-    var expanded by remember(entries) { mutableStateOf(false) }
+    var open by remember(entries) { mutableStateOf(false) }
     val hasDetails = entries.any { it.trigger.body.isNotEmpty() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.triggerToggle(hasDetails, expanded) { expanded = !expanded },
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.triggerOpener(hasDetails) { open = true },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_redirect), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
             Icon(painterResource(triggerIcon(last.trigger.kind)), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
@@ -815,9 +870,9 @@ private fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<Cita
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (entries.size > 1) Text(stringResource(R.string.trigger_count, entries.size), color = muted,
                 fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp)
-            if (hasDetails) SuzentChevron(expanded, size = 12.dp, tint = muted)
+            if (hasDetails) SuzentChevron(false, size = 12.dp, tint = muted)
         }
-        if (expanded) TriggerDetails(entries, sources)
+        if (open) TriggerSheet(entries, sources) { open = false }
     }
 }
 
@@ -1429,6 +1484,43 @@ fun SuzentWordmark(leading: Boolean = false) {
     }
 }
 
+/**
+ * Streamed text as it should read: arrivals come in 50 ms bursts, so the shown prefix glides toward the received
+ * text instead, never more than about a quarter second behind it.
+ */
+@Composable
+private fun pacedText(target: String, live: Boolean): String {
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return target
+    val latest by rememberUpdatedState(target)
+    val streaming by rememberUpdatedState(live)
+    // Opening a chat mid-reply shows what already arrived rather than typing it out again.
+    var shown by remember { mutableIntStateOf(if (live && target.length < 80) 0 else target.length) }
+    LaunchedEffect(Unit) {
+        var last = 0L
+        var pending = 0.0
+        var carry = 0.0
+        while (streaming || shown < latest.length) withFrameNanos { now ->
+            val dt = if (last == 0L) 1.0 / 60 else (now - last) / 1e9
+            last = now
+            val goal = latest.length
+            if (shown > goal) shown = goal
+            val backlog = goal - shown
+            if (backlog <= 0) return@withFrameNanos
+            carry += maxOf(120.0, backlog / .25) * dt
+            pending += dt
+            // About 30 updates a second: each one lays the markdown out again.
+            if (pending < 1.0 / 30 && backlog > 1) return@withFrameNanos
+            pending = 0.0
+            val step = carry.toInt().coerceAtLeast(1)
+            carry -= step
+            var next = minOf(goal, shown + step)
+            if (next in 1 until goal && Character.isHighSurrogate(latest[next - 1])) next++
+            shown = next
+        }
+    }
+    return if (shown >= target.length) target else target.substring(0, shown)
+}
+
 @Composable
 private fun ActivityText(text: String, citationSources: List<CitationSource>, regent: Boolean,
                          onBubbleLongPress: ((Offset) -> Unit)?, regentItem: Boolean = false) {
@@ -1457,7 +1549,7 @@ fun ActivityContent(parts: List<MessagePart>, live: Boolean, citationSources: Li
         chunks.forEachIndexed { index, chunk ->
             key(index) {
                 if (chunk.first().type == "text") {
-                    ActivityText(chunk.first().text, citationSources, regent, onBubbleLongPress, regentItem = chunk.first().regentBubble)
+                    ActivityText(pacedText(chunk.first().text, live), citationSources, regent, onBubbleLongPress, regentItem = chunk.first().regentBubble)
                 }
                 else if (chunk.first().type == "a2ui") chunk.first().surface?.let { SurfaceBlock(it) }
                 else if (chunk.first().type == "incoming-message") IncomingMessageRow(chunk.first().text, citationSources)

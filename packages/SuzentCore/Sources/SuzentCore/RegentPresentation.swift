@@ -261,5 +261,20 @@ public func regentMessages(_ rows: [DisplayMessage], liveParts: [MessagePart] = 
         }
     }
     if let index = userIndex, let reaction = regentReaction(liveParts) { result[index].reaction = reaction }
-    return result
+    // A run of background reminders reads as one stack rather than a row and a message gap each.
+    func isReminder(_ row: DisplayMessage) -> Bool { ["system_triggered", "trigger"].contains(row.role) }
+    func entries(_ row: DisplayMessage) -> [TriggerEntry] {
+        row.triggers.isEmpty ? [TriggerEntry(trigger: parseTrigger(row.text), timestamp: row.timestamp)] : row.triggers
+    }
+    var stacked: [DisplayMessage] = []
+    for row in result {
+        // Rows citing different sources stay apart: a stack renders every entry against one source list.
+        if let previous = stacked.last, isReminder(previous), isReminder(row), row.citationSources == previous.citationSources {
+            stacked[stacked.count - 1].triggers = entries(previous) + entries(row)
+            stacked[stacked.count - 1].timestamp = row.timestamp
+        } else {
+            stacked.append(row)
+        }
+    }
+    return stacked
 }

@@ -35,6 +35,31 @@ import Testing
     #expect(regentMessages([user], liveParts: []).first?.reaction == nil)
 }
 
+@Test func consecutiveRemindersStackIntoOneRow() {
+    func reminder(_ text: String, _ at: String) -> DisplayMessage {
+        DisplayMessage(role: "system_triggered", parts: [.init(type: "text", text: text)], citationSources: [], timestamp: at)
+    }
+    let user = DisplayMessage(role: "user", parts: [.init(type: "text", text: "Hi")], citationSources: [])
+    let rows = regentMessages([
+        reminder("[Agent message from A (a)]\none", "t1"),
+        reminder("**Scheduled Task: B**\n\ntwo", "t2"),
+        reminder("[Agent message from C (c)]\nthree", "t3"),
+        user,
+        reminder("[Agent message from A (a)]\nfour", "t4"),
+    ])
+    #expect(rows.map(\.role) == ["system_triggered", "user", "system_triggered"])
+    #expect(rows.first?.triggers.map(\.trigger.source) == ["A", "B", "C"])
+    #expect(rows.first?.timestamp == "t3")
+    #expect(rows.last?.timestamp == "t4")
+}
+
+@Test func remindersCitingDifferentSourcesStayApart() throws {
+    let source = try JSONDecoder().decode(CitationSource.self, from: Data(#"{"id":"1","type":"web","title":"Doc"}"#.utf8))
+    let cited = DisplayMessage(role: "system_triggered", parts: [.init(type: "text", text: "[Agent message from B (b)]\ntwo")], citationSources: [source])
+    let plain = DisplayMessage(role: "system_triggered", parts: [.init(type: "text", text: "[Agent message from A (a)]\none")], citationSources: [])
+    #expect(regentMessages([plain, cited]).count == 2)
+}
+
 @Test func regentMetadataIsOptionalForOlderBackends() throws {
     let old = try JSONDecoder().decode(Chat.self, from: Data(#"{"id":"old","title":"Old"}"#.utf8))
     #expect(!old.isRegent && old.regent == nil)

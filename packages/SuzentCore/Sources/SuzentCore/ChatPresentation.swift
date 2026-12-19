@@ -208,6 +208,12 @@ public func triggerPreview(_ body: String) -> String {
         .trimmingCharacters(in: .whitespaces)
 }
 
+/// A lone trigger whose whole body is one short plain line: shown in full on its row, with nothing to open.
+public func triggerFitsInline(_ entries: [TriggerEntry]) -> Bool {
+    guard entries.count == 1, let body = entries.first?.trigger.body.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+    return !body.contains("\n") && body.count <= 120 && triggerPreview(body) == body
+}
+
 /// Mirrors is_quiet_reply in suzent/core/heartbeat.py: the token a background turn answers with when it has nothing to report.
 public func isQuietReply(_ text: String) -> Bool {
     let trimmed = stripped(text)

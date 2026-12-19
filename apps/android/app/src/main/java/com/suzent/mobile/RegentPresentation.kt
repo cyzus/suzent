@@ -205,5 +205,18 @@ fun regentMessages(rows: List<DisplayMessage>, liveParts: List<MessagePart> = em
         else if (row.triggers.isNotEmpty()) result.add(row.copy(role = "system_triggered", parts = emptyList()))
     }
     userIndex?.let { index -> regentReaction(liveParts)?.let { result[index] = result[index].copy(reaction = it) } }
-    return result
+    // A run of background reminders reads as one stack rather than a row and a message gap each.
+    val stacked = mutableListOf<DisplayMessage>()
+    for (row in result) {
+        val previous = stacked.lastOrNull()
+        // Rows citing different sources stay apart: a stack renders every entry against one source list.
+        if (previous != null && previous.isReminderRow() && row.isReminderRow() && row.citationSources == previous.citationSources)
+            stacked[stacked.lastIndex] = previous.copy(triggers = previous.reminderEntries() + row.reminderEntries(), timestamp = row.timestamp)
+        else stacked.add(row)
+    }
+    return stacked
 }
+
+private fun DisplayMessage.isReminderRow(): Boolean = role in listOf("system_triggered", "trigger")
+
+private fun DisplayMessage.reminderEntries(): List<TriggerEntry> = triggers.ifEmpty { listOf(TriggerEntry(parseTrigger(text), timestamp)) }
