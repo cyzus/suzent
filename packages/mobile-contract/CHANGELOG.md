@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.15.3] - 2026-12-19
+## [mobile-v0.16.0] - 2026-12-19
 
 ### Release notes
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
@@ -11,6 +11,7 @@
 - Align mobile iOS and Android chat lists with desktop ChatList sub-agent and fork hierarchy presentation: tree guide/elbow connectors, fork branch icons, boxed L4+ depth badges, semantic nested vs sub-agent fold chips, recursive collapsed subtree and project status rollup, and live fork title / ACP summary metadata.
 - The phone's Me page has a clearer layout: your avatar and name head the page, and the computer, preferences and about rows sit in tidy Connection and App groups.
 - Stream Regent send_message bubbles live across desktop, iOS, and Android, fix desktop/mobile Regent thinking indicators and reconnect sync, align mobile Regent chat UI to desktop borderless prose with attachment support, dispatch links, and one-tap return navigation, and streamline the mobile Regent sheet with project filtering, swipe-to-resolve, and conditional swipe-to-cancel wake-ups.
+- Refresh the phone apps' look: rounded chats, composer and buttons, a calmer chat list with last-message previews and progress rings, smoother navigation, and agent cards and questions that match the desktop.
 - A phone that was removed from your devices can join again: it asks with a new key, and the computer says why an approval failed instead of pointing at the connection.
 - Unread and waiting counts on desktop and phone now share one badge style: a small dark tile that turns light in dark mode.
 

@@ -1,5 +1,5 @@
 {
-  "version": "0.15.3",
+  "version": "0.16.0",
   "consumed": [
     ".releases/changes/activity-rail-narrow-layout.json",
     ".releases/changes/activity-rail-streaming.json",
@@ -152,6 +152,7 @@
     ".releases/changes/mobile-user-message-layout.json",
     ".releases/changes/mobile-video-thumbnail-cards.json",
     ".releases/changes/mobile-visual-polish.json",
+    ".releases/changes/mobile-visual-refresh.json",
     ".releases/changes/mobile-voice-animation-actions.json",
     ".releases/changes/mobile-voice-canvas-presentation.json",
     ".releases/changes/mobile-voice-composer.json",
