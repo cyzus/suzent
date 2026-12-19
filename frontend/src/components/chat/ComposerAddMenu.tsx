@@ -49,7 +49,7 @@ const hostPathOf = (volume: string): string =>
 const baseNameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 const ITEM_CLASS =
-  'w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm font-medium text-brutal-black dark:text-white hover:bg-brutal-yellow/40 dark:hover:bg-zinc-700 focus:outline-hidden focus-visible:bg-brutal-yellow/40 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed';
+  'w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm font-medium text-neutral-800 dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700 focus:outline-hidden focus-visible:bg-neutral-100 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed';
 const SECTION_LABEL_CLASS =
   'px-3 pt-2 pb-1 text-[11px] font-bold text-neutral-500 dark:text-neutral-400';
 
@@ -365,7 +365,7 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
               maxHeight: position?.maxHeight,
               visibility: position ? 'visible' : 'hidden',
             }}
-            className={`fixed z-9999 ${view === 'folders' ? 'w-80' : 'w-60'} max-w-[calc(100vw-32px)] overflow-y-auto bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-overlay py-1.5 animate-brutal-drop`}
+            className={`fixed z-9999 ${view === 'folders' ? 'w-80' : 'w-60'} max-w-[calc(100vw-32px)] overflow-y-auto bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 shadow-lg py-1.5 animate-brutal-drop`}
           >
             {view === 'folders' ? foldersView : rootView}
           </div>,

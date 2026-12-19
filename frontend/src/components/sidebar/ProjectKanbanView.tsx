@@ -120,7 +120,7 @@ export const ProjectKanbanView: React.FC<ProjectKanbanViewProps> = ({
   );
   return (
     <div className="flex flex-col h-full min-h-0 bg-white dark:bg-zinc-900 text-brutal-black dark:text-white">
-      <header className="task-header shrink-0 border-b-3 border-brutal-black bg-white dark:bg-zinc-800 flex flex-col gap-3 px-5 py-3">
+      <header className="task-header shrink-0 border-b border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 flex flex-col gap-3 px-5 py-3">
         <div className="task-heading flex items-start justify-between gap-3">
           <div>
             {scope === 'project' && (

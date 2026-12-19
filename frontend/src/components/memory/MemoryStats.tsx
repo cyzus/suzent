@@ -25,15 +25,15 @@ interface RateProps {
 /** A rate read-out: label, percentage, raw counts, and a hairline bar. */
 const Rate: React.FC<RateProps> = ({ label, value, detail, ratio }) => (
   <div className="min-w-30">
-    <div className="text-[10px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+    <div className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
       {label}
     </div>
-    <div className="font-brutal text-xl leading-tight text-brutal-black dark:text-white">
+    <div className="font-brutal text-xl leading-tight text-neutral-900 dark:text-neutral-100">
       {value}
     </div>
-    <div className="mt-1 h-1.5 w-24 border-2 border-brutal-black bg-white dark:bg-zinc-700">
+    <div className="mt-1.5 h-1.5 w-24 overflow-hidden bg-neutral-200/80 dark:bg-zinc-700">
       <div
-        className="h-full bg-brutal-black transition-all duration-500 dark:bg-white"
+        className="h-full bg-neutral-700 transition-all duration-500 dark:bg-neutral-300"
         style={{ width: `${Math.min(Math.max(ratio * 100, 0), 100)}%` }}
       />
     </div>
@@ -48,7 +48,7 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
 
   if (isLoading && !stats) {
     return (
-      <div className="border-3 border-brutal-black bg-white p-4 animate-brutal-blink dark:bg-zinc-800">
+      <div className="border border-neutral-200 bg-white p-4 animate-brutal-blink dark:border-zinc-700 dark:bg-zinc-800">
         <div className="mb-4 h-8 w-40 bg-neutral-200 dark:bg-zinc-700" />
         <div className="h-7 bg-neutral-200 dark:bg-zinc-700" />
       </div>
@@ -69,21 +69,21 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
     {
       key: 'engaged',
       count: engaged,
-      fill: 'bg-brutal-green',
+      fill: 'bg-emerald-600/60 dark:bg-emerald-500/50',
       legend: t('memoryStats.engagedCount', { count: String(engaged) }),
       title: t('memoryStats.distributionTooltipEngaged', { count: String(engaged) }),
     },
     {
       key: 'light',
       count: light,
-      fill: 'bg-brutal-yellow',
+      fill: 'bg-amber-400/55 dark:bg-amber-400/45',
       legend: t('memoryStats.lightCount', { count: String(light) }),
       title: t('memoryStats.distributionTooltipLight', { count: String(light) }),
     },
     {
       key: 'unaccessed',
       count: unaccessed,
-      fill: 'bg-neutral-200 dark:bg-zinc-600',
+      fill: 'bg-neutral-200/80 dark:bg-zinc-700',
       legend: t('memoryStats.unaccessedCount', { count: String(unaccessed) }),
       title: t('memoryStats.distributionTooltipUnaccessed', { count: String(unaccessed) }),
     },
@@ -92,7 +92,7 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
   const share = (count: number) => (distributionTotal ? (count / distributionTotal) * 100 : 0);
 
   return (
-    <div className="border-3 border-brutal-black bg-white p-4 dark:bg-zinc-800">
+    <div className="border border-neutral-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800">
       <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
         <div>
           <div className="text-[10px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
@@ -124,15 +124,15 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
       </div>
 
       {distributionTotal > 0 ? (
-        <div className="mt-4 border-t-2 border-neutral-200 pt-3 dark:border-zinc-700">
+        <div className="mt-4 border-t border-neutral-200 pt-3 dark:border-zinc-700">
           <div className="mb-2 text-[10px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
             {t('memoryStats.accessDistribution')}
           </div>
-          <div className="flex h-6 overflow-hidden border-2 border-brutal-black bg-white dark:bg-zinc-700">
+          <div className="flex h-5 overflow-hidden border border-neutral-200 bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-700">
             {tiers.map((tier, index) => (
               <div
                 key={tier.key}
-                className={`flex items-center justify-center text-[11px] font-bold text-brutal-black transition-all duration-500 ${tier.fill} ${index > 0 ? 'border-l-2 border-brutal-black' : ''}`}
+                className={`flex items-center justify-center text-[11px] font-bold text-brutal-black transition-all duration-500 ${tier.fill} ${index > 0 ? 'border-l border-white/70 dark:border-zinc-800/70' : ''}`}
                 style={{ width: `${share(tier.count)}%` }}
                 title={tier.title}
               >
@@ -141,10 +141,10 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
               </div>
             ))}
           </div>
-          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-brutal-black dark:text-neutral-300">
+          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-neutral-700 dark:text-neutral-300">
             {tiers.map((tier) => (
               <div key={tier.key} className="flex items-center gap-1.5" title={tier.title}>
-                <div className={`h-3 w-3 border-2 border-brutal-black ${tier.fill}`} />
+                <div className={`h-2.5 w-2.5 border border-black/15 dark:border-white/15 ${tier.fill}`} />
                 <span>{tier.legend}</span>
                 <span className="font-mono text-neutral-500 dark:text-neutral-400">
                   {share(tier.count).toFixed(1)}%
@@ -154,7 +154,7 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
           </div>
         </div>
       ) : (
-        <div className="mt-4 border-t-2 border-neutral-200 pt-3 font-mono text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
+        <div className="mt-4 border-t border-neutral-200 pt-3 font-mono text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
           {t('memoryStats.emptyHint')}
         </div>
       )}

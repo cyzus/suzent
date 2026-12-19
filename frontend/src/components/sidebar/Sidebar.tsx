@@ -110,8 +110,8 @@ export function Sidebar({
       `}
       >
         <div
-          className={`h-12 flex items-center justify-start px-4 border-b-3 border-brutal-black bg-white dark:bg-zinc-800 sticky top-0 z-10 shrink-0 ${
-            isDrawer ? 'border-r-3' : ''
+          className={`h-12 flex items-center justify-start px-4 border-b border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 sticky top-0 z-10 shrink-0 ${
+            isDrawer ? 'border-r' : ''
           }`}
           onMouseDown={handleSidebarHeaderMouseDown}
           data-window-drag={canDragWindowFromSidebar ? '' : undefined}
@@ -139,7 +139,7 @@ export function Sidebar({
 
         <div
           className={`relative flex-1 flex flex-col min-h-0 ${
-            isMobileHome ? '' : 'border-r-3 border-brutal-black'
+            isMobileHome ? '' : 'border-r border-neutral-200 dark:border-zinc-800'
           }`}
         >
           {isDocked && isOpen && (

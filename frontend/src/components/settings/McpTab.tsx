@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   BeakerIcon,
   CheckIcon,
+  GlobeAltIcon,
   PencilIcon,
+  PlusIcon,
   TrashIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -21,10 +23,8 @@ import {
 import { BrutalSelect } from '../BrutalSelect';
 import { SettingsHeader } from './SettingsHeader';
 import {
-  CollapsibleSettingsCard,
   SectionCardHeader,
   SettingsCard,
-  SettingsListItem,
   Badge,
   SettingsPage,
 } from './SettingsCard';
@@ -80,7 +80,7 @@ export function McpTab({
   const [stdioEnv, setStdioEnv] = useState('');
   const [addType, setAddType] = useState<'url' | 'stdio'>('url');
   const [loading, setLoading] = useState(false);
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [activePanel, setActivePanel] = useState<'none' | 'registry' | 'add'>('none');
   // In-progress inline edit for one server, or null. Transport mirrors the
   // server's own type (the name and transport kind are not editable here).
   type EditDraft = {
@@ -214,7 +214,7 @@ export function McpTab({
       }
       if (probe) setProbes((prev) => ({ ...prev, [addedName]: probe! }));
       clearAddForm();
-      setShowAddForm(false);
+      setActivePanel('none');
       await refreshServerList();
     } finally {
       setLoading(false);
@@ -302,47 +302,88 @@ export function McpTab({
     }
   };
 
-  return (
-    <SettingsPage>
-      {embedded ? (
-        <div className="pt-2">
-          <h3 className="text-sm font-black uppercase">{t('settings.mcp.title')}</h3>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            {t('settings.mcp.subtitle')}
-          </p>
-        </div>
-      ) : (
-        <SettingsHeader title={t('settings.mcp.title')} />
-      )}
+  const togglePanel = (panel: 'registry' | 'add') => {
+    setActivePanel((current) => (current === panel ? 'none' : panel));
+  };
 
-      {/* Discover MCP Registry Card */}
-      <McpRegistryPanel
-        onInstalled={async (name, probe) => {
-          if (probe) setProbes((prev) => ({ ...prev, [name]: probe }));
-          await refreshServerList();
-        }}
+  const card = (
+    <SettingsCard className="space-y-4">
+      <SectionCardHeader
+        title={embedded ? t('settings.mcp.title') : t('settings.mcp.configuredServersTitle')}
+        description={embedded ? t('settings.mcp.subtitle') : undefined}
+        className="mb-0!"
+        actions={
+          <>
+            <BrutalButton
+              type="button"
+              variant="default"
+              surface="flat"
+              size="xs"
+              isActive={activePanel === 'registry'}
+              aria-expanded={activePanel === 'registry'}
+              onClick={() => togglePanel('registry')}
+            >
+              <GlobeAltIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('registry.mcp.browseButton')}
+            </BrutalButton>
+            <BrutalButton
+              type="button"
+              variant="default"
+              surface="flat"
+              size="xs"
+              isActive={activePanel === 'add'}
+              aria-expanded={activePanel === 'add'}
+              onClick={() => togglePanel('add')}
+            >
+              <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('common.add')}
+            </BrutalButton>
+          </>
+        }
       />
 
-      {/* Add MCP Server Card */}
-      <CollapsibleSettingsCard
-        open={showAddForm}
-        onOpenChange={setShowAddForm}
-        openLabel={t('common.add')}
-        closeLabel={t('common.close')}
-        iconTone="blue"
-        icon={
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 6v6m0 0v6m0-6h6m-6 0H6"
-            />
-          </svg>
-        }
-        title={t('settings.mcp.addNewServerTitle')}
-      >
-        <div className="space-y-4">
+      {activePanel === 'registry' && (
+        <div className="space-y-3 border border-neutral-200 bg-neutral-50/70 p-4 dark:border-zinc-700 dark:bg-zinc-800/40">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-neutral-900 dark:text-white">
+              {t('registry.mcp.discoverTitle')}
+            </span>
+            <BrutalButton
+              type="button"
+              variant="default"
+              surface="flat"
+              size="xs"
+              onClick={() => setActivePanel('none')}
+            >
+              {t('registry.common.close')}
+            </BrutalButton>
+          </div>
+          <McpRegistryPanel
+            inline
+            onInstalled={async (name, probe) => {
+              if (probe) setProbes((prev) => ({ ...prev, [name]: probe }));
+              await refreshServerList();
+            }}
+          />
+        </div>
+      )}
+
+      {activePanel === 'add' && (
+        <div className="space-y-3 border border-neutral-200 bg-neutral-50/70 p-4 dark:border-zinc-700 dark:bg-zinc-800/40">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-neutral-900 dark:text-white">
+              {t('settings.mcp.addNewServerTitle')}
+            </span>
+            <BrutalButton
+              type="button"
+              variant="default"
+              surface="flat"
+              size="xs"
+              onClick={() => setActivePanel('none')}
+            >
+              {t('common.close')}
+            </BrutalButton>
+          </div>
           <div className="flex gap-2">
             <BrutalSelect
               value={addType}
@@ -357,7 +398,7 @@ export function McpTab({
               value={srvName}
               onChange={(e) => setSrvName(e.target.value)}
               placeholder={t('settings.mcp.nameOptionalPlaceholder')}
-              className="w-40 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+              className="w-40 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
             />
           </div>
 
@@ -367,13 +408,13 @@ export function McpTab({
                 value={srvUrl}
                 onChange={(e) => setSrvUrl(e.target.value)}
                 placeholder="https://host/path"
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
               <input
                 value={srvHeaders}
                 onChange={(e) => setSrvHeaders(e.target.value)}
                 placeholder={t('settings.mcp.headersPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
             </div>
           ) : (
@@ -382,261 +423,254 @@ export function McpTab({
                 value={stdioCmd}
                 onChange={(e) => setStdioCmd(e.target.value)}
                 placeholder={t('settings.mcp.commandPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
               <input
                 value={stdioArgs}
                 onChange={(e) => setStdioArgs(e.target.value)}
                 placeholder={t('settings.mcp.argsPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
               <input
                 value={stdioEnv}
                 onChange={(e) => setStdioEnv(e.target.value)}
                 placeholder={t('settings.mcp.envPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
             </div>
           )}
 
           <BrutalButton
-            variant="success"
+            variant="dark"
+            surface="flat"
+            size="sm"
             onClick={handleAddServer}
             disabled={loading || (addType === 'url' ? !srvUrl.trim() : !stdioCmd.trim())}
-            className="px-4 py-2 uppercase"
           >
             {loading ? t('settings.mcp.adding') : t('settings.mcp.addServer')}
           </BrutalButton>
         </div>
-      </CollapsibleSettingsCard>
+      )}
 
-      {/* Server List Card */}
-      <SettingsCard>
-        <SectionCardHeader
-          iconTone="black"
-          icon={
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"
-              />
-            </svg>
-          }
-          title={t('settings.mcp.configuredServersTitle')}
-        />
-
-        {serverList.length === 0 ? (
-          <div className="text-center py-8 text-neutral-500 dark:text-neutral-400 font-bold uppercase">
-            {t('settings.mcp.noServersConfigured')}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {serverList.map((server) => (
-              <SettingsListItem key={server.name}>
-                <div className="flex flex-col md:flex-row items-start md:items-center gap-4 p-4 md:p-5 relative overflow-hidden">
-                  <div className="relative z-10 shrink-0 mt-1 md:mt-0">
-                    <BrutalOnOff
-                      size="md"
-                      checked={server.enabled}
-                      onChange={() => handleToggleServer(server)}
-                      disabled={loading}
-                    />
+      {serverList.length === 0 ? (
+        <div className="border border-dashed border-neutral-200 dark:border-zinc-700 py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
+          {t('settings.mcp.noServersConfigured')}
+        </div>
+      ) : (
+        <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+          {serverList.map((server) => (
+            <div key={server.name}>
+              <div className="flex flex-col md:flex-row items-start md:items-center gap-3 px-4 py-3 relative overflow-hidden">
+                <div className="relative z-10 shrink-0">
+                  <BrutalOnOff
+                    size="sm"
+                    checked={server.enabled}
+                    onChange={() => handleToggleServer(server)}
+                    disabled={loading}
+                  />
+                </div>
+                <div className="flex-1 min-w-0 relative z-10 w-full">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-neutral-900 dark:text-white truncate">
+                      {server.name}
+                    </span>
+                    <span className="text-[11px] font-mono text-neutral-400 dark:text-zinc-500">
+                      {server.type === 'url' ? t('config.mcp.url') : t('config.mcp.stdio')}
+                    </span>
                   </div>
-                  <div className="flex-1 min-w-0 relative z-10 w-full">
-                    <div className="flex items-center gap-3">
-                      <span className="font-black uppercase tracking-wide text-brutal-black dark:text-white truncate">
-                        {server.name}
+                  <div className="mt-0.5 text-xs font-mono text-neutral-500 dark:text-neutral-400 truncate">
+                    {server.type === 'url' ? (
+                      <span title={server.url}>{server.url}</span>
+                    ) : (
+                      <span title={`${server.command} ${server.args?.join(' ') || ''}`}>
+                        {server.command}
+                        {server.args && server.args.length > 0 && ` ${server.args.join(' ')}`}
                       </span>
+                    )}
+                  </div>
+
+                  {!probes[server.name] && server.enabled && health[server.name] && (
+                    <div className="mt-2">
                       <Badge>
-                        {server.type === 'url' ? t('config.mcp.url') : t('config.mcp.stdio')}
+                        {health[server.name].state === 'warming'
+                          ? t('settings.mcp.preparing')
+                          : `${t('settings.mcp.unreachable')}: ${health[server.name].error ?? ''}`}
                       </Badge>
                     </div>
-                    <div className="mt-1 text-[10px] font-mono text-neutral-500 dark:text-neutral-400 truncate">
-                      {server.type === 'url' ? (
-                        <span title={server.url}>{server.url}</span>
+                  )}
+                  {probes[server.name] && (
+                    <div className="mt-2">
+                      {probes[server.name].testing ? (
+                        <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                          {t('settings.mcp.testing')}...
+                        </div>
+                      ) : probes[server.name].ok ? (
+                        <div className="flex items-center gap-2">
+                          <Badge tone="green">
+                            {t('settings.mcp.reachable')} ({probes[server.name].count ?? 0})
+                          </Badge>
+                          {(probes[server.name].tools?.length ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedTools((prev) => ({
+                                  ...prev,
+                                  [server.name]: !prev[server.name],
+                                }))
+                              }
+                              className="text-[11px] font-medium text-neutral-600 underline hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
+                            >
+                              {expandedTools[server.name] ? '[-]' : '[+]'}{' '}
+                              {t('settings.mcp.viewTools')}
+                            </button>
+                          )}
+                        </div>
                       ) : (
-                        <span title={`${server.command} ${server.args?.join(' ') || ''}`}>
-                          {server.command}
-                          {server.args && server.args.length > 0 && ` ${server.args.join(' ')}`}
-                        </span>
+                        <Badge tone="red">
+                          {t('settings.mcp.unreachable')}: {probes[server.name].error}
+                        </Badge>
                       )}
                     </div>
-
-                    {!probes[server.name] && server.enabled && health[server.name] && (
-                      <div className="mt-2">
-                        <Badge>
-                          {health[server.name].state === 'warming'
-                            ? t('settings.mcp.preparing')
-                            : `${t('settings.mcp.unreachable')}: ${health[server.name].error ?? ''}`}
-                        </Badge>
-                      </div>
-                    )}
-                    {probes[server.name] && (
-                      <div className="mt-2">
-                        {probes[server.name].testing ? (
-                          <div className="text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
-                            {t('settings.mcp.testing')}...
-                          </div>
-                        ) : probes[server.name].ok ? (
-                          <div className="flex items-center gap-2">
-                            <Badge>
-                              {t('settings.mcp.reachable')} ({probes[server.name].count ?? 0})
-                            </Badge>
-                            {(probes[server.name].tools?.length ?? 0) > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedTools((prev) => ({
-                                    ...prev,
-                                    [server.name]: !prev[server.name],
-                                  }))
-                                }
-                                className="text-[10px] font-bold uppercase text-brutal-blue dark:text-blue-400"
-                              >
-                                {expandedTools[server.name] ? '[-]' : '[+]'}{' '}
-                                {t('settings.mcp.viewTools')}
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <Badge>
-                            {t('settings.mcp.unreachable')}: {probes[server.name].error}
-                          </Badge>
-                        )}
-                      </div>
-                    )}
-                    {probes[server.name]?.ok &&
-                      expandedTools[server.name] &&
-                      (probes[server.name].tools?.length ?? 0) > 0 && (
-                        <ul className="mt-3 space-y-1 bg-neutral-100 dark:bg-zinc-800 border border-brutal-black p-3 max-h-48 overflow-y-auto">
-                          {probes[server.name].tools!.map((tool) => (
-                            <li
-                              key={tool.name}
-                              className="flex flex-col gap-0.5 text-[11px] font-mono border-b border-neutral-300 dark:border-neutral-700 pb-1 last:border-0 last:pb-0"
-                              title={hoverText(tool.description || tool.name)}
-                            >
-                              <span className="font-bold text-brutal-blue dark:text-blue-400">
-                                {tool.name}
+                  )}
+                  {probes[server.name]?.ok &&
+                    expandedTools[server.name] &&
+                    (probes[server.name].tools?.length ?? 0) > 0 && (
+                      <ul className="mt-3 space-y-1 bg-neutral-50 dark:bg-zinc-800 border border-neutral-200 dark:border-zinc-700 p-3 max-h-48 overflow-y-auto">
+                        {probes[server.name].tools!.map((tool) => (
+                          <li
+                            key={tool.name}
+                            className="flex flex-col gap-0.5 text-[11px] font-mono border-b border-neutral-200 dark:border-zinc-700 pb-1 last:border-0 last:pb-0"
+                            title={hoverText(tool.description || tool.name)}
+                          >
+                            <span className="font-semibold text-neutral-900 dark:text-white">
+                              {tool.name}
+                            </span>
+                            {tool.description && (
+                              <span className="text-neutral-500 dark:text-neutral-400 truncate">
+                                {tool.description}
                               </span>
-                              {tool.description && (
-                                <span className="text-neutral-500 dark:text-neutral-400 truncate">
-                                  {tool.description}
-                                </span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                </div>
+                <div className="flex gap-1.5 shrink-0 relative z-10 w-full md:w-auto justify-end md:ml-3">
+                  <BrutalIconButton
+                    variant="default"
+                    onClick={() => handleTestServer(server)}
+                    disabled={loading || probes[server.name]?.testing}
+                    label={t('settings.mcp.test')}
+                  >
+                    <BeakerIcon className="h-4 w-4 stroke-[1.75]" />
+                  </BrutalIconButton>
+                  <BrutalIconButton
+                    variant="default"
+                    isActive={editDraft?.name === server.name}
+                    onClick={() =>
+                      editDraft?.name === server.name ? setEditDraft(null) : startEdit(server)
+                    }
+                    disabled={loading}
+                    label={t('common.edit')}
+                  >
+                    <PencilIcon className="h-4 w-4 stroke-[1.75]" />
+                  </BrutalIconButton>
+                  <BrutalIconButton
+                    variant="default"
+                    onClick={() => handleRemoveServer(server)}
+                    disabled={loading}
+                    label={t('common.remove')}
+                    className="hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
+                  >
+                    <TrashIcon className="h-4 w-4 stroke-[1.75]" />
+                  </BrutalIconButton>
+                </div>
+              </div>
+
+              {editDraft?.name === server.name && (
+                <div className="space-y-3 border-t border-neutral-200 bg-neutral-50 p-4 dark:border-zinc-700 dark:bg-zinc-800/60">
+                  <div className="text-xs font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
+                    <span>{t('settings.mcp.editServerTitle')}</span>
+                    <span className="text-neutral-400">—</span>
+                    <span className="font-mono text-neutral-600 dark:text-zinc-300">
+                      {server.name}
+                    </span>
                   </div>
-                  <div className="flex gap-2 shrink-0 relative z-10 w-full md:w-auto mt-3 md:mt-0 justify-end md:self-start md:ml-4">
+                  {editDraft.type === 'url' ? (
+                    <div className="space-y-2">
+                      <input
+                        value={editDraft.url}
+                        onChange={(e) => setEditDraft({ ...editDraft, url: e.target.value })}
+                        placeholder="https://host/path"
+                        className="w-full border border-neutral-300 bg-white px-3 py-2 font-mono text-xs transition-colors focus:border-neutral-500 focus:bg-neutral-50 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:border-zinc-400 dark:focus:bg-zinc-800"
+                      />
+                      <input
+                        value={editDraft.headers}
+                        onChange={(e) => setEditDraft({ ...editDraft, headers: e.target.value })}
+                        placeholder={t('settings.mcp.headersPlaceholder')}
+                        className="w-full border border-neutral-300 bg-white px-3 py-2 font-mono text-xs transition-colors focus:border-neutral-500 focus:bg-neutral-50 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:border-zinc-400 dark:focus:bg-zinc-800"
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <input
+                        value={editDraft.command}
+                        onChange={(e) => setEditDraft({ ...editDraft, command: e.target.value })}
+                        placeholder={t('settings.mcp.commandPlaceholder')}
+                        className="w-full border border-neutral-300 bg-white px-3 py-2 font-mono text-xs transition-colors focus:border-neutral-500 focus:bg-neutral-50 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:border-zinc-400 dark:focus:bg-zinc-800"
+                      />
+                      <input
+                        value={editDraft.args}
+                        onChange={(e) => setEditDraft({ ...editDraft, args: e.target.value })}
+                        placeholder={t('settings.mcp.argsPlaceholder')}
+                        className="w-full border border-neutral-300 bg-white px-3 py-2 font-mono text-xs transition-colors focus:border-neutral-500 focus:bg-neutral-50 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:border-zinc-400 dark:focus:bg-zinc-800"
+                      />
+                      <input
+                        value={editDraft.env}
+                        onChange={(e) => setEditDraft({ ...editDraft, env: e.target.value })}
+                        placeholder={t('settings.mcp.envPlaceholder')}
+                        className="w-full border border-neutral-300 bg-white px-3 py-2 font-mono text-xs transition-colors focus:border-neutral-500 focus:bg-neutral-50 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:border-zinc-400 dark:focus:bg-zinc-800"
+                      />
+                    </div>
+                  )}
+                  <div className="flex gap-2 pt-1">
                     <BrutalIconButton
-                      variant="default"
-                      onClick={() => handleTestServer(server)}
-                      disabled={loading || probes[server.name]?.testing}
-                      label={t('settings.mcp.test')}
-                    >
-                      <BeakerIcon className="h-4 w-4 stroke-2" />
-                    </BrutalIconButton>
-                    <BrutalIconButton
-                      variant="default"
-                      isActive={editDraft?.name === server.name}
-                      onClick={() =>
-                        editDraft?.name === server.name ? setEditDraft(null) : startEdit(server)
+                      variant="dark"
+                      onClick={handleSaveEdit}
+                      disabled={
+                        editLoading ||
+                        (editDraft.type === 'url'
+                          ? !editDraft.url.trim()
+                          : !editDraft.command.trim())
                       }
-                      disabled={loading}
-                      label={t('common.edit')}
+                      label={editLoading ? t('settings.mcp.saving') : t('settings.mcp.saveServer')}
                     >
-                      <PencilIcon className="h-4 w-4 stroke-2" />
+                      <CheckIcon className="h-4 w-4 stroke-2" />
                     </BrutalIconButton>
                     <BrutalIconButton
-                      variant="danger"
-                      onClick={() => handleRemoveServer(server)}
-                      disabled={loading}
-                      label={t('common.remove')}
+                      variant="default"
+                      onClick={() => setEditDraft(null)}
+                      disabled={editLoading}
+                      label={t('common.cancel')}
                     >
-                      <TrashIcon className="h-4 w-4 stroke-2" />
+                      <XMarkIcon className="h-4 w-4 stroke-2" />
                     </BrutalIconButton>
                   </div>
                 </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </SettingsCard>
+  );
 
-                {editDraft?.name === server.name && (
-                  <div className="space-y-3 border-t-2 border-brutal-black bg-neutral-100 p-4 dark:bg-zinc-800">
-                    <div className="text-[12px] font-black uppercase tracking-wider text-brutal-black dark:text-white flex items-center gap-2">
-                      <span className="w-2 h-2 bg-brutal-yellow border border-brutal-black inline-block" />
-                      {t('settings.mcp.editServerTitle')} —{' '}
-                      <span className="text-brutal-blue dark:text-blue-400">{server.name}</span>
-                    </div>
-                    {editDraft.type === 'url' ? (
-                      <div className="space-y-2">
-                        <input
-                          value={editDraft.url}
-                          onChange={(e) => setEditDraft({ ...editDraft, url: e.target.value })}
-                          placeholder="https://host/path"
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
-                        />
-                        <input
-                          value={editDraft.headers}
-                          onChange={(e) => setEditDraft({ ...editDraft, headers: e.target.value })}
-                          placeholder={t('settings.mcp.headersPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
-                        />
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <input
-                          value={editDraft.command}
-                          onChange={(e) => setEditDraft({ ...editDraft, command: e.target.value })}
-                          placeholder={t('settings.mcp.commandPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
-                        />
-                        <input
-                          value={editDraft.args}
-                          onChange={(e) => setEditDraft({ ...editDraft, args: e.target.value })}
-                          placeholder={t('settings.mcp.argsPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
-                        />
-                        <input
-                          value={editDraft.env}
-                          onChange={(e) => setEditDraft({ ...editDraft, env: e.target.value })}
-                          placeholder={t('settings.mcp.envPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
-                        />
-                      </div>
-                    )}
-                    <div className="flex gap-3 pt-2">
-                      <BrutalIconButton
-                        variant="primary"
-                        onClick={handleSaveEdit}
-                        disabled={
-                          editLoading ||
-                          (editDraft.type === 'url'
-                            ? !editDraft.url.trim()
-                            : !editDraft.command.trim())
-                        }
-                        label={
-                          editLoading ? t('settings.mcp.saving') : t('settings.mcp.saveServer')
-                        }
-                      >
-                        <CheckIcon className="h-4 w-4 stroke-[2.5]" />
-                      </BrutalIconButton>
-                      <BrutalIconButton
-                        variant="default"
-                        onClick={() => setEditDraft(null)}
-                        disabled={editLoading}
-                        label={t('common.cancel')}
-                      >
-                        <XMarkIcon className="h-4 w-4 stroke-[2.5]" />
-                      </BrutalIconButton>
-                    </div>
-                  </div>
-                )}
-              </SettingsListItem>
-            ))}
-          </div>
-        )}
-      </SettingsCard>
+  if (embedded) return card;
+
+  return (
+    <SettingsPage>
+      <SettingsHeader title={t('settings.mcp.title')} subtitle={t('settings.mcp.subtitle')} />
+      {card}
     </SettingsPage>
   );
 }

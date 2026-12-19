@@ -62,7 +62,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
           className={
             expanded
               ? 'max-w-full max-h-full object-contain'
-              : 'max-w-full max-h-full object-contain drop-shadow-md rounded-xs'
+              : 'max-w-full max-h-full object-contain border border-neutral-200 dark:border-zinc-800'
           }
         />
       </div>
@@ -71,7 +71,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
 
   if (isVideoFile(filename)) {
     return (
-      <div className="flex items-center justify-center p-4 bg-black h-full w-full">
+      <div className="flex items-center justify-center p-4 bg-zinc-950 h-full w-full">
         <video
           key={serveUrl}
           src={serveUrl}

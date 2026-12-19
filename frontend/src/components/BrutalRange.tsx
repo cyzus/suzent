@@ -11,6 +11,10 @@ interface BrutalRangeProps {
   disabled?: boolean;
 }
 
+/**
+ * Calm brutalist range slider: sharp 0px corners, thin monochrome ink track,
+ * crisp 1px-bordered square thumb with subtle elevation and no hard offset shadow.
+ */
 export function BrutalRange({
   label,
   value,
@@ -22,15 +26,18 @@ export function BrutalRange({
   disabled = false,
 }: BrutalRangeProps): React.ReactElement {
   const id = useId();
-  const progress = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
+  const ratio = max > min ? Math.min(1, Math.max(0, (value - min) / (max - min))) : 0;
+  const progress = ratio * 100;
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-3 text-xs font-bold uppercase tracking-wide">
-        <label htmlFor={id}>{label}</label>
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+          {label}
+        </label>
         <output
           htmlFor={id}
-          className="font-mono tabular-nums text-neutral-600 dark:text-neutral-300"
+          className="font-mono text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400"
         >
           {valueText}
         </output>
@@ -39,7 +46,12 @@ export function BrutalRange({
         id={id}
         type="range"
         className="brutal-range"
-        style={{ '--range-progress': `${progress}%` } as React.CSSProperties}
+        style={
+          {
+            '--range-progress': `${progress}%`,
+            '--range-ratio': `${ratio}`,
+          } as React.CSSProperties
+        }
         min={min}
         max={max}
         step={step}

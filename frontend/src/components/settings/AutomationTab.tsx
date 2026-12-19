@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckIcon,
   ClipboardDocumentIcon,
+  ClockIcon,
   LinkIcon,
   PencilIcon,
   PlayIcon,
@@ -30,6 +31,7 @@ import {
   saveResumeAfterRestart,
 } from '../../lib/api';
 import { BrutalMultiSelect } from '../BrutalMultiSelect';
+import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { BrutalSelect } from '../BrutalSelect';
 import {
   DEFAULT_SCHEDULE,
@@ -42,12 +44,20 @@ import {
   CollapsibleSettingsCard,
   SettingsCard,
   SectionCardHeader,
-  SettingsListItem,
   SettingsPage,
 } from './SettingsCard';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { hoverText } from '../../lib/hoverText';
+
+/** Collapse raw markdown headings/backticks/newlines into one readable summary line. */
+function cleanPreviewText(raw: string): string {
+  return raw
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/[`*_~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 interface AutomationTabProps {
   models: string[];
@@ -367,7 +377,7 @@ export function AutomationTab({
             type="checkbox"
             checked={quiet}
             onChange={(e) => onQuiet(e.target.checked)}
-            className="w-5 h-5 border-2 border-brutal-black accent-brutal-black"
+            className="w-5 h-5 border border-neutral-300 accent-neutral-900 dark:border-zinc-600 dark:accent-zinc-200"
           />
           <span className="font-bold text-xs uppercase">
             {t('settings.automation.quietWhenNothing')}
@@ -382,9 +392,13 @@ export function AutomationTab({
       <SettingsHeader title={t('settings.automation.title')} />
 
       {/* Compact status strip: this is a summary, not a full settings section. */}
-      <div className="flex items-center gap-3 border-2 border-brutal-black bg-white p-3 dark:bg-zinc-800 dark:text-white">
+      <div className="flex items-center gap-3 border border-neutral-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white">
         <div
-          className={`flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black ${status?.scheduler_running ? 'bg-brutal-green' : 'bg-neutral-300'}`}
+          className={`flex h-6 w-6 shrink-0 items-center justify-center ${
+            status?.scheduler_running
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : 'text-neutral-400 dark:text-zinc-500'
+          }`}
         >
           <svg
             className="h-5 w-5"
@@ -401,15 +415,15 @@ export function AutomationTab({
           </svg>
         </div>
         <div className="min-w-0">
-          <h3 className="text-sm font-black uppercase">
+          <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
             {t('settings.automation.schedulerStatusTitle')}
           </h3>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
             <span
               className={
                 status?.scheduler_running
-                  ? 'font-bold text-green-700 dark:text-green-400'
-                  : 'font-bold text-red-700 dark:text-red-400'
+                  ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                  : 'font-medium text-red-700 dark:text-red-400'
               }
             >
               {status?.scheduler_running
@@ -417,7 +431,7 @@ export function AutomationTab({
                 : t('settings.automation.stopped')}
             </span>
             {status &&
-              ` \u2014 ${t('settings.automation.activeOfTotal', { active: String(status.active_jobs), total: String(status.total_jobs) })}`}
+              ` · ${t('settings.automation.activeOfTotal', { active: String(status.active_jobs), total: String(status.total_jobs) })}`}
           </p>
         </div>
       </div>
@@ -480,26 +494,22 @@ export function AutomationTab({
           />
 
           <div className="space-y-3">
-            <div className="flex gap-2">
-              <button
-                onClick={() => {
+            <BrutalSegmentedTabs<'all' | 'custom'>
+              value={useCustomHeartbeatTools ? 'custom' : 'all'}
+              onChange={(mode) => {
+                if (mode === 'all') {
                   setUseCustomHeartbeatTools(false);
                   setHeartbeatAllowedTools([]);
                   saveHeartbeatGlobalConfig({ allowed_tools: [] });
-                }}
-                className={`px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black transition-all ${!useCustomHeartbeatTools ? 'bg-brutal-black text-white' : 'bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600'}`}
-              >
-                All Tools
-              </button>
-              <button
-                onClick={() => {
+                } else {
                   setUseCustomHeartbeatTools(true);
-                }}
-                className={`px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black transition-all ${useCustomHeartbeatTools ? 'bg-brutal-black text-white' : 'bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600'}`}
-              >
-                Custom
-              </button>
-            </div>
+                }
+              }}
+              tabs={[
+                { id: 'all', label: t('settings.social.allTools') },
+                { id: 'custom', label: t('settings.social.custom') },
+              ]}
+            />
             {useCustomHeartbeatTools && (
               <BrutalMultiSelect
                 variant="list"
@@ -547,7 +557,7 @@ export function AutomationTab({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t('settings.automation.jobNamePlaceholder')}
-            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+            className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
           />
 
           <ScheduleBuilder value={schedule} onChange={setSchedule} />
@@ -567,7 +577,7 @@ export function AutomationTab({
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={t('settings.automation.promptPlaceholder')}
             rows={3}
-            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
+            className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
           />
 
           <div className="flex flex-wrap gap-4 items-center">
@@ -595,17 +605,17 @@ export function AutomationTab({
                 type="checkbox"
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="w-5 h-5 border-2 border-brutal-black accent-brutal-black"
+                className="w-5 h-5 border border-neutral-300 accent-neutral-900 dark:border-zinc-600 dark:accent-zinc-200"
               />
               <span className="font-bold text-xs uppercase">{t('settings.automation.active')}</span>
             </label>
           </div>
 
           <BrutalButton
-            variant="success"
+            variant="primary"
             onClick={handleCreate}
             disabled={loading || !canCreate}
-            className="px-4 py-2 uppercase"
+            className="px-4 py-2"
           >
             {loading ? t('settings.automation.creating') : t('settings.automation.addJob')}
           </BrutalButton>
@@ -635,14 +645,39 @@ export function AutomationTab({
         />
 
         {jobs.length === 0 ? (
-          <div className="text-center py-8 text-neutral-500 dark:text-neutral-400 font-bold uppercase">
+          <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
             {t('settings.automation.noCronJobs')}
           </div>
         ) : (
-          <div className="space-y-3">
-            {jobs.map((job) => (
-              <SettingsListItem key={job.id}>
-                <div className="p-4 md:p-5">
+          <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+            {jobs.map((job) => {
+              const metaParts: string[] = [describeSchedule(job, t)];
+              if (job.schedule_kind === 'cron' && job.cron_expr) {
+                metaParts.push(job.cron_expr);
+              }
+              if (job.context_mode === 'bound') {
+                metaParts.push(
+                  t('settings.automation.boundTo', {
+                    chat: job.chat_title || job.chat_id || '',
+                  })
+                );
+              }
+              if (job.source !== 'user') {
+                metaParts.push(t(`settings.automation.jobSource.${job.source}`));
+              }
+              if (job.delivery_mode && job.delivery_mode !== 'none') {
+                metaParts.push(job.delivery_mode);
+              }
+              if (job.model_override) {
+                metaParts.push(job.model_override);
+              }
+              const previewText = job.last_result
+                ? cleanPreviewText(job.last_result)
+                : cleanPreviewText(job.prompt);
+              const previewFull = job.last_result || job.prompt;
+
+              return (
+                <div key={job.id} className="px-4 py-3.5">
                   {editingJobId === job.id && !isReadOnly(job) ? (
                     /* Edit mode */
                     <div className="space-y-3">
@@ -650,7 +685,7 @@ export function AutomationTab({
                         value={editFields.name || ''}
                         onChange={(e) => setEditFields({ ...editFields, name: e.target.value })}
                         placeholder={t('settings.automation.jobNamePlaceholder')}
-                        className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                        className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
                       />
                       <ScheduleBuilder
                         value={editSchedule()}
@@ -678,7 +713,7 @@ export function AutomationTab({
                         value={editFields.prompt || ''}
                         onChange={(e) => setEditFields({ ...editFields, prompt: e.target.value })}
                         rows={3}
-                        className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
+                        className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
                       />
                       <div className="flex flex-wrap gap-4 items-center">
                         <BrutalSelect
@@ -706,14 +741,14 @@ export function AutomationTab({
                           className="w-48"
                         />
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex gap-1.5">
                         <BrutalIconButton
                           variant="primary"
                           onClick={handleSaveEdit}
                           disabled={loading}
                           label={t('common.save')}
                         >
-                          <CheckIcon className="h-4 w-4 stroke-[2.5]" />
+                          <CheckIcon className="h-4 w-4 stroke-[2]" />
                         </BrutalIconButton>
                         <BrutalIconButton
                           variant="default"
@@ -721,69 +756,78 @@ export function AutomationTab({
                           disabled={loading}
                           label={t('common.cancel')}
                         >
-                          <XMarkIcon className="h-4 w-4 stroke-[2.5]" />
+                          <XMarkIcon className="h-4 w-4 stroke-[2]" />
                         </BrutalIconButton>
                       </div>
                     </div>
                   ) : (
                     /* View mode */
-                    <>
-                      <div className="flex items-center gap-4 mb-2">
-                        <BrutalOnOff
-                          size="sm"
-                          checked={job.active}
-                          onChange={() => handleToggle(job)}
-                          disabled={loading || isReadOnly(job)}
-                        />
+                    <div className="space-y-1.5">
+                      <div className="flex items-start gap-3">
+                        <div className="pt-0.5 shrink-0">
+                          <BrutalOnOff
+                            size="sm"
+                            checked={job.active}
+                            onChange={() => handleToggle(job)}
+                            disabled={loading || isReadOnly(job)}
+                          />
+                        </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-bold text-brutal-black dark:text-white">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="truncate text-sm font-semibold text-neutral-900 dark:text-white">
                               {job.name}
                             </span>
-                            <span className="text-[10px] px-2 py-0.5 border border-neutral-400 text-neutral-500 dark:text-neutral-400 uppercase">
-                              {job.delivery_mode}
-                            </span>
-                            {job.context_mode === 'bound' && (
-                              <span
-                                className="text-[10px] px-2 py-0.5 border border-neutral-400 text-neutral-500 dark:text-neutral-400 uppercase"
-                                title={job.chat_title || job.chat_id || ''}
-                              >
-                                {t('settings.automation.boundTo', {
-                                  chat: job.chat_title || job.chat_id || '',
-                                })}
-                              </span>
-                            )}
-                            {job.source !== 'user' && (
-                              <span className="text-[10px] px-2 py-0.5 border border-neutral-400 text-neutral-500 dark:text-neutral-400 uppercase">
-                                {t(`settings.automation.jobSource.${job.source}`)}
-                              </span>
-                            )}
                           </div>
-                          <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                            <span className="font-bold">{describeSchedule(job, t)}</span>
-                            {job.schedule_kind === 'cron' && (
-                              <span className="ml-2 font-mono text-neutral-400 dark:text-neutral-500">
-                                ({job.cron_expr})
-                              </span>
-                            )}
-                            {job.model_override && (
-                              <span className="ml-2">model: {job.model_override}</span>
-                            )}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                            {metaParts.map((part, idx) => (
+                              <React.Fragment key={`${idx}:${part}`}>
+                                {idx > 0 && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="text-neutral-300 dark:text-zinc-600"
+                                  >
+                                    ·
+                                  </span>
+                                )}
+                                <span
+                                  className={
+                                    idx === 0
+                                      ? 'font-medium text-neutral-700 dark:text-zinc-300'
+                                      : 'truncate max-w-[16rem]'
+                                  }
+                                  title={part}
+                                >
+                                  {part}
+                                </span>
+                              </React.Fragment>
+                            ))}
                           </div>
                           {isReadOnly(job) && (
-                            <div className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">
+                            <div className="mt-0.5 text-[11px] text-neutral-400 dark:text-zinc-500">
                               {t('settings.automation.heartbeatManagedHint')}
                             </div>
                           )}
                         </div>
-                        <div className="flex gap-2 shrink-0 md:self-start mt-3 md:mt-0 md:ml-4">
+                        <div className="flex gap-1.5 shrink-0">
                           <BrutalIconButton
-                            variant="primary"
+                            variant="default"
                             onClick={() => handleTrigger(job)}
                             disabled={loading}
                             label={t('settings.automation.run')}
                           >
-                            <PlayIcon className="h-4 w-4 stroke-2" />
+                            <PlayIcon className="h-4 w-4 stroke-[1.75]" />
+                          </BrutalIconButton>
+                          <BrutalIconButton
+                            variant="default"
+                            isActive={historyJobId === job.id}
+                            onClick={() => toggleHistory(job.id)}
+                            label={
+                              historyJobId === job.id
+                                ? t('settings.automation.hideHistory')
+                                : t('settings.automation.showHistory')
+                            }
+                          >
+                            <ClockIcon className="h-4 w-4 stroke-[1.75]" />
                           </BrutalIconButton>
                           {job.schedule_kind === 'webhook' && (
                             <BrutalIconButton
@@ -792,7 +836,7 @@ export function AutomationTab({
                               disabled={loading}
                               label={t('settings.automation.webhookRegenerate')}
                             >
-                              <LinkIcon className="h-4 w-4 stroke-2" />
+                              <LinkIcon className="h-4 w-4 stroke-[1.75]" />
                             </BrutalIconButton>
                           )}
                           {!isReadOnly(job) && (
@@ -803,15 +847,16 @@ export function AutomationTab({
                                 disabled={loading}
                                 label={t('common.edit')}
                               >
-                                <PencilIcon className="h-4 w-4 stroke-2" />
+                                <PencilIcon className="h-4 w-4 stroke-[1.75]" />
                               </BrutalIconButton>
                               <BrutalIconButton
-                                variant="danger"
+                                variant="default"
                                 onClick={() => handleDelete(job)}
                                 disabled={loading}
                                 label={t('common.remove')}
+                                className="hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
                               >
-                                <TrashIcon className="h-4 w-4 stroke-2" />
+                                <TrashIcon className="h-4 w-4 stroke-[1.75]" />
                               </BrutalIconButton>
                             </>
                           )}
@@ -819,33 +864,33 @@ export function AutomationTab({
                       </div>
 
                       {revealedWebhook?.jobId === job.id && (
-                        <div className="mt-2 border-2 border-brutal-black bg-brutal-yellow/30 p-3 space-y-2 dark:bg-zinc-900">
-                          <div className="text-xs font-black uppercase">
+                        <div className="mt-2 border border-amber-300 bg-amber-50 p-3 space-y-2 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
+                          <div className="text-xs font-semibold">
                             {t('settings.automation.webhookUrlTitle')}
                           </div>
                           {revealedWebhook.urls.map(({ label, url }) => (
                             <div key={url} className="space-y-1">
                               {revealedWebhook.urls.length > 1 && (
-                                <div className="text-[11px] font-bold">{label}</div>
+                                <div className="text-[11px] font-medium">{label}</div>
                               )}
                               <div className="flex gap-2 items-center">
                                 <input
                                   readOnly
                                   value={url}
                                   onFocus={(e) => e.target.select()}
-                                  className="flex-1 min-w-0 bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black px-2 py-1 font-mono text-xs focus:outline-hidden"
+                                  className="flex-1 min-w-0 bg-white dark:bg-zinc-900 dark:text-white border border-neutral-300 dark:border-zinc-600 px-2 py-1 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
                                 />
                                 <BrutalIconButton
-                                  variant="primary"
+                                  variant="default"
                                   onClick={() => copyWebhook(url)}
                                   label={
                                     webhookCopied === url ? t('common.copied') : t('common.copy')
                                   }
                                 >
                                   {webhookCopied === url ? (
-                                    <CheckIcon className="h-4 w-4 stroke-[2.5]" />
+                                    <CheckIcon className="h-4 w-4 stroke-[2]" />
                                   ) : (
-                                    <ClipboardDocumentIcon className="h-4 w-4 stroke-2" />
+                                    <ClipboardDocumentIcon className="h-4 w-4 stroke-[1.75]" />
                                   )}
                                 </BrutalIconButton>
                               </div>
@@ -857,7 +902,7 @@ export function AutomationTab({
                               onClick={() => setRevealedWebhook(null)}
                               label={t('common.close')}
                             >
-                              <XMarkIcon className="h-4 w-4 stroke-[2.5]" />
+                              <XMarkIcon className="h-4 w-4 stroke-[2]" />
                             </BrutalIconButton>
                           </div>
                           <p className="text-[11px] text-neutral-700 dark:text-neutral-300">
@@ -866,77 +911,77 @@ export function AutomationTab({
                         </div>
                       )}
 
-                      {/* Run details */}
-                      <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
-                        <div>Last run: {formatDate(job.last_run_at)}</div>
-                        <div>
-                          {t('settings.automation.nextRun')} {formatDate(job.next_run_at)}
+                      {/* Concise run time + single-line preview */}
+                      {(job.last_run_at || job.next_run_at) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                          {job.last_run_at && (
+                            <span>
+                              {t('settings.automation.lastRun')} {formatDate(job.last_run_at)}
+                            </span>
+                          )}
+                          {job.next_run_at && (
+                            <span>
+                              {t('settings.automation.nextRun')} {formatDate(job.next_run_at)}
+                            </span>
+                          )}
                         </div>
-                        {job.last_result && (
-                          <div className="col-span-2 truncate" title={hoverText(job.last_result)}>
-                            {t('settings.automation.result')} {job.last_result.substring(0, 120)}
-                            {job.last_result.length > 120 ? '...' : ''}
-                          </div>
-                        )}
-                        {job.last_error && (
-                          <div
-                            className="col-span-2 text-red-600 dark:text-red-400 truncate"
-                            title={hoverText(job.last_error)}
-                          >
-                            {t('settings.automation.errorLabel')} {job.last_error}
-                          </div>
-                        )}
-                      </div>
+                      )}
 
-                      {/* Prompt preview */}
-                      <div
-                        className="mt-2 text-xs font-mono text-neutral-400 dark:text-neutral-500 truncate"
-                        title={hoverText(job.prompt)}
-                      >
-                        {job.prompt.substring(0, 150)}
-                        {job.prompt.length > 150 ? '...' : ''}
-                      </div>
-
-                      {/* History toggle */}
-                      <button
-                        onClick={() => toggleHistory(job.id)}
-                        className="mt-2 text-[10px] font-bold uppercase text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition-colors"
-                      >
-                        {historyJobId === job.id
-                          ? t('settings.automation.hideHistory')
-                          : t('settings.automation.showHistory')}
-                      </button>
+                      {job.last_error ? (
+                        <p
+                          className="truncate text-xs text-red-600 dark:text-red-400"
+                          title={hoverText(job.last_error)}
+                        >
+                          {job.last_error}
+                        </p>
+                      ) : previewText ? (
+                        <p
+                          className="truncate text-xs text-neutral-500 dark:text-zinc-400"
+                          title={hoverText(previewFull)}
+                        >
+                          {previewText}
+                        </p>
+                      ) : null}
 
                       {historyJobId === job.id && (
-                        <div className="mt-2 border-t border-neutral-200 dark:border-zinc-700 pt-2">
+                        <div className="mt-2 space-y-2 border-t border-neutral-200 pt-2.5 dark:border-zinc-800">
+                          {job.prompt && (
+                            <p
+                              className="line-clamp-2 font-mono text-[11px] text-neutral-500 dark:text-zinc-400"
+                              title={hoverText(job.prompt)}
+                            >
+                              {job.prompt}
+                            </p>
+                          )}
                           {(historyRunsByJob[job.id] ?? []).length === 0 ? (
-                            <div className="text-xs text-neutral-400 dark:text-neutral-500">
+                            <div className="text-xs text-neutral-400 dark:text-zinc-500">
                               {t('settings.automation.noRunHistory')}
                             </div>
                           ) : (
                             <div className="space-y-1">
                               {(historyRunsByJob[job.id] ?? []).map((run) => (
-                                <div key={run.id} className="text-xs flex items-start gap-2">
+                                <div key={run.id} className="flex items-start gap-2 text-xs">
                                   <span
-                                    className={`font-bold ${run.status === 'success' ? 'text-green-600' : run.status === 'error' ? 'text-red-600' : 'text-yellow-600'}`}
-                                  >
-                                    {run.status === 'success'
-                                      ? '+'
-                                      : run.status === 'error'
-                                        ? 'x'
-                                        : '~'}
-                                  </span>
-                                  <span className="text-neutral-500 dark:text-neutral-400 shrink-0">
+                                    aria-hidden="true"
+                                    className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                      run.status === 'success'
+                                        ? 'bg-emerald-500/80'
+                                        : run.status === 'error'
+                                          ? 'bg-red-500/80'
+                                          : 'bg-amber-500/80'
+                                    }`}
+                                  />
+                                  <span className="shrink-0 tabular-nums text-neutral-500 dark:text-zinc-400">
                                     {formatDate(run.started_at)}
                                   </span>
                                   <span
-                                    className="text-neutral-400 dark:text-neutral-500 truncate"
+                                    className="truncate text-neutral-500 dark:text-zinc-400"
                                     title={hoverText(run.result || run.error)}
                                   >
                                     {run.error
-                                      ? `ERROR: ${run.error.substring(0, 80)}`
+                                      ? run.error
                                       : run.result
-                                        ? run.result.substring(0, 80)
+                                        ? cleanPreviewText(run.result)
                                         : ''}
                                   </span>
                                 </div>
@@ -945,11 +990,11 @@ export function AutomationTab({
                           )}
                         </div>
                       )}
-                    </>
+                    </div>
                   )}
                 </div>
-              </SettingsListItem>
-            ))}
+              );
+            })}
           </div>
         )}
       </SettingsCard>

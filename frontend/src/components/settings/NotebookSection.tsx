@@ -180,7 +180,7 @@ function NoticeBox({ notice }: { notice: Notice }): React.ReactElement {
   return (
     <div
       role="status"
-      className={`mt-4 border-2 border-brutal-black p-3 text-sm ${notice.tone === 'error' ? 'bg-red-100 dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/25' : 'bg-green-100 dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25'}`}
+      className={`mt-4 border p-3 text-sm ${notice.tone === 'error' ? 'border-red-300 bg-red-50 text-red-800 dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/25' : 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25'}`}
     >
       {notice.text}
     </div>
@@ -198,7 +198,7 @@ export function NotebookJoinPrompt(): React.ReactElement {
     setJoined(true)
   );
   return (
-    <div className="space-y-3 border-2 border-brutal-black p-5 dark:border-zinc-500">
+    <div className="space-y-3 border border-neutral-200 p-5 dark:border-zinc-700">
       <p className="text-sm font-bold">{t('onboarding.notebookQuestion')}</p>
       <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
         {t('onboarding.notebookHint')}
@@ -293,7 +293,7 @@ export function NotebookSection(): React.ReactElement {
 
       {status && (
         <div className="space-y-4">
-          <div className="break-all border-2 border-brutal-black bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-600 dark:bg-zinc-950">
+          <div className="break-all border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950">
             {status.path}
           </div>
 
@@ -366,7 +366,7 @@ function NotebookStatusLine({
   onChoose: () => void;
 }): React.ReactElement {
   const { t } = useI18n();
-  let dot = 'bg-brutal-green';
+  let dot = 'bg-emerald-500';
   let text =
     status.devices.length > 1
       ? t('settings.data.notebook.statusOkShared', { count: String(status.devices.length) })
@@ -378,14 +378,14 @@ function NotebookStatusLine({
     dot = 'bg-amber-400';
     text = t('settings.data.notebook.statusConflicts', { count: String(status.conflicts) });
   } else if (status.onlineOnly > 0) {
-    dot = 'bg-brutal-blue';
+    dot = 'bg-neutral-500 dark:bg-zinc-400';
     text = t('settings.data.notebook.statusOnlineOnly', { count: String(status.onlineOnly) });
   }
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <span
         aria-hidden="true"
-        className={`h-3 w-3 shrink-0 border-2 border-brutal-black dark:border-zinc-500 ${dot}`}
+        className={`h-3 w-3 shrink-0 border border-neutral-400/60 dark:border-zinc-600 ${dot}`}
       />
       <span className="font-bold">{text}</span>
       {!status.exists && (
@@ -417,7 +417,7 @@ function DeviceList({ devices }: { devices: NotebookDevice[] }): React.ReactElem
         {devices.map((device) => (
           <li
             key={device.name}
-            className="flex flex-wrap items-center gap-2 border-2 border-brutal-black px-3 py-2 text-sm dark:border-zinc-600"
+            className="flex flex-wrap items-center gap-2 border border-neutral-200 px-3 py-2 text-sm dark:border-zinc-700"
           >
             <span className="font-mono font-bold">{device.name}</span>
             {device.thisDevice && (
@@ -526,13 +526,13 @@ export function NotebookMoveDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="notebook-move-title"
-        className="w-full max-w-xl border-2 border-brutal-black bg-white shadow-brutal-overlay dark:border-zinc-500 dark:bg-zinc-900 dark:text-white"
+        className="w-full max-w-xl border border-neutral-300 bg-white shadow-xl dark:border-zinc-600 dark:bg-zinc-900 dark:text-white"
       >
-        <div className="space-y-2 border-b-2 border-brutal-black px-5 py-4 dark:border-zinc-500">
+        <div className="space-y-2 border-b border-neutral-200 px-5 py-4 dark:border-zinc-700">
           <h2 id="notebook-move-title" className="text-base font-extrabold uppercase">
             {t('settings.data.notebook.move.title')}
           </h2>
-          <div className="break-all border-2 border-brutal-black bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-600 dark:bg-zinc-950">
+          <div className="break-all border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950">
             {inspection.path}
           </div>
         </div>
@@ -549,12 +549,12 @@ export function NotebookMoveDialog({
               {choices.map((choice) => (
                 <label
                   key={choice.mode}
-                  className={`flex cursor-pointer items-start gap-3 border-2 border-brutal-black px-3 py-2 dark:border-zinc-600 ${mode === choice.mode ? 'bg-amber-100 dark:bg-amber-400/10' : ''}`}
+                  className={`flex cursor-pointer items-start gap-3 border px-3 py-2 transition-colors ${mode === choice.mode ? 'border-neutral-900 bg-neutral-100 dark:border-zinc-300 dark:bg-zinc-800' : 'border-neutral-200 dark:border-zinc-700'}`}
                 >
                   <input
                     type="radio"
                     name="notebook-merge-mode"
-                    className="mt-1 accent-black"
+                    className="mt-1 accent-neutral-900 dark:accent-zinc-200"
                     checked={mode === choice.mode}
                     onChange={() => setMode(choice.mode)}
                   />
@@ -578,7 +578,7 @@ export function NotebookMoveDialog({
           </ul>
         </div>
 
-        <div className="flex justify-end gap-2 border-t-2 border-brutal-black px-5 py-3 dark:border-zinc-500">
+        <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-3 dark:border-zinc-700">
           <BrutalButton type="button" size="sm" surface="flat" onClick={onCancel} disabled={busy}>
             {t('settings.data.notebook.move.cancel')}
           </BrutalButton>

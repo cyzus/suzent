@@ -41,7 +41,7 @@ export const AcpPermissionPrompt: React.FC<Props> = ({ request, stale }) => {
   const title = request.toolCall?.title || t('acp.permission.untitled');
 
   return (
-    <div className="my-2 border-2 border-brutal-black dark:border-white bg-white dark:bg-zinc-900 shadow-brutal-sm">
+    <div className="my-2 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 shadow-sm">
       <div className="bg-brutal-black dark:bg-white text-white dark:text-brutal-black px-2 py-1 text-[10px] font-mono font-bold uppercase tracking-wider">
         {t('acp.permission.header')}
       </div>
@@ -68,7 +68,7 @@ export const AcpPermissionPrompt: React.FC<Props> = ({ request, stale }) => {
                 key={option.optionId}
                 disabled={pending}
                 onClick={() => decide(true, option.optionId)}
-                className="border-2 border-brutal-black dark:border-white px-2 py-1 text-[11px] font-mono font-bold uppercase hover:bg-brutal-black hover:text-white dark:hover:bg-white dark:hover:text-brutal-black disabled:opacity-50"
+                className="border border-neutral-900 dark:border-zinc-300 px-2 py-1 text-[11px] font-sans font-semibold hover:bg-neutral-900 hover:text-white dark:hover:bg-zinc-200 dark:hover:text-zinc-900 disabled:opacity-50"
               >
                 {option.name}
               </button>

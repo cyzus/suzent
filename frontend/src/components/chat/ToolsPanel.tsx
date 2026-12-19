@@ -154,7 +154,7 @@ export function ToolsPanel(): React.ReactElement | null {
 
   if (!backendConfig)
     return (
-      <div className="flex items-center justify-center h-full text-neutral-400 text-xs">
+      <div className="flex h-full items-center justify-center font-sans text-xs text-neutral-500 dark:text-zinc-400">
         {t('toolsPanel.loading')}
       </div>
     );
@@ -204,20 +204,23 @@ export function ToolsPanel(): React.ReactElement | null {
 
   if (available.length === 0)
     return (
-      <div className="flex items-center justify-center h-full text-neutral-400 text-xs px-4 text-center">
+      <div className="flex h-full items-center justify-center px-4 text-center font-sans text-xs text-neutral-500 dark:text-zinc-400">
         {t('toolsPanel.noTools')}
       </div>
     );
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex h-full min-h-0 flex-col">
       {/* Tools section */}
-      <div className="px-3 pt-3 pb-1.5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+      <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2 dark:border-zinc-800">
+        <span className="font-sans text-xs font-semibold text-zinc-900 dark:text-zinc-100">
           {t('toolsPanel.tools')}
         </span>
+        <span className="font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+          {available.length}
+        </span>
       </div>
-      <div className="flex flex-col overflow-y-auto flex-1 scrollbar-thin">
+      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-thin">
         <CapabilityToolPicker
           backendConfig={backendConfig}
           selected={selected}
@@ -237,12 +240,15 @@ export function ToolsPanel(): React.ReactElement | null {
 
         {services.length > 0 && (
           <>
-            <div className="px-3 pt-3 pb-1.5 border-t border-brutal-black/10 dark:border-neutral-700 mt-1">
-              <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+            <div className="mt-1 flex items-center justify-between border-t border-neutral-200 px-3 pt-3 pb-1.5 dark:border-zinc-800">
+              <span className="font-sans text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 {t('toolsPanel.services')}
               </span>
+              <span className="font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                {services.length}
+              </span>
             </div>
-            <div className="flex flex-col gap-1 px-1.5 pb-3">
+            <div className="flex flex-col gap-1.5 px-2.5 pb-3">
               {services.map((service) => {
                 const key = `svc:${service.key}`;
                 return (
@@ -279,12 +285,15 @@ export function ToolsPanel(): React.ReactElement | null {
         {/* MCP Servers section */}
         {servers.length > 0 && (
           <>
-            <div className="px-3 pt-3 pb-1.5 border-t border-brutal-black/10 dark:border-neutral-700 mt-1">
-              <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+            <div className="mt-1 flex items-center justify-between border-t border-neutral-200 px-3 pt-3 pb-1.5 dark:border-zinc-800">
+              <span className="font-sans text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                 {t('toolsPanel.mcpServers')}
               </span>
+              <span className="font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                {servers.length}
+              </span>
             </div>
-            <div className="flex flex-col gap-1 px-1.5 pb-3">
+            <div className="flex flex-col gap-1.5 px-2.5 pb-3">
               {servers.map((server) => {
                 const key = `mcp:${server.name}`;
                 const listing = listings[server.name];
@@ -292,6 +301,7 @@ export function ToolsPanel(): React.ReactElement | null {
                   <div key={server.name} className="flex flex-col">
                     <ToggleRow
                       label={server.name}
+                      monoLabel
                       on={server.enabled}
                       disabled={mcpLoading}
                       onClick={() => !mcpLoading && toggleMcp(server.name)}
@@ -325,6 +335,7 @@ export function ToolsPanel(): React.ReactElement | null {
 
 function ToggleRow({
   label,
+  monoLabel = false,
   on,
   onClick,
   badge,
@@ -335,6 +346,7 @@ function ToggleRow({
   onExpand,
 }: {
   label: string;
+  monoLabel?: boolean;
   on: boolean;
   onClick: () => void;
   badge: string;
@@ -348,10 +360,10 @@ function ToggleRow({
   const { t } = useI18n();
   return (
     <div
-      className={`flex w-full border-2 border-brutal-black text-[10px] font-bold uppercase transition-all ${
+      className={`flex w-full border transition-colors ${
         on
-          ? 'bg-brutal-green text-brutal-black'
-          : 'text-brutal-black dark:text-white bg-white dark:bg-zinc-800'
+          ? 'border-neutral-300 bg-neutral-50 text-zinc-900 hover:border-neutral-400 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-100 dark:hover:border-zinc-500'
+          : 'border-neutral-200 bg-white text-zinc-700 hover:border-neutral-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-500'
       }`}
     >
       <button
@@ -359,20 +371,22 @@ function ToggleRow({
         onClick={onClick}
         disabled={disabled}
         aria-pressed={on}
-        className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left disabled:opacity-50 ${
-          on ? '' : 'hover:bg-neutral-100 dark:hover:bg-zinc-700'
-        }`}
+        className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-neutral-100/60 focus:outline-hidden disabled:opacity-50 dark:hover:bg-zinc-800/60"
       >
         <div
-          className={`w-3.5 h-3.5 border-2 border-brutal-black shrink-0 flex items-center justify-center ${on ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+          className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center border transition-colors ${
+            on
+              ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+              : 'border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-900'
+          }`}
         >
           {on && (
             <svg
-              className="w-2.5 h-2.5 text-white"
+              className="h-2.5 w-2.5"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
-              strokeWidth={4}
+              strokeWidth={3}
             >
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
@@ -383,15 +397,25 @@ function ToggleRow({
             src={icon}
             alt=""
             aria-hidden="true"
-            className="h-3.5 w-3.5 shrink-0 rounded-xs bg-white object-contain"
+            className="h-3.5 w-3.5 shrink-0 bg-white object-contain"
           />
         )}
-        <span className="truncate flex-1">{label}</span>
+        <span
+          className={`flex-1 truncate ${monoLabel ? 'font-mono text-[11px]' : 'font-sans text-xs'} ${on ? 'font-semibold' : 'font-medium'}`}
+        >
+          {label}
+        </span>
         {count !== undefined && (
-          <span className="shrink-0 font-mono text-[9px] opacity-60">{count}</span>
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+            {count}
+          </span>
         )}
         <span
-          className={`text-[9px] px-1 py-0.5 border font-bold shrink-0 ${on ? 'border-brutal-black bg-white text-brutal-black' : 'border-neutral-400 bg-neutral-100 dark:bg-zinc-700 dark:border-neutral-600 text-neutral-500 dark:text-neutral-400'}`}
+          className={`shrink-0 border px-1.5 py-px font-sans text-[10px] font-medium ${
+            on
+              ? 'border-neutral-300 bg-white text-zinc-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300'
+              : 'border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-400'
+          }`}
         >
           {badge}
         </span>
@@ -404,14 +428,14 @@ function ToggleRow({
           name: label,
         })}
         title={t(expanded ? 'toolsPanel.hideTools' : 'toolsPanel.showTools', { name: label })}
-        className="flex w-7 shrink-0 items-center justify-center border-l-2 border-brutal-black hover:bg-black/10"
+        className="flex w-7 shrink-0 items-center justify-center border-l border-neutral-200 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-zinc-900 focus:outline-hidden dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700/60 dark:hover:text-zinc-100"
       >
         <svg
           className={`h-3 w-3 transition-transform ${expanded ? 'rotate-180' : ''}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
-          strokeWidth={3}
+          strokeWidth={2}
           aria-hidden="true"
         >
           <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
@@ -431,20 +455,20 @@ function ToolList({
 }): React.ReactElement {
   if (!tools || tools.length === 0) {
     return (
-      <p className="ml-3 border-l-2 border-brutal-black/20 px-2.5 py-1.5 text-[10px] font-medium leading-snug text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
+      <p className="mt-1 ml-3 border-l border-neutral-200 px-2.5 py-1.5 font-sans text-[11px] font-normal leading-snug text-neutral-500 dark:border-zinc-800 dark:text-zinc-400">
         {emptyText}
       </p>
     );
   }
   return (
-    <ul className="ml-3 flex flex-col border-l-2 border-brutal-black/20 dark:border-neutral-700">
+    <ul className="mt-1 ml-3 flex flex-col border-l border-neutral-200 dark:border-zinc-800">
       {tools.map((tool) => (
-        <li key={tool.name} className="px-2.5 py-1" title={tool.description || undefined}>
-          <span className="block break-all font-mono text-[10px] font-bold text-brutal-black dark:text-white">
+        <li key={tool.name} className="px-2.5 py-1.5" title={tool.description || undefined}>
+          <span className="block break-all font-mono text-[11px] font-medium text-zinc-900 dark:text-zinc-100">
             {tool.name}
           </span>
           {tool.description && (
-            <span className="mt-0.5 line-clamp-2 block text-[10px] font-medium leading-snug text-neutral-500 dark:text-neutral-400">
+            <span className="mt-0.5 line-clamp-2 block font-sans text-[11px] font-normal leading-snug text-neutral-500 dark:text-zinc-400">
               {tool.description}
             </span>
           )}

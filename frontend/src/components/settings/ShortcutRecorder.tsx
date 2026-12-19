@@ -15,7 +15,7 @@ function Keycaps({ parts }: { parts: string[] }): React.ReactElement {
       {acceleratorKeycaps(parts, isMac).map((cap, index) => (
         <kbd
           key={index}
-          className="inline-flex h-6 min-w-6 items-center justify-center border-2 border-brutal-black bg-neutral-100 px-1.5 font-sans text-xs font-bold leading-none dark:bg-zinc-700"
+          className="inline-flex h-6 min-w-6 items-center justify-center border border-neutral-300 bg-neutral-100 px-1.5 font-sans text-xs font-bold leading-none dark:border-zinc-600 dark:bg-zinc-700"
         >
           {cap}
         </kbd>
@@ -78,7 +78,7 @@ export function ShortcutRecorder({
   };
 
   return (
-    <div className="mt-1 space-y-1">
+    <div className="mt-1.5 space-y-1">
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -91,10 +91,10 @@ export function ShortcutRecorder({
           onKeyDown={onKeyDown}
           onKeyUp={onKeyUp}
           onBlur={stop}
-          className={`flex min-h-11 flex-1 items-center border-2 bg-white px-3 py-2 text-left text-sm font-normal focus:outline-hidden dark:bg-zinc-800 ${
+          className={`flex min-h-10 flex-1 items-center border bg-white px-3 py-2 text-left text-sm font-normal transition-colors focus:outline-none focus-visible:outline-none dark:bg-zinc-800 ${
             recording
-              ? 'border-brutal-blue'
-              : 'border-brutal-black hover:bg-neutral-50 dark:hover:bg-zinc-700'
+              ? 'border-neutral-900 bg-neutral-50 dark:border-zinc-200 dark:bg-zinc-700/60'
+              : 'border-neutral-300 hover:border-neutral-400 hover:bg-neutral-50 focus-visible:border-neutral-500 dark:border-zinc-600 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 dark:focus-visible:border-zinc-400'
           }`}
         >
           {recording ? (
@@ -104,7 +104,9 @@ export function ShortcutRecorder({
                 <span className="text-neutral-500">+ …</span>
               </span>
             ) : (
-              <span className="text-brutal-blue">{t('voice.shortcut.pressKeys')}</span>
+              <span className="text-neutral-900 dark:text-zinc-100">
+                {t('voice.shortcut.pressKeys')}
+              </span>
             )
           ) : value ? (
             <Keycaps parts={value.split('+')} />

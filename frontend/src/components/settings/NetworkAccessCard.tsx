@@ -104,28 +104,30 @@ export function NetworkAccessCard(): React.ReactElement {
       />
 
       {restarting && (
-        <div className="border-2 border-brutal-black bg-brutal-yellow/40 px-3 py-2 text-xs font-bold uppercase mb-3 dark:bg-zinc-800">
+        <div className="border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold uppercase mb-3 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
           Restarting Suzent to apply network access…
         </div>
       )}
 
       {error && (
-        <div className="border-2 border-brutal-red bg-red-50 dark:bg-red-900/20 text-brutal-red px-3 py-2 text-xs font-mono mb-3">
+        <div className="border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 text-red-800 dark:text-red-200 px-3 py-2 text-xs font-mono mb-3">
           {error}
         </div>
       )}
 
       {bound && active && (
-        <div className="border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 text-xs font-mono">
+        <div className="border border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-900 text-xs font-mono">
           {surfaces.map((s) => (
             <div
               key={s.path}
-              className="flex items-center justify-between px-3 py-1.5 border-b last:border-b-0 border-brutal-black/10 dark:border-white/10"
+              className="flex items-center justify-between px-3 py-1.5 border-b last:border-b-0 border-neutral-200 dark:border-zinc-700"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className={`w-2 h-2 border border-brutal-black shrink-0 ${
-                    s.live ? 'bg-brutal-green' : 'bg-neutral-300 dark:bg-zinc-600'
+                  className={`w-2 h-2 border shrink-0 ${
+                    s.live
+                      ? 'border-emerald-600 bg-emerald-500 dark:border-emerald-400 dark:bg-emerald-400'
+                      : 'border-neutral-300 bg-neutral-200 dark:border-zinc-600 dark:bg-zinc-700'
                   }`}
                 />
                 <span className="font-bold">{s.name}</span>
@@ -149,7 +151,7 @@ export function NetworkAccessCard(): React.ReactElement {
         </p>
       )}
 
-      <p className="mt-3 border-l-4 border-brutal-yellow bg-brutal-yellow/20 dark:bg-zinc-800 px-3 py-2 text-[11px] text-neutral-600 dark:text-neutral-300 font-mono">
+      <p className="mt-3 border-l-2 border-amber-400 bg-amber-50 dark:border-amber-500/60 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-950 dark:text-amber-200 font-mono">
         Use only on a trusted LAN or Tailscale network.
       </p>
     </SettingsCard>
@@ -173,15 +175,15 @@ export function NetworkAccessStrip(): React.ReactElement {
   const active = !!config?.binding_active;
 
   return (
-    <div className="flex items-center justify-between gap-3 border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 px-3 py-2">
+    <div className="flex items-center justify-between gap-3 border border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-900 px-3 py-2">
       <div className="flex items-center gap-2 text-xs">
         <span
-          className={`w-2.5 h-2.5 border border-brutal-black ${
+          className={`w-2.5 h-2.5 border ${
             bound && active
-              ? 'bg-brutal-green'
+              ? 'border-emerald-600 bg-emerald-500 dark:border-emerald-400 dark:bg-emerald-400'
               : bound
-                ? 'bg-brutal-yellow'
-                : 'bg-neutral-300 dark:bg-zinc-600'
+                ? 'border-amber-500 bg-amber-400 dark:border-amber-400 dark:bg-amber-400'
+                : 'border-neutral-300 bg-neutral-200 dark:border-zinc-600 dark:bg-zinc-700'
           }`}
         />
         <span className="font-bold uppercase">

@@ -26,7 +26,7 @@ const BADGE_TONE: Record<RelayState, 'green' | 'amber' | 'red' | 'neutral'> = {
   replaced: 'red',
 };
 const inputClass =
-  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm font-mono focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
+  'w-full border border-neutral-300 bg-white px-3 py-2 text-sm font-mono focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:focus:border-zinc-400';
 
 /** Settings → Devices: connect this Suzent to a relay the user deployed. */
 export function RelayCard(): React.ReactElement {
@@ -176,7 +176,7 @@ export function RelayCard(): React.ReactElement {
       </form>
 
       {error && (
-        <p className="mt-3 border-2 border-brutal-red bg-red-50 px-3 py-2 text-xs text-brutal-red dark:bg-red-900/20">
+        <p className="mt-3 border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200">
           {error}
         </p>
       )}

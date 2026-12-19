@@ -215,7 +215,7 @@ export function UserImageGallery({
       <div ref={gallery.ref} className="flex flex-wrap gap-3 justify-end">
         <div
           onContextMenu={imageMenu}
-          className="inline-flex max-w-sm flex-col overflow-hidden border-2 border-brutal-black bg-white animate-brutal-pop dark:border-zinc-500 dark:bg-zinc-900"
+          className="inline-flex max-w-sm flex-col overflow-hidden border border-neutral-300 bg-white animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900"
         >
           <div className="flex min-h-[56px] min-w-[96px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60">
             {renderThumb(current)}
@@ -227,7 +227,7 @@ export function UserImageGallery({
 
   return (
     <div ref={gallery.ref} className="flex justify-end">
-      <div className="inline-flex max-w-sm min-w-[220px] flex-col overflow-hidden border-2 border-brutal-black bg-white animate-brutal-pop dark:border-zinc-500 dark:bg-zinc-900">
+      <div className="inline-flex max-w-sm min-w-[220px] flex-col overflow-hidden border border-neutral-300 bg-white animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900">
         <div
           onContextMenu={imageMenu}
           className="flex min-h-[72px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60"
@@ -431,7 +431,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                     size: Math.max(0.1, new Blob([promptContext]).size / 1024).toFixed(1),
                   })}
                 </summary>
-                <pre className="mt-2 max-h-80 w-full overflow-auto whitespace-pre-wrap wrap-break-word border-2 border-brutal-black bg-white px-3 py-2 text-left font-mono text-[11px] leading-relaxed text-neutral-600 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
+                <pre className="mt-2 max-h-80 w-full overflow-auto whitespace-pre-wrap wrap-break-word border border-neutral-200 bg-white px-3 py-2 text-left font-mono text-[11px] leading-relaxed text-neutral-600 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
                   {promptContext}
                 </pre>
               </details>
@@ -450,22 +450,23 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
               return (
                 <div
                   key={fileIdx}
-                  className="bg-white dark:bg-zinc-800 border-3 border-brutal-black px-4 py-3 flex items-center gap-3 max-w-md w-full animate-brutal-pop"
+                  className="bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-700 px-3.5 py-2.5 flex items-center gap-3 max-w-md w-full animate-brutal-pop"
                 >
-                  <FileIcon mimeType={file.mime_type} className="w-6 h-6 shrink-0" />
+                  <FileIcon mimeType={file.mime_type} className="w-5 h-5 shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-bold text-brutal-black dark:text-white truncate">
+                    <div className="text-xs font-semibold text-brutal-black dark:text-white truncate">
                       {file.filename}
                     </div>
-                    <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                    <div className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
                       {file.size > 0 ? `${(file.size / 1024).toFixed(1)} KB` : file.mime_type}
                     </div>
                   </div>
                   {chatId && (
-                    <div className="flex gap-2">
+                    <div className="flex gap-1.5">
                       <button
+                        type="button"
                         onClick={(e) => onFileClick?.(file.path, file.filename, e.shiftKey)}
-                        className="shrink-0 p-2 bg-brutal-yellow border-2 border-brutal-black text-brutal-black hover:translate-x-px hover:translate-y-px transition-all"
+                        className="shrink-0 flex h-7 w-7 items-center justify-center border border-neutral-200 bg-transparent text-neutral-500 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-brutal-black dark:border-zinc-700 dark:text-neutral-400 dark:hover:border-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white"
                         title={t('chatMessage.viewFile')}
                       >
                         <EyeIcon className="w-4 h-4" />
@@ -473,7 +474,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                       <a
                         href={downloadUrl}
                         download={file.filename}
-                        className="shrink-0 p-2 bg-brutal-blue border-2 border-brutal-black text-white hover:translate-x-px hover:translate-y-px transition-all"
+                        className="shrink-0 flex h-7 w-7 items-center justify-center border border-neutral-200 bg-transparent text-neutral-500 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-brutal-black dark:border-zinc-700 dark:text-neutral-400 dark:hover:border-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white"
                         title={t('chatMessage.downloadFile')}
                       >
                         <ArrowDownTrayIcon className="w-4 h-4" />
@@ -488,9 +489,9 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
 
         {/* Text content — edit mode swaps the bubble for a textarea */}
         {message.content && !isEditing && (
-          <div className="flex justify-end pr-1 pb-1">
+          <div className="flex justify-end">
             <div
-              className={`relative min-w-0 max-w-full border-2 border-brutal-black bg-neutral-100 px-4 py-2.5 shadow-brutal-sm select-text dark:border-white/10 dark:bg-zinc-800 ${chatId === FOCAL_CHAT_ID ? 'regent-user-bubble' : ''}`}
+              className={`relative min-w-0 max-w-full bg-[#ececec] px-3.5 py-2 select-text dark:bg-zinc-800 ${chatId === FOCAL_CHAT_ID ? 'regent-user-bubble' : ''}`}
             >
               <div className="prose prose-sm max-w-none wrap-break-word text-brutal-black dark:text-zinc-200 font-sans font-normal leading-relaxed whitespace-pre-wrap">
                 {splitQuotes(content).map((part, idx) =>

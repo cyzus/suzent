@@ -56,7 +56,7 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
         className={`${itemBase} ${itemDefault}`}
         onClick={() => runAction(onOpen)}
       >
-        <FolderOpenIcon className="h-4 w-4 stroke-[2.5]" />
+        <FolderOpenIcon className="h-4 w-4 stroke-[1.75] text-neutral-500 dark:text-zinc-400" />
         {t(isDir ? 'sandbox.contextMenu.toggleFolder' : 'sandbox.contextMenu.open')}
       </button>
       <button
@@ -65,7 +65,7 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
         className={`${itemBase} ${itemDefault}`}
         onClick={() => runAction(onReference)}
       >
-        <AtSymbolIcon className="h-4 w-4 stroke-[2.5]" />
+        <AtSymbolIcon className="h-4 w-4 stroke-[1.75] text-neutral-500 dark:text-zinc-400" />
         {t('sandbox.contextMenu.reference')}
       </button>
       {onUpload && (
@@ -75,7 +75,7 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
           className={`${itemBase} ${itemDefault}`}
           onClick={() => runAction(onUpload)}
         >
-          <ArrowUpTrayIcon className="h-4 w-4 stroke-[2.5]" />
+          <ArrowUpTrayIcon className="h-4 w-4 stroke-[1.75] text-neutral-500 dark:text-zinc-400" />
           {t('sandbox.contextMenu.uploadHere')}
         </button>
       )}
@@ -85,7 +85,7 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
         className={`${itemBase} ${itemDefault}`}
         onClick={() => runAction(onReveal)}
       >
-        <FolderOpenIcon className="h-4 w-4 stroke-[2.5]" />
+        <FolderOpenIcon className="h-4 w-4 stroke-[1.75] text-neutral-500 dark:text-zinc-400" />
         {t('sandbox.contextMenu.reveal')}
       </button>
       <button
@@ -94,7 +94,7 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
         className={`${itemBase} ${itemDefault}`}
         onClick={() => runAction(onCopyPath)}
       >
-        <ClipboardDocumentIcon className="h-4 w-4 stroke-[2.5]" />
+        <ClipboardDocumentIcon className="h-4 w-4 stroke-[1.75] text-neutral-500 dark:text-zinc-400" />
         {t('sandbox.contextMenu.copyPath')}
       </button>
       {onDownload && (
@@ -104,20 +104,20 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
           className={`${itemBase} ${itemDefault}`}
           onClick={() => runAction(onDownload)}
         >
-          <ArrowDownTrayIcon className="h-4 w-4 stroke-[2.5]" />
+          <ArrowDownTrayIcon className="h-4 w-4 stroke-[1.75] text-neutral-500 dark:text-zinc-400" />
           {t('sandbox.contextMenu.download')}
         </button>
       )}
       {canDelete && (
         <>
-          <div role="separator" className="my-0.5 h-0.5 bg-brutal-black" />
+          <div role="separator" className="my-1 h-px bg-neutral-200 dark:bg-zinc-700" />
           <button
             type="button"
             role="menuitem"
             className={`${itemBase} ${itemDanger}`}
             onClick={() => runAction(onDelete)}
           >
-            <TrashIcon className="h-4 w-4 stroke-[2.5]" />
+            <TrashIcon className="h-4 w-4 stroke-[1.75]" />
             {t('sandbox.contextMenu.delete')}
           </button>
         </>

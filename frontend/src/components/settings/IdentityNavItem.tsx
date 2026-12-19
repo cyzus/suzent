@@ -33,16 +33,16 @@ export function IdentityNavItem({
       type="button"
       onClick={onSelect}
       aria-current={active ? 'page' : undefined}
-      className={`flex w-full items-center gap-3 border-l-4 px-2 py-2 text-left transition-colors ${
+      className={`flex w-full items-center gap-3 border-l-2 px-2 py-2 text-left transition-colors ${
         active
-          ? 'border-brutal-black bg-brutal-yellow text-brutal-black dark:border-brutal-yellow'
-          : 'border-transparent text-neutral-800 hover:border-neutral-300 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:border-zinc-500 dark:hover:bg-zinc-700'
+          ? 'border-neutral-900 bg-neutral-200/80 font-semibold text-neutral-900 dark:border-zinc-200 dark:bg-zinc-700/80 dark:text-white'
+          : 'border-transparent text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-zinc-800/70'
       }`}
     >
       {identity ? (
         <IdentityAvatar userKey={identity.user_key} size={36} />
       ) : (
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-current">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-dashed border-current">
           <FingerPrintIcon className="h-5 w-5" aria-hidden="true" />
         </span>
       )}

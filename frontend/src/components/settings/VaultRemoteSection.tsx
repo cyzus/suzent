@@ -215,7 +215,7 @@ export function VaultRemoteSection({ cloudProvider }: Props): React.ReactElement
             </BrutalButton>
           </div>
           {deviceCode && (
-            <div className="space-y-2 border-2 border-brutal-black p-3 text-sm dark:border-zinc-600">
+            <div className="space-y-2 border border-neutral-200 p-3 text-sm dark:border-zinc-700">
               <p>{t('settings.data.notebook.remote.enterCode')}</p>
               <p className="font-mono text-lg font-bold tracking-widest">{deviceCode.code}</p>
               <BrutalButton
@@ -240,7 +240,7 @@ export function VaultRemoteSection({ cloudProvider }: Props): React.ReactElement
                 }}
                 placeholder="git@nas.local:me/vault.git"
                 aria-label={t('settings.data.notebook.remote.urlLabel')}
-                className="min-w-0 flex-1 border-2 border-brutal-black px-2 py-1 font-mono text-xs dark:border-zinc-600 dark:bg-zinc-950"
+                className="min-w-0 flex-1 border border-neutral-300 px-2 py-1 font-mono text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-950 dark:focus:border-zinc-400"
               />
               <BrutalButton
                 type="button"
@@ -272,7 +272,7 @@ export function VaultRemoteSection({ cloudProvider }: Props): React.ReactElement
       {notice && (
         <div
           role="status"
-          className={`border-2 border-brutal-black p-3 text-sm ${notice.tone === 'error' ? 'bg-red-100 dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/25' : 'bg-green-100 dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25'}`}
+          className={`border p-3 text-sm ${notice.tone === 'error' ? 'border-red-300 bg-red-50 text-red-800 dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/25' : 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25'}`}
         >
           <p className="wrap-break-word">{notice.text}</p>
           {notice.installUrl && (
@@ -309,14 +309,14 @@ export function ConnectedRemote({
   const copies = status.conflictCopies ?? [];
   const tooLarge = status.tooLarge ?? [];
 
-  let dot = 'bg-brutal-green';
+  let dot = 'bg-emerald-500';
   let line = status.lastSyncAt
     ? t('settings.data.notebook.remote.syncedAt', {
         time: new Date(status.lastSyncAt).toLocaleString(),
       })
     : t('settings.data.notebook.remote.notYet');
   if (status.syncing) {
-    dot = 'bg-brutal-blue';
+    dot = 'bg-neutral-500 dark:bg-zinc-400';
     line = t('settings.data.notebook.remote.syncing');
   } else if (blocked.length > 0) {
     dot = 'bg-amber-400';
@@ -328,13 +328,13 @@ export function ConnectedRemote({
 
   return (
     <div className="space-y-3">
-      <div className="break-all border-2 border-brutal-black bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-600 dark:bg-zinc-950">
+      <div className="break-all border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950">
         {status.url}
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span
           aria-hidden="true"
-          className={`h-3 w-3 shrink-0 border-2 border-brutal-black dark:border-zinc-500 ${dot}`}
+          className={`h-3 w-3 shrink-0 border border-neutral-400/60 dark:border-zinc-600 ${dot}`}
         />
         <span className="font-bold">{line}</span>
         {(status.ahead ?? 0) > 0 && (
@@ -351,7 +351,7 @@ export function ConnectedRemote({
       )}
 
       {blocked.length > 0 && (
-        <div className="space-y-2 border-2 border-brutal-black bg-amber-50 p-3 text-sm dark:border-zinc-600 dark:bg-amber-400/10">
+        <div className="space-y-2 border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
           <p>{t('settings.data.notebook.remote.blockedBody')}</p>
           <ul className="list-disc space-y-1 pl-5 text-xs">
             {blocked.map((hit) => (

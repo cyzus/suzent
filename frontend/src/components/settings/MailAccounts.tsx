@@ -1,4 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowPathIcon,
+  BeakerIcon,
+  KeyIcon,
+  PlusIcon,
+  TrashIcon,
+} from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
@@ -13,12 +20,13 @@ import {
   type MailOAuthSignIn,
   type MailProvider,
 } from '../../lib/api';
+import { BrutalIconButton } from '../BrutalButton';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalSelect } from '../BrutalSelect';
 import { Badge, SettingsListAction } from './SettingsCard';
 
 const INPUT_CLASS =
-  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
+  'w-full min-w-0 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 dark:text-white dark:placeholder-neutral-500';
 
 type Form = {
   provider: string;
@@ -67,6 +75,7 @@ export function MailAccounts({
   const [probes, setProbes] = useState<Record<string, Probe>>({});
   const [passwordFor, setPasswordFor] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
 
   const refreshAccounts = useCallback(async (): Promise<void> => {
     try {
@@ -153,6 +162,7 @@ export function MailAccounts({
       setAccounts((prev) => [...prev, account]);
       setProbes((prev) => ({ ...prev, [account.id]: { ok: true } }));
       setForm({ ...EMPTY_FORM, provider: form.provider });
+      setShowAddForm(false);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -207,91 +217,115 @@ export function MailAccounts({
     (!isCustom || (!!form.imapHost.trim() && !!form.smtpHost.trim()));
 
   const oauthError = oauthSignIn?.state === 'failed' ? oauthSignIn.error : null;
+  const addFormVisible = accounts.length === 0 || showAddForm || waitingForOAuth;
 
   return (
-    <div className="space-y-3 border-t-2 border-dashed border-neutral-300 pt-3 dark:border-white/15">
+    <div className="space-y-3 border-t border-neutral-200/80 pt-3 dark:border-zinc-800">
       {accounts.length > 0 && (
-        <div className="space-y-2.5">
-          {accounts.map((account) => {
-            const probe = probes[account.id];
-            const isOAuthAccount = account.auth_type === 'xoauth2';
-            const providerLabel =
-              providers.find((p) => p.id === account.provider)?.label ?? account.provider;
-            return (
-              <div
-                key={account.id}
-                className="space-y-2.5 border-2 border-brutal-black/15 bg-neutral-50/70 p-3 dark:border-white/10 dark:bg-zinc-950/40"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="truncate font-mono text-sm font-bold">{account.email}</span>
-                    <Badge tone="neutral">{providerLabel}</Badge>
-                    {!account.has_password ? (
-                      <Badge tone="red">{t('settings.email.passwordMissing')}</Badge>
-                    ) : probe?.ok ? (
-                      <Badge tone="green">{t('settings.plugins.connected')}</Badge>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <SettingsListAction
-                      disabled={probe?.testing}
-                      onClick={() => void test(account.id)}
-                    >
-                      {probe?.testing ? t('settings.plugins.working') : t('settings.email.test')}
-                    </SettingsListAction>
-                    {isOAuthAccount ? (
-                      <SettingsListAction
-                        disabled={busy === account.id || waitingForOAuth}
-                        onClick={() => void reSignInOAuth(account)}
+        <div className="space-y-1.5">
+          <div className="divide-y divide-neutral-200 border border-neutral-200 bg-neutral-50/40 dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-950/30">
+            {accounts.map((account) => {
+              const probe = probes[account.id];
+              const isOAuthAccount = account.auth_type === 'xoauth2';
+              const providerLabel =
+                providers.find((p) => p.id === account.provider)?.label ?? account.provider;
+              return (
+                <div key={account.id} className="space-y-2.5 px-3.5 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="truncate font-mono text-xs font-semibold text-neutral-900 dark:text-white">
+                        {account.email}
+                      </span>
+                      <span className="text-xs text-neutral-400 dark:text-zinc-500">
+                        {providerLabel}
+                      </span>
+                      {!account.has_password ? (
+                        <Badge tone="red">{t('settings.email.passwordMissing')}</Badge>
+                      ) : probe?.ok ? (
+                        <span
+                          title={t('settings.plugins.connected')}
+                          aria-label={t('settings.plugins.connected')}
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+                        />
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <BrutalIconButton
+                        variant="default"
+                        disabled={probe?.testing}
+                        onClick={() => void test(account.id)}
+                        label={probe?.testing ? t('settings.plugins.working') : t('settings.email.test')}
                       >
-                        {t('settings.email.reSignIn')}
-                      </SettingsListAction>
-                    ) : (
-                      <SettingsListAction
-                        active={passwordFor === account.id}
-                        onClick={() => {
-                          setNewPassword('');
-                          setPasswordFor(passwordFor === account.id ? null : account.id);
-                        }}
+                        {probe?.testing ? (
+                          <ArrowPathIcon
+                            className="h-4 w-4 animate-spin stroke-[1.75]"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <BeakerIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+                        )}
+                      </BrutalIconButton>
+                      {isOAuthAccount ? (
+                        <BrutalIconButton
+                          variant="default"
+                          disabled={busy === account.id || waitingForOAuth}
+                          onClick={() => void reSignInOAuth(account)}
+                          label={t('settings.email.reSignIn')}
+                        >
+                          <ArrowPathIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+                        </BrutalIconButton>
+                      ) : (
+                        <BrutalIconButton
+                          variant="default"
+                          isActive={passwordFor === account.id}
+                          onClick={() => {
+                            setNewPassword('');
+                            setPasswordFor(passwordFor === account.id ? null : account.id);
+                          }}
+                          label={t('settings.email.changePassword')}
+                        >
+                          <KeyIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+                        </BrutalIconButton>
+                      )}
+                      <BrutalIconButton
+                        variant="default"
+                        disabled={busy === account.id}
+                        onClick={() =>
+                          void run(account.id, async () => {
+                            await removeMailAccount(account.id);
+                            setAccounts((prev) => prev.filter((a) => a.id !== account.id));
+                          })
+                        }
+                        label={t('settings.plugins.remove')}
+                        className="hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
                       >
-                        {t('settings.email.changePassword')}
-                      </SettingsListAction>
-                    )}
-                    <SettingsListAction
-                      tone="red"
-                      disabled={busy === account.id}
-                      onClick={() =>
-                        void run(account.id, async () => {
-                          await removeMailAccount(account.id);
-                          setAccounts((prev) => prev.filter((a) => a.id !== account.id));
-                        })
-                      }
-                    >
-                      {t('settings.plugins.remove')}
-                    </SettingsListAction>
+                        <TrashIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+                      </BrutalIconButton>
+                    </div>
                   </div>
-                </div>
-                <div className="flex flex-col gap-2 pt-0.5 sm:flex-row sm:items-start sm:gap-6">
-                  <label className="flex shrink-0 items-center gap-2 text-xs font-bold">
-                    <BrutalOnOff
-                      size="sm"
-                      checked={account.allow_send}
-                      disabled={busy === account.id}
-                      onChange={() =>
-                        void run(account.id, async () =>
-                          replace(
-                            await updateMailAccount(account.id, {
-                              allow_send: !account.allow_send,
-                            })
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <label className="flex shrink-0 items-center gap-2 text-xs font-medium text-neutral-700 dark:text-zinc-300">
+                      <BrutalOnOff
+                        size="sm"
+                        checked={account.allow_send}
+                        disabled={busy === account.id}
+                        onChange={() =>
+                          void run(account.id, async () =>
+                            replace(
+                              await updateMailAccount(account.id, {
+                                allow_send: !account.allow_send,
+                              })
+                            )
                           )
-                        )
-                      }
-                      aria-label={t('settings.email.allowSend')}
-                    />
-                    {t('settings.email.allowSend')}
-                  </label>
-                  <label className="flex items-start gap-2 text-xs font-bold">
-                    <div className="pt-0.5">
+                        }
+                        aria-label={t('settings.email.allowSend')}
+                      />
+                      {t('settings.email.allowSend')}
+                    </label>
+                    <label
+                      className="flex shrink-0 items-center gap-2 text-xs font-medium text-neutral-700 dark:text-zinc-300"
+                      title={t('settings.email.watchInboxHint')}
+                    >
                       <BrutalOnOff
                         size="sm"
                         checked={account.watch_inbox}
@@ -307,63 +341,72 @@ export function MailAccounts({
                         }
                         aria-label={t('settings.email.watchInbox')}
                       />
-                    </div>
-                    <span>
                       {t('settings.email.watchInbox')}
-                      <span className="block text-[11px] font-normal text-neutral-500 dark:text-neutral-400">
-                        {t('settings.email.watchInboxHint')}
-                      </span>
-                    </span>
-                  </label>
+                    </label>
+                  </div>
+                  {passwordFor === account.id && !isOAuthAccount && (
+                    <form
+                      className="flex flex-col gap-2 pt-1 sm:flex-row"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!newPassword) return;
+                        void run(account.id, async () => {
+                          replace(await updateMailAccount(account.id, { password: newPassword }));
+                          setPasswordFor(null);
+                          await test(account.id);
+                        });
+                      }}
+                    >
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        aria-label={t('settings.email.passwordPlaceholder')}
+                        placeholder={t('settings.email.passwordPlaceholder')}
+                        value={newPassword}
+                        onChange={(event) => setNewPassword(event.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                      <SettingsListAction tone="blue" type="submit" disabled={!newPassword}>
+                        {t('common.save')}
+                      </SettingsListAction>
+                    </form>
+                  )}
+                  {probe && !probe.ok && !probe.testing && probe.error && (
+                    <p
+                      role="alert"
+                      className="wrap-break-word text-xs text-red-700 dark:text-red-300"
+                    >
+                      {probe.error}
+                    </p>
+                  )}
                 </div>
-                {passwordFor === account.id && !isOAuthAccount && (
-                  <form
-                    className="flex flex-col gap-2 pt-1 sm:flex-row"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (!newPassword) return;
-                      void run(account.id, async () => {
-                        replace(await updateMailAccount(account.id, { password: newPassword }));
-                        setPasswordFor(null);
-                        await test(account.id);
-                      });
-                    }}
-                  >
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      aria-label={t('settings.email.passwordPlaceholder')}
-                      placeholder={t('settings.email.passwordPlaceholder')}
-                      value={newPassword}
-                      onChange={(event) => setNewPassword(event.target.value)}
-                      className={INPUT_CLASS}
-                    />
-                    <SettingsListAction tone="blue" type="submit" disabled={!newPassword}>
-                      {t('common.save')}
-                    </SettingsListAction>
-                  </form>
-                )}
-                {probe && !probe.ok && !probe.testing && probe.error && (
-                  <p
-                    role="alert"
-                    className="wrap-break-word text-xs text-red-700 dark:text-red-300"
-                  >
-                    {probe.error}
-                  </p>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <p className="text-[11px] text-neutral-400 dark:text-zinc-500">
+              {t('settings.email.watchInboxHint')}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAddForm((open) => !open)}
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-neutral-600 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
+            >
+              <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              {addFormVisible ? t('common.cancel') : t('settings.email.add')}
+            </button>
+          </div>
         </div>
       )}
 
-      <form
-        className={`space-y-2.5 ${accounts.length > 0 ? 'border-t-2 border-dashed border-neutral-300 pt-3 dark:border-white/15' : ''}`}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (canAdd) void add();
-        }}
-      >
+      {addFormVisible && (
+        <form
+          className={`space-y-2.5 ${accounts.length > 0 ? 'border-t border-neutral-200/80 pt-3 dark:border-zinc-800' : ''}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canAdd) void add();
+          }}
+        >
         <BrutalSelect
           value={form.provider}
           onChange={(value) => update({ provider: value, usePasswordForOAuth: false })}
@@ -410,7 +453,7 @@ export function MailAccounts({
           </div>
         )}
         {waitingForOAuth && (
-          <p className="text-xs text-blue-700 dark:text-blue-300">
+          <p className="text-xs text-neutral-600 dark:text-zinc-300">
             {t('settings.email.waitingForBrowser')}
           </p>
         )}
@@ -448,6 +491,7 @@ export function MailAccounts({
           </SettingsListAction>
         </div>
       </form>
+      )}
     </div>
   );
 }

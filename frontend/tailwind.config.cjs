@@ -33,6 +33,7 @@ module.exports = {
         brutal: {
           ...presentation.colors,
           yellow: 'var(--brutal-yellow)',
+          red: 'var(--suzent-red)',
         },
         primary: {
           50: '#f0f9ff',

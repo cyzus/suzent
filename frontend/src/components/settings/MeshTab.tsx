@@ -47,13 +47,13 @@ type Reach = 'suzent' | 'a2a';
 
 const STATE_TONE: Record<A2ATaskState, string> = {
   submitted: 'bg-neutral-400',
-  working: 'bg-brutal-blue',
-  'input-required': 'bg-amber-400',
-  'auth-required': 'bg-amber-400',
-  completed: 'bg-brutal-green',
+  working: 'bg-neutral-900 dark:bg-zinc-200',
+  'input-required': 'bg-amber-500/80',
+  'auth-required': 'bg-amber-500/80',
+  completed: 'bg-emerald-500/80',
   canceled: 'bg-neutral-400',
-  failed: 'bg-brutal-red',
-  rejected: 'bg-brutal-red',
+  failed: 'bg-red-500/80',
+  rejected: 'bg-red-500/80',
   unknown: 'bg-neutral-400',
 };
 
@@ -66,10 +66,10 @@ function ReachBadge({ reach }: { reach: Reach }): React.ReactElement {
   const isSuzent = reach === 'suzent';
   return (
     <span
-      className={`px-2 py-0.5 text-[10px] font-bold uppercase border-2 border-brutal-black ${
+      className={`px-2 py-0.5 text-[11px] font-medium border ${
         isSuzent
-          ? 'bg-brutal-blue text-white'
-          : 'bg-neutral-200 text-brutal-black dark:bg-zinc-700 dark:text-white'
+          ? 'border-neutral-300 bg-neutral-100 text-neutral-800 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200'
+          : 'border-neutral-200 bg-neutral-50 text-neutral-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400'
       }`}
       title={
         isSuzent
@@ -84,8 +84,8 @@ function ReachBadge({ reach }: { reach: Reach }): React.ReactElement {
 
 function StatePill({ state }: { state: A2ATaskState }): React.ReactElement {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase">
-      <span className={`w-2.5 h-2.5 border border-brutal-black ${STATE_TONE[state]}`} />
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 dark:text-zinc-300">
+      <span className={`h-1.5 w-1.5 rounded-full ${STATE_TONE[state]}`} />
       {state}
     </span>
   );
@@ -103,14 +103,14 @@ function AnswerPrompt({
 }): React.ReactElement {
   const [draft, setDraft] = useState('');
   return (
-    <div className="mt-2 border-2 border-amber-400 bg-amber-50 dark:bg-amber-900/20 p-3">
+    <div className="mt-2 border border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-950/30 p-3">
       <p className="text-sm mb-2">
         <span className="font-bold uppercase text-[11px] mr-2">Needs your answer</span>
         {task.message || '(the agent did not say what it needs)'}
       </p>
       <div className="flex gap-2">
         <input
-          className="flex-1 px-2 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-900 text-sm"
+          className="flex-1 px-2 py-1 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
           placeholder="Answer the agent…"
           value={draft}
           disabled={busy}
@@ -213,7 +213,7 @@ export function MeshTab(): React.ReactElement {
       <SettingsHeader title={t('settings.categories.mesh')} />
 
       {error && (
-        <div className="border-2 border-brutal-red bg-red-50 p-3 text-sm dark:bg-red-900/20">
+        <div className="border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200">
           {error}
         </div>
       )}
@@ -256,7 +256,7 @@ export function MeshTab(): React.ReactElement {
               </SettingsListAction>
             </div>
             {showCard && (
-              <pre className="text-[11px] leading-relaxed overflow-x-auto bg-neutral-50 dark:bg-zinc-900 border-2 border-brutal-black p-3">
+              <pre className="text-[11px] leading-relaxed overflow-x-auto bg-neutral-50 dark:bg-zinc-900 border border-neutral-200 dark:border-zinc-700 p-3">
                 {JSON.stringify(status.card, null, 2)}
               </pre>
             )}
@@ -322,7 +322,7 @@ export function MeshTab(): React.ReactElement {
             {settledTasks.map((task) => (
               <div
                 key={`${task.agent_id}:${task.task_id}`}
-                className="flex items-center justify-between gap-3 px-3 py-2 border-2 border-brutal-black/10 dark:border-white/10"
+                className="flex items-center justify-between gap-3 px-3 py-2 border border-neutral-200 dark:border-zinc-700"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <StatePill state={task.state} />
@@ -352,7 +352,7 @@ export function MeshTab(): React.ReactElement {
           {peers.map((peer) => (
             <div
               key={peer.peer_id}
-              className="flex items-center justify-between gap-3 px-3 py-2 border-2 border-brutal-black/15 dark:border-white/10"
+              className="flex items-center justify-between gap-3 px-3 py-2 border border-neutral-200 dark:border-zinc-700"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <ReachBadge reach="suzent" />
@@ -436,7 +436,7 @@ export function MeshTab(): React.ReactElement {
                 {delegateTo === agent.agent_id && (
                   <div className="mt-3 flex gap-2">
                     <input
-                      className="flex-1 px-2 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-900 text-sm"
+                      className="flex-1 px-2 py-1 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
                       placeholder="What should this agent do?"
                       value={delegateText}
                       disabled={busy === `send:${agent.agent_id}`}
@@ -470,11 +470,11 @@ export function MeshTab(): React.ReactElement {
         </div>
 
         {/* Add by URL — A2A's only universal discovery path. */}
-        <div className="mt-6 pt-4 border-t-2 border-brutal-black/10 dark:border-white/10">
+        <div className="mt-6 pt-4 border-t border-neutral-200 dark:border-zinc-700">
           <p className="text-[11px] font-bold uppercase mb-2">Add an external agent</p>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
-              className="flex-1 px-2 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-900 text-sm"
+              className="flex-1 px-2 py-1 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
               placeholder="https://agent.example.com"
               value={addUrl}
               disabled={busy === 'add'}
@@ -485,7 +485,7 @@ export function MeshTab(): React.ReactElement {
               }}
             />
             <input
-              className="sm:w-56 px-2 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-900 text-sm"
+              className="sm:w-56 px-2 py-1 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
               placeholder="Token (if required)"
               value={addToken}
               disabled={busy === 'add'}
@@ -506,7 +506,7 @@ export function MeshTab(): React.ReactElement {
             {inbound.slice(0, 10).map((task) => (
               <div
                 key={task.id}
-                className="flex items-center justify-between gap-3 px-3 py-2 border-2 border-brutal-black/10 dark:border-white/10"
+                className="flex items-center justify-between gap-3 px-3 py-2 border border-neutral-200 dark:border-zinc-700"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <StatePill state={task.state} />

@@ -4,7 +4,7 @@ package com.suzent.mobile
 object PresentationTokens {
     const val black: Long = 0xFF000000
     const val white: Long = 0xFFFFFFFF
-    const val blue: Long = 0xFF0066FF
+    const val blue: Long = 0xFF2B5EA7
     const val green: Long = 0xFFA8E6A3
     const val yellow: Long = 0xFFFFE666
     const val yellow_dark: Long = 0xFFE8C200
@@ -12,7 +12,7 @@ object PresentationTokens {
     const val count_badge_ink_light: Long = 0xFFFFFFFF
     const val count_badge_dark: Long = 0xFFF5F5F5
     const val count_badge_ink_dark: Long = 0xFF171717
-    const val red: Long = 0xFFFF0000
+    const val red: Long = 0xFFC93B3B
     const val gray: Long = 0xFF333333
     const val code_bg: Long = 0xFFf5f5f5
     const val code_text: Long = 0xFF1a1a1a
@@ -28,8 +28,8 @@ object PresentationTokens {
     const val code_header_dark: Long = 0xFF2B2B2B
     const val selection_light: Long = 0xFFE5E5E5
     const val selection_dark: Long = 0xFF3F3F46
-    const val danger: Long = 0xFFD70000
-    const val danger_dark: Long = 0xFFFF6B6B
+    const val danger: Long = 0xFFC93B3B
+    const val danger_dark: Long = 0xFFD85E5E
     const val error_surface: Long = 0xFFFFE1E1
     const val error_surface_dark: Long = 0xFF4A1D1D
     const val info: Long = 0xFF0369A1

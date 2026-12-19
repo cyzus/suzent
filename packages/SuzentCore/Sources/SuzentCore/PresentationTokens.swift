@@ -2,7 +2,7 @@
 public enum PresentationTokens {
     public static let black: UInt32 = 0x000000
     public static let white: UInt32 = 0xFFFFFF
-    public static let blue: UInt32 = 0x0066FF
+    public static let blue: UInt32 = 0x2B5EA7
     public static let green: UInt32 = 0xA8E6A3
     public static let yellow: UInt32 = 0xFFE666
     public static let yellow_dark: UInt32 = 0xE8C200
@@ -10,7 +10,7 @@ public enum PresentationTokens {
     public static let count_badge_ink_light: UInt32 = 0xFFFFFF
     public static let count_badge_dark: UInt32 = 0xF5F5F5
     public static let count_badge_ink_dark: UInt32 = 0x171717
-    public static let red: UInt32 = 0xFF0000
+    public static let red: UInt32 = 0xC93B3B
     public static let gray: UInt32 = 0x333333
     public static let code_bg: UInt32 = 0xf5f5f5
     public static let code_text: UInt32 = 0x1a1a1a
@@ -26,8 +26,8 @@ public enum PresentationTokens {
     public static let code_header_dark: UInt32 = 0x2B2B2B
     public static let selection_light: UInt32 = 0xE5E5E5
     public static let selection_dark: UInt32 = 0x3F3F46
-    public static let danger: UInt32 = 0xD70000
-    public static let danger_dark: UInt32 = 0xFF6B6B
+    public static let danger: UInt32 = 0xC93B3B
+    public static let danger_dark: UInt32 = 0xD85E5E
     public static let error_surface: UInt32 = 0xFFE1E1
     public static let error_surface_dark: UInt32 = 0x4A1D1D
     public static let info: UInt32 = 0x0369A1

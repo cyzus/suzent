@@ -112,7 +112,7 @@ export function McpServeCard(): React.ReactElement {
               )}
             </div>
             <div className="flex items-start gap-2">
-              <pre className="flex-1 min-w-0 m-0 font-mono text-xs border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 px-3 py-2 whitespace-pre-wrap break-all">
+              <pre className="flex-1 min-w-0 m-0 font-mono text-xs border border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-900 px-3 py-2 whitespace-pre-wrap break-all">
                 {value}
               </pre>
               <CopyButton value={value} />
@@ -124,7 +124,7 @@ export function McpServeCard(): React.ReactElement {
         </p>
       </div>
 
-      <div className="pt-3 border-t border-brutal-black/20 dark:border-zinc-700">
+      <div className="pt-3 border-t border-neutral-200 dark:border-zinc-700">
         <div className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">
           {t('settings.mcpServe.allowTitle')}
         </div>

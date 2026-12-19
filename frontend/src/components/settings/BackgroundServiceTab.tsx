@@ -79,7 +79,7 @@ function CloseBehaviorCard(): React.ReactElement | null {
         ]}
       />
       {error && (
-        <div className="mt-4 border-2 border-brutal-black bg-red-100 dark:bg-red-950 p-3 text-sm font-mono text-red-800 dark:text-red-200">
+        <div className="mt-4 border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 p-3 text-sm font-mono text-red-800 dark:text-red-200">
           {error}
         </div>
       )}
@@ -190,25 +190,25 @@ export function BackgroundServiceTab(): React.ReactElement {
         />
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono text-xs">
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50 dark:bg-zinc-900">
             <div className="text-neutral-500 dark:text-neutral-400 uppercase">
               {t('settings.service.status')}
             </div>
             <div className="font-bold mt-1">{stateLabel}</div>
           </div>
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50 dark:bg-zinc-900">
             <div className="text-neutral-500 dark:text-neutral-400 uppercase">
               {t('settings.service.uptime')}
             </div>
             <div className="font-bold mt-1">{formatUptime(status?.uptime_seconds ?? null)}</div>
           </div>
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50 dark:bg-zinc-900">
             <div className="text-neutral-500 dark:text-neutral-400 uppercase">
               {t('settings.service.memory')}
             </div>
             <div className="font-bold mt-1">{memory}</div>
           </div>
-          <div className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
+          <div className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50 dark:bg-zinc-900">
             <div className="text-neutral-500 dark:text-neutral-400 uppercase">PID</div>
             <div className="font-bold mt-1">{status?.pid ?? '—'}</div>
           </div>
@@ -221,7 +221,7 @@ export function BackgroundServiceTab(): React.ReactElement {
         )}
 
         {visibleError && (
-          <div className="mt-4 border-2 border-brutal-black bg-red-100 dark:bg-red-950 p-3 text-sm font-mono text-red-800 dark:text-red-200">
+          <div className="mt-4 border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 p-3 text-sm font-mono text-red-800 dark:text-red-200">
             {visibleError}
           </div>
         )}

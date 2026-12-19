@@ -33,9 +33,9 @@ interface ProjectSettingsDialogProps {
 }
 
 const SECTION_LABEL_CLASS =
-  'block text-[10px] font-black uppercase tracking-wider text-neutral-500 dark:text-neutral-400';
+  'block text-xs font-medium text-neutral-500 dark:text-zinc-400';
 const ADD_BUTTON_CLASS =
-  'flex items-center justify-center gap-1.5 w-full px-3 py-2.5 text-xs font-black uppercase border-2 border-dashed border-brutal-black dark:border-zinc-500 text-brutal-black dark:text-white bg-white dark:bg-zinc-900 hover:bg-brutal-yellow/40 dark:hover:bg-zinc-800 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue';
+  'flex items-center justify-center gap-1.5 w-full px-3 py-2 text-xs font-medium border border-dashed border-neutral-300 dark:border-zinc-700 text-neutral-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 transition-colors focus:outline-hidden';
 
 const MAX_SUGGESTIONS = 5;
 
@@ -161,17 +161,17 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
         aria-modal="true"
         aria-labelledby="project-settings-title"
         onSubmit={save}
-        className="relative flex max-h-full w-full max-w-lg flex-col bg-white dark:bg-zinc-900 border-2 border-brutal-black dark:border-zinc-500 shadow-brutal"
+        className="relative flex max-h-full w-full max-w-lg flex-col border border-neutral-300 bg-white shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
       >
-        <div className="flex items-start gap-3 px-5 py-4 border-b-2 border-brutal-black dark:border-zinc-500 bg-brutal-yellow dark:bg-zinc-800">
+        <div className="flex items-start gap-3 border-b border-neutral-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
           <div className="min-w-0 flex-1">
             <h2
               id="project-settings-title"
-              className="text-base font-black uppercase tracking-wide text-brutal-black dark:text-white"
+              className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
             >
               {t('projectSettings.title')}
             </h2>
-            <p className="mt-0.5 truncate text-xs font-bold text-brutal-black/70 dark:text-neutral-300">
+            <p className="mt-0.5 truncate text-xs text-neutral-500 dark:text-zinc-400">
               {project.name}
             </p>
           </div>
@@ -179,68 +179,74 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
             type="button"
             aria-label={t('common.cancel')}
             onClick={onClose}
-            className="-mr-1 p-1 text-brutal-black dark:text-white hover:bg-brutal-black/10 dark:hover:bg-white/10 transition-colors"
+            className="-mr-1 p-1 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-zinc-900 focus:outline-hidden dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
-            <XMarkIcon className="h-5 w-5" strokeWidth={2.5} />
+            <XMarkIcon className="h-4 w-4" strokeWidth={2} />
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5">
           {canRename && (
-            <label className="block space-y-2">
+            <label className="block space-y-1.5">
               <span className={SECTION_LABEL_CLASS}>{t('projectSettings.name')}</span>
               <input
                 ref={nameRef}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                className="w-full min-w-0 px-3 py-2 text-sm font-bold bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black dark:border-zinc-500 focus:outline-hidden focus:ring-2 focus:ring-brutal-blue"
+                className="w-full min-w-0 border border-neutral-300 bg-white px-3 py-2 text-sm text-zinc-900 transition-colors focus:border-neutral-500 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-500"
               />
             </label>
           )}
 
-          <section className="space-y-2">
+          <section className="space-y-2.5">
             <div>
               <span className={SECTION_LABEL_CLASS}>{t('projectSettings.folders')}</span>
-              <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-zinc-400">
                 {t('projectSettings.foldersHelp')}
               </p>
             </div>
 
             {folders.length === 0 ? (
-              <p className="border-2 border-neutral-300 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/50 px-3 py-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
+              <p className="border border-neutral-200 bg-neutral-50/70 px-3 py-4 text-center text-xs text-neutral-500 dark:border-zinc-800 dark:bg-zinc-800/40 dark:text-zinc-400">
                 {t('projectSettings.noFolders')}
               </p>
             ) : (
-              <ul className="border-2 border-brutal-black dark:border-zinc-500 divide-y-2 divide-brutal-black dark:divide-zinc-600">
+              <ul className="divide-y divide-neutral-200 border border-neutral-200 dark:divide-zinc-800 dark:border-zinc-800">
                 {folders.map((path, index) => {
                   const primary = index === 0;
                   return (
                     <li
                       key={path}
-                      className={`group flex items-center gap-3 px-3 py-2.5 ${primary ? 'bg-brutal-yellow/30 dark:bg-zinc-800' : 'bg-white dark:bg-zinc-900'}`}
+                      className={`group flex items-center gap-2.5 px-3 py-2.5 ${
+                        primary
+                          ? 'bg-neutral-50/90 dark:bg-zinc-800/50'
+                          : 'bg-white dark:bg-zinc-900'
+                      }`}
                     >
-                      <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center border-2 border-brutal-black dark:border-zinc-500 ${primary ? 'bg-brutal-yellow text-brutal-black' : 'bg-white dark:bg-zinc-800 text-brutal-black dark:text-white'}`}
-                      >
-                        {primary ? (
-                          <HomeIcon className="h-4 w-4" strokeWidth={2.5} />
-                        ) : (
-                          <FolderIcon className="h-4 w-4" strokeWidth={2} />
-                        )}
-                      </span>
+                      {primary ? (
+                        <HomeIcon
+                          className="h-4 w-4 shrink-0 text-zinc-700 dark:text-zinc-300"
+                          strokeWidth={1.75}
+                        />
+                      ) : (
+                        <FolderIcon
+                          className="h-4 w-4 shrink-0 text-neutral-400 dark:text-zinc-500"
+                          strokeWidth={1.75}
+                        />
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-bold text-brutal-black dark:text-white">
+                          <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
                             {folderName(path)}
                           </span>
                           {primary && (
-                            <span className="shrink-0 border border-brutal-black bg-brutal-black px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-white dark:border-brutal-yellow dark:bg-brutal-yellow dark:text-brutal-black">
+                            <span className="shrink-0 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-white dark:bg-zinc-100 dark:text-zinc-900">
                               {t('projectSettings.workingDirectory')}
                             </span>
                           )}
                         </div>
                         <div
-                          className="truncate font-mono text-[11px] text-neutral-500 dark:text-neutral-400"
+                          className="mt-0.5 truncate font-mono text-[11px] text-neutral-500 dark:text-zinc-400"
                           title={path}
                           dir="rtl"
                         >
@@ -251,7 +257,7 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                         <button
                           type="button"
                           onClick={() => makePrimary(index)}
-                          className="shrink-0 px-2 py-1 text-[10px] font-black uppercase text-neutral-600 dark:text-neutral-300 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-brutal-black hover:text-white dark:hover:bg-white dark:hover:text-brutal-black focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+                          className="shrink-0 border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-neutral-600 opacity-0 transition-all hover:border-neutral-400 hover:bg-neutral-100 hover:text-zinc-900 focus:opacity-100 focus:outline-hidden group-hover:opacity-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                         >
                           {t('projectSettings.makePrimary')}
                         </button>
@@ -261,9 +267,9 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                         onClick={() => removeFolder(index)}
                         aria-label={`${t('projectSettings.removeFolder')}: ${folderName(path)}`}
                         title={t('projectSettings.removeFolder')}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-brutal-red hover:text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center text-neutral-400 transition-colors hover:bg-brutal-red/10 hover:text-brutal-red focus:outline-hidden dark:text-zinc-500 dark:hover:bg-brutal-red/15"
                       >
-                        <XMarkIcon className="h-4 w-4" strokeWidth={2.5} />
+                        <XMarkIcon className="h-4 w-4" strokeWidth={2} />
                       </button>
                     </li>
                   );
@@ -272,9 +278,9 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
             )}
 
             {suggestions.length > 0 && (
-              <div className="pt-2">
+              <div className="pt-1.5">
                 <span className={SECTION_LABEL_CLASS}>{t('projectSettings.suggestions')}</span>
-                <ul className="mt-1.5 divide-y divide-neutral-200 dark:divide-zinc-700 border-y border-neutral-200 dark:border-zinc-700">
+                <ul className="mt-1.5 divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-zinc-800 dark:border-zinc-800">
                   {suggestions.map(({ path, recent }) => {
                     const Icon = recent ? ClockIcon : FolderIcon;
                     return (
@@ -287,21 +293,21 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                               ? t('folderContext.recentFolders')
                               : t('folderContext.projectFolders')
                           }
-                          className="group flex w-full items-center gap-2.5 px-1 py-2 text-left hover:bg-brutal-yellow/40 dark:hover:bg-zinc-800 focus:outline-hidden focus-visible:bg-brutal-yellow/40"
+                          className="group flex w-full items-center gap-2.5 px-1.5 py-2 text-left transition-colors hover:bg-neutral-50 focus:bg-neutral-50 focus:outline-hidden dark:hover:bg-zinc-800/70 dark:focus:bg-zinc-800/70"
                         >
-                          <Icon className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white" />
-                          <span className="shrink-0 text-xs font-bold text-brutal-black dark:text-white">
+                          <Icon className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-zinc-700 dark:text-zinc-500 dark:group-hover:text-zinc-200" />
+                          <span className="shrink-0 text-xs text-zinc-800 dark:text-zinc-200">
                             {folderName(path)}
                           </span>
                           <span
-                            className="min-w-0 flex-1 truncate font-mono text-[10px] text-neutral-500 dark:text-neutral-400"
+                            className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400"
                             dir="rtl"
                           >
                             <bdi>{path}</bdi>
                           </span>
                           <PlusIcon
-                            className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white"
-                            strokeWidth={2.5}
+                            className="h-3.5 w-3.5 shrink-0 text-neutral-400 group-hover:text-zinc-800 dark:text-zinc-500 dark:group-hover:text-zinc-100"
+                            strokeWidth={2}
                           />
                         </button>
                       </li>
@@ -312,13 +318,13 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
             )}
 
             <button type="button" onClick={chooseFolders} className={ADD_BUTTON_CLASS}>
-              <FolderPlusIcon className="h-4 w-4" strokeWidth={2} />
+              <FolderPlusIcon className="h-4 w-4" strokeWidth={1.75} />
               {suggestions.length > 0
                 ? t('folderContext.chooseDifferent')
                 : t('projectSettings.addFolder')}
             </button>
 
-            <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+            <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-zinc-400">
               {t('projectSettings.chatOverrideNote')}
             </p>
           </section>
@@ -326,25 +332,25 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
           {error && (
             <p
               role="alert"
-              className="border-2 border-brutal-red bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs font-bold text-brutal-red dark:text-red-400"
+              className="border border-brutal-red/40 bg-red-50/70 px-3 py-2 text-xs text-brutal-red dark:bg-red-950/20"
             >
               {error}
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t-2 border-brutal-black dark:border-zinc-500 px-5 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-neutral-200 px-5 py-3 dark:border-zinc-800">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-black uppercase tracking-wide text-brutal-black dark:text-zinc-200 hover:bg-neutral-100 dark:hover:bg-zinc-800"
+            className="border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:border-neutral-400 hover:bg-neutral-50 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
           >
             {t('common.cancel')}
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-5 py-2 text-xs font-black uppercase tracking-wide border-2 border-brutal-black bg-brutal-black text-white shadow-brutal-sm hover:bg-neutral-800 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none dark:border-brutal-yellow dark:bg-brutal-yellow dark:text-brutal-black dark:hover:brightness-95 disabled:opacity-60"
+            className="border border-zinc-900 bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-800 focus:outline-hidden disabled:opacity-45 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
             {t('projectSettings.save')}
           </button>

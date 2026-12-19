@@ -49,17 +49,17 @@ export function WakePhraseEditor({
     <div
       role="group"
       aria-labelledby={labelledBy}
-      className="mt-1 flex min-h-11 flex-wrap items-center gap-1.5 border-2 border-brutal-black bg-white px-2 py-1.5 focus-within:border-brutal-blue dark:bg-zinc-800"
+      className="mt-1 flex min-h-11 flex-wrap items-center gap-1.5 border border-neutral-300 bg-white px-2 py-1.5 focus-within:border-neutral-500 dark:border-zinc-600 dark:bg-zinc-800 dark:focus-within:border-zinc-400"
     >
       {phrases.map((phrase, index) => {
         const bad = flagged.some((word) => phrase.toLowerCase().split(' ').includes(word));
         return (
           <span
             key={phrase}
-            className={`inline-flex items-center gap-1 border-2 py-0.5 pl-2 pr-1 text-sm font-medium ${
+            className={`inline-flex items-center gap-1 border py-0.5 pl-2 pr-1 text-sm font-medium ${
               bad
-                ? 'border-brutal-red bg-red-50 text-brutal-red dark:bg-red-950'
-                : 'border-brutal-black bg-neutral-100 dark:bg-zinc-700'
+                ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200'
+                : 'border-neutral-300 bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-700'
             }`}
           >
             {phrase}

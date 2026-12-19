@@ -6,7 +6,6 @@ import { BrutalIconButton } from '../BrutalButton';
 /** A small button that confirms it copied to the clipboard. */
 export function CopyButton({
   value,
-  tone = 'neutral',
   label,
 }: {
   value: string;
@@ -17,7 +16,7 @@ export function CopyButton({
   const [copied, setCopied] = useState(false);
   return (
     <BrutalIconButton
-      variant={tone === 'blue' ? 'primary' : tone === 'red' ? 'danger' : 'default'}
+      variant="default"
       disabled={!value}
       label={copied ? t('common.copied') : (label ?? t('common.copy'))}
       onClick={() => {

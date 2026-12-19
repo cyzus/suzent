@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatQuestionAnswer, isAnsweredQuestion } from './questionAnswer';
+import { formatQuestionAnswer, isAnsweredQuestion, isQuestionSurface } from './questionAnswer';
 import type { A2UISurface } from '../types/a2ui';
 
 describe('formatQuestionAnswer', () => {
@@ -31,5 +31,53 @@ describe('isAnsweredQuestion', () => {
 
   it('leaves other forms alone', () => {
     expect(isAnsweredQuestion(surface('save_settings'), true)).toBe(false);
+  });
+});
+
+describe('isQuestionSurface', () => {
+  it('detects deferred, submit_question form, nested submit_question button, and question_ id surfaces', () => {
+    expect(
+      isQuestionSurface({
+        id: 'custom_id',
+        deferred: true,
+        component: { type: 'text', content: 'hi' },
+      })
+    ).toBe(true);
+    expect(
+      isQuestionSurface({
+        id: 'custom_form',
+        component: { type: 'form', action: 'submit_question', fields: [] },
+      })
+    ).toBe(true);
+    expect(
+      isQuestionSurface({
+        id: 'legacy_card',
+        component: {
+          type: 'card',
+          children: [{ type: 'button', label: 'Yes', action: 'submit_question' }],
+        },
+      })
+    ).toBe(true);
+    expect(
+      isQuestionSurface({
+        id: 'question_theme_choice',
+        component: { type: 'card', children: [] },
+      })
+    ).toBe(true);
+  });
+
+  it('does not flag ordinary canvas dashboards or forms', () => {
+    expect(
+      isQuestionSurface({
+        id: 'build_report',
+        component: { type: 'html', html: '<h1>Report</h1>' },
+      })
+    ).toBe(false);
+    expect(
+      isQuestionSurface({
+        id: 'settings_form',
+        component: { type: 'form', action: 'save_settings', fields: [] },
+      })
+    ).toBe(false);
   });
 });

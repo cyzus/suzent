@@ -68,7 +68,7 @@ function LogRow({ entry }: { entry: LogEntry }): React.ReactElement {
           {entry.message}
         </span>
         {entry.continuation.length > 0 && (
-          <pre className="mt-1 whitespace-pre-wrap wrap-break-word border-l-2 border-neutral-700 pl-2 text-neutral-400">
+          <pre className="mt-1 whitespace-pre-wrap wrap-break-word border-l border-neutral-700 pl-2 text-neutral-400">
             {entry.continuation.join('\n')}
           </pre>
         )}
@@ -167,7 +167,7 @@ export function ServiceLogCard({ paused = false }: ServiceLogCardProps): React.R
           <select
             value={minLevel ?? ''}
             onChange={(event) => setMinLevel((event.target.value || null) as LogLevel | null)}
-            className="border-2 border-brutal-black bg-white px-2 py-1 font-mono text-xs dark:bg-zinc-900"
+            className="border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400"
           >
             {LEVEL_CHOICES.map((choice) => (
               <option key={choice ?? 'all'} value={choice ?? ''}>
@@ -181,7 +181,7 @@ export function ServiceLogCard({ paused = false }: ServiceLogCardProps): React.R
           <select
             value={lines}
             onChange={(event) => setLines(Number(event.target.value))}
-            className="border-2 border-brutal-black bg-white px-2 py-1 font-mono text-xs dark:bg-zinc-900"
+            className="border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400"
           >
             {LINE_CHOICES.map((choice) => (
               <option key={choice} value={choice}>
@@ -196,7 +196,7 @@ export function ServiceLogCard({ paused = false }: ServiceLogCardProps): React.R
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t('settings.service.logSearch')}
           aria-label={t('settings.service.logSearch')}
-          className="min-w-0 flex-1 border-2 border-brutal-black bg-white px-2 py-1 font-mono text-xs dark:bg-zinc-900 sm:max-w-xs"
+          className="min-w-0 flex-1 border border-neutral-300 bg-white px-2 py-1 font-mono text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400 sm:max-w-xs"
         />
         <BrutalButton
           size="sm"
@@ -229,7 +229,7 @@ export function ServiceLogCard({ paused = false }: ServiceLogCardProps): React.R
           ref={boxRef}
           role="log"
           aria-label={t('settings.service.logTitle')}
-          className="max-h-96 overflow-auto border-2 border-brutal-black bg-brutal-black py-2 font-mono text-xs leading-relaxed text-neutral-200"
+          className="max-h-96 overflow-auto border border-neutral-300 bg-neutral-950 py-2 font-mono text-xs leading-relaxed text-neutral-200 dark:border-zinc-700"
         >
           {shown.length === 0 ? (
             <p className="px-3 py-1 text-neutral-500 dark:text-neutral-400">

@@ -4,7 +4,7 @@ import { SpeakerWaveIcon, MicrophoneIcon, PlayIcon, StopIcon } from '@heroicons/
 import { BrutalSelect } from '../BrutalSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { SettingsCard, SectionCardHeader } from './SettingsCard';
-import { ModelDropdown } from './ModelRolesTab';
+import { ModelDropdown, stripModelPrefix } from './ModelRolesTab';
 import {
   realtimeModelVoiceOptions,
   resetRealtimeForModel,
@@ -442,7 +442,7 @@ export function VoiceSettingsCard({
   };
 
   const fieldClass =
-    'mt-1 block w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm font-normal dark:border-zinc-600 dark:bg-zinc-800 focus:outline-hidden focus:border-brutal-blue';
+    'mt-1 block w-full border border-neutral-300 bg-white px-3 py-2 text-sm font-normal dark:border-zinc-600 dark:bg-zinc-800 focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400';
 
   const ttsPreviewDisabled =
     !settings || (settings.engine === 'system' ? !voices.length : !models[0]);
@@ -488,7 +488,8 @@ export function VoiceSettingsCard({
               <div className="sm:col-span-2 space-y-2">
                 <label className="block">{t('speech.model')}</label>
                 <ModelDropdown
-                  label={models[0] || t('settings.roles.chooseModel')}
+                  label={models[0] ? stripModelPrefix(models[0]) : t('settings.roles.chooseModel')}
+                  title={models[0]}
                   options={[...new Set([...suggestions, ...unregisteredModels])]}
                   unregisteredModels={new Set(unregisteredModels)}
                   onSelect={(model) => {

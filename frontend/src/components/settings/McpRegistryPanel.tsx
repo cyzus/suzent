@@ -28,6 +28,8 @@ export type McpRegistrySource = 'all' | 'github' | 'official';
 
 interface McpRegistryPanelProps {
   onInstalled: (name: string, probe?: McpProbeResult) => Promise<void>;
+  /** Render the browser directly with its own search bar, without the outer collapsible card. */
+  inline?: boolean;
   /**
    * Show the list straight away, without the collapsible card or its own
    * search row; the page around it supplies the search instead.
@@ -55,7 +57,7 @@ const McpServerIcon: React.FC<{ server: RegistryMcpServer; size?: 'sm' | 'md' }>
   if (server.icon_url && !failed) {
     return (
       <span
-        className={`${box} shrink-0 inline-flex items-center justify-center overflow-hidden border-2 border-brutal-black bg-white dark:bg-zinc-800`}
+        className={`${box} shrink-0 inline-flex items-center justify-center overflow-hidden`}
       >
         <img
           src={server.icon_url}
@@ -70,7 +72,7 @@ const McpServerIcon: React.FC<{ server: RegistryMcpServer; size?: 'sm' | 'md' }>
 
   return (
     <span
-      className={`${box} shrink-0 inline-flex items-center justify-center border-2 border-brutal-black bg-neutral-100 text-neutral-700 dark:bg-zinc-800 dark:text-zinc-300`}
+      className={`${box} shrink-0 inline-flex items-center justify-center text-neutral-500 dark:text-zinc-400`}
     >
       <ServerStackIcon className={glyph} />
     </span>
@@ -188,9 +190,13 @@ function buildPreviewString(
   return [cmd, ...tokens].join(' ');
 }
 
-export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled, embedded }) => {
+export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({
+  onInstalled,
+  inline,
+  embedded,
+}) => {
   const { t } = useI18n();
-  const [open, setOpen] = useState(!!embedded);
+  const [open, setOpen] = useState(!!embedded || !!inline);
   const [ownQuery, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [ownSource, setSource] = useState<McpRegistrySource>('all');
@@ -392,7 +398,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                   if (e.key === 'Enter') setDebouncedQuery(query.trim());
                 }}
                 placeholder={t('registry.common.searchMcpPlaceholder')}
-                className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 py-1.5 pl-8 pr-3 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow"
+                className="w-full border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-900 py-1.5 pl-8 pr-3 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
               />
             </div>
 
@@ -424,7 +430,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
       )}
 
       {degradedSources.length > 0 && (
-        <div className="flex items-center gap-2 border-2 border-brutal-black bg-amber-50 dark:bg-amber-950/40 px-3 py-2 font-mono text-xs text-amber-900 dark:text-amber-200">
+        <div className="flex items-center gap-2 border border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-950/30 px-3 py-2 font-mono text-xs text-amber-900 dark:text-amber-200">
           <ExclamationTriangleIcon className="h-4 w-4 shrink-0" />
           <span>
             {t('registry.common.degradedNotice', {
@@ -435,7 +441,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
       )}
 
       {error && (
-        <div className="border-2 border-brutal-red p-3 font-mono text-xs text-brutal-red">
+        <div className="border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 p-3 font-mono text-xs text-red-800 dark:text-red-200">
           {error}
         </div>
       )}
@@ -457,7 +463,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
           {items.map((srv) => (
             <div
               key={srv.uid}
-              className="border-2 border-brutal-black bg-white dark:bg-zinc-900 p-3 flex items-start justify-between gap-3"
+              className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 p-3 flex items-start justify-between gap-3"
             >
               <McpServerIcon server={srv} size="sm" />
               <div className="min-w-0 flex-1 space-y-1">
@@ -466,7 +472,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                   {srv.version && (
                     <span className="font-mono text-[10px] text-neutral-500">v{srv.version}</span>
                   )}
-                  <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase border border-brutal-black bg-neutral-100 dark:bg-zinc-800">
+                  <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase border border-neutral-200 dark:border-zinc-700 bg-neutral-100 dark:bg-zinc-800">
                     {srv.provider}
                   </span>
                   {srv.transports.map((tr) => (
@@ -536,7 +542,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
 
   return (
     <>
-      {embedded ? (
+      {embedded || inline ? (
         list
       ) : (
         <CollapsibleSettingsCard
@@ -544,8 +550,8 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
           onOpenChange={setOpen}
           openLabel={t('registry.mcp.browseButton')}
           closeLabel={t('registry.common.close')}
-          iconTone="green"
-          icon={<GlobeAltIcon className="w-6 h-6" />}
+          iconTone="neutral"
+          icon={<GlobeAltIcon className="w-5 h-5" />}
           title={t('registry.mcp.discoverTitle')}
         >
           {list}
@@ -560,10 +566,10 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
           onClick={() => setSelected(null)}
         >
           <div
-            className="w-full max-w-2xl max-h-[88vh] overflow-hidden bg-white dark:bg-zinc-900 border-3 border-brutal-black shadow-brutal-overlay flex flex-col"
+            className="w-full max-w-2xl max-h-[88vh] overflow-hidden bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 shadow-xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b-3 border-brutal-black p-4 bg-white dark:bg-zinc-800">
+            <div className="flex items-start justify-between gap-4 border-b border-neutral-200 dark:border-zinc-700 p-4 bg-white dark:bg-zinc-800">
               <div className="flex items-start gap-3 min-w-0">
                 <McpServerIcon server={selected} size="md" />
                 <div className="min-w-0">
@@ -587,7 +593,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
               )}
 
               {installOptions.length === 0 ? (
-                <div className="border-2 border-brutal-black p-4 font-mono text-xs space-y-2">
+                <div className="border border-neutral-200 dark:border-zinc-700 p-4 font-mono text-xs space-y-2">
                   <p>{t('registry.mcp.noInstallTarget')}</p>
                   {(selected.website_url || selected.repository_url) && (
                     <a
@@ -610,7 +616,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                     <input
                       value={localName}
                       onChange={(e) => setLocalName(e.target.value)}
-                      className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 px-3 py-1.5 font-mono text-xs"
+                      className="w-full border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 px-3 py-1.5 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
                     />
                   </div>
 
@@ -658,7 +664,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                               onChange={(e) =>
                                 setVarValues((prev) => ({ ...prev, [vname]: e.target.value }))
                               }
-                              className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs"
+                              className="w-full border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
                             />
                           </div>
                         ))}
@@ -691,7 +697,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                                   [hdr.name]: e.target.value,
                                 }))
                               }
-                              className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs"
+                              className="w-full border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
                             />
                           </div>
                         ))}
@@ -727,7 +733,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                                   [envVar.name]: e.target.value,
                                 }))
                               }
-                              className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs"
+                              className="w-full border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
                             />
                           </div>
                         ))}
@@ -763,7 +769,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                                 onChange={(e) =>
                                   setArgValues((prev) => ({ ...prev, [key]: e.target.value }))
                                 }
-                                className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs"
+                                className="w-full border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
                               />
                             </div>
                           ))}
@@ -775,7 +781,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                       <p className="font-mono text-[11px] font-bold uppercase">
                         {t('registry.mcp.previewTitle')}
                       </p>
-                      <pre className="border-2 border-brutal-black bg-neutral-100 dark:bg-zinc-800 p-2.5 font-mono text-[11px] overflow-x-auto">
+                      <pre className="border border-neutral-200 dark:border-zinc-700 bg-neutral-100 dark:bg-zinc-800 p-2.5 font-mono text-[11px] overflow-x-auto">
                         {previewCommand}
                       </pre>
                     </div>
@@ -788,7 +794,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t-3 border-brutal-black p-4 bg-neutral-50 dark:bg-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 dark:border-zinc-700 p-4 bg-neutral-50 dark:bg-zinc-800">
               <label className="flex items-center gap-2 font-mono text-xs cursor-pointer">
                 <input
                   type="checkbox"
@@ -804,7 +810,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                 {installOptions.length > 0 && (
                   <BrutalButton
                     size="sm"
-                    variant="success"
+                    variant="primary"
                     disabled={installing}
                     onClick={() => void handleConfirmInstall()}
                   >

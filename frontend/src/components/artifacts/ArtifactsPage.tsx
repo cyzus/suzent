@@ -319,13 +319,13 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
               }}
               placeholder={t('artifactsPage.search')}
               aria-label={t('artifactsPage.search')}
-              className="w-full border-2 border-brutal-black bg-white py-1.5 pl-8 pr-2 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-64"
+              className="w-full border border-neutral-300 bg-white py-1.5 pl-8 pr-2 font-mono text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400 sm:w-64"
             />
           </div>
           <div
             role="group"
             aria-label={t('artifactsPage.view')}
-            className="flex shrink-0 border-2 border-brutal-black bg-white dark:bg-zinc-800"
+            className="flex shrink-0 border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-800"
           >
             {(['grid', 'list'] as const).map((mode) => {
               const Icon = mode === 'grid' ? Squares2X2Icon : ListBulletIcon;
@@ -360,12 +360,11 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
         }))}
         value={kind}
         onChange={setKind}
-        containerClassName="border-2 border-brutal-black bg-white dark:bg-zinc-800"
-        tabClassName="flex-1 gap-1.5 px-2 py-2.5 font-bold text-[11px] md:text-sm"
+        tabClassName="flex-1 gap-1.5 px-2 py-2 font-semibold text-[11px] md:text-xs"
       />
 
       {error ? (
-        <div className="border-2 border-brutal-red bg-white p-4 font-mono text-sm text-brutal-red dark:bg-zinc-800">
+        <div className="border border-brutal-red/40 bg-red-50/70 p-4 font-mono text-sm text-brutal-red dark:bg-red-950/20">
           {error}
         </div>
       ) : (

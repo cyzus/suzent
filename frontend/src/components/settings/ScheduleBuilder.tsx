@@ -380,7 +380,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps): Reac
 
   // Keep schedule fields crisp without adding another heavy shadow layer.
   const brutalInput =
-    'bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black px-3 py-2 font-bold text-sm focus:outline-hidden';
+    'bg-white dark:bg-zinc-800 dark:text-white border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-bold text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400';
 
   const numberInput = (
     val: number,
@@ -510,14 +510,14 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps): Reac
               <button
                 type="button"
                 onClick={() => update({ weekdays: WEEKDAYS_PRESET })}
-                className="px-2 py-1 text-[10px] font-bold uppercase border-2 border-brutal-black bg-white dark:bg-zinc-700 dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600 transition-colors"
+                className="px-2 py-1 text-[10px] font-bold uppercase border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 dark:text-white hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 transition-colors"
               >
                 {t('settings.automation.weekdaysShort')}
               </button>
               <button
                 type="button"
                 onClick={() => update({ weekdays: EVERYDAY_PRESET })}
-                className="px-2 py-1 text-[10px] font-bold uppercase border-2 border-brutal-black bg-white dark:bg-zinc-700 dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600 transition-colors"
+                className="px-2 py-1 text-[10px] font-bold uppercase border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 dark:text-white hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 transition-colors"
               >
                 {t('settings.automation.everyDayShort')}
               </button>
@@ -548,7 +548,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps): Reac
             value={state.advancedCron}
             onChange={(e) => update({ advancedCron: e.target.value })}
             placeholder={t('settings.automation.cronExprPlaceholder')}
-            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500"
+            className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 dark:text-white dark:placeholder-neutral-500"
           />
           <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
             {t('settings.automation.advancedHint')}

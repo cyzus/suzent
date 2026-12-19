@@ -245,7 +245,7 @@ export const ArtifactCard: React.FC<
     children?: React.ReactNode;
   }
 > = ({ kind, name, src, title, onOpen, actions, children }) => (
-  <article className="group relative flex min-w-0 flex-col brutal-btn border-2 border-brutal-black bg-white dark:bg-zinc-800">
+  <article className="group relative flex min-w-0 flex-col border border-neutral-200 bg-white transition-colors hover:border-neutral-300 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:border-zinc-600">
     <button
       type="button"
       onClick={onOpen}

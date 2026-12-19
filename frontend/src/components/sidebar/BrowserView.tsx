@@ -272,8 +272,6 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
 
   const handleWheel = (e: React.WheelEvent) => {
     if (!canControl()) return;
-
-    // Throttle? For now direct send, but maybe limit rate if needed
     wsRef.current!.send(
       JSON.stringify({
         type: 'scroll',
@@ -300,10 +298,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
     if (!canControl()) return;
     mouseRef.current.isDown = true;
     const { x, y } = getCoords(e);
-
     wsRef.current!.send(JSON.stringify({ type: 'mousedown', x, y }));
-
-    // Keep focus
     inputRef.current?.focus();
   };
 
@@ -316,186 +311,218 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
 
   const handleMouseMove = (e: React.MouseEvent<HTMLImageElement>) => {
     if (!canControl()) return;
-
-    // Always send move if controlling, allowing hover?
-    // Or only when down for drag? User wants "select text", implies drag.
-    // But to select, you move mouse.
-    // Sending ALL moves is heavy. Let's send moves if down OR throttled hover?
-    // Let's settle on: Throttle all moves to 50ms.
-
     const now = Date.now();
     if (now - mouseRef.current.lastMove < 50) return; // 20fps cap
-
     mouseRef.current.lastMove = now;
     const { x, y } = getCoords(e);
     wsRef.current!.send(JSON.stringify({ type: 'mousemove', x, y }));
   };
 
-  return (
-    <div
-      className="flex flex-col h-full min-h-0 min-w-0 bg-neutral-100 dark:bg-zinc-900"
-      ref={containerRef}
-    >
-      <div className="px-3 pt-3 pb-3 bg-white dark:bg-zinc-800 border-b-2 border-brutal-black shrink-0">
-        <div className="flex flex-wrap items-center gap-2 pb-3 text-xs">
-          <div className="flex-1 min-w-0 basis-32">
-            <p className="flex items-center gap-2 font-bold">
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 shrink-0 ${details?.connected ? 'border border-brutal-black bg-brutal-green' : 'bg-neutral-300 dark:bg-zinc-600'}`}
-              />
-              <span className="min-w-0 wrap-break-word">
-                {details?.mode === 'desktop'
-                  ? t('browser.builtIn')
-                  : details?.browser === 'msedge'
-                    ? 'Edge'
-                    : details?.browser === 'chromium'
-                      ? 'Chromium'
-                      : details?.browser === 'chrome'
-                        ? 'Chrome'
-                        : (details?.browser ?? t('browser.title'))}{' '}
-                · {t(`browser.status.${details?.connected ? 'connected' : 'disconnected'}`)}
-              </span>
-            </p>
-            <p
-              className="mt-1 truncate text-neutral-500 dark:text-zinc-400"
-              title={details?.title ?? undefined}
-            >
-              {details?.title ?? t('browser.noSelectedTab')}
-            </p>
-          </div>
-          {!native && (
-            <BrutalButton
-              size="xs"
-              variant="ghost"
-              className="shrink-0"
-              disabled={!details?.selected}
-              onClick={() => void showTab()}
-            >
-              <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {t('browser.showTab')}
-            </BrutalButton>
-          )}
-        </div>
-        <div
-          className={`flex flex-wrap items-stretch gap-2 pr-0.5 pb-0.5 ${native ? 'hidden' : ''}`}
-        >
-          <BrutalButton
-            size="sm"
-            surface="flat"
-            className="min-w-0 flex-1 basis-36 wrap-break-word"
-            aria-pressed={previewEnabled}
-            disabled={!details || (details.mode === 'extension' && !details.connected)}
-            onClick={() => void togglePreview()}
-          >
-            {previewEnabled ? (
-              <StopIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <PlayIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            )}
-            {t(previewEnabled ? 'browser.stopPreview' : 'browser.livePreview')}
-          </BrutalButton>
-          {supportsControl && status === 'connected' && imageSrc && (
-            <BrutalButton
-              onClick={toggleControl}
-              size="sm"
-              surface="flat"
-              variant={isControlling ? 'danger' : 'default'}
-              aria-pressed={isControlling}
-              className="min-w-0 flex-1 basis-36 wrap-break-word"
-            >
-              <CursorArrowRaysIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {t(isControlling ? 'browser.exitControl' : 'browser.takeControl')}
-            </BrutalButton>
-          )}
-        </div>
-      </div>
+  const browserName =
+    details?.mode === 'desktop'
+      ? t('browser.builtIn')
+      : details?.browser === 'msedge'
+        ? 'Edge'
+        : details?.browser === 'chromium'
+          ? 'Chromium'
+          : details?.browser === 'chrome'
+            ? 'Chrome'
+            : (details?.browser ?? t('browser.title'));
 
-      {actionError && (
-        <p role="alert" className="px-3 text-xs">
-          {t('browser.showTabError')}
-        </p>
-      )}
-      {previewError && (
-        <p role="alert" className="px-3 text-xs">
-          {t('browser.previewTabError')}
-        </p>
-      )}
-      {native ? (
+  // Native Electron built-in browser: chrome is owned cleanly by AgentBrowserPane
+  // without a redundant status card stacked above the tabs.
+  if (native) {
+    return (
+      <div
+        className="flex h-full min-h-0 min-w-0 flex-col bg-white dark:bg-zinc-900"
+        ref={containerRef}
+      >
         <AgentBrowserPane
           visible={watching}
           action={lastAction}
           acting={agentActing}
+          connected={Boolean(details?.connected)}
+          statusLabel={browserName}
           onHasTabChange={setNativeHasTab}
         />
-      ) : (
-        <>
-          <BrowserActionStatusBar
-            action={lastAction}
-            acting={agentActing}
-            idleLabel={t('browser.agentReady')}
-          />
-          <div
-            className={`relative flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 ${controlActive ? 'ring-4 ring-inset ring-green-500/50' : ''}`}
-          >
-            {/* Hidden input for keyboard capture */}
-            {supportsControl && (
-              <input
-                ref={inputRef}
-                type="text"
-                className="absolute opacity-0 w-0 h-0"
-                onKeyDown={handleKeyDown}
-                autoFocus={controlActive}
-              />
+      </div>
+    );
+  }
+
+  const canStartPreview = Boolean(details) && !(details?.mode === 'extension' && !details.connected);
+
+  return (
+    <div
+      className="flex h-full min-h-0 min-w-0 flex-col bg-neutral-50 dark:bg-zinc-950"
+      ref={containerRef}
+    >
+      {/* Unified Compact Stream Toolbar */}
+      <div className="shrink-0 border-b border-neutral-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 shrink-0 ${
+                details?.connected
+                  ? 'bg-emerald-600/80 dark:bg-emerald-400/80'
+                  : 'bg-neutral-300 dark:bg-zinc-600'
+              }`}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                  {browserName}
+                </span>
+                <span className="text-neutral-300 dark:text-zinc-600">·</span>
+                <span className="text-[11px] text-neutral-500 dark:text-zinc-400">
+                  {t(`browser.status.${details?.connected ? 'connected' : 'disconnected'}`)}
+                </span>
+              </div>
+              {details?.title && (
+                <p
+                  className="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-zinc-400"
+                  title={details.title}
+                >
+                  {details.title}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <BrutalButton
+              size="xs"
+              surface="flat"
+              variant="default"
+              aria-pressed={previewEnabled}
+              disabled={!canStartPreview}
+              onClick={() => void togglePreview()}
+            >
+              {previewEnabled ? (
+                <StopIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <PlayIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+              {t(previewEnabled ? 'browser.stopPreview' : 'browser.livePreview')}
+            </BrutalButton>
+
+            {supportsControl && status === 'connected' && imageSrc && (
+              <BrutalButton
+                onClick={toggleControl}
+                size="xs"
+                surface="flat"
+                variant={isControlling ? 'danger' : 'default'}
+                aria-pressed={isControlling}
+              >
+                <CursorArrowRaysIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {t(isControlling ? 'browser.exitControl' : 'browser.takeControl')}
+              </BrutalButton>
             )}
 
-            {imageSrc ? (
-              <div
-                className="relative group w-full h-full min-h-0 flex items-start justify-center"
-                onWheel={handleWheel}
-              >
-                <img
-                  src={imageSrc}
-                  className="block max-w-full max-h-full w-auto h-auto shadow-xs cursor-default"
-                  onMouseDown={handleMouseDown}
-                  onMouseUp={handleMouseUp}
-                  onMouseMove={handleMouseMove}
-                  alt={t('browser.streamAlt')}
-                  draggable={false}
-                />
+            <button
+              type="button"
+              disabled={!details?.selected}
+              onClick={() => void showTab()}
+              title={t('browser.showTab')}
+              aria-label={t('browser.showTab')}
+              className="flex h-6 w-6 items-center justify-center border border-neutral-200 bg-white text-neutral-500 transition-colors hover:border-neutral-400 hover:bg-neutral-50 hover:text-zinc-900 disabled:opacity-35 disabled:hover:border-neutral-200 disabled:hover:bg-white focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
 
-                {/* Overlay when NOT controlling but connected */}
-                {supportsControl && !isControlling && status === 'connected' && (
-                  <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">
-                    <BrutalButton
-                      onClick={toggleControl}
-                      className="uppercase tracking-widest text-sm shadow-brutal"
-                    >
-                      {t('browser.takeControl')}
-                    </BrutalButton>
-                  </div>
-                )}
+      {actionError && (
+        <p
+          role="alert"
+          className="shrink-0 border-b border-brutal-red/30 bg-red-50/70 px-3 py-1.5 text-xs text-brutal-red dark:bg-red-950/20"
+        >
+          {t('browser.showTabError')}
+        </p>
+      )}
+      {previewError && (
+        <p
+          role="alert"
+          className="shrink-0 border-b border-brutal-red/30 bg-red-50/70 px-3 py-1.5 text-xs text-brutal-red dark:bg-red-950/20"
+        >
+          {t('browser.previewTabError')}
+        </p>
+      )}
 
-                {/* Visual indicator for control mode */}
-                {controlActive && (
-                  <div className="absolute top-4 right-4 bg-green-500 text-white text-[10px] font-bold px-2 py-1 uppercase tracking-wider shadow-lg pointer-events-none animate-pulse">
-                    {t('browser.liveControlActive')}
-                  </div>
-                )}
+      {/* Stream Viewport */}
+      <div
+        className={`relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-neutral-100/70 dark:bg-zinc-950 ${
+          controlActive ? 'ring-2 ring-inset ring-zinc-900/75 dark:ring-zinc-100/75' : ''
+        }`}
+      >
+        {/* Hidden input for keyboard capture */}
+        {supportsControl && (
+          <input
+            ref={inputRef}
+            type="text"
+            className="absolute h-0 w-0 opacity-0"
+            onKeyDown={handleKeyDown}
+            autoFocus={controlActive}
+          />
+        )}
+
+        {imageSrc ? (
+          <div
+            className="group relative flex h-full min-h-0 w-full items-start justify-center p-1"
+            onWheel={handleWheel}
+          >
+            <img
+              src={imageSrc}
+              className="block max-h-full max-w-full w-auto h-auto border border-neutral-200 bg-white shadow-xs cursor-default dark:border-zinc-800"
+              onMouseDown={handleMouseDown}
+              onMouseUp={handleMouseUp}
+              onMouseMove={handleMouseMove}
+              alt={t('browser.streamAlt')}
+              draggable={false}
+            />
+
+            {/* Calm hover overlay when connected and not controlling */}
+            {supportsControl && !isControlling && status === 'connected' && (
+              <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/15 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100 dark:bg-black/30">
+                <BrutalButton onClick={toggleControl} variant="primary" size="sm">
+                  <CursorArrowRaysIcon className="h-4 w-4" aria-hidden="true" />
+                  {t('browser.takeControl')}
+                </BrutalButton>
               </div>
-            ) : (
-              <div className="text-neutral-400 dark:text-zinc-500 text-[11px] text-center font-mono">
-                <p className="mb-2 font-bold uppercase tracking-widest">
-                  {t(previewEnabled ? 'browser.waitingForStream' : 'browser.previewOff')}
-                </p>
-                {status === 'connected' && (
-                  <p className="text-[10px] opacity-70">{t('browser.executeHint')}</p>
-                )}
+            )}
+
+            {/* Calm monochrome indicator for active control */}
+            {controlActive && (
+              <div className="pointer-events-none absolute top-3 right-3 flex items-center gap-1.5 border border-zinc-800 bg-zinc-900/90 px-2.5 py-1 text-[11px] font-medium text-white shadow-md dark:border-zinc-200 dark:bg-zinc-100/95 dark:text-zinc-900">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 bg-emerald-400 motion-safe:animate-pulse dark:bg-emerald-600"
+                />
+                <span>{t('browser.liveControlActive')}</span>
               </div>
             )}
           </div>
-        </>
-      )}
+        ) : (
+          <div className="mx-auto flex max-w-[260px] flex-col items-center px-6 text-center">
+            <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              {t(previewEnabled ? 'browser.waitingForStream' : 'browser.previewOff')}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-neutral-400 dark:text-zinc-500">
+              {status === 'connected'
+                ? t('browser.executeHint')
+                : (details?.title ?? t('browser.noSelectedTab'))}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Telemetry Status Strip */}
+      <BrowserActionStatusBar
+        action={lastAction}
+        acting={agentActing}
+        idleLabel={t('browser.agentReady')}
+      />
     </div>
   );
 }

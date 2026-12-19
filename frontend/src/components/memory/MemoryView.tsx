@@ -1,8 +1,7 @@
 /**
  * Main Memory View Component
  * Memory (core blocks + curated facts), Vault (the memory vault's pages and their
- * history), Organize (background tidy-up), and Raw records (daily logs and the
- * early untyped facts).
+ * history), Organize (background tidy-up), and Logs (calendar-browsable daily logs).
  */
 
 import { useEffect, useState, useRef } from 'react';
@@ -16,25 +15,19 @@ import { DailyLogsPanel } from './DailyLogsPanel';
 import { OrganizePanel } from './OrganizePanel';
 import { VaultBrowser } from './VaultBrowser';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
-import { BrutalIconButton } from '../BrutalButton';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import type { CoreMemoryLabel } from '../../types/memory';
 
 // MEMORY.md is shown in Memory as the editable 'facts' core-memory block, so it
 // has no standalone tab here.
 export type MemoryTab = 'overview' | 'vault' | 'organize' | 'raw';
-type RawSection = 'daily-logs' | 'early';
 
 const TABS: { id: MemoryTab; labelKey: string }[] = [
   { id: 'overview', labelKey: 'memoryView.tabs.memory' },
   { id: 'vault', labelKey: 'memoryView.tabs.vault' },
   { id: 'organize', labelKey: 'memoryView.tabs.organize' },
   { id: 'raw', labelKey: 'memoryView.tabs.raw' },
-];
-
-const RAW_SECTIONS: { id: RawSection; labelKey: string }[] = [
-  { id: 'daily-logs', labelKey: 'memoryView.raw.dailyLogs' },
-  { id: 'early', labelKey: 'memoryView.raw.early' },
 ];
 
 export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab }) => {
@@ -62,7 +55,6 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
     setVaultTarget({ target });
     setActiveTab('vault');
   };
-  const [rawSection, setRawSection] = useState<RawSection>('daily-logs');
   const [showCoreMemory, setShowCoreMemory] = useState(true);
   const visibleProjectContexts = projectContexts.filter(
     (project) => project.content.trim().length > 0
@@ -87,22 +79,19 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
   if (coreMemoryError && activeTab === 'overview') {
     return (
       <div className="p-6 space-y-4">
-        <div className="border-3 border-brutal-red bg-white dark:bg-zinc-800 p-6 animate-brutal-shake">
+        <div className="border border-brutal-red/50 bg-white dark:bg-zinc-800 p-6 animate-brutal-shake">
           <div className="flex items-start gap-4">
-            <span className="text-4xl">&#9888;&#65039;</span>
+            <span className="text-2xl">&#9888;&#65039;</span>
             <div className="flex-1">
-              <h3 className="font-brutal text-xl text-brutal-red mb-2 uppercase">
+              <h3 className="font-brutal text-lg text-brutal-red mb-2 uppercase">
                 {t('memoryView.systemError')}
               </h3>
-              <p className="text-brutal-black dark:text-white font-mono text-sm mb-4">
+              <p className="text-neutral-800 dark:text-white font-mono text-sm mb-4">
                 {coreMemoryError}
               </p>
-              <button
-                onClick={() => loadCoreMemory()}
-                className="px-6 py-2 border-3 border-brutal-black bg-white dark:bg-zinc-700 hover:bg-neutral-100 dark:hover:bg-zinc-600 font-bold uppercase shadow-brutal-sm brutal-btn transition-all"
-              >
+              <BrutalButton surface="flat" onClick={() => loadCoreMemory()}>
                 {t('memoryView.retryConnection')}
-              </button>
+              </BrutalButton>
             </div>
           </div>
         </div>
@@ -111,17 +100,17 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
   }
 
   return (
-    <div
-      className={`h-full w-full min-w-0 overflow-y-auto scrollbar-thin scrollbar-stable mx-auto ${activeTab === 'vault' ? 'flex flex-col gap-3 p-2 md:p-4' : 'max-w-7xl px-4 md:px-8 py-8 space-y-6'}`}
-    >
-      {/* Sub-navigation tabs */}
-      <BrutalSegmentedTabs
-        tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.labelKey) }))}
-        value={activeTab}
-        onChange={setActiveTab}
-        containerClassName="border-2 border-brutal-black bg-white dark:bg-zinc-800"
-        tabClassName="flex-1 px-4 py-2.5 font-bold text-xs md:text-sm"
-      />
+    <div className="h-full w-full min-w-0 overflow-y-auto scrollbar-thin scrollbar-stable bg-neutral-50/70 dark:bg-zinc-950">
+      <div
+        className={`w-full min-w-0 mx-auto ${activeTab === 'vault' ? 'flex h-full flex-col gap-3 p-2 md:p-4' : 'max-w-7xl px-4 md:px-8 py-8 space-y-6'}`}
+      >
+        {/* Sub-navigation tabs */}
+        <BrutalSegmentedTabs
+          tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.labelKey) }))}
+          value={activeTab}
+          onChange={setActiveTab}
+          tabClassName="flex-1 px-4 py-2 font-semibold text-xs md:text-sm"
+        />
 
       {/* Tab content */}
       {activeTab === 'overview' && (
@@ -134,7 +123,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             {/* Core Memory Section */}
             <div className="xl:col-span-5 space-y-4">
-              <div className="flex items-center justify-between gap-3 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white px-3 py-2 border-2 border-brutal-black">
+              <div className="flex items-center justify-between gap-3 border border-neutral-200 bg-white px-3 py-2 text-brutal-black dark:border-zinc-700 dark:bg-zinc-800 dark:text-white">
                 <div className="min-w-0">
                   <h3 className="font-brutal text-base uppercase tracking-tight leading-none">
                     {t('memoryView.coreMemoryTitle')}
@@ -162,7 +151,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
                     ? [1, 2].map((i) => (
                         <div
                           key={i}
-                          className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-4 animate-brutal-blink"
+                          className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-4 animate-brutal-blink"
                         >
                           <div className="h-3 bg-neutral-200 dark:bg-zinc-700 mb-3 w-1/3"></div>
                           <div className="h-16 bg-neutral-200 dark:bg-zinc-700"></div>
@@ -191,7 +180,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
 
                   {visibleProjectContexts.length > 0 && (
                     <section className="space-y-3">
-                      <div className="border-b-2 border-brutal-black pb-1">
+                      <div className="border-b border-neutral-200 pb-1 dark:border-zinc-700">
                         <h4 className="font-brutal text-sm uppercase tracking-tight">
                           {t('memoryView.projectContextTitle')}
                         </h4>
@@ -240,21 +229,11 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
       )}
 
       {activeTab === 'raw' && (
-        <div className="space-y-4 animate-view-fade">
-          <BrutalSegmentedTabs
-            tabs={RAW_SECTIONS.map((section) => ({ id: section.id, label: t(section.labelKey) }))}
-            value={rawSection}
-            onChange={setRawSection}
-            containerClassName="inline-flex border-2 border-brutal-black bg-white dark:bg-zinc-800"
-            tabClassName="px-3 py-1.5 font-bold text-xs"
-          />
-          {rawSection === 'daily-logs' ? (
-            <DailyLogsPanel />
-          ) : (
-            <ArchivalMemoryList mode="raw" onOpenNote={openNote} />
-          )}
+        <div className="animate-view-fade">
+          <DailyLogsPanel />
         </div>
       )}
+      </div>
     </div>
   );
 };

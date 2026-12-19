@@ -21,6 +21,7 @@ import {
   setPluginInstalled,
 } from '../../lib/api';
 import type { PluginBinary, PluginInfo, PluginIntegration } from '../../lib/api';
+import { BrutalIconButton } from '../BrutalButton';
 import { RefreshButton } from '../RefreshButton';
 import { MailAccounts } from './MailAccounts';
 import {
@@ -28,7 +29,6 @@ import {
   SectionCardHeader,
   SettingsCard,
   SettingsListAction,
-  SettingsListItem,
   SettingsPage,
 } from './SettingsCard';
 import { SettingsHeader } from './SettingsHeader';
@@ -55,12 +55,12 @@ function PluginIcon({ plugin }: { plugin: PluginInfo }): React.ReactElement {
   return (
     <div
       aria-hidden="true"
-      className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-brutal-black bg-white dark:border-zinc-500 dark:bg-zinc-800"
+      className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-neutral-600 dark:text-zinc-300"
     >
       {plugin.icon ? (
-        <img src={plugin.icon} alt="" className="h-6 w-6 object-contain" />
+        <img src={plugin.icon} alt="" className="h-5 w-5 object-contain" />
       ) : (
-        <Fallback className="h-6 w-6 text-neutral-700" />
+        <Fallback className="h-5 w-5" />
       )}
     </div>
   );
@@ -82,22 +82,32 @@ function PluginAction({
   installLabel: string;
 }): React.ReactElement {
   const retry = plugin.enabled && plugin.missing.length > 0;
+  if (plugin.enabled && !retry) {
+    return (
+      <BrutalIconButton
+        variant="default"
+        disabled={disabled}
+        onClick={onClick}
+        label={t('settings.plugins.remove')}
+        className="shrink-0 self-start hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
+      >
+        {busy ? (
+          <ArrowPathIcon className="h-4 w-4 animate-spin stroke-[1.75]" aria-hidden="true" />
+        ) : (
+          <TrashIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+        )}
+      </BrutalIconButton>
+    );
+  }
   const [Icon, label] = retry
     ? [ArrowPathIcon, t('settings.plugins.retry')]
-    : plugin.enabled
-      ? [TrashIcon, t('settings.plugins.remove')]
-      : [PlusIcon, installLabel];
-  const tone = plugin.enabled && !retry ? 'red' : 'blue';
+    : [PlusIcon, installLabel];
   return (
     <SettingsListAction
-      tone={tone}
+      tone="neutral"
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex shrink-0 items-center gap-1.5 self-start ${
-        tone === 'blue'
-          ? 'border-brutal-blue! text-brutal-blue! dark:border-blue-400! dark:text-blue-400!'
-          : ''
-      }`}
+      className="inline-flex shrink-0 items-center gap-1.5 self-start"
     >
       {busy ? (
         <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -115,19 +125,27 @@ function StatusBadge({
 }: {
   plugin: PluginInfo;
   t: (key: string) => string;
-}): React.ReactElement {
+}): React.ReactElement | null {
   if (plugin.status === 'error')
     return <Badge tone="red">{t('settings.plugins.statusError')}</Badge>;
-  if (!plugin.enabled) return <Badge tone="neutral">{t('settings.plugins.statusOff')}</Badge>;
+  if (!plugin.enabled) return null;
   if (plugin.missing.length > 0)
     return <Badge tone="amber">{t('settings.plugins.statusMissing')}</Badge>;
   if (plugin.restartRequired)
     return <Badge tone="amber">{t('settings.plugins.statusRestart')}</Badge>;
-  return <Badge tone="green">{t('settings.plugins.statusOn')}</Badge>;
+  // Plugins with their own integration row already display connection state below.
+  if ((plugin.integrations?.length ?? 0) > 0) return null;
+  return (
+    <span
+      title={t('settings.plugins.statusOn')}
+      aria-label={t('settings.plugins.statusOn')}
+      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+    />
+  );
 }
 
 const INPUT_CLASS =
-  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
+  'w-full min-w-0 bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 dark:text-white dark:placeholder-neutral-500';
 
 async function openExternal(url: string, popup: Window | null): Promise<void> {
   if (isDesktop()) {
@@ -156,11 +174,13 @@ function parseDesktopOAuthJson(raw: string): { clientId: string; clientSecret: s
 /** Sign-in, or token entry, for one service a plugin connects. */
 export function IntegrationRow({
   pluginId,
+  pluginName,
   integration,
   onChange,
   t,
 }: {
   pluginId: string;
+  pluginName?: string;
   integration: PluginIntegration;
   onChange: () => Promise<void>;
   t: (key: string) => string;
@@ -251,18 +271,43 @@ export function IntegrationRow({
     });
 
   const problem = error || integration.error || integration.signIn?.error;
+  const hideDuplicateName =
+    pluginName !== undefined &&
+    pluginName.trim().toLowerCase() === integration.name.trim().toLowerCase();
+  const showHint =
+    integration.auth === 'token'
+      ? !integration.connected
+      : showOAuthClientForm || !integration.connected || Boolean(integration.error);
 
   return (
-    <div className="space-y-2 border-t-2 border-dashed border-neutral-300 pt-3 dark:border-white/15">
+    <div className="space-y-2 border-t border-neutral-200/80 pt-3 dark:border-zinc-800">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-bold">{integration.name}</span>
+          {!hideDuplicateName && (
+            <span className="text-xs font-semibold text-neutral-800 dark:text-zinc-200">
+              {integration.name}
+            </span>
+          )}
           {integration.connected ? (
-            <Badge tone={integration.error ? 'amber' : 'green'}>
+            <span className="inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-zinc-300">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  integration.error
+                    ? 'bg-amber-500/80 dark:bg-amber-400/80'
+                    : 'bg-emerald-500/80 dark:bg-emerald-400/80'
+                }`}
+              />
               {t('settings.plugins.connected')}
-            </Badge>
+            </span>
           ) : (
-            <Badge tone="neutral">{t('settings.plugins.notConnected')}</Badge>
+            <span className="inline-flex items-center gap-1.5 text-xs text-neutral-400 dark:text-zinc-500">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-300 dark:bg-zinc-600"
+              />
+              {t('settings.plugins.notConnected')}
+            </span>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -270,7 +315,7 @@ export function IntegrationRow({
             !showOAuthClientForm &&
             (!integration.connected || integration.error) && (
               <SettingsListAction
-                tone="blue"
+                tone="neutral"
                 disabled={busy || waiting}
                 onClick={() => void signIn()}
               >
@@ -298,7 +343,7 @@ export function IntegrationRow({
             }
           }}
         >
-          <div className="space-y-1.5 border-2 border-neutral-300 bg-neutral-50 p-2.5 text-xs text-neutral-700 dark:border-white/15 dark:bg-zinc-900/70 dark:text-neutral-300">
+          <div className="space-y-1.5 border border-neutral-200 bg-neutral-50 p-2.5 text-xs text-neutral-700 dark:border-zinc-700 dark:bg-zinc-900/70 dark:text-neutral-300">
             <ol className="list-decimal space-y-0.5 pl-4">
               <li>
                 {t('settings.plugins.oauthSetupStep1')}{' '}
@@ -396,7 +441,7 @@ export function IntegrationRow({
         </form>
       )}
       {waiting && (
-        <p className="text-xs text-blue-700 dark:text-blue-300">
+        <p className="text-xs text-neutral-600 dark:text-zinc-300">
           {t('settings.plugins.waitingForBrowser')}
         </p>
       )}
@@ -405,49 +450,51 @@ export function IntegrationRow({
           {problem}
         </p>
       )}
-      <p className="text-xs text-neutral-500 dark:text-neutral-400">
-        {integration.auth === 'token' ? (
-          <>
-            {t('settings.plugins.tokenHint')}{' '}
-            {integration.tokenHelpUrl && (
-              <button
-                type="button"
-                className="underline"
-                onClick={() => void openExternal(integration.tokenHelpUrl as string, null)}
-              >
-                {t('settings.plugins.createToken')}
-              </button>
-            )}
-          </>
-        ) : showOAuthClientForm ? (
-          t('settings.plugins.oauthClientHint')
-        ) : (
-          <>
-            {t('settings.plugins.signInHint')}
-            {integration.requiresOAuthClient && !integration.connected && (
-              <>
-                {' '}
-                <button type="button" className="underline" onClick={() => setEditingClient(true)}>
-                  {t('settings.plugins.changeCredentials')}
+      {showHint && (
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+          {integration.auth === 'token' ? (
+            <>
+              {t('settings.plugins.tokenHint')}{' '}
+              {integration.tokenHelpUrl && (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => void openExternal(integration.tokenHelpUrl as string, null)}
+                >
+                  {t('settings.plugins.createToken')}
                 </button>
-                {integration.oauthClientSource === 'stored' && (
-                  <>
-                    {' · '}
-                    <button
-                      type="button"
-                      className="underline"
-                      disabled={busy}
-                      onClick={() => void disconnect(true)}
-                    >
-                      {t('settings.plugins.clearCredentials')}
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </p>
+              )}
+            </>
+          ) : showOAuthClientForm ? (
+            t('settings.plugins.oauthClientHint')
+          ) : (
+            <>
+              {t('settings.plugins.signInHint')}
+              {integration.requiresOAuthClient && !integration.connected && (
+                <>
+                  {' '}
+                  <button type="button" className="underline" onClick={() => setEditingClient(true)}>
+                    {t('settings.plugins.changeCredentials')}
+                  </button>
+                  {integration.oauthClientSource === 'stored' && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        className="underline"
+                        disabled={busy}
+                        onClick={() => void disconnect(true)}
+                      >
+                        {t('settings.plugins.clearCredentials')}
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }
@@ -496,35 +543,48 @@ export function BinaryRow({
     }
   };
 
+  if (binary.installed) {
+    return (
+      <div
+        className="flex items-center gap-2 border-t border-neutral-200/80 pt-2.5 text-xs text-neutral-500 dark:border-zinc-800 dark:text-zinc-400"
+        title={binary.path ?? undefined}
+      >
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+        />
+        <span className="font-mono font-medium text-neutral-700 dark:text-zinc-300">
+          {binary.name}
+        </span>
+        {binary.version && (
+          <span className="font-mono text-[11px] text-neutral-400 dark:text-zinc-500">
+            v{binary.version}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-2 border-t-2 border-dashed border-neutral-300 pt-3 dark:border-white/15">
+    <div className="space-y-2 border-t border-neutral-200/80 pt-3 dark:border-zinc-800">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-sm font-bold">{binary.name}</span>
-          {binary.installed ? (
-            <Badge tone="green">{t('settings.plugins.binaryReady', params)}</Badge>
-          ) : (
-            <Badge tone="amber">{t('settings.plugins.statusMissing')}</Badge>
-          )}
-          {binary.installed && binary.path && (
-            <span className="truncate font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
-              {binary.path}
-            </span>
-          )}
+          <span className="font-mono text-xs font-semibold text-neutral-800 dark:text-zinc-200">
+            {binary.name}
+          </span>
+          <Badge tone="amber">{t('settings.plugins.statusMissing')}</Badge>
         </div>
-        {!binary.installed && binary.supported && (
+        {binary.supported && (
           <SettingsListAction onClick={() => void install()} disabled={busy}>
             {busy ? t('settings.plugins.working') : t('settings.plugins.installBinary', params)}
           </SettingsListAction>
         )}
       </div>
-      {!binary.installed && (
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">
-          {binary.supported
-            ? t('settings.plugins.binaryMissing', params)
-            : t('settings.plugins.binaryUnsupported', params)}
-        </p>
-      )}
+      <p className="text-xs text-neutral-500 dark:text-neutral-400">
+        {binary.supported
+          ? t('settings.plugins.binaryMissing', params)
+          : t('settings.plugins.binaryUnsupported', params)}
+      </p>
       {error && <p className="text-xs text-red-700 dark:text-red-300">{error}</p>}
     </div>
   );
@@ -622,7 +682,7 @@ export function PluginsTab({
       {error && (
         <p
           role="alert"
-          className="whitespace-pre-wrap rounded-sm border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+          className="whitespace-pre-wrap border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200"
         >
           {error}
         </p>
@@ -634,82 +694,80 @@ export function PluginsTab({
           <ListSkeleton rows={3} />
         </div>
       ) : shown.length === 0 ? (
-        <div className="py-8 text-center font-bold uppercase text-neutral-600 dark:text-neutral-300">
+        <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
           {t(`${prefix}.empty`)}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
           {shown.map((plugin) => (
-            <SettingsListItem key={plugin.id}>
-              <div className="p-4 space-y-3">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="flex min-w-0 flex-1 gap-3">
-                    <PluginIcon plugin={plugin} />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-black">{plugin.name}</span>
-                        <StatusBadge plugin={plugin} t={t} />
-                        {plugin.source === 'builtin' && (
-                          <Badge tone="blue">{t('settings.plugins.builtin')}</Badge>
-                        )}
-                      </div>
-                      {plugin.description && (
-                        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                          {plugin.description}
-                        </p>
-                      )}
-                      {plugin.error && (
-                        <p className="text-xs text-red-700 dark:text-red-300">{plugin.error}</p>
-                      )}
-                      {plugin.missing.length > 0 && (
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
-                          {t('settings.plugins.missing')} {plugin.missing.join(', ')}
-                        </p>
-                      )}
-                      {plugin.enabled && plugin.restartRequired && (
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
-                          {t('settings.plugins.restartHint')}
-                        </p>
-                      )}
+            <div key={plugin.id} className="p-4 space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex min-w-0 flex-1 gap-3">
+                  <PluginIcon plugin={plugin} />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-neutral-900 dark:text-white">
+                        {plugin.name}
+                      </span>
+                      <StatusBadge plugin={plugin} t={t} />
                     </div>
+                    {plugin.description && (
+                      <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                        {plugin.description}
+                      </p>
+                    )}
+                    {plugin.error && (
+                      <p className="text-xs text-red-700 dark:text-red-300">{plugin.error}</p>
+                    )}
+                    {plugin.missing.length > 0 && (
+                      <p className="text-xs text-amber-700 dark:text-amber-300">
+                        {t('settings.plugins.missing')} {plugin.missing.join(', ')}
+                      </p>
+                    )}
+                    {plugin.enabled && plugin.restartRequired && (
+                      <p className="text-xs text-amber-700 dark:text-amber-300">
+                        {t('settings.plugins.restartHint')}
+                      </p>
+                    )}
                   </div>
-                  <PluginAction
-                    plugin={plugin}
-                    busy={busy === plugin.id}
-                    disabled={busy !== null || plugin.status === 'error'}
-                    onClick={() => void toggle(plugin)}
-                    t={t}
-                    installLabel={t(`${prefix}.install`)}
-                  />
                 </div>
-                {plugin.enabled &&
-                  plugin.binaries?.map((binary) => (
-                    <BinaryRow
-                      key={binary.name}
-                      pluginId={plugin.id}
-                      binary={binary}
-                      onChange={refresh}
-                      t={t}
-                    />
-                  ))}
-                {plugin.enabled &&
-                  plugin.integrations?.map((integration) => (
-                    <IntegrationRow
-                      key={integration.id}
-                      pluginId={plugin.id}
-                      integration={integration}
-                      onChange={refresh}
-                      t={t}
-                    />
-                  ))}
-                {plugin.status === 'loaded' &&
-                  (plugin.binaries ?? []).every((binary) => binary.installed) &&
-                  PLUGIN_SETTINGS[plugin.id] &&
-                  React.createElement(PLUGIN_SETTINGS[plugin.id], {
-                    openLink: (url: string) => void openExternal(url, null),
-                  })}
+                <PluginAction
+                  plugin={plugin}
+                  busy={busy === plugin.id}
+                  disabled={busy !== null || plugin.status === 'error'}
+                  onClick={() => void toggle(plugin)}
+                  t={t}
+                  installLabel={t(`${prefix}.install`)}
+                />
               </div>
-            </SettingsListItem>
+              {plugin.enabled &&
+                plugin.binaries?.map((binary) => (
+                  <BinaryRow
+                    key={binary.name}
+                    pluginId={plugin.id}
+                    binary={binary}
+                    onChange={refresh}
+                    t={t}
+                  />
+                ))}
+              {plugin.enabled &&
+                plugin.integrations?.map((integration) => (
+                  <IntegrationRow
+                    key={integration.id}
+                    pluginId={plugin.id}
+                    pluginName={plugin.name}
+                    integration={integration}
+                    onChange={refresh}
+                    t={t}
+                  />
+                ))}
+              {plugin.status === 'loaded' &&
+                (plugin.binaries ?? []).every((binary) => binary.installed) &&
+                PLUGIN_SETTINGS[plugin.id] &&
+                React.createElement(PLUGIN_SETTINGS[plugin.id], {
+                  openLink: (url: string) => void openExternal(url, null),
+                })}
+            </div>
           ))}
         </div>
       )}

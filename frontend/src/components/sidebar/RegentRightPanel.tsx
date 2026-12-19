@@ -50,6 +50,7 @@ import {
 } from '../../lib/regentReturn';
 import { pollWhileVisible } from '../../lib/visiblePolling';
 import { ArtifactCover } from '../artifacts/ArtifactCard';
+import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalSegmentedTabs, type BrutalSegmentedTab } from '../BrutalSegmentedTabs';
 import { ChatStatusMark } from '../ChatStatusMark';
 import { FileViewer } from '../FileViewer';
@@ -100,14 +101,11 @@ function fileExt(name: string): string {
     : 'FILE';
 }
 
-const sectionCardClass =
-  'border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800/80';
-
-const sectionHeaderClass =
-  'flex items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2 dark:border-zinc-700/80';
-
 const sectionTitleClass =
-  'font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400';
+  'font-sans text-[11px] font-normal text-neutral-500 dark:text-zinc-400';
+
+const sectionActionClass =
+  'inline-flex shrink-0 items-center gap-0.5 font-sans text-[11px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white';
 
 export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
   activeTab,
@@ -353,7 +351,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
     return idleChats.slice(0, 8);
   }, [selectedWatchGroup, waitingChats, runningChats, stalledChats, idleChats]);
 
-  const recentArtifacts = useMemo(() => artifactItems.slice(0, 6), [artifactItems]);
+  const recentArtifacts = useMemo(() => artifactItems.slice(0, 5), [artifactItems]);
   const artifactProjectNames = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of artifactData?.projects ?? []) {
@@ -379,60 +377,49 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
 
   const heartbeatRow = heartbeat ? (
     <div className="flex items-center justify-between gap-2">
-      <div className="min-w-0">
-        <div className="text-[11px] font-bold text-brutal-black dark:text-white">
+      <div className="flex min-w-0 items-baseline gap-1.5">
+        <span className="truncate text-xs text-neutral-800 dark:text-zinc-200">
           {t('sidebar.regentPanel.heartbeat')}
-        </div>
-        <div className="font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+        </span>
+        <span className="shrink-0 font-sans text-[11px] tabular-nums text-neutral-400 dark:text-zinc-500">
           {heartbeat.enabled
             ? `${t('sidebar.regentPanel.heartbeatOn')}${heartbeat.interval_minutes ? ` · ${heartbeat.interval_minutes}m` : ''}`
             : t('sidebar.regentPanel.heartbeatOff')}
-        </div>
+        </span>
       </div>
-      <button
-        type="button"
+      <BrutalOnOff
+        size="sm"
+        checked={heartbeat.enabled}
         disabled={heartbeatBusy}
-        onClick={() => void handleToggleHeartbeat()}
-        className={`border px-2 py-0.5 font-mono text-[10px] font-bold uppercase transition-colors disabled:opacity-40 ${
-          heartbeat.enabled
-            ? 'border-brutal-black bg-brutal-black text-white dark:border-white dark:bg-white dark:text-brutal-black'
-            : 'border-neutral-300 bg-white text-neutral-600 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-white'
-        }`}
-      >
-        {heartbeat.enabled
-          ? t('sidebar.regentPanel.heartbeatOn')
-          : t('sidebar.regentPanel.heartbeatOff')}
-      </button>
+        aria-label={t('sidebar.regentPanel.heartbeat')}
+        onChange={() => void handleToggleHeartbeat()}
+      />
     </div>
   ) : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-neutral-50 dark:bg-zinc-900">
+    <div className="flex h-full min-h-0 flex-col bg-white dark:bg-zinc-900">
       {/* Dual-tab top slider switcher */}
-      <div className="shrink-0 border-b-2 border-brutal-black bg-white px-2.5 py-2 dark:border-zinc-700 dark:bg-zinc-800">
+      <div className="shrink-0 border-b border-neutral-200/80 bg-white px-2.5 py-2 dark:border-zinc-800 dark:bg-zinc-900">
         <BrutalSegmentedTabs<RegentPanelTab>
           tabs={regentRightTabs}
           value={activeTab}
           onChange={(tab) => onSelectTab(tab)}
           className="w-full"
-          containerClassName="border-2 border-brutal-black bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-900"
-          sliderClassName="bg-brutal-black dark:bg-brutal-yellow"
-          activeTextClassName="text-white dark:text-brutal-black"
-          inactiveTextClassName="text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
-          tabClassName="flex-1 px-2.5 py-1 text-[11px] font-bold"
+          tabClassName="flex-1 px-2.5 py-1 font-sans text-[11px] font-normal"
         />
       </div>
 
       {/* Nested RepositoryContextView for Regent instructions & context.md */}
       {activeTab === 'context' && contextFilesOpen ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center border-b border-neutral-200 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-800">
+          <div className="flex shrink-0 items-center border-b border-neutral-200/80 bg-white px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
             <button
               type="button"
               onClick={() => setContextFilesOpen(false)}
-              className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-600 transition-colors hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
+              className="inline-flex items-center gap-1.5 font-sans text-[11px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
             >
-              <ArrowLeftIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
+              <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t('sidebar.regentPanel.backToRuntime')}</span>
             </button>
           </div>
@@ -441,17 +428,23 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
           </div>
         </div>
       ) : (
-        <div className="scrollbar-thin flex-1 space-y-3 overflow-y-auto p-3">
+        <div
+          className={`scrollbar-thin flex-1 overflow-y-auto ${
+            activeTab === 'overview'
+              ? 'flex flex-col divide-y divide-neutral-200/80 dark:divide-zinc-800'
+              : 'space-y-3 p-3'
+          }`}
+        >
           {activeTab === 'overview' ? (
             <>
               {/* 1. Interactive Global Watch Pulse */}
-              <section className={sectionCardClass}>
-                <div className={sectionHeaderClass}>
+              <section className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
                   <span className={sectionTitleClass}>{t('sidebar.regentPanel.watching')}</span>
                   <button
                     type="button"
                     onClick={() => setRegentLeftMode('projects')}
-                    className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] font-bold tabular-nums text-neutral-500 transition-colors hover:text-brutal-black dark:text-zinc-400 dark:hover:text-white"
+                    className={`${sectionActionClass} tabular-nums`}
                   >
                     <span>
                       {t('sidebar.regentPanel.projectsCount', { count: projects.length })}
@@ -460,8 +453,8 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                   </button>
                 </div>
 
-                <div className="space-y-2.5 px-3 py-2.5">
-                  {/* Single-row custom project scope dropdown (dark-mode safe, scales to any project count) */}
+                <div className="mt-2 space-y-2">
+                  {/* Single-row custom project scope dropdown */}
                   <div ref={projectMenuRef} className="relative flex items-center gap-1.5">
                     {(() => {
                       const activeProject = activeProjectId
@@ -479,16 +472,18 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                           aria-haspopup="listbox"
                           aria-expanded={projectMenuOpen}
                           onClick={() => setProjectMenuOpen((v) => !v)}
-                          className={`flex h-7 min-w-0 flex-1 items-center justify-between gap-2 border px-2 font-mono text-[10.5px] font-bold transition-colors ${
+                          className={`flex h-7 min-w-0 flex-1 items-center justify-between gap-2 border px-2 font-sans text-xs transition-colors ${
                             activeProjectId
-                              ? 'border-brutal-black bg-neutral-100 text-brutal-black shadow-[inset_3px_0_0_var(--brutal-yellow)] dark:border-brutal-yellow dark:bg-zinc-900 dark:text-white'
-                              : 'border-neutral-300 bg-neutral-50 text-neutral-700 hover:border-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-400'
+                              ? 'border-neutral-400 bg-neutral-100 text-neutral-900 dark:border-zinc-500 dark:bg-zinc-800 dark:text-white'
+                              : 'border-neutral-200 bg-neutral-50/70 text-neutral-700 hover:border-neutral-300 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-200 dark:hover:border-zinc-600'
                           }`}
                         >
                           <span className="truncate">{triggerLabel}</span>
-                          <span className="flex shrink-0 items-center gap-1 text-neutral-500 dark:text-zinc-400">
+                          <span className="flex shrink-0 items-center gap-1 text-neutral-400 dark:text-zinc-500">
                             {triggerCount != null && (
-                              <span className="tabular-nums text-[10px]">{triggerCount}</span>
+                              <span className="font-mono text-[10.5px] tabular-nums">
+                                {triggerCount}
+                              </span>
                             )}
                             <ChevronDownIcon
                               className={`h-3 w-3 transition-transform ${projectMenuOpen ? 'rotate-180' : ''}`}
@@ -507,7 +502,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                         }}
                         title={t('sidebar.regentPanel.clearProjectFilter')}
                         aria-label={t('sidebar.regentPanel.clearProjectFilter')}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center border border-neutral-300 bg-white text-neutral-500 transition-colors hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center border border-neutral-200 bg-white text-neutral-500 transition-colors hover:border-neutral-300 hover:text-neutral-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:text-white"
                       >
                         <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -516,7 +511,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                     {projectMenuOpen && (
                       <div
                         role="listbox"
-                        className="scrollbar-thin absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-56 overflow-y-auto border-2 border-brutal-black bg-white py-1 shadow-brutal-sm dark:border-zinc-500 dark:bg-zinc-900"
+                        className="scrollbar-thin absolute left-0 right-0 top-[calc(100%+4px)] z-30 max-h-56 overflow-y-auto border border-neutral-300 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
                       >
                         <button
                           type="button"
@@ -526,10 +521,10 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                             setRegentConsoleProjectFilter('');
                             setProjectMenuOpen(false);
                           }}
-                          className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left font-mono text-[10.5px] transition-colors ${
+                          className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left font-sans text-xs transition-colors ${
                             !activeProjectId
-                              ? 'bg-neutral-100 font-bold text-brutal-black dark:bg-zinc-800 dark:text-white'
-                              : 'text-neutral-600 hover:bg-neutral-50 hover:text-brutal-black dark:text-zinc-300 dark:hover:bg-zinc-800/70 dark:hover:text-white'
+                              ? 'bg-neutral-100 text-neutral-900 dark:bg-zinc-800 dark:text-white'
+                              : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-zinc-300 dark:hover:bg-zinc-800/70 dark:hover:text-white'
                           }`}
                         >
                           <span className="truncate">
@@ -553,16 +548,16 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                                 setRegentConsoleProjectFilter(proj.id);
                                 setProjectMenuOpen(false);
                               }}
-                              className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left font-mono text-[10.5px] transition-colors ${
+                              className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left font-sans text-xs transition-colors ${
                                 selected
-                                  ? 'bg-neutral-100 font-bold text-brutal-black shadow-[inset_3px_0_0_var(--brutal-yellow)] dark:bg-zinc-800 dark:text-white'
-                                  : 'text-neutral-700 hover:bg-neutral-50 hover:text-brutal-black dark:text-zinc-300 dark:hover:bg-zinc-800/70 dark:hover:text-white'
+                                  ? 'bg-neutral-100 text-neutral-900 dark:bg-zinc-800 dark:text-white'
+                                  : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-900 dark:text-zinc-300 dark:hover:bg-zinc-800/70 dark:hover:text-white'
                               }`}
                             >
                               <span className="truncate">{proj.name}</span>
-                              <span className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums text-neutral-500 dark:text-zinc-400">
+                              <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
                                 {activeCount > 0 ? (
-                                  <span className="font-bold text-brutal-black dark:text-brutal-yellow">
+                                  <span className="text-neutral-900 dark:text-zinc-100">
                                     {activeCount}
                                   </span>
                                 ) : (
@@ -570,7 +565,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                                 )}
                                 {selected && (
                                   <CheckIcon
-                                    className="h-3 w-3 shrink-0 stroke-2 text-brutal-black dark:text-white"
+                                    className="h-3 w-3 shrink-0 stroke-2 text-neutral-900 dark:text-white"
                                     aria-hidden="true"
                                   />
                                 )}
@@ -628,10 +623,10 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => toggleWatchGroup(chip.key)}
-                          className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                          className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-sans text-[11px] transition-colors ${
                             active
-                              ? 'border-brutal-black bg-brutal-black text-white dark:border-white dark:bg-white dark:text-brutal-black'
-                              : 'border-neutral-300 bg-neutral-50 text-neutral-700 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-white'
+                              ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                              : 'border-neutral-200 bg-neutral-50/70 text-neutral-600 hover:border-neutral-300 hover:text-neutral-900 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300 dark:hover:border-zinc-500'
                           }`}
                         >
                           {chip.dot}
@@ -642,11 +637,11 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                     })}
                   </div>
 
-                  {/* Interactive drill-down session list for the active status pill (calm unified colors) */}
+                  {/* Interactive drill-down session list for the active status pill */}
                   {selectedWatchGroup && (
-                    <div className="space-y-1 border-t border-neutral-100 pt-2 dark:border-zinc-700/80">
+                    <div className="space-y-0.5 border-t border-neutral-100 pt-2 dark:border-zinc-800">
                       {drillChats.length === 0 ? (
-                        <p className="py-1 text-[11px] text-neutral-500 dark:text-zinc-400">
+                        <p className="py-1 text-[11px] text-neutral-400 dark:text-zinc-500">
                           {t('sidebar.regentPanel.noChatsInGroup')}
                         </p>
                       ) : (
@@ -655,7 +650,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                           return (
                             <div
                               key={row.chatId}
-                              className="group/watch flex items-center gap-2 border border-neutral-200 bg-neutral-50/70 px-2 py-1.5 transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-900/60 dark:hover:border-zinc-500"
+                              className="group/watch flex items-center gap-2 px-1.5 py-1.5 transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-800/70"
                             >
                               {row.state === 'waiting' || row.state === 'running' ? (
                                 <ChatStatusMark
@@ -678,10 +673,10 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                                 onClick={() => openThread(row.chatId)}
                                 className="min-w-0 flex-1 text-left"
                               >
-                                <div className="truncate text-[11px] font-semibold text-brutal-black dark:text-white">
+                                <div className="truncate font-sans text-xs text-neutral-800 dark:text-zinc-100">
                                   {row.title}
                                 </div>
-                                <div className="truncate font-mono text-[9.5px] text-neutral-500 dark:text-zinc-400">
+                                <div className="truncate font-sans text-[10.5px] text-neutral-400 dark:text-zinc-500">
                                   {row.projectName}
                                   {row.openTasks > 0
                                     ? ` · ${t('sidebar.regentPanel.openTasks', { count: row.openTasks })}`
@@ -698,7 +693,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                                   onClick={() => void handleResolveChat(row.chatId)}
                                   title={t('chatBoard.resolve')}
                                   aria-label={t('chatBoard.resolve')}
-                                  className="flex h-5 w-5 shrink-0 items-center justify-center border border-neutral-300 bg-white text-neutral-500 transition-colors hover:border-brutal-black hover:text-brutal-black disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
+                                  className="flex h-5 w-5 shrink-0 items-center justify-center border border-neutral-200 bg-white text-neutral-500 transition-colors hover:border-neutral-400 hover:text-neutral-900 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:text-white"
                                 >
                                   <CheckIcon className="h-3 w-3 stroke-2" aria-hidden="true" />
                                 </button>
@@ -712,16 +707,16 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                 </div>
               </section>
 
-              {/* 2. Cross-project Recent Artifacts Wall */}
-              <section className={sectionCardClass}>
-                <div className={sectionHeaderClass}>
+              {/* 2. Cross-project Recent Artifacts */}
+              <section className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <RectangleStackIcon className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400" />
+                    <RectangleStackIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500" />
                     <span className={`truncate ${sectionTitleClass}`}>
                       {t('sidebar.regentPanel.recentArtifacts')}
                     </span>
                     {artifactItems.length > 0 && (
-                      <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-neutral-400 dark:text-zinc-500">
+                      <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
                         {artifactItems.length}
                       </span>
                     )}
@@ -729,19 +724,19 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => switchToView?.('artifacts')}
-                    className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
+                    className={sectionActionClass}
                   >
                     {t('sidebar.regentPanel.viewAll')}
                     <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
-                <div className="p-2.5">
+                <div className="mt-1.5">
                   {recentArtifacts.length === 0 ? (
-                    <p className="px-0.5 py-0.5 text-[11px] text-neutral-500 dark:text-zinc-400">
+                    <p className="py-1 text-[11px] text-neutral-400 dark:text-zinc-500">
                       {t('sidebar.regentPanel.noArtifacts')}
                     </p>
                   ) : (
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <ul className="space-y-0.5">
                       {recentArtifacts.map((item) => {
                         const serveChatId = item.serve_chat_id || item.chat_id || FOCAL_CHAT_ID;
                         const src = getSandboxServeUrl(serveChatId, item.path, undefined, {
@@ -750,56 +745,56 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                         const isImage = item.kind === 'image';
                         const projName = artifactProjectNames.get(item.project_id) ?? '';
                         return (
-                          <button
-                            key={`${item.chat_id ?? ''}:${item.path}`}
-                            type="button"
-                            onClick={() => {
-                              if (isImage) {
-                                setViewingImage(src);
-                              } else if (serveChatId === FOCAL_CHAT_ID && onOpenFile) {
-                                onOpenFile(item.path, item.name);
-                              } else {
-                                setPreviewingArtifact({
-                                  path: item.path,
-                                  name: item.name,
-                                  serveChatId,
-                                });
-                              }
-                            }}
-                            title={`${item.name}${projName ? ` · ${projName}` : ''}`}
-                            className="group relative flex h-16 flex-col justify-between overflow-hidden border border-neutral-200 bg-neutral-50 text-left transition-colors hover:border-brutal-black dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-white"
-                          >
-                            {isImage ? (
-                              <>
-                                <ArtifactCover kind="image" name={item.name} src={src} />
-                                <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1 py-0.5 font-mono text-[8.5px] text-white">
-                                  {item.name}
+                          <li key={`${item.chat_id ?? ''}:${item.path}`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isImage) {
+                                  setViewingImage(src);
+                                } else if (serveChatId === FOCAL_CHAT_ID && onOpenFile) {
+                                  onOpenFile(item.path, item.name);
+                                } else {
+                                  setPreviewingArtifact({
+                                    path: item.path,
+                                    name: item.name,
+                                    serveChatId,
+                                  });
+                                }
+                              }}
+                              title={`${item.name}${projName ? ` · ${projName}` : ''}`}
+                              className="group flex w-full items-center gap-2 px-1 py-1 text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-800/70"
+                            >
+                              {isImage ? (
+                                <span className="relative h-5 w-7 shrink-0 overflow-hidden border border-neutral-200 bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-800">
+                                  <ArtifactCover kind="image" name={item.name} src={src} />
                                 </span>
-                              </>
-                            ) : (
-                              <div className="flex h-full flex-col justify-between p-1.5">
-                                <span className="line-clamp-2 text-[9.5px] font-semibold leading-tight text-neutral-800 dark:text-neutral-100">
-                                  {item.name}
+                              ) : (
+                                <span className="w-7 shrink-0 font-mono text-[9.5px] uppercase text-neutral-400 dark:text-zinc-500">
+                                  {fileExt(item.name)}
                                 </span>
-                                <span className="flex items-center justify-between font-mono text-[8.5px] uppercase text-neutral-400 dark:text-zinc-500">
-                                  <span>{fileExt(item.name)}</span>
-                                  <span className="truncate pl-1">{projName}</span>
+                              )}
+                              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-neutral-700 group-hover:text-neutral-900 dark:text-zinc-200 dark:group-hover:text-white">
+                                {item.name}
+                              </span>
+                              {projName && (
+                                <span className="max-w-[76px] shrink-0 truncate font-sans text-[10.5px] text-neutral-400 dark:text-zinc-500">
+                                  {projName}
                                 </span>
-                              </div>
-                            )}
-                          </button>
+                              )}
+                            </button>
+                          </li>
                         );
                       })}
-                    </div>
+                    </ul>
                   )}
                 </div>
               </section>
 
               {/* 3. Mailbox Unread Stream */}
-              <section className={sectionCardClass}>
-                <div className={sectionHeaderClass}>
+              <section className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <InboxIcon className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400" />
+                    <InboxIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500" />
                     <span className={`truncate ${sectionTitleClass}`}>
                       {t('sidebar.regentPanel.mailboxUnread')}
                     </span>
@@ -808,22 +803,20 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => switchToView?.('mailbox')}
-                    className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
+                    className={sectionActionClass}
                   >
-                    {t('sidebar.regentPanel.viewAll')}
+                    {mailboxItems.length === 0
+                      ? t('sidebar.regentPanel.noUnreadMail')
+                      : t('sidebar.regentPanel.viewAll')}
                     <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
-                <div className="divide-y divide-neutral-100 dark:divide-zinc-700/80">
-                  {mailboxItems.length === 0 ? (
-                    <p className="px-3 py-3 text-[11px] text-neutral-500 dark:text-zinc-400">
-                      {t('sidebar.regentPanel.noUnreadMail')}
-                    </p>
-                  ) : (
-                    mailboxItems.map((msg) => (
+                {mailboxItems.length > 0 && (
+                  <div className="mt-1.5 divide-y divide-neutral-100 dark:divide-zinc-800">
+                    {mailboxItems.map((msg) => (
                       <div
                         key={msg.id}
-                        className="group/mail flex items-start gap-2 px-3 py-2 hover:bg-neutral-50 dark:hover:bg-zinc-700/40"
+                        className="group/mail flex items-start gap-2 px-1 py-1.5 hover:bg-neutral-50 dark:hover:bg-zinc-800/50"
                       >
                         <button
                           type="button"
@@ -831,15 +824,15 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                           className="min-w-0 flex-1 text-left"
                         >
                           <div className="flex items-baseline justify-between gap-2">
-                            <span className="truncate text-[11px] font-bold text-brutal-black dark:text-white">
+                            <span className="truncate font-sans text-xs text-neutral-900 dark:text-white">
                               {msg.presentation?.title || msg.source_name || msg.event_type}
                             </span>
-                            <span className="shrink-0 font-mono text-[9.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                            <span className="shrink-0 font-sans text-[10.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
                               {formatRelativeTime(msg.created_at, locale)}
                             </span>
                           </div>
                           {msg.summary && (
-                            <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-neutral-500 dark:text-zinc-400">
+                            <p className="mt-0.5 line-clamp-1 text-[11px] text-neutral-500 dark:text-zinc-400">
                               {msg.summary}
                             </p>
                           )}
@@ -849,58 +842,58 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                           onClick={() => void handleMarkMailRead(msg.id)}
                           title={t('sidebar.regentPanel.markRead')}
                           aria-label={t('sidebar.regentPanel.markRead')}
-                          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border border-transparent text-neutral-400 opacity-0 transition-all hover:border-brutal-black hover:bg-white hover:text-brutal-black group-hover/mail:opacity-100 focus-visible:opacity-100 dark:hover:border-white dark:hover:bg-zinc-800 dark:hover:text-white"
+                          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border border-transparent text-neutral-400 opacity-0 transition-all hover:border-neutral-300 hover:bg-white hover:text-neutral-900 group-hover/mail:opacity-100 focus-visible:opacity-100 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-white"
                         >
                           <CheckIcon className="h-3 w-3 stroke-2" aria-hidden="true" />
                         </button>
                       </div>
-                    ))
-                  )}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
               {/* 4. Next Wakeup & Heartbeat quick glance */}
-              <section className={sectionCardClass}>
-                <div className={sectionHeaderClass}>
+              <section className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5">
-                    <BellAlertIcon className="h-3.5 w-3.5 text-neutral-500 dark:text-zinc-400" />
+                    <BellAlertIcon className="h-3.5 w-3.5 text-neutral-400 dark:text-zinc-500" />
                     <span className={sectionTitleClass}>{t('sidebar.regentPanel.nextWakeup')}</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => onSelectTab('context')}
-                    className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
+                    className={sectionActionClass}
                   >
                     {t('sidebar.regentPanel.manageWakeups')}
                     <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
-                <div className="space-y-2 px-3 py-2.5">
+                <div className="mt-2 space-y-2">
                   {nextWakeup ? (
-                    <div className="flex items-start justify-between gap-2 text-[11px]">
-                      <div className="min-w-0">
-                        <div className="font-mono text-[10px] font-bold text-brutal-black dark:text-white">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
                           {nextWakeup.nextRunAt
                             ? formatWakeTime(nextWakeup.nextRunAt, locale)
                             : nextWakeup.schedule}
-                        </div>
-                        <div className="truncate text-neutral-600 dark:text-zinc-300">
+                        </span>
+                        <span className="truncate text-neutral-800 dark:text-zinc-200">
                           {nextWakeup.name}
-                        </div>
+                        </span>
                       </div>
                       {wakeups.length > 1 && (
-                        <span className="shrink-0 font-mono text-[10px] font-bold text-neutral-400 dark:text-zinc-500">
+                        <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
                           +{wakeups.length - 1}
                         </span>
                       )}
                     </div>
                   ) : (
-                    <p className="text-[11px] text-neutral-500 dark:text-zinc-400">
+                    <p className="text-[11px] text-neutral-400 dark:text-zinc-500">
                       {t('sidebar.regentPanel.noWakeups')}
                     </p>
                   )}
                   {heartbeatRow && (
-                    <div className="border-t border-neutral-100 pt-2 dark:border-zinc-700/80">
+                    <div className="border-t border-neutral-100 pt-2 dark:border-zinc-800">
                       {heartbeatRow}
                     </div>
                   )}
@@ -912,7 +905,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
             <div className="space-y-4">
               {/* Section 1: Compact flat-row Runtime & Environment */}
               <section>
-                <div className="mb-1.5 px-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
+                <div className={`mb-1.5 px-1 ${sectionTitleClass}`}>
                   {t('sidebar.regentPanel.runtimeSection')}
                 </div>
 
@@ -927,10 +920,10 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
                       aria-hidden="true"
                     />
-                    <span className="text-xs font-semibold text-brutal-black dark:text-white">
+                    <span className="text-xs text-neutral-800 dark:text-zinc-200">
                       {t('sidebar.regentPanel.workspaceRow')}
                     </span>
-                    <span className="ml-auto truncate font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400">
+                    <span className="ml-auto truncate font-mono text-[11px] text-neutral-500 dark:text-zinc-400">
                       suzent-focal
                     </span>
                     <ChevronRightIcon
@@ -949,10 +942,10 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
                       aria-hidden="true"
                     />
-                    <span className="text-xs font-semibold text-brutal-black dark:text-white">
+                    <span className="text-xs text-neutral-800 dark:text-zinc-200">
                       {t('sidebar.regentPanel.instructionsRow')}
                     </span>
-                    <span className="ml-auto truncate font-mono text-[10.5px] text-neutral-600 dark:text-zinc-300">
+                    <span className="ml-auto truncate font-mono text-[11px] text-neutral-600 dark:text-zinc-300">
                       context.md
                     </span>
                     <ChevronRightIcon
@@ -973,10 +966,10 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                         className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
                         aria-hidden="true"
                       />
-                      <span className="text-xs font-semibold text-brutal-black dark:text-white">
+                      <span className="text-xs text-neutral-800 dark:text-zinc-200">
                         {t('sidebar.regentPanel.memoryRow')}
                       </span>
-                      <span className="ml-auto truncate font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400">
+                      <span className="ml-auto truncate font-sans text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
                         {memorySection.enabled
                           ? t('sidebar.regentPanel.recalledCount', {
                               count: memorySection.activity?.recalled?.items.length ?? 0,
@@ -996,7 +989,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       )}
                     </button>
                     {memoryExpanded && (
-                      <div className="mx-2 my-1 border-l-2 border-neutral-300 pl-3 py-1 dark:border-zinc-700">
+                      <div className="mx-2 my-1 border-l border-neutral-300 pl-3 py-1 dark:border-zinc-700">
                         <MemoryDetails section={memorySection} />
                       </div>
                     )}
@@ -1014,10 +1007,10 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                         className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
                         aria-hidden="true"
                       />
-                      <span className="text-xs font-semibold text-brutal-black dark:text-white">
+                      <span className="text-xs text-neutral-800 dark:text-zinc-200">
                         {t('sidebar.regentPanel.wakeupsRow')}
                       </span>
-                      <span className="ml-auto border border-neutral-300 bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-bold tabular-nums text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                      <span className="ml-auto border border-neutral-200 bg-white px-1.5 py-0.5 font-sans text-[10.5px] tabular-nums text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
                         {t('sidebar.regentPanel.wakeupsCount', { count: wakeups.length })}
                       </span>
                       {wakeupsExpanded ? (
@@ -1033,7 +1026,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       )}
                     </button>
                     {wakeupsExpanded && (
-                      <div className="mx-2 my-1 space-y-1 border-l-2 border-neutral-300 pl-3 py-1 dark:border-zinc-700">
+                      <div className="mx-2 my-1 space-y-1 border-l border-neutral-300 pl-3 py-1 dark:border-zinc-700">
                         {wakeups.length === 0 ? (
                           <p className="py-1 text-[11px] text-neutral-500 dark:text-zinc-400">
                             {t('sidebar.regentPanel.noWakeups')}
@@ -1042,7 +1035,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                           wakeups.map((w) => (
                             <div key={w.id} className="flex items-start justify-between gap-2 py-1">
                               <div className="min-w-0 flex-1">
-                                <div className="font-mono text-[10px] font-bold text-brutal-black dark:text-white">
+                                <div className="font-mono text-[10.5px] tabular-nums text-neutral-700 dark:text-zinc-200">
                                   {w.nextRunAt ? formatWakeTime(w.nextRunAt, locale) : w.schedule}
                                 </div>
                                 <p className="mt-0.5 text-[11px] leading-snug text-neutral-600 dark:text-zinc-300">
@@ -1073,37 +1066,23 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                         className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
                         aria-hidden="true"
                       />
-                      <span className="text-xs font-semibold text-brutal-black dark:text-white">
+                      <span className="text-xs text-neutral-800 dark:text-zinc-200">
                         {t('sidebar.regentPanel.heartbeat')}
                       </span>
                       {heartbeat.interval_minutes ? (
-                        <span className="ml-auto font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+                        <span className="ml-auto font-mono text-[10.5px] tabular-nums text-neutral-500 dark:text-zinc-400">
                           {heartbeat.interval_minutes}m
                         </span>
                       ) : (
                         <span className="ml-auto" />
                       )}
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={heartbeat.enabled}
-                        aria-label={t('sidebar.regentPanel.heartbeat')}
+                      <BrutalOnOff
+                        size="sm"
+                        checked={heartbeat.enabled}
                         disabled={heartbeatBusy}
-                        onClick={() => void handleToggleHeartbeat()}
-                        className={`relative inline-flex h-4 w-8 shrink-0 items-center rounded-full border transition-colors disabled:opacity-40 ${
-                          heartbeat.enabled
-                            ? 'border-brutal-black bg-brutal-yellow dark:border-brutal-black'
-                            : 'border-neutral-400 bg-neutral-200 dark:border-zinc-600 dark:bg-zinc-800'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-2.5 w-2.5 rounded-full transition-transform ${
-                            heartbeat.enabled
-                              ? 'translate-x-4 bg-brutal-black'
-                              : 'translate-x-0.5 bg-neutral-500 dark:bg-zinc-400'
-                          }`}
-                        />
-                      </button>
+                        aria-label={t('sidebar.regentPanel.heartbeat')}
+                        onChange={() => void handleToggleHeartbeat()}
+                      />
                     </div>
                   )}
                 </div>
@@ -1114,11 +1093,11 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
               {/* Section 2: Context Usage Bar & Breakdown */}
               <section className="space-y-2">
                 <div className="flex items-center justify-between px-1">
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
+                  <span className={sectionTitleClass}>
                     {t('sidebar.regentPanel.contextSection')}
                   </span>
                   {focalStatus?.autoRun ? (
-                    <span className="font-mono text-[9.5px] font-bold text-neutral-500 dark:text-zinc-400">
+                    <span className="font-sans text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
                       {t('sidebar.regentPanel.autoRunCount', { count: focalStatus.autoRun })}
                     </span>
                   ) : null}

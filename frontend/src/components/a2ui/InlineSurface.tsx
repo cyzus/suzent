@@ -15,7 +15,7 @@ import { ViewColumnsIcon } from '@heroicons/react/24/outline';
 import type { A2UISurface } from '../../types/a2ui';
 import { useI18n } from '../../i18n';
 import { A2UIRenderer } from './A2UIRenderer';
-import { isAnsweredQuestion } from '../../lib/questionAnswer';
+import { isAnsweredQuestion, isQuestionSurface } from '../../lib/questionAnswer';
 import { WorkspacePanel } from '../WorkspacePanel';
 import { SaveSurfaceButton } from './SaveSurfaceButton';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
@@ -152,7 +152,8 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
     );
   }
 
-  const inCanvas = (entry?.location ?? surface.target) === 'canvas';
+  const questionSurface = isQuestionSurface(surface);
+  const inCanvas = !questionSurface && (entry?.location ?? surface.target) === 'canvas';
   const sidePanelPointer = (
     <div className="my-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-neutral-300 py-1 pl-3 font-sans text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
       <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -194,7 +195,7 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
         <div className="flex items-center gap-2 min-w-0 py-1">
           <span className={`${labelClass} flex-1 min-h-8 flex items-center`}>{title}</span>
           <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover/surface:opacity-100 focus-within:opacity-100">
-            {ctx && (
+            {ctx && !questionSurface && (
               <BrutalIconButton
                 type="button"
                 className="shrink-0"
@@ -204,8 +205,8 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
                 <ViewColumnsIcon className="w-4 h-4 stroke-2" />
               </BrutalIconButton>
             )}
-            <SaveSurfaceButton surface={surface} />
-            <FullscreenButton onClick={() => setFullscreen(true)} />
+            {!questionSurface && <SaveSurfaceButton surface={surface} />}
+            {!questionSurface && <FullscreenButton onClick={() => setFullscreen(true)} />}
           </div>
         </div>
       )}

@@ -43,5 +43,9 @@ describe('Regent message reactions and actions', () => {
     );
     expect(html).not.toContain('regent-reaction-anchor');
     expect(html).toContain('chatMessage.userLabel');
+    expect(html).toContain('bg-[#ececec]');
+    expect(html).not.toContain('rounded-xl');
+    expect(html).not.toContain('shadow-brutal-sm');
+    expect(html).not.toContain('border-2 border-brutal-black');
   });
 });

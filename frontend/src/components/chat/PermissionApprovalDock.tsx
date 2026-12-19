@@ -328,11 +328,12 @@ const ApprovalCard: React.FC<{
   };
 
   return (
-    <section className="mx-auto w-full max-w-5xl animate-brutal-drop overflow-hidden rounded-xs border-2 border-brutal-black bg-white font-mono text-brutal-black shadow-brutal-overlay dark:border-neutral-500 dark:bg-zinc-900 dark:text-white">
-      <div className="flex items-start gap-2.5 px-4 pt-3">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xs bg-brutal-yellow text-brutal-black">
-          <ShieldCheckIcon className="h-4 w-4" aria-hidden="true" />
-        </span>
+    <section className="mx-auto w-full max-w-5xl animate-brutal-drop overflow-hidden border border-neutral-300 bg-white font-sans text-neutral-900 shadow-lg dark:border-zinc-700 dark:bg-zinc-900 dark:text-white">
+      <div className="flex items-start gap-2 px-4 pt-3">
+        <ShieldCheckIcon
+          className="mt-1 h-4 w-4 shrink-0 text-neutral-600 dark:text-zinc-300"
+          aria-hidden="true"
+        />
         <div className="min-w-0 flex-1 text-[13px] font-medium leading-6">
           {t('permissionDock.title', {
             action: promptAction,
@@ -342,7 +343,7 @@ const ApprovalCard: React.FC<{
             files?"), so name the tool itself: that is what the user approves. */}
         {description && (
           <span
-            className="mt-0.5 max-w-[25%] truncate px-1.5 py-0.5 text-[10px] text-neutral-500 dark:text-neutral-400"
+            className="mt-0.5 max-w-[25%] truncate px-1.5 py-0.5 font-mono text-[10.5px] text-neutral-500 dark:text-neutral-400"
             title={approval.toolName}
           >
             {displayName}
@@ -353,7 +354,7 @@ const ApprovalCard: React.FC<{
       {/* Only the command scrolls: it is what runs long, and capping it keeps
           the reason and the decision buttons on screen. */}
       {detail && (
-        <pre className="scrollbar-on-hover mx-4 mt-3 max-h-28 overflow-y-auto whitespace-pre-wrap wrap-break-word rounded-xs border border-neutral-200 bg-neutral-50 px-3 py-2.5 font-mono text-[12px] leading-5 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200">
+        <pre className="scrollbar-on-hover mx-4 mt-3 max-h-28 overflow-y-auto whitespace-pre-wrap wrap-break-word border border-neutral-200 bg-neutral-50 px-3 py-2.5 font-mono text-[12px] leading-5 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200">
           {detail}
         </pre>
       )}
@@ -406,7 +407,7 @@ const ApprovalCard: React.FC<{
                 }
               }}
               placeholder={t('permissionDock.feedbackPlaceholder')}
-              className="h-9 min-w-0 flex-1 border border-brutal-black bg-white px-2.5 text-xs outline-hidden focus:bg-brutal-yellow/10 focus:ring-2 focus:ring-brutal-yellow dark:border-neutral-500 dark:bg-zinc-800 dark:text-white"
+              className="h-9 min-w-0 flex-1 border border-neutral-300 bg-white px-2.5 text-xs outline-hidden focus:border-neutral-500 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:focus:border-zinc-400"
             />
           )}
           <div className="permission-dock-action-slot ml-auto flex shrink-0 justify-end">
@@ -419,7 +420,7 @@ const ApprovalCard: React.FC<{
                   type="button"
                   disabled={!feedback.trim()}
                   onClick={() => submitAction(rejectAction, feedback)}
-                  className="h-9 shrink-0 border-2 border-brutal-black bg-brutal-black px-3 text-xs font-bold text-white disabled:opacity-35 dark:border-neutral-300 dark:bg-neutral-200 dark:text-brutal-black"
+                  className="h-9 shrink-0 border border-zinc-900 bg-zinc-900 px-3 text-xs text-white transition-colors hover:bg-zinc-800 disabled:opacity-35 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
                 >
                   {t('permissionDock.rejectSend')}
                 </button>
@@ -442,23 +443,23 @@ const ApprovalCard: React.FC<{
                     <button
                       type="button"
                       onClick={() => selectAction(rejectAction)}
-                      className="min-h-9 border-2 border-neutral-300 px-3 py-1.5 text-xs font-bold hover:bg-neutral-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
+                      className="min-h-9 border border-neutral-300 px-3 py-1.5 text-xs text-neutral-700 transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
                     >
                       {t('permissionDock.decline')}
                     </button>
                   </>
                 )}{' '}
                 {selectedAction && (
-                  <div className="flex min-w-0 items-stretch border-2 border-brutal-black bg-brutal-yellow text-brutal-black">
+                  <div className="flex min-w-0 items-stretch border border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900">
                     <button
                       type="button"
                       onClick={() => selectAction(selectedAction)}
-                      className="flex min-h-8 min-w-0 items-center gap-2 px-3 py-1.5 text-xs font-bold hover:bg-black/5"
+                      className="flex min-h-8 min-w-0 items-center gap-2 px-3 py-1.5 text-xs transition-colors hover:bg-zinc-800 dark:hover:bg-zinc-200"
                     >
                       {selectedAction.scope === 'once'
                         ? t('permissionDock.allow')
                         : actionLabel(selectedAction)}
-                      <span className="text-[10px] font-normal opacity-60">
+                      <span className="font-mono text-[10px] opacity-65">
                         {t('permissionDock.ctrlEnter')}
                       </span>
                     </button>
@@ -474,8 +475,8 @@ const ApprovalCard: React.FC<{
                         }))}
                         variant="ghost"
                         dropUp
-                        className="w-9 shrink-0 border-l border-brutal-black/30"
-                        buttonClassName="h-full! px-2! py-1.5! text-brutal-black! [&>span]:sr-only hover:bg-black/5!"
+                        className="w-9 shrink-0 border-l border-white/25 dark:border-zinc-900/25"
+                        buttonClassName="h-full! px-2! py-1.5! text-white! dark:text-zinc-900! [&>span]:sr-only hover:bg-white/10! dark:hover:bg-black/10!"
                         dropdownClassName="permission-scope-menu min-w-64!"
                       />
                     )}

@@ -96,7 +96,7 @@ export function SidebarRenameInput({
         onMouseDown={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
         onContextMenu={(event) => event.stopPropagation()}
-        className="min-w-0 flex-1 rounded-xs border border-neutral-300 bg-white px-1.5 py-0.5 text-xs leading-snug font-medium text-brutal-black outline-hidden placeholder:text-neutral-400 focus:border-brutal-black dark:border-zinc-500 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-300"
+        className="min-w-0 flex-1 rounded-xs border border-neutral-300 bg-white px-1.5 py-0.5 text-xs leading-snug font-medium text-brutal-black outline-hidden placeholder:text-neutral-400 focus:border-neutral-500 dark:border-zinc-500 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-300"
       />
       <button
         type="button"
@@ -107,7 +107,7 @@ export function SidebarRenameInput({
           event.stopPropagation();
           finish(true);
         }}
-        className={`${iconButton} hover:bg-brutal-yellow hover:text-brutal-black`}
+        className={`${iconButton} hover:bg-neutral-200 hover:text-zinc-900 dark:hover:bg-zinc-600 dark:hover:text-white`}
       >
         <CheckIcon className="h-3.5 w-3.5 stroke-[2.5]" />
       </button>

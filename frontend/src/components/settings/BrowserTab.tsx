@@ -192,7 +192,7 @@ export function BrowserTab(): React.ReactElement {
             )}
             <p
               role="status"
-              className="border-t-2 border-brutal-black pt-3 text-xs text-neutral-500 dark:text-neutral-400"
+              className="border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400"
             >
               {busy
                 ? t('settings.browser.saving')

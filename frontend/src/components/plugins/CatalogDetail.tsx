@@ -267,10 +267,10 @@ export function CatalogDetail({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden border-3 border-brutal-black bg-white shadow-brutal-overlay dark:bg-zinc-900"
+        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden border border-neutral-300 bg-white shadow-xl dark:border-zinc-600 dark:bg-zinc-900"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="flex items-center gap-4 border-b-3 border-brutal-black px-5 py-4 dark:bg-zinc-800">
+        <header className="flex items-center gap-4 border-b border-neutral-200 px-5 py-4 dark:border-zinc-700 dark:bg-zinc-800">
           <CatalogIcon item={item} />
           <div className="min-w-0 flex-1">
             <h3

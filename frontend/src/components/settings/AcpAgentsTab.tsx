@@ -9,7 +9,6 @@ import { BrutalButton, BrutalLink } from '../BrutalButton';
 import {
   SectionCardHeader,
   SettingsCard,
-  SettingsListItem,
   Badge,
   SettingsPage,
 } from './SettingsCard';
@@ -29,10 +28,18 @@ import { ListSkeleton } from '../PageLoading';
 
 function AuthBadge({ status, t }: { status?: string; t: (k: string) => string }) {
   if (!status || status === 'unknown') {
-    return <Badge tone="neutral">{t('settings.acp.authUnknown')}</Badge>;
+    return null;
   }
   if (status === 'ok') {
-    return <Badge tone="green">{t('settings.acp.authOk')}</Badge>;
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-zinc-300">
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+        />
+        {t('settings.acp.authOk')}
+      </span>
+    );
   }
   return <Badge tone="red">{t('settings.acp.authMissing')}</Badge>;
 }
@@ -234,87 +241,83 @@ export function AcpAgentsTab(): React.ReactElement {
     const customInstall = agent.install_command?.join(' ');
 
     return (
-      <SettingsListItem key={agent.id}>
-        <div className="p-4 space-y-3">
-          {/* Header Row: Icon + Name + Description + Status Badges */}
-          <div className="flex items-start gap-3">
-            <div
-              className={`w-10 h-10 border-2 border-brutal-black flex items-center justify-center shrink-0 ${
-                ready
-                  ? 'bg-brutal-black text-white dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25'
-                  : 'text-neutral-400 dark:text-neutral-500'
-              }`}
-            >
-              <AcpAgentIcon id={agent.id} />
-            </div>
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-start justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-black uppercase tracking-wide text-base text-brutal-black dark:text-white wrap-break-word">
-                    {agent.name}
-                  </span>
-                  <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 border border-brutal-black/20 dark:border-white/20 text-neutral-500 dark:text-neutral-400">
-                    {agent.builtin ? t('settings.acp.builtIn') : t('settings.acp.custom')}
-                  </span>
-                  {agent.usage_summary && <Badge tone="blue">{agent.usage_summary}</Badge>}
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {ready && !signedIn && agent.auth_status && !probe && (
-                    <AuthBadge status={agent.auth_status} t={t} />
-                  )}
-                  {probe && !signedIn && (
-                    <>
-                      {probe.status === 'probing' ? (
-                        <span className="text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
-                          {t('settings.acp.probing')}
-                        </span>
-                      ) : probe.status === 'ok' ? (
-                        <Badge tone={probe.data.status === 'auth_required' ? 'amber' : 'green'}>
-                          {t(
-                            probe.data.status === 'auth_required'
-                              ? 'settings.acp.authMissing'
-                              : 'settings.acp.probeOk'
-                          )}
-                        </Badge>
-                      ) : (
-                        <Badge tone="red" title={hoverText(probe.message)}>
-                          {t('settings.acp.probeFailed')}
-                        </Badge>
-                      )}
-                    </>
-                  )}
-                  <Badge tone={ready ? 'green' : 'amber'}>
-                    {signedIn
-                      ? t('settings.acp.authOk')
-                      : ready
-                        ? t('settings.acp.ready')
-                        : t('settings.acp.notInstalled')}
-                  </Badge>
-                </div>
-              </div>
-
-              {agent.description && (
-                <p className="text-xs text-neutral-600 dark:text-neutral-300">
-                  {agent.description}
-                </p>
-              )}
-
-              {/* Compact meta strip: binary/adapter identifier */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                <code
-                  className="font-mono text-[10px] truncate max-w-md"
+      <div key={agent.id} className="px-4 py-3.5 space-y-2.5">
+        {/* Header Row: Icon + Name + Description + Status */}
+        <div className="flex items-start gap-3">
+          <div
+            className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center ${
+              ready
+                ? 'text-neutral-900 dark:text-zinc-100'
+                : 'text-neutral-400 dark:text-zinc-500'
+            }`}
+            title={agent.executable_path || adapter || agent.id}
+          >
+            <AcpAgentIcon id={agent.id} />
+          </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex items-start justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className="text-sm font-semibold text-neutral-900 dark:text-white wrap-break-word"
                   title={agent.executable_path || adapter || agent.id}
                 >
-                  {agent.executable_path || adapter || agent.id}
-                </code>
-                {!ready && adapter && (
-                  <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                    · {t('settings.acp.adapterAutoHint')}
+                  {agent.name}
+                </span>
+                {!agent.builtin && (
+                  <span className="text-[11px] text-neutral-400 dark:text-zinc-500">
+                    {t('settings.acp.custom')}
+                  </span>
+                )}
+                {agent.usage_summary && <Badge>{agent.usage_summary}</Badge>}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {ready && !signedIn && agent.auth_status && !probe && (
+                  <AuthBadge status={agent.auth_status} t={t} />
+                )}
+                {probe && !signedIn && (
+                  <>
+                    {probe.status === 'probing' ? (
+                      <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                        {t('settings.acp.probing')}
+                      </span>
+                    ) : probe.status === 'ok' ? (
+                      <Badge tone={probe.data.status === 'auth_required' ? 'amber' : 'green'}>
+                        {t(
+                          probe.data.status === 'auth_required'
+                            ? 'settings.acp.authMissing'
+                            : 'settings.acp.probeOk'
+                        )}
+                      </Badge>
+                    ) : (
+                      <Badge tone="red" title={hoverText(probe.message)}>
+                        {t('settings.acp.probeFailed')}
+                      </Badge>
+                    )}
+                  </>
+                )}
+                {ready ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-zinc-400">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+                    />
+                    {signedIn ? t('settings.acp.authOk') : t('settings.acp.ready')}
+                  </span>
+                ) : (
+                  <span className="text-xs text-neutral-400 dark:text-zinc-500">
+                    {t('settings.acp.notInstalled')}
                   </span>
                 )}
               </div>
             </div>
+
+            {agent.description && (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                {agent.description}
+              </p>
+            )}
           </div>
+        </div>
 
           {/* Custom install command chip only when a non-adapter custom command is specified */}
           {!ready && !adapter && customInstall && (
@@ -419,10 +422,10 @@ export function AcpAgentsTab(): React.ReactElement {
           {login && !signedIn && login.status !== 'idle' && login.status !== 'ready' && (
             <p
               role={login.status === 'failed' ? 'alert' : 'status'}
-              className={`rounded border p-2.5 text-xs ${
+              className={`border p-2.5 text-xs ${
                 login.status === 'failed'
-                  ? 'border-red-300 bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200'
-                  : 'border-neutral-300 bg-white text-neutral-800 dark:border-zinc-600 dark:bg-zinc-800 dark:text-neutral-100'
+                  ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-100'
               }`}
             >
               {t(`settings.acp.loginStates.${login.status}`)}
@@ -439,8 +442,7 @@ export function AcpAgentsTab(): React.ReactElement {
               {installErr}
             </p>
           )}
-        </div>
-      </SettingsListItem>
+      </div>
     );
   };
 
@@ -470,7 +472,7 @@ export function AcpAgentsTab(): React.ReactElement {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('settings.acp.searchPlaceholder')}
-              className="w-full px-3 py-2 text-xs font-medium border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-800 text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-hidden"
+              className="w-full px-3 py-2 text-xs font-medium border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
             />
           </div>
         )}
@@ -478,7 +480,7 @@ export function AcpAgentsTab(): React.ReactElement {
         {loginError && (
           <p
             role="alert"
-            className="rounded-sm border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+            className="border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200"
           >
             {t('settings.acp.loginRequestError')}
           </p>
@@ -497,24 +499,28 @@ export function AcpAgentsTab(): React.ReactElement {
             {t('settings.acp.noMatchingAgents')}
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-4">
             {installedAgents.length > 0 && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-neutral-500 dark:text-zinc-400">
                   <span>{t('settings.acp.installedSection')}</span>
-                  <span>{installedAgents.length}</span>
+                  <span className="tabular-nums">{installedAgents.length}</span>
                 </div>
-                <div className="space-y-3">{installedAgents.map(renderAgentCard)}</div>
+                <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+                  {installedAgents.map(renderAgentCard)}
+                </div>
               </div>
             )}
 
             {catalogAgents.length > 0 && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-neutral-500 dark:text-zinc-400">
                   <span>{t('settings.acp.catalogSection')}</span>
-                  <span>{catalogAgents.length}</span>
+                  <span className="tabular-nums">{catalogAgents.length}</span>
                 </div>
-                <div className="space-y-3">{catalogAgents.map(renderAgentCard)}</div>
+                <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+                  {catalogAgents.map(renderAgentCard)}
+                </div>
               </div>
             )}
           </div>
@@ -561,7 +567,7 @@ function ExternalAction({
       target="_blank"
       rel="noreferrer noopener"
       variant={primary ? 'primary' : 'default'}
-      surface={primary ? 'raised' : 'flat'}
+      surface="flat"
       size="sm"
     >
       {content}
@@ -582,18 +588,18 @@ function CommandChip({
   t: (k: string) => string;
 }): React.ReactElement {
   return (
-    <div className="flex items-stretch border-2 border-brutal-black bg-white dark:bg-zinc-800">
-      <code className="flex-1 min-w-0 px-2.5 py-1.5 font-mono text-[11px] text-brutal-black dark:text-white overflow-x-auto whitespace-nowrap">
+    <div className="flex items-stretch border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-800">
+      <code className="flex-1 min-w-0 px-2.5 py-1.5 font-mono text-[11px] text-neutral-900 dark:text-white overflow-x-auto whitespace-nowrap">
         <span className="text-neutral-400 select-none">$ </span>
         {command}
       </code>
       <button
         type="button"
         onClick={onCopy}
-        className={`shrink-0 border-l-2 border-brutal-black px-2.5 text-[10px] font-black uppercase transition-colors ${
+        className={`shrink-0 border-l border-neutral-300 dark:border-zinc-600 px-2.5 text-[10px] font-bold uppercase transition-colors ${
           copied
-            ? 'bg-brutal-green text-brutal-black'
-            : 'text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700'
+            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300'
+            : 'text-neutral-700 dark:text-white hover:bg-neutral-50 dark:hover:bg-zinc-700'
         }`}
       >
         {copied ? t('settings.acp.copied') : t('settings.acp.copyCommand')}

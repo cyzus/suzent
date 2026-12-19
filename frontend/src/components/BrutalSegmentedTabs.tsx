@@ -7,6 +7,8 @@ export interface BrutalSegmentedTab<T extends string> {
   trailing?: React.ReactNode;
   /** Tooltip; defaults to label. */
   title?: string;
+  /** Optional ID of the panel controlled by this tab (sets `aria-controls`). */
+  controlsId?: string;
 }
 
 interface BrutalSegmentedTabsProps<T extends string> {
@@ -32,32 +34,46 @@ export function BrutalSegmentedTabs<T extends string>({
   value,
   onChange,
   className = '',
-  containerClassName = 'border-2 border-brutal-black bg-neutral-100 dark:bg-zinc-800',
-  sliderClassName = 'bg-brutal-black dark:bg-brutal-yellow',
-  activeTextClassName = 'text-white dark:text-brutal-black',
-  inactiveTextClassName = 'text-brutal-black dark:text-white hover:bg-black/5 dark:hover:bg-white/5',
+  containerClassName = 'border border-neutral-200 bg-neutral-100/90 dark:border-zinc-700 dark:bg-zinc-900',
+  sliderClassName = 'bg-white shadow-xs dark:bg-zinc-700',
+  activeTextClassName = 'text-neutral-900 dark:text-white',
+  inactiveTextClassName = 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white',
   tabClassName = 'px-2 py-0.5 text-[10px] md:text-sm font-bold',
 }: BrutalSegmentedTabsProps<T>): React.ReactElement {
   const navRef = useRef<HTMLDivElement>(null);
-  const [slider, setSlider] = useState({ left: 0, width: 0 });
+  const prevValueRef = useRef<T>(value);
+  const [slider, setSlider] = useState({ left: 0, width: 0, animate: false });
 
   useLayoutEffect(() => {
     const node = navRef.current;
     if (!node) return;
 
-    const measure = (): void => {
+    const valueChanged = prevValueRef.current !== value;
+    prevValueRef.current = value;
+
+    const measure = (animate: boolean): void => {
       const activeBtn = node.querySelector<HTMLButtonElement>(`button[data-tab="${value}"]`);
-      setSlider(
-        activeBtn
-          ? { left: activeBtn.offsetLeft, width: activeBtn.offsetWidth }
-          : { left: 0, width: 0 }
-      );
+      const nextLeft = activeBtn ? activeBtn.offsetLeft : 0;
+      const nextWidth = activeBtn ? activeBtn.offsetWidth : 0;
+      setSlider((prev) => {
+        const shouldAnimate = animate && prev.width > 0 && nextWidth > 0;
+        if (prev.left === nextLeft && prev.width === nextWidth && prev.animate === shouldAnimate) {
+          return prev;
+        }
+        return { left: nextLeft, width: nextWidth, animate: shouldAnimate };
+      });
     };
 
-    measure();
-    const observer = new ResizeObserver(measure);
+    measure(valueChanged);
+    const handleResize = (): void => measure(false);
+    const observer = new ResizeObserver(handleResize);
     observer.observe(node);
-    return () => observer.disconnect();
+    const details = node.closest('details');
+    details?.addEventListener('toggle', handleResize);
+    return () => {
+      observer.disconnect();
+      details?.removeEventListener('toggle', handleResize);
+    };
   }, [value, tabs]);
 
   // Re-measure once fonts/layout settle after mount, matching the legacy nav timing.
@@ -66,7 +82,14 @@ export function BrutalSegmentedTabs<T extends string>({
     if (!node) return;
     const timeout = setTimeout(() => {
       const activeBtn = node.querySelector<HTMLButtonElement>(`button[data-tab="${value}"]`);
-      if (activeBtn) setSlider({ left: activeBtn.offsetLeft, width: activeBtn.offsetWidth });
+      if (!activeBtn) return;
+      const nextLeft = activeBtn.offsetLeft;
+      const nextWidth = activeBtn.offsetWidth;
+      setSlider((prev) =>
+        prev.left === nextLeft && prev.width === nextWidth
+          ? prev
+          : { left: nextLeft, width: nextWidth, animate: false }
+      );
     }, 10);
     return () => clearTimeout(timeout);
   }, [value, tabs]);
@@ -78,7 +101,7 @@ export function BrutalSegmentedTabs<T extends string>({
     >
       {/* Animated active-tab slider */}
       <div
-        className={`absolute top-0.5 bottom-0.5 transition-all duration-300 ease-out pointer-events-none ${sliderClassName}`}
+        className={`absolute top-0.5 bottom-0.5 pointer-events-none ${slider.animate ? 'transition-all duration-300 ease-out' : ''} ${sliderClassName}`}
         style={{ left: slider.left, width: slider.width }}
       />
       {tabs.map((tab) => (
@@ -86,6 +109,8 @@ export function BrutalSegmentedTabs<T extends string>({
           key={tab.id}
           data-tab={tab.id}
           type="button"
+          aria-pressed={value === tab.id}
+          aria-controls={tab.controlsId}
           onClick={() => onChange(tab.id)}
           title={tab.title ?? tab.label}
           className={`relative z-10 flex items-center justify-center gap-1 uppercase whitespace-nowrap tracking-wide transition-colors ${tabClassName} ${value === tab.id ? activeTextClassName : inactiveTextClassName}`}
