@@ -33,7 +33,12 @@ function useSecondsLeft(expiresAt?: number): number {
 }
 
 /** "Add device": shows a code, then the confirmation number to compare. */
-export function AddDeviceFlow(): React.ReactElement {
+export function AddDeviceFlow({
+  extraTrigger,
+}: {
+  /** Optional sibling button rendered beside "Add device" when idle (e.g. "Pair a phone"). */
+  extraTrigger?: React.ReactNode;
+} = {}): React.ReactElement {
   const { t } = useI18n();
   const [state, setState] = useState<AddDeviceState | null>(null);
   const [name, setName] = useState('');
@@ -104,17 +109,20 @@ export function AddDeviceFlow(): React.ReactElement {
   if (!status || status === 'cancelled') {
     return (
       <div className="mt-3 space-y-2">
-        <BrutalButton size="sm" variant="primary" disabled={busy} onClick={start}>
-          <PlusIcon className="mr-1 inline h-4 w-4 stroke-2" />
-          {t('identity.addDevice')}
-        </BrutalButton>
+        <div className="flex flex-wrap items-center gap-2">
+          <BrutalButton size="sm" variant="primary" disabled={busy} onClick={start}>
+            <PlusIcon className="mr-1 inline h-4 w-4 stroke-2" />
+            {t('identity.addDevice')}
+          </BrutalButton>
+          {extraTrigger}
+        </div>
         {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
       </div>
     );
   }
 
   return (
-    <div className="mt-3 space-y-3 border-2 border-brutal-black bg-[#FFFDF8] p-4 dark:border-zinc-500 dark:bg-zinc-800">
+    <div className="mt-3 space-y-3 border border-neutral-200 bg-neutral-50/70 p-4 dark:border-zinc-700 dark:bg-zinc-900">
       {status === 'waiting' && state?.nearby && (
         <p className="text-sm">{t('identity.addDeviceNearbyConnecting', { name: state.nearby })}</p>
       )}
@@ -250,7 +258,7 @@ export function AddDeviceFlow(): React.ReactElement {
                 value={name}
                 maxLength={64}
                 onChange={(event) => setName(event.target.value)}
-                className="w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm dark:bg-zinc-900 dark:text-white"
+                className="w-full border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-400"
               />
             </label>
             <div className="space-y-1">

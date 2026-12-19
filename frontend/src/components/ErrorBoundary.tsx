@@ -37,30 +37,30 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       return (
         this.props.fallback || (
           <div className="w-full min-h-screen bg-neutral-100 dark:bg-zinc-900 p-4 sm:p-6 md:p-8 overflow-auto">
-            <div className="mx-auto w-full max-w-5xl bg-white dark:bg-zinc-950 border-3 border-brutal-black shadow-brutal animate-brutal-shake p-4 sm:p-6 md:p-8">
+            <div className="mx-auto w-full max-w-5xl bg-white dark:bg-zinc-950 border border-neutral-300 dark:border-zinc-700 shadow-lg p-4 sm:p-6 md:p-8">
               <div className="flex flex-col items-center text-center">
                 <div className="w-16 h-16 mb-4 text-brutal-red">
                   <RobotAvatar variant="shaker" />
                 </div>
-                <div className="text-brutal-red text-lg font-brutal uppercase mb-2">
+                <div className="text-brutal-red text-base font-semibold mb-2">
                   {t('errorBoundary.systemFailure')}
                 </div>
-                <div className="text-brutal-black dark:text-neutral-100 text-sm mb-4 font-mono wrap-break-word max-w-full">
+                <div className="text-zinc-900 dark:text-neutral-100 text-sm mb-4 font-mono wrap-break-word max-w-full">
                   {this.state.error?.message || t('errorBoundary.unexpected')}
                 </div>
                 <button
-                  className="px-4 py-2 bg-brutal-red text-white border-2 border-brutal-black font-bold uppercase hover:bg-red-600 shadow-brutal-sm brutal-btn"
+                  className="px-4 py-2 bg-brutal-red text-white border border-brutal-red text-xs font-medium hover:opacity-90 transition-opacity"
                   onClick={() => this.setState({ hasError: false, error: undefined })}
                 >
                   {t('errorBoundary.reboot')}
                 </button>
               </div>
 
-              <details className="mt-4 text-xs text-brutal-black dark:text-neutral-100 w-full">
-                <summary className="cursor-pointer font-bold uppercase">
+              <details className="mt-4 text-xs text-zinc-800 dark:text-neutral-100 w-full">
+                <summary className="cursor-pointer font-medium">
                   {t('errorBoundary.details')}
                 </summary>
-                <pre className="mt-2 p-2 bg-neutral-100 dark:bg-zinc-900 border-2 border-brutal-black overflow-x-auto overflow-y-auto max-h-[50vh] font-mono text-[10px] whitespace-pre-wrap wrap-break-word">
+                <pre className="mt-2 p-3 bg-neutral-50 dark:bg-zinc-900 border border-neutral-200 dark:border-zinc-800 overflow-x-auto overflow-y-auto max-h-[50vh] font-mono text-[10px] whitespace-pre-wrap wrap-break-word">
                   {this.state.error?.stack}
                 </pre>
               </details>

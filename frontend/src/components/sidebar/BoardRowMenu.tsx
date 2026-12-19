@@ -91,9 +91,9 @@ export function BoardRowMenu({
         visibility: position ? 'visible' : 'hidden',
         zIndex: 9999,
       }}
-      className="min-w-[180px] max-w-[260px] border-2 border-brutal-black bg-white py-0.5 shadow-brutal-overlay dark:bg-zinc-800"
+      className="min-w-[180px] max-w-[260px] border border-neutral-300 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
     >
-      <p className="truncate border-b-2 border-brutal-black px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-zinc-400">
+      <p className="truncate border-b border-neutral-100 px-3 py-1.5 text-[11px] font-medium text-neutral-500 dark:border-zinc-800 dark:text-zinc-400">
         {title}
       </p>
       {items.map((item) => (
@@ -105,10 +105,10 @@ export function BoardRowMenu({
             item.onSelect();
             onClose();
           }}
-          className={`block w-full px-3 py-2 text-left text-xs font-extrabold uppercase tracking-wider transition-colors focus-visible:outline-hidden ${
+          className={`block w-full px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-hidden ${
             item.danger
-              ? 'text-brutal-red hover:bg-brutal-red hover:text-white focus-visible:bg-brutal-red focus-visible:text-white'
-              : 'text-brutal-black hover:bg-brutal-yellow focus-visible:bg-brutal-yellow dark:text-white dark:hover:text-brutal-black dark:focus-visible:text-brutal-black'
+              ? 'text-brutal-red hover:bg-brutal-red/10 focus-visible:bg-brutal-red/10 dark:hover:bg-brutal-red/15 dark:focus-visible:bg-brutal-red/15'
+              : 'text-neutral-800 hover:bg-neutral-100 hover:text-zinc-900 focus-visible:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-zinc-800 dark:focus-visible:bg-zinc-800'
           }`}
         >
           {item.label}

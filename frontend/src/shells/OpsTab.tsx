@@ -44,9 +44,9 @@ interface StatCellProps {
 
 function StatCell({ label, value }: StatCellProps): React.ReactElement {
   return (
-    <div className="border-2 border-brutal-black bg-neutral-50 p-3 dark:bg-zinc-900">
-      <div className="uppercase text-neutral-500">{label}</div>
-      <div className="mt-1 font-bold">{value}</div>
+    <div className="border border-neutral-200 bg-neutral-50/70 p-3 dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="text-neutral-500 dark:text-neutral-400">{label}</div>
+      <div className="mt-1 font-semibold">{value}</div>
     </div>
   );
 }
@@ -179,12 +179,12 @@ export function OpsTab(): React.ReactElement {
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('console.ops.title')} subtitle={t('console.ops.subtitle')} />
+      <SettingsHeader title={t('console.ops.title')} />
 
       <SettingsCard>
         <SectionCardHeader
           iconTone={status?.ready ? 'green' : 'neutral'}
-          icon={<ServerStackIcon className="h-6 w-6" />}
+          icon={<ServerStackIcon className="h-5 w-5" />}
           title={t('console.ops.serviceTitle')}
           description={t('console.ops.serviceDesc')}
           actions={
@@ -209,14 +209,8 @@ export function OpsTab(): React.ReactElement {
           <StatCell label="PID" value={status?.pid == null ? '—' : String(status.pid)} />
         </div>
 
-        {status?.port && (
-          <p className="mt-4 font-mono text-xs text-neutral-500">
-            127.0.0.1:{status.port} · v{status.version ?? '—'}
-          </p>
-        )}
-
         {status?.selfManaged && (
-          <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          <p className="mt-3 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
             {t('console.ops.selfManagedNote')}
           </p>
         )}
@@ -224,7 +218,7 @@ export function OpsTab(): React.ReactElement {
         {reconnecting && (
           <div
             role="status"
-            className="mt-4 flex items-center gap-2 border-2 border-brutal-black bg-brutal-yellow p-3 font-mono text-sm text-brutal-black"
+            className="mt-4 flex items-center gap-2 border border-amber-300 bg-amber-50 p-3 font-mono text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100"
           >
             <ArrowPathIcon className="h-4 w-4 animate-spin" aria-hidden="true" />
             {t('console.ops.reconnecting')}
@@ -234,15 +228,23 @@ export function OpsTab(): React.ReactElement {
         {error && (
           <div
             role="alert"
-            className="mt-4 border-2 border-brutal-black bg-red-100 p-3 font-mono text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+            className="mt-4 border border-red-300 bg-red-50 p-3 font-mono text-xs text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200"
           >
             {error}
           </div>
         )}
 
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          {status?.port ? (
+            <span className="font-mono text-xs text-neutral-500 dark:text-neutral-400">
+              127.0.0.1:{status.port} · v{status.version ?? '—'}
+            </span>
+          ) : (
+            <span />
+          )}
           <BrutalButton
-            variant="warning"
+            size="sm"
+            surface="flat"
             disabled={busy || reconnecting || !status?.installed}
             onClick={() => void restart()}
           >

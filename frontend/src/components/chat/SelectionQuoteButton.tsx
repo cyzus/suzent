@@ -14,8 +14,8 @@ interface QuoteAnchor {
   text: string;
 }
 
-const BUTTON_WIDTH = 104;
-const BUTTON_HEIGHT = 34;
+const BUTTON_WIDTH = 92;
+const BUTTON_HEIGHT = 30;
 const GAP = 8;
 
 /** The selection inside `container` worth quoting, with where to show the button. */
@@ -94,7 +94,7 @@ export function SelectionQuoteButton({
       type="button"
       data-testid="selection-quote-button"
       style={{ left, top, minWidth: BUTTON_WIDTH, height: BUTTON_HEIGHT }}
-      className="fixed z-9999 flex animate-brutal-drop items-center justify-center gap-2 border-2 border-brutal-black bg-white px-3 font-mono text-xs font-extrabold uppercase tracking-wider text-brutal-black shadow-brutal-overlay transition-colors hover:bg-brutal-yellow focus:outline-hidden focus-visible:bg-brutal-yellow dark:bg-zinc-800 dark:text-white dark:hover:bg-brutal-yellow dark:hover:text-brutal-black"
+      className="fixed z-9999 flex animate-brutal-drop items-center justify-center gap-1.5 border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-700 shadow-md transition-colors hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black focus:outline-hidden focus-visible:border-neutral-400 focus-visible:bg-neutral-50 focus-visible:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-white"
       // Keep the selection alive through the click.
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}
@@ -106,7 +106,7 @@ export function SelectionQuoteButton({
       }}
     >
       <ChatBubbleBottomCenterTextIcon
-        className="h-4 w-4 shrink-0 stroke-[2.5]"
+        className="h-3.5 w-3.5 shrink-0 stroke-[1.75]"
         aria-hidden="true"
       />
       {t('chat.quoteSelection')}

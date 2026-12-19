@@ -10,7 +10,7 @@ import {
 } from '../../lib/api';
 import { verifyUser } from '../../lib/desktop';
 import { confirmSensitive } from '../identity/identityEvents';
-import { SettingsListAction, SettingsListItem } from './SettingsCard';
+import { SettingsListAction } from './SettingsCard';
 
 // Requests arrive with the roster sync, every few minutes at most.
 const POLL_MS = 10_000;
@@ -82,31 +82,42 @@ export function RejoinRows({
   if (requests.length === 0 && !error) return null;
   return (
     <div className="mt-3 space-y-2">
-      {requests.map((request) => (
-        <SettingsListItem key={request.device_key}>
-          <div className="flex w-full flex-wrap items-center gap-3 px-3 py-2.5">
-            <ArrowUturnLeftIcon className="h-5 w-5 shrink-0 stroke-2" />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold">
-                  {t('identity.rejoinAsks', { name: request.name })}
-                </span>
-                <span className="font-mono text-[11px] text-neutral-500">
-                  {request.fingerprint}
-                </span>
+      {requests.length > 0 && (
+        <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+          {requests.map((request) => (
+            <div
+              key={request.device_key}
+              className="flex w-full flex-wrap items-center gap-3 px-4 py-3"
+            >
+              <ArrowUturnLeftIcon className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-neutral-900 dark:text-white">
+                    {t('identity.rejoinAsks', { name: request.name })}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
+                  <span className="font-mono">{request.fingerprint}</span> ·{' '}
+                  {t('identity.rejoinAsksHint')}
+                </div>
               </div>
-              <div className="text-[11px] text-neutral-500">{t('identity.rejoinAsksHint')}</div>
+              <div className="flex shrink-0 items-center gap-2">
+                <SettingsListAction
+                  tone="blue"
+                  disabled={busy}
+                  onClick={() => onDecide(request, true)}
+                >
+                  {t('identity.rejoinAccept')}
+                </SettingsListAction>
+                <SettingsListAction disabled={busy} onClick={() => onDecide(request, false)}>
+                  {t('identity.rejoinIgnore')}
+                </SettingsListAction>
+              </div>
             </div>
-            <SettingsListAction tone="blue" disabled={busy} onClick={() => onDecide(request, true)}>
-              {t('identity.rejoinAccept')}
-            </SettingsListAction>
-            <SettingsListAction disabled={busy} onClick={() => onDecide(request, false)}>
-              {t('identity.rejoinIgnore')}
-            </SettingsListAction>
-          </div>
-        </SettingsListItem>
-      ))}
-      {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+          ))}
+        </div>
+      )}
+      {error && <p className="text-xs font-medium text-brutal-red">{error}</p>}
     </div>
   );
 }

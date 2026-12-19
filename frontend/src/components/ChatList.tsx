@@ -2492,11 +2492,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   scrollAreaRef.current?.scrollTo({ top: 0 });
                 }}
                 className="w-full"
-                containerClassName="border-2 border-brutal-black bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-900"
-                sliderClassName="bg-brutal-black dark:bg-brutal-yellow"
-                activeTextClassName="text-white dark:text-brutal-black"
-                inactiveTextClassName="text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
-                tabClassName="flex-1 px-2 py-1 text-[11px] font-bold"
+                tabClassName="flex-1 px-2 py-1 text-[11px] font-semibold"
               />
             </div>
           )}

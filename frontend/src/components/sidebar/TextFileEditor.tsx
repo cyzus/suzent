@@ -158,11 +158,15 @@ export function TextFileEditor({
     }
   }
 
-  const loading = <div className="p-3 text-xs">{t('common.loading')}</div>;
+  const loading = (
+    <div className="p-3 font-sans text-xs text-neutral-500 dark:text-zinc-400">
+      {t('common.loading')}
+    </div>
+  );
   if (!draft && !disk && !binary && !loadError) return loading;
   if (!draft && !disk && loadError)
     return (
-      <p role="alert" className="p-3 text-sm">
+      <p role="alert" className="p-3 font-sans text-xs text-red-700 dark:text-red-400">
         {t('fileViewer.fetchFailed')}
       </p>
     );
@@ -178,7 +182,7 @@ export function TextFileEditor({
   }
   if (!draft && unsupported === 'encoding')
     return (
-      <div className="flex flex-col items-start gap-2 p-3 text-sm">
+      <div className="flex flex-col items-start gap-2.5 p-4 font-sans text-xs text-neutral-600 dark:text-zinc-400">
         <p>{t('fileViewer.encoding')}</p>
         {downloadUrl && (
           <BrutalButton
@@ -193,7 +197,7 @@ export function TextFileEditor({
     );
   if (!draft && binary)
     return (
-      <div className="flex flex-col items-start gap-2 p-3 text-sm">
+      <div className="flex flex-col items-start gap-2.5 p-4 font-sans text-xs text-neutral-600 dark:text-zinc-400">
         <p>{t('fileViewer.binary')}</p>
         {downloadUrl && (
           <BrutalButton
@@ -222,13 +226,14 @@ export function TextFileEditor({
     bracketPairColorization: { enabled: false },
     scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
   };
-  const toggleClass = 'px-2! py-0.5! text-[11px]! font-semibold! whitespace-nowrap';
+  const toggleClass =
+    'px-2! py-0.5! text-[11px]! font-medium! whitespace-nowrap focus:outline-hidden';
   const conflictActionClass =
-    'border border-neutral-400 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-900 hover:border-brutal-black hover:bg-neutral-100 disabled:opacity-40 aria-pressed:border-brutal-black aria-pressed:bg-brutal-black aria-pressed:text-white dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-zinc-300 dark:hover:bg-zinc-700';
+    'border border-neutral-300 bg-white px-2 py-0.5 font-sans text-[11px] font-medium text-neutral-800 transition-colors cursor-pointer hover:border-neutral-400 hover:bg-neutral-50 focus:border-neutral-500 focus:outline-hidden disabled:opacity-40 aria-pressed:border-zinc-900 aria-pressed:bg-zinc-900 aria-pressed:text-white dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 dark:focus:border-zinc-400 dark:aria-pressed:border-zinc-100 dark:aria-pressed:bg-zinc-100 dark:aria-pressed:text-zinc-900';
   const toolbarControls = (
     <>
       {isSnapshot ? (
-        <span className="border border-neutral-400 bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-neutral-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200">
+        <span className="border border-neutral-200 bg-neutral-100 px-1.5 py-0.5 font-sans text-[11px] font-medium text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
           {t('sentFile.snapshotBadge')}
         </span>
       ) : (
@@ -271,7 +276,9 @@ export function TextFileEditor({
       {toolbarSlot ? (
         (draft || saving) && (
           <span
-            className="px-0.5 font-mono text-[11px] font-bold text-brutal-black dark:text-zinc-100"
+            className={`px-0.5 font-sans text-[11px] font-medium ${
+              saving ? 'text-neutral-500 dark:text-zinc-400' : 'text-neutral-900 dark:text-zinc-100'
+            }`}
             role="status"
             aria-label={t(saving ? 'fileViewer.saving' : 'fileViewer.unsaved')}
             title={t(saving ? 'fileViewer.saving' : 'fileViewer.unsaved')}
@@ -280,7 +287,10 @@ export function TextFileEditor({
           </span>
         )
       ) : (
-        <span className="ml-auto font-mono text-[11px] text-neutral-500" role="status">
+        <span
+          className="ml-auto font-sans text-[11px] font-medium text-neutral-500 dark:text-zinc-400"
+          role="status"
+        >
           {saving
             ? t('fileViewer.saving')
             : draft
@@ -292,9 +302,10 @@ export function TextFileEditor({
       )}
       {draft && (
         <BrutalButton
+          surface="flat"
           size="xs"
           variant="dark"
-          className="px-2.5! py-0.5! text-[11px]! whitespace-nowrap"
+          className="px-2.5! py-0.5! text-[11px]! whitespace-nowrap focus:outline-hidden"
           disabled={!draft || saving || conflict || loadError || binary}
           onClick={() => void save()}
         >
@@ -302,7 +313,7 @@ export function TextFileEditor({
         </BrutalButton>
       )}
       {toolbarSlot && (
-        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-neutral-200 dark:bg-zinc-700" />
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-neutral-200 dark:bg-zinc-800" />
       )}
     </>
   );
@@ -321,14 +332,14 @@ export function TextFileEditor({
       {toolbarSlot ? (
         createPortal(toolbarControls, toolbarSlot)
       ) : (
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-neutral-200 bg-white px-3 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-neutral-200 bg-white px-3 py-1.5 font-sans text-xs dark:border-zinc-800 dark:bg-zinc-900">
           {toolbarControls}
         </div>
       )}
       {(loadError || saveError || conflict || (draft && binary)) && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 border-b border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-neutral-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-100"
+          className="flex flex-wrap items-center gap-2 border-b border-amber-300/80 bg-amber-50/80 px-3 py-1.5 font-sans text-xs text-neutral-900 dark:border-amber-700/50 dark:bg-amber-950/35 dark:text-amber-100"
         >
           <span>
             {t(

@@ -6,18 +6,16 @@ interface IconProps {
 
 // ---------------------------------------------------------------------------
 // Social channel brand marks. Same convention as AcpAgentIcon: official SVG
-// paths, viewBox 0 0 24 24. Single-color marks use fill="currentColor" and are
-// tinted by the tile; Slack carries its own four brand fills because the mark
-// is unreadable flattened to one color.
+// paths. Single-color marks use fill="currentColor" and are tinted by the
+// badge; Slack and Feishu carry their own multi-color brand fills because
+// flattening them to one color loses legibility.
 //
 // Sources:
 //   Telegram: simple-icons `telegram` (CC0)
 //   Discord:  simple-icons `discord`  (CC0)
 //   WeChat:   simple-icons `wechat`   (CC0)
 //   Slack:    iconify `logos:slack-icon` (official four-color mark)
-//   Feishu:   no free-licensed vector exists — Simple Icons and Iconify both
-//             lack a Feishu/Lark mark and feishu.cn only serves a raster
-//             favicon. Falls back to a lettermark; see LetterMark below.
+//   Feishu:   official three-color Feishu / Lark wing mark (#00D6B9 / #163C9A / #3370FF)
 // ---------------------------------------------------------------------------
 
 function TelegramIcon({ className }: IconProps) {
@@ -68,25 +66,22 @@ function SlackIcon({ className }: IconProps) {
   );
 }
 
-/**
- * Lettermark stand-in for a channel with no free-licensed vector. Deliberately
- * generic — it reads as a placeholder initial, not as a fake brand logo.
- */
-function LetterMark({ className, letter }: IconProps & { letter: string }) {
+/** Feishu / Lark — official three-color origami wing mark. */
+function FeishuIcon({ className }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <text
-        x="12"
-        y="12"
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize="16"
-        fontWeight="900"
-        fontFamily="inherit"
-        fill="currentColor"
-      >
-        {letter}
-      </text>
+    <svg className={className} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <path
+        fill="#00D6B9"
+        d="M10 8c0 1 7 3.5 14.745 16.744 0 0 4.184-4.363 6.255-5.744 1.5-1 2.712-1.332 2.712-1.332C33.712 15.156 29.5 8 28 8z"
+      />
+      <path
+        fill="#163C9A"
+        d="M43.5 18.5c-1-.667-3.65-1.771-6.5-1.5a15 15 0 0 0-3.288.668S32.5 18 31 19c-2.07 1.38-6.255 5.744-6.255 5.744-1.428 1.397-3.05 2.732-5.245 3.756 0 0 7 3 11.5 3 5.063 0 7-3.5 7-3.5 1.5-3.305 3.5-7 5.5-9.5"
+      />
+      <path
+        fill="#3370FF"
+        d="M4 17.5v17c0 1 6 5.5 15 5.5 10 0 17.05-7.705 19-12 0 0-1.937 3.5-7 3.5-4.5 0-11.5-3-11.5-3-5.117-2.239-10.03-6.577-12.906-9.117C4.974 17.953 4 17.093 4 17.5"
+      />
     </svg>
   );
 }
@@ -145,23 +140,21 @@ export function SocialPlatformIcon({
   if (id === 'discord') return <DiscordIcon className={className} />;
   if (id === 'wechat') return <WeChatIcon className={className} />;
   if (id === 'slack') return <SlackIcon className={className} />;
-  if (id === 'feishu') return <LetterMark className={className} letter="F" />;
+  if (id === 'feishu' || id === 'lark') return <FeishuIcon className={className} />;
   return <ChatMark className={className} />;
 }
 
 /**
- * The mark on a white plate with the brutalist border — the header treatment
- * used by the platform cards on the Social tab. The plate stays white in both
- * themes so brand colors keep their intended contrast.
+ * Borderless social brand mark used in the platform rows on the Social tab.
  */
 export function SocialPlatformBadge({ id }: { id: string }): React.ReactElement {
   const color = socialPlatformColor(id);
   return (
     <div
-      className="w-9 h-9 border-2 border-brutal-black dark:border-zinc-500 bg-white flex items-center justify-center shrink-0"
-      style={{ color: color ?? '#1a1a1a' }}
+      className="flex h-6 w-6 shrink-0 items-center justify-center text-neutral-800 dark:text-zinc-200"
+      style={color ? { color } : undefined}
     >
-      <SocialPlatformIcon id={id} className="w-5 h-5" />
+      <SocialPlatformIcon id={id} className="h-5 w-5" />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider } from '../../i18n';
-import { ModelRolesTab } from './ModelRolesTab';
+import { ModelRolesTab, stripModelPrefix } from './ModelRolesTab';
 
 function renderRoles(roleModels: Record<string, string[]>): string {
   return renderToStaticMarkup(
@@ -52,5 +52,17 @@ describe('Model role inheritance settings', () => {
     expect(advanced).toContain('1 overrides');
     expect(advanced).not.toContain('Apply changes');
     expect(advanced.match(/From Primary/g)).toHaveLength(1);
+  });
+
+  it('strips the leading provider prefix in role rows while preserving the full id in title', () => {
+    expect(stripModelPrefix('gemini/gemini-4-neon')).toBe('gemini-4-neon');
+    expect(stripModelPrefix('openrouter/anthropic/claude-sonnet-4')).toBe(
+      'anthropic/claude-sonnet-4'
+    );
+    expect(stripModelPrefix('plain-model')).toBe('plain-model');
+
+    const html = renderRoles({ primary: ['gemini/gemini-4-neon'] });
+    expect(html).toContain('>gemini-4-neon<');
+    expect(html).toContain('title="gemini/gemini-4-neon"');
   });
 });

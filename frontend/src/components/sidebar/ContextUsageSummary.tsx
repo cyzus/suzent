@@ -36,7 +36,7 @@ function CategoryRow({
       <span className="flex min-w-0 items-center gap-2 text-neutral-600 dark:text-neutral-300">
         <span
           aria-hidden="true"
-          className={`h-3 w-3 shrink-0 border border-brutal-black ${COLORS[row.id]}`}
+          className={`h-2.5 w-2.5 shrink-0 border border-black/15 dark:border-white/15 ${COLORS[row.id]}`}
         />
         <span>
           {t(`contextPanel.categories.${row.id}`)}
@@ -66,7 +66,7 @@ function CategoryRow({
       >
         {content}
       </summary>
-      <ul className="my-2 ml-1.5 space-y-2 border-l-2 border-brutal-black/20 pl-4 font-mono text-[10px] dark:border-zinc-600">
+      <ul className="my-2 ml-1.5 space-y-2 border-l border-neutral-200 pl-4 font-mono text-[10px] dark:border-zinc-700">
         {row.items.map((item) => {
           const key = `contextPanel.sources.${item.name}`;
           const translated = t(key);
@@ -145,17 +145,19 @@ export function ContextUsageSummary({
     <section
       aria-label={t('contextPanel.usage')}
       className={
-        plain ? 'space-y-3' : 'space-y-3 border-2 border-brutal-black bg-white p-3 dark:bg-zinc-800'
+        plain
+          ? 'space-y-3'
+          : 'space-y-3 border border-neutral-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900'
       }
     >
       {!plain && (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 tabular-nums">
-          <span className="font-brutal text-lg uppercase text-neutral-900 dark:text-neutral-100">
+          <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             {known
               ? `≈ ${t('contextPanel.percentUsed', { percent: Math.round(percent) })}`
               : t('contextPanel.noUsage')}
           </span>
-          <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
+          <span className="font-mono text-[10.5px] text-neutral-500 dark:text-neutral-400">
             {known ? `≈${formatTokens(used)} / ${formatTokens(limit!)}` : '—'}
           </span>
         </div>
@@ -164,8 +166,8 @@ export function ContextUsageSummary({
         stats={stats}
         className={
           plain
-            ? 'h-2 rounded-full bg-neutral-200 dark:bg-zinc-700'
-            : 'h-3 border-2 border-brutal-black bg-neutral-100 dark:bg-zinc-700'
+            ? 'h-2 bg-neutral-200 dark:bg-zinc-700'
+            : 'h-2.5 border border-neutral-200 bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-800'
         }
       />
       <div className="space-y-0.5">
@@ -177,7 +179,7 @@ export function ContextUsageSummary({
             <span className="flex items-center gap-2 text-neutral-600 dark:text-neutral-300">
               <span
                 aria-hidden="true"
-                className={`h-3 w-3 shrink-0 border border-brutal-black ${row.color}`}
+                className={`h-2.5 w-2.5 shrink-0 border border-black/15 dark:border-white/15 ${row.color}`}
               />
               {t(`contextPanel.${row.key}`)}
             </span>
@@ -191,13 +193,13 @@ export function ContextUsageSummary({
         ))}
       </div>
       {!!breakdown?.deferred.length && (
-        <div className="space-y-0.5 border-t-2 border-brutal-black/10 pt-2 dark:border-zinc-600">
+        <div className="space-y-0.5 border-t border-neutral-200 pt-2 dark:border-zinc-700">
           {breakdown.deferred.map((row) => (
             <CategoryRow key={row.id} row={row} deferred />
           ))}
         </div>
       )}
-      <p className="border-t border-brutal-black/10 pt-3 font-mono text-[10px] leading-relaxed text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
+      <p className="border-t border-neutral-200 pt-3 text-[11px] leading-relaxed text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
         {t(breakdown ? 'contextPanel.estimateNote' : 'contextPanel.breakdownUnavailable')}
       </p>
       {breakdown?.has_unmeasured_media && (

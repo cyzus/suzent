@@ -25,7 +25,7 @@ export const AgentAvatar: React.FC<{
   return (
     <div className="relative shrink-0">
       <div
-        className={`flex items-center justify-center border-2 border-brutal-black dark:border-white rounded-xs font-bold tracking-tight text-white ${className}`}
+        className={`flex items-center justify-center border border-black/15 dark:border-white/15 font-semibold tracking-tight text-white ${className}`}
         style={{ backgroundColor: background }}
         aria-hidden="true"
       >
@@ -38,8 +38,8 @@ export const AgentAvatar: React.FC<{
       {/* Presence, the way a roster shows it -- additive to the status badge,
           which stays the shared vocabulary across every surface. */}
       <span
-        className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-zinc-800 ${
-          active ? 'bg-brutal-blue animate-pulse' : 'bg-neutral-300 dark:bg-zinc-600'
+        className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 border border-white dark:border-zinc-900 ${
+          active ? 'bg-zinc-900 dark:bg-zinc-100 animate-pulse' : 'bg-neutral-300 dark:bg-zinc-600'
         }`}
       />
     </div>

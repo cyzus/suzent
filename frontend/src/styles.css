@@ -13,6 +13,39 @@
 @source not inline('border-current/50');
 @source not inline('scrollbar-{thin,none}');
 
+@layer base {
+  /* Suppress browser-default thin black focus outlines on pointer clicks, and
+     replace default black keyboard focus rings with a soft blue ring. */
+  :is(button, a, summary, [role='button'], [role='tab'], [tabindex]):focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  :is(button, a, summary, [role='button'], [role='tab'], [tabindex]):focus-visible {
+    outline: 2px solid rgba(11, 110, 243, 0.55);
+    outline-offset: 1px;
+  }
+
+  .dark :is(button, a, summary, [role='button'], [role='tab'], [tabindex]):focus-visible {
+    outline-color: rgba(147, 197, 253, 0.6);
+  }
+
+  /* Calm monochrome focus ring inside settings; lives in @layer base so
+     input-like buttons (select triggers, shortcut recorders) can cleanly
+     switch to single-border focus via utility classes without double frames. */
+  .settings-content :is(button, a, summary):focus-visible {
+    outline: 1.5px solid rgb(115 115 115 / 0.5);
+    outline-offset: 1px;
+  }
+
+  .dark .settings-content :is(button, a, summary):focus-visible {
+    outline-color: rgb(161 161 170 / 0.6);
+  }
+
+  .settings-content :is(input, textarea, select):focus-visible {
+    outline: none;
+  }
+}
+
 @layer components {
   /* Canonical neo-brutalist press: the button settles into its own drop
      shadow on click. Single source of truth for the press animation —
@@ -1768,21 +1801,6 @@
 
   .dark .bg-dot-pattern {
     background-image: radial-gradient(#444 1px, transparent 1px);
-  }
-
-  /* Settings keeps its hard-edged visual language, but focus should be clear
-     without moving controls or collapsing their shadows. */
-  .settings-content :is(button, a):focus-visible {
-    outline: 3px solid #0b6ef3;
-    outline-offset: 2px;
-  }
-
-  .dark .settings-content :is(button, a):focus-visible {
-    outline-color: #ffe66d;
-  }
-
-  .settings-content :is(input, textarea, select):focus-visible {
-    outline: none;
   }
 
   .thinking-assembly {
@@ -4191,18 +4209,6 @@
   .regent-message-bubble .prose > :last-child {
     margin-bottom: 0;
   }
-  .regent-user-bubble {
-    border-width: 1px;
-    border-color: rgb(0 0 0 / 18%);
-    border-radius: 0.5rem;
-    background: #f5f5f5;
-    box-shadow: none;
-  }
-  .dark .regent-user-message .regent-user-bubble {
-    background: #27272a;
-    border-color: rgb(255 255 255 / 14%);
-    box-shadow: none;
-  }
 
   .regent-turn-header {
     display: flex;
@@ -4254,8 +4260,8 @@
   }
   .regent-user-content .regent-reaction-anchor {
     position: absolute;
-    right: 0.75rem;
-    bottom: 0.25rem;
+    right: 0.5rem;
+    bottom: 0;
     margin: 0;
     z-index: 1;
   }
@@ -4308,12 +4314,22 @@
   }
 
   .brutal-range {
-    --range-border: #18181b;
+    --range-fill: #171717;
     --range-empty: #e5e5e5;
-    --range-thumb: #fff;
+    --range-thumb: #ffffff;
+    --range-thumb-hover: #fafafa;
+    --range-thumb-border: #171717;
+    --range-thumb-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.08);
+    --range-thumb-shadow-hover: 0 1px 3px 0 rgb(0 0 0 / 0.14);
+    --range-focus: #737373;
+    --range-track-height: 0.25rem;
+    --range-thumb-size: 0.875rem;
+    --range-stop: calc(
+      var(--range-ratio, 0) * (100% - var(--range-thumb-size)) + (var(--range-thumb-size) / 2)
+    );
     display: block;
     width: 100%;
-    height: 2rem;
+    height: 1.5rem;
     margin: 0;
     appearance: none;
     -webkit-appearance: none;
@@ -4322,64 +4338,129 @@
   }
 
   .dark .brutal-range {
-    --range-border: #a1a1aa;
+    --range-fill: #e4e4e7;
     --range-empty: #3f3f46;
     --range-thumb: #27272a;
+    --range-thumb-hover: #3f3f46;
+    --range-thumb-border: #e4e4e7;
+    --range-thumb-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.35);
+    --range-thumb-shadow-hover: 0 1px 4px 0 rgb(0 0 0 / 0.45);
+    --range-focus: #d4d4d8;
   }
 
   .brutal-range::-webkit-slider-runnable-track {
-    height: 0.625rem;
-    border: 2px solid var(--range-border);
+    height: var(--range-track-height);
+    border: 0;
     border-radius: 0;
     background: linear-gradient(
       to right,
-      var(--brutal-yellow) 0 var(--range-progress),
-      var(--range-empty) var(--range-progress) 100%
+      var(--range-fill) 0 var(--range-stop),
+      var(--range-empty) var(--range-stop) 100%
     );
   }
 
   .brutal-range::-moz-range-track {
-    height: 0.625rem;
+    height: var(--range-track-height);
     box-sizing: border-box;
-    border: 2px solid var(--range-border);
+    border: 0;
     border-radius: 0;
     background: linear-gradient(
       to right,
-      var(--brutal-yellow) 0 var(--range-progress),
-      var(--range-empty) var(--range-progress) 100%
+      var(--range-fill) 0 var(--range-stop),
+      var(--range-empty) var(--range-stop) 100%
     );
   }
 
   .brutal-range::-webkit-slider-thumb {
     appearance: none;
     -webkit-appearance: none;
-    width: 1.25rem;
-    height: 1.25rem;
-    margin-top: -0.4375rem;
-    border: 2px solid var(--range-border);
+    box-sizing: border-box;
+    width: var(--range-thumb-size);
+    height: var(--range-thumb-size);
+    margin-top: calc((var(--range-track-height) - var(--range-thumb-size)) / 2);
+    border: 1px solid var(--range-thumb-border);
     border-radius: 0;
     background: var(--range-thumb);
-    box-shadow: 2px 2px 0 var(--range-border);
+    box-shadow: var(--range-thumb-shadow);
+    transition:
+      transform 120ms ease,
+      background-color 120ms ease,
+      box-shadow 120ms ease;
   }
 
   .brutal-range::-moz-range-thumb {
     box-sizing: border-box;
-    width: 1.25rem;
-    height: 1.25rem;
-    border: 2px solid var(--range-border);
+    width: var(--range-thumb-size);
+    height: var(--range-thumb-size);
+    border: 1px solid var(--range-thumb-border);
     border-radius: 0;
     background: var(--range-thumb);
-    box-shadow: 2px 2px 0 var(--range-border);
+    box-shadow: var(--range-thumb-shadow);
+    transition:
+      transform 120ms ease,
+      background-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .brutal-range:hover:not(:disabled)::-webkit-slider-thumb {
+    background: var(--range-thumb-hover);
+    box-shadow: var(--range-thumb-shadow-hover);
+  }
+
+  .brutal-range:hover:not(:disabled)::-moz-range-thumb {
+    background: var(--range-thumb-hover);
+    box-shadow: var(--range-thumb-shadow-hover);
+  }
+
+  .brutal-range:active:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.08);
+    box-shadow:
+      0 0 0 1px var(--range-thumb-border),
+      var(--range-thumb-shadow-hover);
+  }
+
+  .brutal-range:active:not(:disabled)::-moz-range-thumb {
+    transform: scale(1.08);
+    box-shadow:
+      0 0 0 1px var(--range-thumb-border),
+      var(--range-thumb-shadow-hover);
   }
 
   .brutal-range:focus-visible {
-    outline: 2px solid var(--range-border);
-    outline-offset: 3px;
+    outline: none;
+  }
+
+  .brutal-range:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--range-focus);
+    outline-offset: 2px;
+  }
+
+  .brutal-range:focus-visible::-moz-range-thumb {
+    outline: 2px solid var(--range-focus);
+    outline-offset: 2px;
   }
 
   .brutal-range:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .brutal-range::-webkit-slider-thumb {
+      transition: none;
+    }
+
+    .brutal-range::-moz-range-thumb {
+      transition: none;
+    }
+
+    .brutal-range:active:not(:disabled)::-webkit-slider-thumb {
+      transform: none;
+    }
+
+    .brutal-range:active:not(:disabled)::-moz-range-thumb {
+      transform: none;
+    }
   }
 
   .message-action-button {
@@ -4421,10 +4502,6 @@
     margin-top: 0.375rem;
     padding-inline: 0.25rem;
   }
-  .regent-user-message .regent-user-bubble {
-    border-radius: 0.625rem;
-    border-color: rgb(0 0 0 / 35%);
-  }
   .regent-message-bubble .prose :not(pre) > code {
     padding: 0.125rem 0.3rem;
     border: 1px solid rgb(0 0 0 / 8%);
@@ -4442,10 +4519,6 @@
   .dark .regent-message-bubble .prose :not(pre) > code {
     border-color: rgb(255 255 255 / 10%);
     background: #27272a;
-  }
-
-  .dark .regent-user-message .regent-user-bubble {
-    border-color: rgb(255 255 255 / 30%);
   }
 
   .permission-dock-controls {

@@ -220,7 +220,7 @@ const SHARED: Components = {
     );
   },
   pre: ({ children }) => (
-    <pre className="mb-2 overflow-x-auto border-2 border-brutal-black bg-neutral-50 p-2 dark:border-zinc-600 dark:bg-zinc-900 last:mb-0">
+    <pre className="mb-2 overflow-x-auto border border-neutral-200 bg-neutral-50 p-2 dark:border-zinc-700 dark:bg-zinc-900 last:mb-0">
       {children}
     </pre>
   ),
@@ -231,7 +231,7 @@ const SHARED: Components = {
     </div>
   ),
   th: ({ children }) => (
-    <th className="border border-brutal-black px-1.5 py-0.5 text-left font-bold dark:border-zinc-600">
+    <th className="border border-neutral-200 px-1.5 py-0.5 text-left font-bold dark:border-zinc-700">
       {children}
     </th>
   ),
@@ -240,7 +240,11 @@ const SHARED: Components = {
   ),
   hr: () => <hr className="my-3 border-t-2 border-neutral-200 dark:border-zinc-700" />,
   img: ({ src, alt }) => (
-    <img src={src} alt={alt} className="my-2 max-w-full border-2 border-brutal-black" />
+    <img
+      src={src}
+      alt={alt}
+      className="my-2 max-w-full border border-neutral-200 dark:border-zinc-700"
+    />
   ),
 };
 

@@ -44,15 +44,36 @@ export const FileViewer: React.FC<FileViewerProps> = ({
     download: true,
   });
 
+  const displayName = fileName || t('fileViewer.title');
+  const displayPath = filePath !== displayName ? filePath : null;
+
   return (
     <WorkspacePanel open={Boolean(filePath && chatId)} onClose={onClose}>
       <ExpandedSurfaceCard
-        title={fileName || t('fileViewer.title')}
+        title={displayName}
+        navigation={
+          <div className="min-w-0 flex flex-col">
+            <h2
+              title={displayName}
+              className="truncate font-sans text-sm font-semibold leading-snug text-neutral-900 dark:text-zinc-100"
+            >
+              {displayName}
+            </h2>
+            {displayPath && (
+              <p
+                title={filePath}
+                className="truncate font-mono text-[11px] leading-tight text-neutral-500 dark:text-zinc-400"
+              >
+                {displayPath}
+              </p>
+            )}
+          </div>
+        }
         dockedToolbar
         controlAnchor={controlAnchor}
         onShrink={onClose}
         actions={
-          <>
+          <div className="flex shrink-0 items-center gap-1 text-neutral-600 dark:text-zinc-300">
             <div ref={setToolbarSlot} className="flex shrink-0 items-center gap-1 empty:hidden" />
             <ArtifactActions
               path={filePath}
@@ -65,7 +86,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
               }
               revealLabel={snapshot ? t('sentFile.revealCurrentFile') : undefined}
             />
-          </>
+          </div>
         }
       >
         {/* Content */}

@@ -1,7 +1,14 @@
 import { resourcePaths } from '../../lib/resourceAPI.generated';
 import React, { useCallback, useEffect, useId, useState, useRef } from 'react';
 import QRCode from 'qrcode';
-import { DevicePhoneMobileIcon, QrCodeIcon } from '@heroicons/react/24/outline';
+import {
+  AdjustmentsHorizontalIcon,
+  DevicePhoneMobileIcon,
+  PencilIcon,
+  QrCodeIcon,
+  TrashIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { getApiBase, type NodeAuthConfig } from '../../lib/api';
 import { isImeComposing } from '../../lib/ime';
@@ -17,19 +24,16 @@ import {
   type MobilePending,
   type MobilePermissions,
 } from '../../lib/mobileApi';
-import { BrutalButton } from '../BrutalButton';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalMultiSelect } from '../BrutalMultiSelect';
-import {
-  Badge,
-  SectionCardHeader,
-  SettingsCard,
-  SettingsGrid,
-  SettingsListItem,
-  SettingsListAction,
-} from './SettingsCard';
+import { Badge, SectionCardHeader, SettingsCard } from './SettingsCard';
 import { CopyButton } from './CopyButton';
 import { verifyUser } from '../../lib/desktop';
-import { confirmSensitive, notifyIdentityChanged } from '../identity/identityEvents';
+import {
+  confirmSensitive,
+  notifyIdentityChanged,
+  onIdentityChanged,
+} from '../identity/identityEvents';
 
 const emptyPermissions = (): MobilePermissions => ({
   chat_ids: [],
@@ -104,10 +108,10 @@ function PermissionPicker({
         {(['full', 'chat', 'read', 'custom'] as const).map((preset) => (
           <label
             key={preset}
-            className={`flex cursor-pointer items-start gap-2 border-2 p-2 text-sm ${
+            className={`flex cursor-pointer items-start gap-2 border p-2 text-sm transition-colors ${
               selected === preset
-                ? 'border-brutal-black bg-brutal-yellow/30 dark:border-brutal-yellow dark:bg-zinc-800'
-                : 'border-neutral-300 dark:border-white/15'
+                ? 'border-neutral-900 bg-neutral-100 dark:border-zinc-300 dark:bg-zinc-800'
+                : 'border-neutral-200 hover:border-neutral-300 dark:border-zinc-700 dark:hover:border-zinc-600'
             } ${busy ? 'cursor-not-allowed opacity-60' : ''}`}
           >
             <input
@@ -175,7 +179,7 @@ function ApprovePhone({
   const { t } = useI18n();
   const [permissions, setPermissions] = useState<MobilePermissions>(fullPermissions);
   return (
-    <div className="border-2 border-brutal-black dark:border-white/15 p-4 space-y-3">
+    <div className="border border-neutral-200 dark:border-zinc-700 p-4 space-y-3">
       <strong>
         {device.display_name} · {device.platform}
       </strong>
@@ -188,13 +192,15 @@ function ApprovePhone({
       <div className="flex gap-2">
         <BrutalButton
           disabled={busy}
-          variant="warning"
+          variant="primary"
+          size="sm"
           onClick={() => decide(device.pairing_id, permissions)}
         >
           {t('mobileAccess.approve')}
         </BrutalButton>
         <BrutalButton
           surface="flat"
+          size="sm"
           disabled={busy}
           onClick={() => decide(device.pairing_id, null)}
         >
@@ -219,16 +225,31 @@ function readSettled(): string[] {
   }
 }
 
+export interface EmbeddedMobileOptions {
+  /** Device keys already rendered on the identity roster, so phones aren't listed twice. */
+  identityDeviceKeys: ReadonlySet<string>;
+  /** Controls whether the inline QR pairing panel is open. */
+  pairingOpen: boolean;
+  onPairingOpenChange: (open: boolean) => void;
+  /** Syncs local paired phone records back to MyDevicesCard (for inline rename). */
+  onDevicesChange?: (devices: MobileDevice[]) => void;
+}
+
 export function MobileAccessCard({
   config,
+  embedded,
 }: {
   config: NodeAuthConfig | null;
-}): React.ReactElement {
+  embedded?: EmbeddedMobileOptions;
+}): React.ReactElement | null {
   const { t } = useI18n();
   const [origin, setOrigin] = useState('');
   const [permissions, setPermissions] = useState<MobilePermissions>(fullPermissions);
   const invitationRef = useRef<MobileInvitation | null>(null);
   const mounted = useRef(true);
+  const knownKeysRef = useRef<string | null>(null);
+  const onDevicesChangeRef = useRef(embedded?.onDevicesChange);
+  onDevicesChangeRef.current = embedded?.onDevicesChange;
   useEffect(() => {
     mounted.current = true;
     const discard = () => {
@@ -283,6 +304,16 @@ export function MobileAccessCard({
     setPending(pendingResult.pending);
     setJoinRequests(joinResult.requests);
     setDevices(deviceResult.devices);
+    onDevicesChangeRef.current?.(deviceResult.devices);
+    const keySig = deviceResult.devices
+      .map((d) => d.device_key ?? '')
+      .filter(Boolean)
+      .sort()
+      .join(',');
+    if (knownKeysRef.current !== null && knownKeysRef.current !== keySig) {
+      notifyIdentityChanged();
+    }
+    knownKeysRef.current = keySig;
     setEditing((current) =>
       current && !deviceResult.devices.some((device) => device.device_id === current.deviceId)
         ? null
@@ -306,6 +337,7 @@ export function MobileAccessCard({
       if (alive) timer = setTimeout(poll, 2000);
     };
     void poll();
+    const stopIdentity = onIdentityChanged(() => void refresh().catch(() => undefined));
     const clock = setInterval(() => setNow(Date.now()), 1000);
     void fetch(`${getApiBase()}${resourcePaths.chats()}?limit=1000`)
       .then(async (response) => {
@@ -320,6 +352,7 @@ export function MobileAccessCard({
       alive = false;
       clearTimeout(timer);
       clearInterval(clock);
+      stopIdentity();
     };
   }, [refresh, t]);
   const act = async (operation: () => Promise<void>) => {
@@ -404,439 +437,540 @@ export function MobileAccessCard({
   const scanned = invitationActive
     ? pending.find((device) => device.pairing_id === invitation.pairing_id)
     : undefined;
-  return (
-    <SettingsCard>
-      <div className="space-y-5">
-        <SectionCardHeader
-          icon={<DevicePhoneMobileIcon className="h-6 w-6" />}
-          title={t('mobileAccess.title')}
-          actions={<Badge>{t('mobileAccess.deviceCount', { count: devices.length })}</Badge>}
-        />
-        {error && (
-          <p
-            role="alert"
-            className="border-2 border-brutal-red bg-red-50 p-3 text-sm text-brutal-red dark:bg-red-950/20"
-          >
-            {error}
-          </p>
-        )}
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.85fr)]">
-          <div className="min-w-0 space-y-4">
-            <ol className="space-y-4">
-              {(['prepareStep', 'scanStep', 'confirmStep'] as const).map((step, index) => (
-                <li key={step} className="flex items-start gap-3">
-                  <span
-                    className="flex h-7 w-7 shrink-0 items-center justify-center border-2 border-brutal-black bg-neutral-200 text-sm font-black text-brutal-black dark:bg-zinc-700 dark:text-white"
-                    aria-hidden="true"
-                  >
-                    {index + 1}
-                  </span>
-                  <p className="pt-1 text-sm font-bold">{t(`mobileAccess.${step}`)}</p>
-                </li>
-              ))}
-            </ol>
-            <details className="border-2 border-brutal-black p-3 dark:border-zinc-600">
-              <summary className="cursor-pointer text-sm font-bold">
-                {t('mobileAccess.accessSettings')}
-              </summary>
-              <div className="space-y-3 pt-3">
-                <PermissionPicker
-                  permissions={permissions}
-                  setPermissions={setPermissions}
-                  chats={chats}
-                  busy={busy || (invitationActive && !scanned)}
-                />
-              </div>
-            </details>
-            <details className="border-2 border-brutal-black p-3 dark:border-zinc-600">
-              <summary className="cursor-pointer text-sm font-bold">
-                {t('mobileAccess.networkSettings')}
-              </summary>
-              <div className="space-y-3 pt-3">
-                <label className="block space-y-1 text-sm">
-                  <span>{t('mobileAccess.origin')}</span>
-                  <input
-                    className="w-full border-2 border-brutal-black bg-transparent p-2 dark:border-white/15"
-                    value={origin}
-                    disabled={busy || invitationActive}
-                    onChange={(event) => setOrigin(event.target.value)}
-                  />
-                </label>
-                <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {t('mobileAccess.network')}
-                </p>
-                {config?.addresses?.map((address) => (
-                  <p key={address.gateway_url} className="break-all font-mono text-xs">
-                    {address.label}: {address.host}
-                  </p>
-                ))}
-              </div>
-            </details>
-          </div>
-          <div className="flex flex-col items-center justify-center gap-4 border-2 border-brutal-black bg-neutral-50 p-4 text-center dark:border-white/15 dark:bg-zinc-900">
-            {scanned ? (
-              <>
-                <Badge tone="amber">{t('mobileAccess.requestBadge')}</Badge>
-                <DevicePhoneMobileIcon className="h-16 w-16" aria-hidden="true" />
-                <div className="space-y-1" role="status">
-                  <p className="text-base font-black break-all">{scanned.display_name}</p>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    {scanned.platform === 'ios' ? 'iOS' : 'Android'}
-                  </p>
-                </div>
-                <p className="text-xs">
-                  {t('mobileAccess.requestAccess')}{' '}
-                  <Badge>{t(`mobileAccess.preset_${presetOf(permissions)}`)}</Badge>
-                </p>
-                <div className="flex gap-2">
-                  <BrutalButton
-                    variant="warning"
-                    disabled={busy}
-                    onClick={() => decide(scanned.pairing_id, permissions)}
-                  >
-                    {t('mobileAccess.approve')}
-                  </BrutalButton>
-                  <BrutalButton
-                    surface="flat"
-                    disabled={busy}
-                    onClick={() => decide(scanned.pairing_id, null)}
-                  >
-                    {t('mobileAccess.deny')}
-                  </BrutalButton>
-                </div>
-                <p className="font-mono text-xs">
-                  {t('mobileAccess.expires', {
-                    seconds: Math.max(0, Math.ceil(scanned.expires_at - now / 1000)),
-                  })}
-                </p>
-              </>
-            ) : invitationActive ? (
-              <>
-                <Badge tone="amber">{t('mobileAccess.waiting')}</Badge>
-                <img
-                  src={qr}
-                  alt={t('mobileAccess.qrAlt')}
-                  className="block h-auto w-full max-w-96 bg-white [image-rendering:pixelated]"
-                />
-                <p className="font-mono text-xs">
-                  {t('mobileAccess.expires', {
-                    seconds: Math.max(0, Math.ceil(invitation!.expires_at - now / 1000)),
-                  })}
-                </p>
-                <p className="max-w-sm text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                  {t('mobileAccess.scan')}
-                </p>
-                <div className="flex items-center gap-2 text-xs">
-                  <span>{t('mobileAccess.copy')}</span>
-                  <CopyButton value={payload} label={t('mobileAccess.copy')} />
-                </div>
-              </>
-            ) : (
-              <>
-                <QrCodeIcon className="h-16 w-16 text-neutral-400" aria-hidden="true" />
-                <p className="text-sm font-bold" role="status">
-                  {t(expired ? 'mobileAccess.expired' : 'mobileAccess.ready')}
-                </p>
-                <BrutalButton
-                  variant="warning"
-                  disabled={busy || !origin.trim()}
-                  onClick={generate}
-                >
-                  {t(
-                    busy
-                      ? 'mobileAccess.generating'
-                      : expired
-                        ? 'mobileAccess.regenerate'
-                        : 'mobileAccess.generate'
-                  )}
-                </BrutalButton>
-              </>
-            )}
-            {invitation && !scanned && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void act(cancelActive)}
-                className="text-xs font-medium text-neutral-500 underline decoration-neutral-300 underline-offset-4 transition-colors hover:text-brutal-black hover:decoration-current focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-not-allowed disabled:opacity-50 dark:text-neutral-400 dark:decoration-neutral-600 dark:hover:text-white"
-              >
-                {t('mobileAccess.cancelInvitation')}
-              </button>
-            )}
-          </div>
-        </div>
-        {joinRequests
-          .filter((request) => request.expires_at * 1000 > now)
-          .map((request) => (
-            <div
-              key={request.device_id}
-              className="border-2 border-brutal-black dark:border-white/15 p-4 space-y-3"
+  const activeJoinRequests = joinRequests.filter((request) => request.expires_at * 1000 > now);
+  const activePending = pending.filter(
+    (device) => device.expires_at * 1000 > now && device !== scanned
+  );
+  // In embedded mode, phones already listed on the identity roster are managed there.
+  const visibleDevices = embedded
+    ? devices.filter(
+        (device) => !device.device_key || !embedded.identityDeviceKeys.has(device.device_key)
+      )
+    : devices;
+  // Replacement prompt applies to any just-paired phone, including one that already joined identity.
+  const replacePrompts = devices.filter(
+    (device) =>
+      now / 1000 - device.approved_at < REPLACE_WINDOW_SECONDS &&
+      !settled.includes(device.device_id) &&
+      devices.some((other) => other.approved_at < device.approved_at)
+  );
+  const showPairingPanel =
+    !embedded || embedded.pairingOpen || invitationActive || !!scanned || expired;
+
+  const closePairing = () => {
+    void act(cancelActive);
+    embedded?.onPairingOpenChange(false);
+  };
+
+  const renderPermissionSummary = (device: MobileDevice) => {
+    if (presetOf(device.permissions) !== 'custom') {
+      return t(`mobileAccess.preset_${presetOf(device.permissions)}`);
+    }
+    const parts: string[] = [
+      device.permissions.all_chats
+        ? t('mobileAccess.shortAllChats')
+        : t('mobileAccess.chatCount', { count: device.permissions.chat_ids.length }),
+      ...PERMISSION_KEYS.filter((key) => key !== 'all_chats' && device.permissions[key]).map(
+        (key) => t(`mobileAccess.short_${key}`)
+      ),
+    ];
+    if (PERMISSION_KEYS.every((key) => key === 'all_chats' || !device.permissions[key])) {
+      parts.push(t('mobileAccess.readOnly'));
+    }
+    return parts.join(' · ');
+  };
+
+  if (
+    embedded &&
+    !showPairingPanel &&
+    !error &&
+    activeJoinRequests.length === 0 &&
+    activePending.length === 0 &&
+    replacePrompts.length === 0 &&
+    visibleDevices.length === 0
+  ) {
+    return null;
+  }
+
+  const pairingPanel = (
+    <div
+      className={
+        embedded
+          ? 'space-y-4 border border-neutral-200 bg-neutral-50/50 p-4 dark:border-zinc-700 dark:bg-zinc-900/60'
+          : 'space-y-4'
+      }
+    >
+      {embedded && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-semibold text-neutral-900 dark:text-white">
+            {t('mobileAccess.ready')}
+          </span>
+          {!scanned && (
+            <BrutalIconButton
+              variant="default"
+              disabled={busy}
+              onClick={closePairing}
+              label={t('mobileAccess.cancelEdit')}
             >
-              <strong className="block">
-                {t('mobileAccess.joinRequestTitle', { name: request.name })}
-              </strong>
-              <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                {t('mobileAccess.joinRequestHelp', {
-                  preset: t(`mobileAccess.preset_${request.preset}`),
-                })}{' '}
-                <span className="font-mono">{request.fingerprint}</span>
+              <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            </BrutalIconButton>
+          )}
+        </div>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(240px,0.8fr)]">
+        <div className="min-w-0 space-y-3">
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-zinc-400">
+            1. {t('mobileAccess.prepareStep')} · 2. {t('mobileAccess.scanStep')} · 3.{' '}
+            {t('mobileAccess.confirmStep')}
+          </p>
+          <details className="border border-neutral-200 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900">
+            <summary className="cursor-pointer text-xs font-semibold text-neutral-800 dark:text-zinc-200">
+              {t('mobileAccess.accessSettings')}
+            </summary>
+            <div className="space-y-3 pt-3">
+              <PermissionPicker
+                permissions={permissions}
+                setPermissions={setPermissions}
+                chats={chats}
+                busy={busy || (invitationActive && !scanned)}
+              />
+            </div>
+          </details>
+          <details className="border border-neutral-200 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900">
+            <summary className="cursor-pointer text-xs font-semibold text-neutral-800 dark:text-zinc-200">
+              {t('mobileAccess.networkSettings')}
+            </summary>
+            <div className="space-y-3 pt-3">
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-neutral-700 dark:text-zinc-300">
+                  {t('mobileAccess.origin')}
+                </span>
+                <input
+                  className="w-full border border-neutral-300 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400"
+                  value={origin}
+                  disabled={busy || invitationActive}
+                  onChange={(event) => setOrigin(event.target.value)}
+                />
+              </label>
+              <p className="text-xs leading-relaxed text-neutral-500 dark:text-zinc-400">
+                {t('mobileAccess.network')}
+              </p>
+              {config?.addresses?.map((address) => (
+                <p
+                  key={address.gateway_url}
+                  className="break-all font-mono text-[11px] text-neutral-500 dark:text-zinc-400"
+                >
+                  {address.label}: {address.host}
+                </p>
+              ))}
+            </div>
+          </details>
+        </div>
+        <div className="flex flex-col items-center justify-center gap-3 border border-neutral-200 bg-white p-4 text-center dark:border-zinc-700 dark:bg-zinc-900">
+          {scanned ? (
+            <>
+              <Badge tone="amber">{t('mobileAccess.requestBadge')}</Badge>
+              <DevicePhoneMobileIcon
+                className="h-10 w-10 text-neutral-700 dark:text-zinc-300"
+                aria-hidden="true"
+              />
+              <div className="space-y-0.5" role="status">
+                <p className="text-sm font-semibold break-all">{scanned.display_name}</p>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {scanned.platform === 'ios' ? 'iOS' : 'Android'}
+                </p>
+              </div>
+              <p className="text-xs text-neutral-600 dark:text-zinc-400">
+                {t('mobileAccess.requestAccess')}{' '}
+                <Badge>{t(`mobileAccess.preset_${presetOf(permissions)}`)}</Badge>
               </p>
               <div className="flex gap-2">
                 <BrutalButton
+                  variant="primary"
+                  size="sm"
                   disabled={busy}
-                  variant="warning"
-                  onClick={() =>
-                    void act(async () => {
-                      const ok = await confirmSensitive(
-                        verifyUser,
-                        t('mobileAccess.joinReason', { name: request.name }),
-                        t('mobileAccess.joinConfirm', { name: request.name })
-                      );
-                      if (!ok) return;
-                      await mobileRequest(`identity/requests/${request.device_id}/decide`, {
-                        approve: true,
-                      });
-                      notifyIdentityChanged();
-                    })
-                  }
+                  onClick={() => decide(scanned.pairing_id, permissions)}
                 >
-                  {t('mobileAccess.joinApprove')}
+                  {t('mobileAccess.approve')}
                 </BrutalButton>
                 <BrutalButton
                   surface="flat"
+                  size="sm"
                   disabled={busy}
-                  onClick={() =>
-                    void act(() =>
-                      mobileRequest(`identity/requests/${request.device_id}/decide`, {
-                        approve: false,
-                      })
-                    )
-                  }
+                  onClick={() => decide(scanned.pairing_id, null)}
                 >
                   {t('mobileAccess.deny')}
                 </BrutalButton>
               </div>
-            </div>
-          ))}
-        {pending
-          .filter((device) => device.expires_at * 1000 > now && device !== scanned)
-          .map((device) => (
-            <ApprovePhone
-              key={device.pairing_id}
-              device={device}
-              chats={chats}
-              busy={busy}
-              decide={decide}
-            />
-          ))}
-        <div className="border-t-2 border-brutal-black pt-4 dark:border-white/15">
-          <h4 className="text-sm font-black">{t('mobileAccess.pairedDevices')}</h4>
-          {devices.length === 0 && (
-            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-              {t('mobileAccess.noDevices')}
-            </p>
+              <p className="font-mono text-xs text-neutral-500 dark:text-zinc-400">
+                {t('mobileAccess.expires', {
+                  seconds: Math.max(0, Math.ceil(scanned.expires_at - now / 1000)),
+                })}
+              </p>
+            </>
+          ) : invitationActive ? (
+            <>
+              <Badge tone="amber">{t('mobileAccess.waiting')}</Badge>
+              <img
+                src={qr}
+                alt={t('mobileAccess.qrAlt')}
+                className="block h-auto w-full max-w-64 bg-white [image-rendering:pixelated]"
+              />
+              <p className="font-mono text-xs text-neutral-500 dark:text-zinc-400">
+                {t('mobileAccess.expires', {
+                  seconds: Math.max(0, Math.ceil(invitation!.expires_at - now / 1000)),
+                })}
+              </p>
+              <p className="max-w-xs text-xs leading-relaxed text-neutral-500 dark:text-zinc-400">
+                {t('mobileAccess.scan')}
+              </p>
+              <div className="flex items-center gap-2 text-xs text-neutral-600 dark:text-zinc-300">
+                <span>{t('mobileAccess.copy')}</span>
+                <CopyButton value={payload} label={t('mobileAccess.copy')} />
+              </div>
+            </>
+          ) : (
+            <>
+              <QrCodeIcon
+                className="h-10 w-10 text-neutral-400 dark:text-zinc-500"
+                aria-hidden="true"
+              />
+              <p className="text-xs font-medium text-neutral-600 dark:text-zinc-300" role="status">
+                {t(expired ? 'mobileAccess.expired' : 'mobileAccess.ready')}
+              </p>
+              <BrutalButton
+                variant="primary"
+                size="sm"
+                disabled={busy || !origin.trim()}
+                onClick={generate}
+              >
+                {t(
+                  busy
+                    ? 'mobileAccess.generating'
+                    : expired
+                      ? 'mobileAccess.regenerate'
+                      : 'mobileAccess.generate'
+                )}
+              </BrutalButton>
+            </>
+          )}
+          {invitation && !scanned && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void act(cancelActive)}
+              className="text-xs font-medium text-neutral-500 underline decoration-neutral-300 underline-offset-4 transition-colors hover:text-neutral-900 hover:decoration-current disabled:cursor-not-allowed disabled:opacity-50 dark:text-zinc-400 dark:decoration-zinc-600 dark:hover:text-white"
+            >
+              {t('mobileAccess.cancelInvitation')}
+            </button>
           )}
         </div>
-        <SettingsGrid density="compact">
-          {devices.map((device) => (
-            <SettingsListItem key={device.device_id}>
-              <div className="flex items-center gap-3 p-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black bg-white text-brutal-black dark:bg-zinc-800 dark:text-white">
-                  <DevicePhoneMobileIcon className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  {renaming?.deviceId === device.device_id ? (
-                    <form
-                      className="flex items-center gap-2"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const name = renaming.name;
-                        void act(async () => {
-                          await mobileRequest(`devices/${device.device_id}/rename`, { name });
-                          setRenaming(null);
-                        });
-                      }}
-                    >
-                      <input
-                        autoFocus
-                        aria-label={t('mobileAccess.renameLabel')}
-                        className="min-w-0 flex-1 border-2 border-brutal-black bg-transparent px-2 py-1 text-sm dark:border-white/15"
-                        maxLength={100}
-                        placeholder={device.display_name}
-                        value={renaming.name}
-                        disabled={busy}
-                        onChange={(event) =>
-                          setRenaming({ deviceId: device.device_id, name: event.target.value })
-                        }
-                        onKeyDown={(event) => {
-                          if (isImeComposing(event)) return;
-                          if (event.key === 'Escape') setRenaming(null);
-                        }}
-                      />
-                      <BrutalButton size="xs" variant="primary" type="submit" disabled={busy}>
-                        {t('mobileAccess.savePermissions')}
-                      </BrutalButton>
-                      <BrutalButton
-                        size="xs"
-                        surface="flat"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setRenaming(null)}
-                      >
-                        {t('mobileAccess.cancelEdit')}
-                      </BrutalButton>
-                    </form>
-                  ) : (
-                    <h5
-                      className="truncate text-sm font-black"
-                      title={device.custom_name ?? device.display_name}
-                    >
-                      {device.custom_name ?? device.display_name}
-                    </h5>
-                  )}
-                  <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
-                    {device.platform === 'ios' ? 'iOS' : 'Android'}
-                    {device.custom_name && ` · ${device.display_name}`}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5 px-3 pb-3">
-                {presetOf(device.permissions) === 'custom' ? (
-                  <>
-                    <Badge>
-                      {device.permissions.all_chats
-                        ? t('mobileAccess.shortAllChats')
-                        : t('mobileAccess.chatCount', {
-                            count: device.permissions.chat_ids.length,
-                          })}
-                    </Badge>
-                    {PERMISSION_KEYS.filter(
-                      (key) => key !== 'all_chats' && device.permissions[key]
-                    ).map((key) => (
-                      <Badge key={key}>{t(`mobileAccess.short_${key}`)}</Badge>
-                    ))}
-                    {PERMISSION_KEYS.every(
-                      (key) => key === 'all_chats' || !device.permissions[key]
-                    ) && <Badge>{t('mobileAccess.readOnly')}</Badge>}
-                  </>
-                ) : (
-                  <Badge>{t(`mobileAccess.preset_${presetOf(device.permissions)}`)}</Badge>
-                )}
-                {device.device_key && <Badge tone="blue">{t('mobileAccess.inIdentity')}</Badge>}
-              </div>
-              {now / 1000 - device.approved_at < REPLACE_WINDOW_SECONDS &&
-                !settled.includes(device.device_id) &&
-                devices.some((other) => other.approved_at < device.approved_at) && (
-                  <div className="space-y-2 border-t-2 border-brutal-black bg-brutal-yellow/20 p-3 dark:border-white/15 dark:bg-zinc-800">
-                    <p className="text-xs font-bold">{t('mobileAccess.replaceAsk')}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {devices
-                        .filter((other) => other.approved_at < device.approved_at)
-                        .map((other) => (
-                          <BrutalButton
-                            key={other.device_id}
-                            size="xs"
-                            surface="flat"
-                            disabled={busy}
-                            onClick={() =>
-                              void act(async () => {
-                                await mobileRequest(`devices/${other.device_id}/revoke`, {});
-                                settle(device.device_id);
-                              })
-                            }
-                          >
-                            {t('mobileAccess.replaceWith', {
-                              name: other.custom_name ?? other.display_name,
-                            })}
-                          </BrutalButton>
-                        ))}
-                      <BrutalButton
-                        size="xs"
-                        surface="flat"
-                        disabled={busy}
-                        onClick={() => settle(device.device_id)}
-                      >
-                        {t('mobileAccess.replaceNo')}
-                      </BrutalButton>
-                    </div>
-                  </div>
-                )}
-              <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-t-2 border-brutal-black bg-white p-3 dark:bg-zinc-800">
-                <SettingsListAction
-                  disabled={busy || editing !== null}
-                  onClick={() =>
-                    setEditing({
-                      deviceId: device.device_id,
-                      permissions: {
-                        ...device.permissions,
-                        chat_ids: [...device.permissions.chat_ids],
-                      },
-                    })
-                  }
-                >
-                  {t('mobileAccess.editPermissions')}
-                </SettingsListAction>
-                <SettingsListAction
-                  disabled={busy || renaming !== null}
-                  onClick={() =>
-                    setRenaming({ deviceId: device.device_id, name: device.custom_name ?? '' })
-                  }
-                >
-                  {t('mobileAccess.rename')}
-                </SettingsListAction>
-                <SettingsListAction
-                  tone="red"
-                  className="ml-auto"
+      </div>
+    </div>
+  );
+
+  const content = (
+    <div className={embedded ? 'mt-3 space-y-3' : 'space-y-4'}>
+      {!embedded && (
+        <SectionCardHeader
+          icon={<DevicePhoneMobileIcon className="h-5 w-5" />}
+          title={t('mobileAccess.title')}
+          actions={
+            devices.length > 0 ? (
+              <Badge>{t('mobileAccess.deviceCount', { count: devices.length })}</Badge>
+            ) : undefined
+          }
+        />
+      )}
+      {error && (
+        <p
+          role="alert"
+          className="border border-red-300 bg-red-50 p-3 text-xs text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200"
+        >
+          {error}
+        </p>
+      )}
+      {showPairingPanel && pairingPanel}
+      {activeJoinRequests.map((request) => (
+        <div
+          key={request.device_id}
+          className="space-y-2 border border-neutral-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900"
+        >
+          <strong className="block text-sm font-semibold">
+            {t('mobileAccess.joinRequestTitle', { name: request.name })}
+          </strong>
+          <p className="text-xs text-neutral-500 dark:text-zinc-400">
+            {t('mobileAccess.joinRequestHelp', {
+              preset: t(`mobileAccess.preset_${request.preset}`),
+            })}{' '}
+            <span className="font-mono">{request.fingerprint}</span>
+          </p>
+          <div className="flex gap-2">
+            <BrutalButton
+              disabled={busy}
+              variant="primary"
+              size="sm"
+              onClick={() =>
+                void act(async () => {
+                  const ok = await confirmSensitive(
+                    verifyUser,
+                    t('mobileAccess.joinReason', { name: request.name }),
+                    t('mobileAccess.joinConfirm', { name: request.name })
+                  );
+                  if (!ok) return;
+                  await mobileRequest(`identity/requests/${request.device_id}/decide`, {
+                    approve: true,
+                  });
+                  notifyIdentityChanged();
+                })
+              }
+            >
+              {t('mobileAccess.joinApprove')}
+            </BrutalButton>
+            <BrutalButton
+              surface="flat"
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void act(() =>
+                  mobileRequest(`identity/requests/${request.device_id}/decide`, {
+                    approve: false,
+                  })
+                )
+              }
+            >
+              {t('mobileAccess.deny')}
+            </BrutalButton>
+          </div>
+        </div>
+      ))}
+      {activePending.map((device) => (
+        <ApprovePhone
+          key={device.pairing_id}
+          device={device}
+          chats={chats}
+          busy={busy}
+          decide={decide}
+        />
+      ))}
+      {replacePrompts.map((device) => (
+        <div
+          key={`replace:${device.device_id}`}
+          className="space-y-2 border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <p className="text-xs font-medium">{t('mobileAccess.replaceAsk')}</p>
+          <div className="flex flex-wrap gap-2">
+            {devices
+              .filter((other) => other.approved_at < device.approved_at)
+              .map((other) => (
+                <BrutalButton
+                  key={other.device_id}
+                  size="xs"
+                  surface="flat"
                   disabled={busy}
                   onClick={() =>
                     void act(async () => {
-                      await mobileRequest(`devices/${device.device_id}/revoke`, {});
+                      await mobileRequest(`devices/${other.device_id}/revoke`, {});
+                      notifyIdentityChanged();
+                      settle(device.device_id);
                     })
                   }
                 >
-                  {t('mobileAccess.revoke')}
-                </SettingsListAction>
-              </div>
-              {editing?.deviceId === device.device_id && (
-                <div className="space-y-3 border-t-2 border-brutal-black p-3">
-                  <PermissionPicker
-                    permissions={editing.permissions}
-                    chats={chats}
-                    busy={busy}
-                    setPermissions={(permissions) =>
-                      setEditing({ deviceId: device.device_id, permissions })
-                    }
-                  />
-                  <div className="flex justify-end gap-2">
-                    <BrutalButton
-                      size="xs"
-                      surface="flat"
-                      disabled={busy}
-                      onClick={() => setEditing(null)}
-                    >
-                      {t('mobileAccess.cancelEdit')}
-                    </BrutalButton>
-                    <BrutalButton
-                      size="xs"
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          await mobileRequest(`devices/${device.device_id}/permissions`, {
-                            permissions: editing.permissions,
-                          });
-                          setEditing(null);
-                        })
-                      }
-                    >
-                      {t('mobileAccess.savePermissions')}
-                    </BrutalButton>
-                  </div>
-                </div>
+                  {t('mobileAccess.replaceWith', {
+                    name: other.custom_name ?? other.display_name,
+                  })}
+                </BrutalButton>
+              ))}
+            <BrutalButton
+              size="xs"
+              surface="flat"
+              disabled={busy}
+              onClick={() => settle(device.device_id)}
+            >
+              {t('mobileAccess.replaceNo')}
+            </BrutalButton>
+          </div>
+        </div>
+      ))}
+      {(!embedded || visibleDevices.length > 0) && (
+        <div className="space-y-2">
+          {!embedded && (
+            <div className="border-t border-neutral-200 pt-4 dark:border-zinc-700">
+              <h4 className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
+                {t('mobileAccess.pairedDevices')}
+              </h4>
+              {visibleDevices.length === 0 && (
+                <p className="mt-1 text-xs text-neutral-500 dark:text-zinc-400">
+                  {t('mobileAccess.noDevices')}
+                </p>
               )}
-            </SettingsListItem>
-          ))}
-        </SettingsGrid>
-      </div>
-    </SettingsCard>
+            </div>
+          )}
+          {visibleDevices.length > 0 && (
+            <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+              {visibleDevices.map((device) => (
+                <div key={device.device_id} className="flex w-full flex-col">
+                  <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                    <DevicePhoneMobileIcon
+                      className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      {renaming?.deviceId === device.device_id ? (
+                        <form
+                          className="flex items-center gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const name = renaming.name;
+                            void act(async () => {
+                              await mobileRequest(`devices/${device.device_id}/rename`, { name });
+                              setRenaming(null);
+                            });
+                          }}
+                        >
+                          <input
+                            autoFocus
+                            aria-label={t('mobileAccess.renameLabel')}
+                            className="min-w-0 flex-1 border border-neutral-300 bg-transparent px-2 py-1 text-xs focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:focus:border-zinc-400"
+                            maxLength={100}
+                            placeholder={device.display_name}
+                            value={renaming.name}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setRenaming({ deviceId: device.device_id, name: event.target.value })
+                            }
+                            onKeyDown={(event) => {
+                              if (isImeComposing(event)) return;
+                              if (event.key === 'Escape') setRenaming(null);
+                            }}
+                          />
+                          <BrutalButton size="xs" variant="primary" type="submit" disabled={busy}>
+                            {t('mobileAccess.savePermissions')}
+                          </BrutalButton>
+                          <BrutalButton
+                            size="xs"
+                            surface="flat"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setRenaming(null)}
+                          >
+                            {t('mobileAccess.cancelEdit')}
+                          </BrutalButton>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className="truncate text-sm font-semibold text-neutral-900 dark:text-white"
+                              title={device.custom_name ?? device.display_name}
+                            >
+                              {device.custom_name ?? device.display_name}
+                            </span>
+                            {!embedded && device.device_key && (
+                              <Badge tone="neutral">{t('mobileAccess.inIdentity')}</Badge>
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate text-xs text-neutral-500 dark:text-zinc-400">
+                            {device.platform === 'ios' ? 'iOS' : 'Android'}
+                            {device.custom_name ? ` · ${device.display_name}` : ''} ·{' '}
+                            {renderPermissionSummary(device)}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    {renaming?.deviceId !== device.device_id && (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <BrutalIconButton
+                          variant="default"
+                          disabled={busy || editing !== null}
+                          onClick={() =>
+                            setEditing({
+                              deviceId: device.device_id,
+                              permissions: {
+                                ...device.permissions,
+                                chat_ids: [...device.permissions.chat_ids],
+                              },
+                            })
+                          }
+                          label={t('mobileAccess.editPermissions')}
+                        >
+                          <AdjustmentsHorizontalIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        </BrutalIconButton>
+                        <BrutalIconButton
+                          variant="default"
+                          disabled={busy || renaming !== null}
+                          onClick={() =>
+                            setRenaming({
+                              deviceId: device.device_id,
+                              name: device.custom_name ?? '',
+                            })
+                          }
+                          label={t('mobileAccess.rename')}
+                        >
+                          <PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        </BrutalIconButton>
+                        <BrutalIconButton
+                          variant="default"
+                          disabled={busy}
+                          onClick={() =>
+                            void act(async () => {
+                              await mobileRequest(`devices/${device.device_id}/revoke`, {});
+                              notifyIdentityChanged();
+                            })
+                          }
+                          label={t('mobileAccess.revoke')}
+                          className="hover:border-red-300 hover:bg-red-50/70 hover:text-red-700 dark:hover:border-red-400/50 dark:hover:bg-red-950/30 dark:hover:text-red-300"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        </BrutalIconButton>
+                      </div>
+                    )}
+                  </div>
+                  {editing?.deviceId === device.device_id && (
+                    <div className="space-y-3 border-t border-neutral-200 bg-neutral-50/40 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/30">
+                      <PermissionPicker
+                        permissions={editing.permissions}
+                        chats={chats}
+                        busy={busy}
+                        setPermissions={(permissions) =>
+                          setEditing({ deviceId: device.device_id, permissions })
+                        }
+                      />
+                      <div className="flex justify-end gap-2">
+                        <BrutalButton
+                          size="xs"
+                          surface="flat"
+                          disabled={busy}
+                          onClick={() => setEditing(null)}
+                        >
+                          {t('mobileAccess.cancelEdit')}
+                        </BrutalButton>
+                        <BrutalButton
+                          size="xs"
+                          variant="primary"
+                          disabled={busy}
+                          onClick={() =>
+                            void act(async () => {
+                              await mobileRequest(`devices/${device.device_id}/permissions`, {
+                                permissions: editing.permissions,
+                              });
+                              setEditing(null);
+                            })
+                          }
+                        >
+                          {t('mobileAccess.savePermissions')}
+                        </BrutalButton>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
+
+  return embedded ? content : <SettingsCard>{content}</SettingsCard>;
 }

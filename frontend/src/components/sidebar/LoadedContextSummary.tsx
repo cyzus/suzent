@@ -185,7 +185,7 @@ export function LoadedContextBody({
           {skills.map((skill) => (
             <span
               key={skill}
-              className="rounded-sm border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-neutral-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200"
+              className="border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-neutral-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200"
             >
               {skill}
             </span>
@@ -199,14 +199,14 @@ export function LoadedContextBody({
             type="button"
             onClick={() => setMemoryOpen((open) => !open)}
             aria-expanded={memoryOpen}
-            className="flex w-full items-center justify-between gap-2 rounded-sm py-0.5 text-left text-xs transition-colors hover:text-brutal-black dark:hover:text-white"
+            className="flex w-full items-center justify-between gap-2 py-0.5 text-left text-xs transition-colors hover:text-neutral-900 dark:hover:text-white"
           >
             <span className="flex min-w-0 items-center gap-1.5 text-neutral-700 dark:text-neutral-200">
               <CircleStackIcon
                 className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
                 aria-hidden="true"
               />
-              <span className="truncate font-mono text-[11px]">
+              <span className="truncate font-sans text-xs">
                 {t('sidebar.loadedContext.memoryActivity')}
               </span>
               <ChevronRightIcon
@@ -214,7 +214,7 @@ export function LoadedContextBody({
                 aria-hidden="true"
               />
             </span>
-            <span className="shrink-0 truncate font-mono text-[10.5px] text-neutral-400 dark:text-neutral-500">
+            <span className="shrink-0 truncate font-sans text-[11px] tabular-nums text-neutral-400 dark:text-neutral-500">
               {memoryParts.join(' · ')}
             </span>
           </button>
@@ -223,7 +223,7 @@ export function LoadedContextBody({
             <div className="mt-1.5 space-y-2 border-l border-neutral-200 pl-3 dark:border-zinc-700/80">
               {recalled.length > 0 && (
                 <div>
-                  <div className="mb-0.5 font-mono text-[10px] uppercase tracking-wide text-neutral-400 dark:text-zinc-500">
+                  <div className="mb-0.5 font-sans text-[10.5px] text-neutral-400 dark:text-zinc-500">
                     {t('sidebar.memory.thisTurn')}
                   </div>
                   <ul className="space-y-1">
@@ -243,7 +243,7 @@ export function LoadedContextBody({
 
               {(saved.length > 0 || extracting) && (
                 <div>
-                  <div className="mb-0.5 font-mono text-[10px] uppercase tracking-wide text-neutral-400 dark:text-zinc-500">
+                  <div className="mb-0.5 font-sans text-[10.5px] text-neutral-400 dark:text-zinc-500">
                     {t('sidebar.memory.savedHere')}
                   </div>
                   {extracting && (

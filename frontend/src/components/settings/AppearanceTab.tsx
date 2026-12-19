@@ -31,7 +31,7 @@ const LOCAL_FONT_ACTION_VALUE = '__choose_local_font__';
 const LOCAL_FONT_PREFIX = 'local:';
 
 const ROW_SELECT_BUTTON_CLASS =
-  'w-auto! min-w-26! border-2! border-brutal-black! dark:border-zinc-600! bg-white! dark:bg-zinc-800! px-2.5! py-1! gap-2! font-medium! text-xs! normal-case! text-brutal-black! dark:text-neutral-200! hover:bg-neutral-100! dark:hover:bg-zinc-700! [&>svg]:w-3.5! [&>svg]:h-3.5! [&>svg]:stroke-2! [&>svg]:text-neutral-500 dark:[&>svg]:text-neutral-400';
+  'w-auto! min-w-26! border! border-neutral-300! dark:border-zinc-600! bg-white! dark:bg-zinc-800! px-2.5! py-1! gap-2! font-medium! text-xs! normal-case! text-neutral-900! dark:text-neutral-200! hover:border-neutral-400! dark:hover:border-zinc-500! hover:bg-neutral-50! dark:hover:bg-zinc-700! [&>svg]:w-3.5! [&>svg]:h-3.5! [&>svg]:stroke-2! [&>svg]:text-neutral-500 dark:[&>svg]:text-neutral-400';
 
 /** Mini split preview: left = light half, right = dark half */
 function CardPreview({ s }: { s: Scheme }): React.ReactElement {

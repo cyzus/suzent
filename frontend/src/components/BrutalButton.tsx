@@ -3,7 +3,7 @@ import React from 'react';
 type ButtonVariant =
   | 'default'
   | 'light' // always-white surface
-  | 'primary' // blue
+  | 'primary' // monochrome ink
   | 'success' // green
   | 'danger' // red
   | 'warning' // yellow
@@ -34,49 +34,49 @@ function getVariantStyles(
   if (surface === 'flat') {
     switch (variant) {
       case 'primary':
-        return 'border-2 border-brutal-black bg-brutal-blue text-white hover:brightness-110 transition-colors shadow-none';
+        return 'border border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-colors shadow-none';
       case 'success':
-        return 'border-2 border-brutal-black bg-brutal-green text-brutal-black hover:brightness-110 transition-colors shadow-none';
+        return 'border border-emerald-700/80 bg-emerald-600/90 text-white hover:bg-emerald-700 transition-colors shadow-none';
       case 'danger':
-        return 'border-2 border-brutal-black bg-brutal-red text-white hover:brightness-110 transition-colors shadow-none';
+        return 'border border-brutal-red bg-brutal-red text-white hover:opacity-90 transition-opacity shadow-none';
       case 'warning':
-        return 'border-2 border-brutal-black bg-brutal-yellow text-brutal-black hover:brightness-110 transition-colors shadow-none';
+        return 'border border-amber-400/80 bg-amber-100 text-amber-950 hover:bg-amber-200/80 dark:border-amber-500/60 dark:bg-amber-500/20 dark:text-amber-200 transition-colors shadow-none';
       case 'dark':
-        return 'border-2 border-brutal-black bg-brutal-black text-white hover:bg-neutral-800 transition-colors shadow-none';
+        return 'border border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900 dark:hover:bg-white transition-colors shadow-none';
       case 'light':
-        return 'border-2 border-brutal-black bg-white text-brutal-black hover:bg-neutral-100 transition-colors shadow-none';
+        return 'border border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400 hover:bg-neutral-50 transition-colors shadow-none';
       case 'default':
       default:
         return isActive
-          ? 'border-2 border-brutal-black bg-brutal-black text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 transition-colors shadow-none'
-          : 'border-2 border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700 transition-colors shadow-none';
+          ? 'border border-neutral-900 bg-neutral-900 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900 transition-colors shadow-none'
+          : 'border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-700 dark:text-neutral-200 hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black dark:hover:border-zinc-500 dark:hover:bg-zinc-700 transition-colors shadow-none';
     }
   }
   switch (variant) {
     case 'primary':
-      return 'border-2 border-brutal-black bg-brutal-blue text-white hover:brightness-110 brutal-btn';
+      return 'border border-zinc-900 bg-zinc-900 text-white shadow-xs hover:bg-zinc-800 active:translate-y-px dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200 transition-all';
     case 'success':
-      return 'border-2 border-brutal-black bg-brutal-green text-brutal-black hover:brightness-110 brutal-btn';
+      return 'border border-emerald-700/80 bg-emerald-600/90 text-white shadow-xs hover:bg-emerald-700 active:translate-y-px transition-all';
     case 'danger':
-      return 'border-2 border-brutal-black bg-brutal-red text-white hover:brightness-110 brutal-btn';
+      return 'border border-brutal-red bg-brutal-red text-white shadow-xs hover:opacity-90 active:translate-y-px transition-all';
     case 'warning':
-      return 'border-2 border-brutal-black bg-brutal-yellow text-brutal-black hover:brightness-110 brutal-btn';
+      return 'border border-amber-400/80 bg-amber-100 text-amber-950 shadow-xs hover:bg-amber-200/80 active:translate-y-px dark:border-amber-500/60 dark:bg-amber-500/20 dark:text-amber-200 transition-all';
     case 'dark':
-      return 'border-2 border-brutal-black bg-brutal-black text-white hover:bg-neutral-800 brutal-btn';
+      return 'border border-neutral-900 bg-neutral-900 text-white shadow-xs hover:bg-neutral-800 active:translate-y-px dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900 dark:hover:bg-white transition-all';
     case 'light':
-      return 'border-2 border-brutal-black bg-white text-brutal-black hover:bg-neutral-100 brutal-btn';
+      return 'border border-neutral-300 bg-white text-neutral-800 shadow-xs hover:border-neutral-400 hover:bg-neutral-50 active:translate-y-px transition-all';
     case 'default':
     default:
       return isActive
-        ? 'border-2 border-brutal-black bg-brutal-black text-white shadow-none translate-x-px translate-y-px transition-all'
-        : 'border-2 border-brutal-black bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700 brutal-btn';
+        ? 'border border-neutral-900 bg-neutral-900 text-white shadow-none transition-colors dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
+        : 'border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-800 dark:text-white shadow-xs hover:border-neutral-400 hover:bg-neutral-50 active:translate-y-px dark:hover:border-zinc-500 dark:hover:bg-zinc-700 transition-all';
   }
 }
 
 function getSizeStyles(size: ButtonSize): string {
   switch (size) {
     case 'xs':
-      return 'text-[10px] px-3 py-1 gap-1';
+      return 'text-[11px] px-2.5 py-1 gap-1';
     case 'sm':
       return 'text-xs px-3 py-1.5 gap-1.5';
     case 'icon':
@@ -97,11 +97,11 @@ function brutalActionClassName({
   disabled = false,
   className = '',
 }: BrutalActionStyleOptions): string {
-  const baseStyles = 'font-mono font-bold inline-flex items-center justify-center';
+  const baseStyles = 'font-sans font-semibold inline-flex items-center justify-center';
   const isRaised = surface === 'raised' && variant !== 'ghost';
   const disabledStyles = disabled
     ? isRaised
-      ? 'opacity-50 cursor-not-allowed active:translate-x-0 active:translate-y-0 active:shadow-brutal-sm'
+      ? 'opacity-45 cursor-not-allowed active:translate-y-0'
       : 'opacity-45 cursor-not-allowed pointer-events-none'
     : 'cursor-pointer';
 

@@ -191,21 +191,21 @@ const FolderNode: React.FC<{
             disabled={file.onlineOnly}
             title={file.onlineOnly ? t('memoryView.vault.onlineOnlyHint') : file.path}
             style={{ paddingLeft: `${30 + depth * 14}px` }}
-            className={`flex w-full items-center gap-1.5 py-1 pr-3 text-left text-[13px] ${
+            className={`flex w-full items-center gap-1.5 py-1 pr-3 text-left text-[13px] transition-colors ${
               active
-                ? 'bg-brutal-yellow font-bold text-brutal-black'
-                : 'hover:bg-neutral-100 dark:hover:bg-zinc-700'
+                ? 'bg-neutral-200/80 font-semibold text-neutral-900 dark:bg-zinc-700 dark:text-white'
+                : 'hover:bg-neutral-100 dark:hover:bg-zinc-700/60'
             } ${file.onlineOnly ? 'cursor-default italic text-neutral-500' : ''}`}
           >
-            <DocumentTextIcon className="h-4 w-4 shrink-0" />
+            <DocumentTextIcon className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
             <span className="min-w-0 flex-1 truncate">{fileName(file.path)}</span>
             {file.conflict && (
-              <span className="shrink-0 border border-brutal-black bg-brutal-yellow px-1 text-[10px] font-bold text-brutal-black">
+              <span className="shrink-0 border border-amber-400/60 bg-amber-50 px-1 text-[10px] font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-200">
                 {t('memoryView.vault.copyBadge')}
               </span>
             )}
             {file.onlineOnly && (
-              <span className="shrink-0 border border-brutal-black px-1 text-[10px] font-bold">
+              <span className="shrink-0 border border-neutral-300 px-1 text-[10px] font-medium text-neutral-600 dark:border-zinc-600 dark:text-neutral-300">
                 {t('memoryView.vault.cloudBadge')}
               </span>
             )}
@@ -228,7 +228,7 @@ function useAuthorLabel(): (change: VaultPageChange) => string {
 }
 
 const PatchView: React.FC<{ patch: string }> = ({ patch }) => (
-  <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-break-word border-2 border-brutal-black bg-neutral-50 p-2 font-mono text-[11px] leading-4 dark:border-zinc-600 dark:bg-zinc-900">
+  <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-break-word border border-neutral-200 bg-neutral-50 p-2 font-mono text-[11px] leading-4 dark:border-zinc-700 dark:bg-zinc-900">
     {patch
       .split('\n')
       .filter((line) => !/^(diff --git|index |--- |\+\+\+ )/.test(line))
@@ -541,7 +541,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
 
   if (files !== null && files.length === 0 && !error) {
     return (
-      <div className="border-2 border-brutal-black bg-white p-6 text-sm dark:bg-zinc-800">
+      <div className="border border-neutral-200 bg-white p-6 text-sm dark:border-zinc-700 dark:bg-zinc-800">
         {t('memoryView.vault.empty')}
       </div>
     );
@@ -599,11 +599,14 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
   );
 
   return (
-    <div className="flex flex-col border-2 border-brutal-black bg-white text-brutal-black dark:bg-zinc-800 dark:text-white lg:h-full lg:min-h-0 lg:flex-row">
-      <aside className="flex max-h-[25dvh] flex-col border-b-2 border-brutal-black lg:max-h-none lg:w-[clamp(9rem,18%,13rem)] lg:shrink-0 lg:border-b-0 lg:border-r-2">
-        <div className="flex items-center gap-1 border-b-2 border-brutal-black p-2">
-          <label className="flex min-w-0 flex-1 items-center gap-1.5 border-2 border-brutal-black bg-white px-2 py-1 dark:bg-zinc-900">
-            <MagnifyingGlassIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+    <div className="flex flex-col border border-neutral-200 bg-white text-neutral-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-white lg:h-full lg:min-h-0 lg:flex-row">
+      <aside className="flex max-h-[25dvh] flex-col border-b border-neutral-200 dark:border-zinc-700 lg:max-h-none lg:w-[clamp(9rem,18%,13rem)] lg:shrink-0 lg:border-b-0 lg:border-r">
+        <div className="flex items-center gap-1 border-b border-neutral-200 p-2 dark:border-zinc-700">
+          <label className="flex min-w-0 flex-1 items-center gap-1.5 border border-neutral-300 bg-white px-2 py-1 focus-within:border-neutral-500 dark:border-zinc-600 dark:bg-zinc-900 dark:focus-within:border-zinc-400">
+            <MagnifyingGlassIcon
+              className="h-3.5 w-3.5 shrink-0 text-neutral-400"
+              aria-hidden="true"
+            />
             <span className="sr-only">{t('memoryView.vault.search')}</span>
             <input
               type="search"
@@ -630,7 +633,9 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
                   type="button"
                   onClick={() => select(r.path)}
                   className={`block w-full px-3 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-zinc-700 ${
-                    r.path === selected ? 'bg-brutal-yellow text-brutal-black' : ''
+                    r.path === selected
+                      ? 'bg-neutral-200/80 text-neutral-900 dark:bg-zinc-700 dark:text-white'
+                      : ''
                   }`}
                 >
                   <span className="block truncate text-[13px] font-bold">{pageTitle(r.path)}</span>
@@ -661,7 +666,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
           <button
             type="button"
             onClick={() => setShowAll((v) => !v)}
-            className="border-t border-brutal-black px-3 py-1.5 text-left text-[11px] text-neutral-500 hover:bg-neutral-100 hover:text-brutal-black dark:border-zinc-600 dark:hover:bg-zinc-700 dark:hover:text-white"
+            className="border-t border-neutral-200 px-3 py-1.5 text-left text-[11px] text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:border-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-white"
           >
             {showAll
               ? t('memoryView.vault.hideOtherFiles')
@@ -770,7 +775,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
         )}
         <div>
           {selectedFile?.conflict && (
-            <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm dark:bg-zinc-800">
+            <p className="mb-4 border border-amber-300/70 bg-amber-50/70 p-2 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
               {t('memoryView.vault.conflictNote')}
             </p>
           )}
@@ -811,7 +816,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
                 <textarea
                   autoFocus
                   aria-label={t('memoryView.vault.editNote')}
-                  className="min-h-[60dvh] w-full resize-y border-2 border-brutal-black bg-white p-3 font-mono text-sm leading-6 dark:bg-zinc-900"
+                  className="min-h-[60dvh] w-full resize-y border border-neutral-300 bg-white p-3 font-mono text-sm leading-6 focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400"
                   value={(draft?.text ?? page.content).replace(/\r\n/g, '\n')}
                   onChange={(event) => {
                     const original = page.content ?? '';
@@ -854,7 +859,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
       </main>
 
       {selected && panel && (
-        <aside className="border-t-2 border-brutal-black lg:w-[clamp(10rem,20%,15rem)] lg:shrink-0 lg:overflow-y-auto lg:border-l-2 lg:border-t-0 scrollbar-thin">
+        <aside className="border-t border-neutral-200 dark:border-zinc-700 lg:w-[clamp(10rem,20%,15rem)] lg:shrink-0 lg:overflow-y-auto lg:border-l lg:border-t-0 scrollbar-thin">
           <section className="space-y-2 p-4">
             <h3 className="text-sm font-bold">
               {panel === 'links' ? linksLabel : t('memoryView.vault.history')}

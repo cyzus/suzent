@@ -175,7 +175,7 @@ function ShownComputerNote(): React.ReactElement | null {
   return (
     <div
       role="status"
-      className="flex items-center gap-2 border-2 border-brutal-black bg-brutal-yellow px-2 py-1.5 text-brutal-black"
+      className="flex items-center gap-2 border border-amber-300 bg-amber-50 px-2 py-1.5 text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200"
     >
       <ComputerDesktopIcon className="h-4 w-4 shrink-0 stroke-2" aria-hidden="true" />
       <span className="min-w-0">
@@ -231,7 +231,7 @@ function SettingsTitle({ onClose }: { onClose: () => void }): React.ReactElement
   const { t } = useI18n();
 
   return (
-    <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b-3 border-brutal-black bg-white px-4 text-brutal-black dark:bg-zinc-900 dark:text-white">
+    <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200 dark:border-zinc-800 bg-white px-4 text-brutal-black dark:bg-zinc-900 dark:text-white">
       <div className="flex min-w-0 items-center gap-2.5">
         <Cog6ToothIcon className="h-5 w-5 shrink-0 stroke-2" aria-hidden="true" />
         <h1 className="truncate font-brutal text-lg font-bold uppercase tracking-tight">
@@ -264,7 +264,7 @@ export function SettingsNavigation({
       className={
         embedded
           ? 'flex h-full min-h-0 flex-col bg-white dark:bg-zinc-800'
-          : 'hidden w-60 shrink-0 flex-col border-r-3 border-brutal-black bg-white dark:bg-zinc-800 md:flex lg:w-64'
+          : 'hidden w-60 shrink-0 flex-col border-r border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 md:flex lg:w-64'
       }
     >
       <SettingsTitle onClose={onClose} />
@@ -299,10 +299,10 @@ export function SettingsNavigation({
                         type="button"
                         onClick={() => onCategoryChange(id)}
                         aria-current={active ? 'page' : undefined}
-                        className={`group flex w-full items-center gap-3 border-l-4 px-3 py-1.5 text-left text-sm font-bold transition-colors ${
+                        className={`group flex w-full items-center gap-3 border-l-2 px-3 py-1.5 text-left text-sm transition-colors ${
                           active
-                            ? 'border-brutal-black bg-brutal-yellow text-brutal-black dark:border-brutal-yellow dark:bg-brutal-yellow dark:text-brutal-black'
-                            : 'border-transparent text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-700'
+                            ? 'border-neutral-900 bg-neutral-200/80 font-semibold text-neutral-900 dark:border-zinc-200 dark:bg-zinc-700/80 dark:text-white'
+                            : 'border-transparent font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-zinc-800/70'
                         }`}
                       >
                         <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -337,7 +337,7 @@ export function SettingsMobileNavigation({
 
   return (
     <div
-      className={`shrink-0 border-b-3 border-brutal-black bg-white dark:bg-zinc-800 ${embedded ? '' : 'md:hidden'}`}
+      className={`shrink-0 border-b border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 ${embedded ? '' : 'md:hidden'}`}
     >
       <SettingsTitle onClose={onClose} />
       <div className="space-y-2 p-3">
