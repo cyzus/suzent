@@ -164,14 +164,23 @@ import Foundation
         let ages = Dictionary((strings["chats"] as? [[String: Any]] ?? []).compactMap { fixture in
             (fixture["id"] as? String).flatMap { id in (fixture["minutesAgo"] as? Int).map { (id, $0) } }
         }, uniquingKeysWith: { first, _ in first })
-        return try decode([Chat].self, records.map { item in
+        // Newest first, as the desktop lists them, so the times read in order.
+        let summaries: [[String: Any]] = records.map { item in
             var summary = item; summary["messages"] = []
+            // The desktop sends a summary of the latest message; the demo makes its own from the sample thread.
+            summary["lastMessage"] = (item["messages"] as? [[String: Any]])?.reversed()
+                .first { ["user", "assistant"].contains($0["role"] as? String) && !(($0["content"] as? String) ?? "").isEmpty }?["content"]
             if summary["updatedAt"] == nil, let minutes = (item["id"] as? String).flatMap({ ages[$0] }) {
                 summary["updatedAt"] = stamp.string(from: opened.addingTimeInterval(-60 * Double(minutes)))
             }
             summary["minutesAgo"] = nil
             return summary
-        })
+        }
+        let time = { (item: [String: Any]) in (item["updatedAt"] as? String).flatMap(suzentParseDemoDate) ?? .distantPast }
+        return try decode([Chat].self, summaries.enumerated().sorted { lhs, rhs in
+            let (left, right) = (time(lhs.element), time(rhs.element))
+            return left != right ? left > right : lhs.offset < rhs.offset
+        }.map(\.element))
     }
 
     public func composer() async throws -> Chat {
@@ -468,4 +477,10 @@ import Foundation
     private func emit(_ value: [String: Any], to callback: @Sendable (StreamEvent) async -> Void) async throws {
         await callback(try decode(StreamEvent.self, value))
     }
+}
+
+private func suzentParseDemoDate(_ raw: String) -> Date? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
 }

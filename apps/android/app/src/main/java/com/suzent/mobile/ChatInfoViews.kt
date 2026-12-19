@@ -1,5 +1,6 @@
 package com.suzent.mobile
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,11 +100,11 @@ fun ChatInfoPanel(
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
         // Closing is the sheet's drag or the header toggle, so the title stands alone.
         Text(stringResource(if (model.selected?.isRegent == true) R.string.regent_name else R.string.chat_info),
-            Modifier.fillMaxWidth().heightIn(min = 44.dp)
-            .padding(horizontal = PresentationTokens.spacePage.dp, vertical = 10.dp).semantics { heading() },
+            Modifier.fillMaxWidth()
+            .padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 2.dp, bottom = 4.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium)
-        HorizontalDivider(thickness = PresentationTokens.borderWidthHeavy.dp, color = MaterialTheme.colorScheme.outline)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(PresentationTokens.spacePage.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 8.dp, bottom = PresentationTokens.spacePage.dp),
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceLarge.dp)) {
             val current = overview
             when {
@@ -222,8 +223,8 @@ private fun RegentFilterChip(label: String, count: Int, active: Boolean, onClick
     val blockBg = if (dark) suzentYellow() else Color(PresentationTokens.black)
     val blockFg = if (dark) Color.Black else Color.White
     Box(Modifier
-        .background(if (active) blockBg else MaterialTheme.colorScheme.surface)
-        .border(1.dp, if (active) blockBg else suzentLine)
+        .background(if (active) blockBg else MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
+        .border(1.dp, if (active) blockBg else suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
         .clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 10.dp, vertical = 6.dp)) {
         Text("$label · $count", fontSize = PresentationTokens.typeMeta.sp,
@@ -404,7 +405,7 @@ private fun RegentWakeupsSection(
  */
 @Composable
 fun ChatStatusMark(kind: String) {
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
+    val shape = androidx.compose.foundation.shape.CircleShape
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val base = Modifier.size(8.dp)
     when (kind) {
@@ -471,7 +472,7 @@ private fun PlanSection(overview: ChatOverview) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                overview.tasks.forEach { Box(Modifier.weight(1f).height(6.dp).background(planColor(it.status))) }
+                overview.tasks.forEach { Box(Modifier.weight(1f).height(6.dp).background(planColor(it.status), androidx.compose.foundation.shape.CircleShape)) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceRow.dp)) {
                 overview.tasks.forEach { PlanTaskRow(it) }
@@ -529,8 +530,7 @@ private fun ContextSection(context: ChatOverview.Context) {
         context.limit?.takeIf { it > 0 }?.let { limit ->
             val filled = (used.toFloat() / limit).coerceIn(0f, 1f)
             val total = context.categories.sumOf { it.tokens }
-            Row(Modifier.fillMaxWidth().height(12.dp).background(suzentSelection)
-                .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline).clearAndSetSemantics {}) {
+            Row(Modifier.fillMaxWidth().height(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(suzentSelection).clearAndSetSemantics {}) {
                 if (total > 0) context.categories.forEachIndexed { index, category ->
                     val share = filled * category.tokens / total
                     if (share > 0f) Box(Modifier.weight(share).fillMaxHeight().background(swatch(index)))
@@ -541,7 +541,7 @@ private fun ContextSection(context: ChatOverview.Context) {
         if (context.categories.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             context.categories.forEachIndexed { index, category ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(swatch(index)).border(1.dp, MaterialTheme.colorScheme.outline))
+                    Box(Modifier.size(10.dp).background(swatch(index), androidx.compose.foundation.shape.CircleShape))
                     Text(stringResource(categoryLabel(category.id)), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium)
                     Text(compactTokens(category.tokens), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -120,6 +120,21 @@ private func inboxItem(_ id: Int, status: String = "routed", read: Bool = true, 
     #expect(mailboxSnippet(inboxItem(4, card: facts)) == "main")
 }
 
+@Test func titleAndSnippetReadAsPlainTextWithoutRepeatingTheTitle() {
+    let markdown = MailboxPresentation(threadKey: nil, title: "**Deploy** finished for `main`", source: "src", context: nil,
+                                       icon: "inbox", activity: nil, detail: nil)
+    let titled = MailboxItem(id: 1, source: "src", eventType: "event", summary: "Deploy finished for main at 10:02", payload: "{}",
+                             status: "routed", chatId: nil, createdAt: "2026-12-11T09:00:00Z", readAt: nil,
+                             presentation: markdown, card: nil)
+    #expect(mailboxTitle(titled) == "Deploy finished for main")
+    #expect(mailboxSnippet(titled) == nil)
+    let restated = MailboxCard(github: false, badges: [], facts: [MailboxFact(label: "branch", value: "main", mono: true, raw: false)],
+                               commits: [], moreCommits: 0, body: "Title, said again at length", link: nil)
+    #expect(mailboxSnippet(inboxItem(2, card: restated)) == "main")
+    #expect(mailboxSnippet(inboxItem(3, summary: "Tit")) == nil)
+    #expect(mailboxSnippet(inboxItem(4, summary: "Deploy ran")) == "Deploy ran")
+}
+
 @MainActor @Test func demoInboxHasSampleThreadsAndKeepsReadState() async throws {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = try #require(TimeZone(identifier: "UTC"))

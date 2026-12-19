@@ -617,3 +617,16 @@
 "No unread notifications." = "暂无未读通知。";
 "Mark read" = "标为已读";
 "Open inbox" = "打开收件箱";
+"Unread %lld" = "未读 %lld";
+"Three steps" = "三步连接";
+"On your desktop, open Settings → Devices → Mobile access" = "在桌面端打开「设置 → 设备 → 移动端访问」";
+"Choose Pair a phone to show a QR code" = "选择「配对手机」，屏幕上会出现二维码";
+"Scan it with this phone, then choose Allow on the desktop" = "用这台手机扫码，再在电脑上点「允许」";
+"Switch desktop" = "切换桌面端";
+
+"Question %lld of %lld" = "第 %lld 题，共 %lld 题";
+"Back" = "上一题";
+"Skip" = "跳过";
+"Next" = "下一题";
+"Something else" = "其他答案";
+"Something else…" = "其他…";

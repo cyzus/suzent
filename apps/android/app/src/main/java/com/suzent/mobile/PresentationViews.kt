@@ -1,5 +1,10 @@
 package com.suzent.mobile
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -19,6 +24,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,6 +63,11 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -92,7 +105,6 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.withTimeoutOrNull
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.Markwon
@@ -139,18 +151,41 @@ fun SuzentTheme(content: @Composable () -> Unit) {
         bodyLarge = typography.bodyLarge.copy(fontSize = PresentationTokens.typeBody.sp),
         bodySmall = typography.bodySmall.copy(fontSize = PresentationTokens.typeCaption.sp)
     ), shapes = Shapes(
-        extraSmall = RoundedCornerShape(PresentationTokens.radiusBadge.dp),
-        small = RoundedCornerShape(PresentationTokens.radiusControl.dp),
-        medium = RoundedCornerShape(PresentationTokens.radiusCard.dp),
-        large = RoundedCornerShape(PresentationTokens.radiusCard.dp),
-        extraLarge = RoundedCornerShape(PresentationTokens.radiusSheet.dp)
+        extraSmall = RoundedCornerShape(MobileRadius.badge),
+        small = RoundedCornerShape(MobileRadius.control),
+        medium = RoundedCornerShape(MobileRadius.card),
+        large = RoundedCornerShape(MobileRadius.card),
+        extraLarge = RoundedCornerShape(MobileRadius.sheet)
     ), content = content)
+}
+
+/**
+ * Corner radii for the phone. The shared tokens are square for the desktop's brutalist frame; on a touch
+ * screen rounded surfaces read as one family with the system's own sheets and keyboards.
+ */
+object MobileRadius {
+    val badge = 6.dp
+    val control = 12.dp
+    /** Pictures and agent pages in a conversation: their own content carries the shape, so the frame stays quiet. */
+    val media = 8.dp
+    val card = 16.dp
+    val bubble = 20.dp
+    val sheet = 28.dp
+}
+
+/** A slimmer grabber than Material's, whose 22 dp above and below it push every sheet's title down. */
+@Composable
+fun SuzentSheetHandle() {
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Box(Modifier.size(width = 36.dp, height = 4.dp)
+            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f), androidx.compose.foundation.shape.CircleShape))
+    }
 }
 
 /** Top corners for system sheets, so the page underneath stays visible. */
 fun suzentSheetShape() = RoundedCornerShape(
-    topStart = PresentationTokens.radiusSheet.dp,
-    topEnd = PresentationTokens.radiusSheet.dp,
+    topStart = MobileRadius.sheet,
+    topEnd = MobileRadius.sheet,
 )
 
 val suzentShadow: Color
@@ -161,6 +196,10 @@ val suzentSelection: Color
 
 val suzentLine: Color
     @Composable get() = Color(if (isSystemInDarkTheme()) PresentationTokens.line_dark else PresentationTokens.line_light)
+
+/** The faint rule between list rows: quieter than [suzentLine], which frames controls. */
+val suzentHairline: Color
+    @Composable get() = Color(if (isSystemInDarkTheme()) PresentationTokens.hairline_dark else PresentationTokens.hairline_light)
 
 val suzentRowDivider: Color
     @Composable get() = suzentLine
@@ -193,6 +232,40 @@ fun View.suzentHaptic(kind: SuzentHaptic) {
 fun shareText(context: android.content.Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     try { context.startActivity(Intent.createChooser(send, null)) } catch (_: android.content.ActivityNotFoundException) {}
+}
+
+/** The clock time alone, in the phone's 12- or 24-hour setting. */
+@Composable
+fun clockTimestamp(raw: String): String {
+    val context = LocalContext.current
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    return remember(raw, is24Hour) {
+        val locale = java.util.Locale.getDefault()
+        clockTime(raw, java.time.ZoneId.systemDefault(), locale, is24Hour) { android.text.format.DateFormat.getBestDateTimePattern(locale, it) }
+    }
+}
+
+/** A chat's time as a messaging app shows it; see [chatListStamp]. */
+@Composable
+fun chatStamp(raw: String): String {
+    val context = LocalContext.current
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    val yesterday = stringResource(R.string.mailbox_yesterday)
+    return remember(raw, is24Hour, yesterday) {
+        val locale = java.util.Locale.getDefault()
+        chatListStamp(raw, java.time.ZonedDateTime.now(), locale, is24Hour, yesterday) { android.text.format.DateFormat.getBestDateTimePattern(locale, it) }
+    }
+}
+
+/** A day heading for list sections: today, yesterday, or the date with its weekday. */
+@Composable
+fun dayHeadingText(day: java.time.LocalDate): String {
+    val today = stringResource(R.string.mailbox_today)
+    val yesterday = stringResource(R.string.mailbox_yesterday)
+    return remember(day, today, yesterday) {
+        val locale = java.util.Locale.getDefault()
+        dayHeading(day, java.time.LocalDate.now(), locale, today, yesterday) { android.text.format.DateFormat.getBestDateTimePattern(locale, it) }
+    }
 }
 
 @Composable
@@ -240,7 +313,9 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
     val tableStripeBg = Color(if (dark) PresentationTokens.table_stripe_dark else PresentationTokens.table_stripe_light).toArgb()
     val tablePlugin = remember(context, tableBorder, tableHeaderBg, tableStripeBg) {
         TablePlugin.create { theme ->
+            // Desktop's table: zinc header, faint stripes and soft rules, with roomier cells for a phone's touch.
             theme.tableBorderWidth(1)
+                .tableCellPadding((7 * context.resources.displayMetrics.density).toInt())
                 .tableBorderColor(tableBorder)
                 .tableHeaderRowBackgroundColor(tableHeaderBg)
                 .tableOddRowBackgroundColor(tableStripeBg)
@@ -275,6 +350,7 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
             when (section) {
                 is MarkdownSection.Prose -> MarkdownBlock(renderer.render(section.document))
                 is MarkdownSection.Code -> MarkdownBlock(section.text, section.language)
+                is MarkdownSection.Table -> MarkdownBlock(renderer.render(section.document), table = true)
             }
         }
     }
@@ -293,18 +369,21 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         blocks.forEach { block ->
             if (block.language != null) {
-                Column(Modifier.fillMaxWidth().border(1.dp, codeBorder)) {
+                Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)).border(1.dp, codeBorder, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))) {
                     Text(block.language, Modifier.fillMaxWidth().background(codeHeader).padding(horizontal = 12.dp, vertical = 8.dp),
                         color = codeHeaderText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider(thickness = 1.dp, color = codeBorder)
-                    Row(Modifier.fillMaxWidth().background(codeBackground).horizontalScroll(rememberScrollState())) {
-                        SelectionContainer {
-                            Text(block.body.toString(), Modifier.padding(14.dp), color = codeForeground,
-                                fontFamily = FontFamily.Monospace, fontSize = 14.sp, softWrap = false)
-                        }
+                    // Long lines wrap rather than scroll sideways, so the whole block reads without panning.
+                    SelectionContainer(Modifier.fillMaxWidth().background(codeBackground)) {
+                        Text(block.body.toString(), Modifier.padding(horizontal = 14.dp, vertical = 12.dp), color = codeForeground,
+                            fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
                     }
                 }
+            } else if (block.table) {
+                val frame = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)
+                MarkdownProse(binding(block.body).copy(textSize = textSize * .9f), renderer, tablePlugin,
+                    Modifier.fillMaxWidth().clip(frame).border(1.dp, Color(tableBorder), frame), onLongPress, lineSpacing = 1f)
             } else {
                 MarkdownProse(binding(block.body), renderer, tablePlugin, Modifier.fillMaxWidth(), onLongPress)
             }
@@ -321,9 +400,13 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
 
 @Composable
 private fun MarkdownProse(binding: MarkdownBinding, renderer: Markwon, tablePlugin: TablePlugin, modifier: Modifier,
-                          onLongPress: ((Offset) -> Unit)? = null) {
+                          onLongPress: ((Offset) -> Unit)? = null, lineSpacing: Float = 1.35f) {
     AndroidView(modifier = modifier, factory = { ctx ->
-        StableTableTextView(ctx).apply { setTextIsSelectable(onLongPress == null); setLineSpacing(0f, 1.35f) }
+        StableTableTextView(ctx).apply {
+            setTextIsSelectable(onLongPress == null); setLineSpacing(0f, lineSpacing)
+            // A table's last row is laid out without its bottom cell padding; this gives it back.
+            if (lineSpacing == 1f) setPadding(0, 0, 0, (5 * ctx.resources.displayMetrics.density).toInt())
+        }
     }, update = update@ { view ->
         // Set on every update so the listener sees the current menu callback; selection stays off when it is set.
         view.setOnLongClickListener(onLongPress?.let { action ->
@@ -418,7 +501,7 @@ private class CitationBadgeSpan(private val dark: Boolean, private val selected:
     }
 }
 
-private data class MarkdownBlock(val body: CharSequence, val language: String? = null)
+private data class MarkdownBlock(val body: CharSequence, val language: String? = null, val table: Boolean = false)
 
 private data class MarkdownBinding(
     val body: CharSequence,
@@ -432,7 +515,9 @@ private data class MarkdownBinding(
 )
 
 /** A user bubble: plain yellow, matching desktop's clean square/low-radius contract. */
-private val userBubbleShape = RoundedCornerShape(PresentationTokens.radiusBubble.dp)
+// The corner nearest the screen edge stays tighter, so the bubble reads as coming from that side.
+private val userBubbleShape = RoundedCornerShape(topStart = MobileRadius.bubble, topEnd = MobileRadius.bubble,
+    bottomEnd = 6.dp, bottomStart = MobileRadius.bubble)
 
 /**
  * Desktop-aligned Regent reply container: full-width borderless prose with a compact top identity row
@@ -464,7 +549,7 @@ fun DispatchReferenceView(chats: List<LinkedChat>, onOpenChat: (String, String) 
         val single = chats.first()
         val label = single.title ?: single.id
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
-            .background(surface).border(1.dp, suzentLine)
+            .background(surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)).border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
             .clickable(role = Role.Button) { onOpenChat(single.id, label) }
             .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -478,7 +563,7 @@ fun DispatchReferenceView(chats: List<LinkedChat>, onOpenChat: (String, String) 
     } else {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                .background(surface).border(1.dp, suzentLine)
+                .background(surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)).border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
                 .clickable(role = Role.Button) { expanded = !expanded }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -534,9 +619,10 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         // A surface action reads as what was pressed, like the desktop's canvas pill.
         CanvasActionPill(canvasActionLabel(message.text) ?: "")
     } else if (message.role == "user") Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
-        val foreground = Color.Black
-        // Plain yellow, no border or offset shadow: the message reads as something said, not a form field.
-        val bubble = Modifier.background(suzentYellow(), userBubbleShape)
+        val foreground = MaterialTheme.colorScheme.onSurface
+        // Desktop's user bubble: zinc-800 on the dark page, a quiet gray on the light one; yellow stays for actions.
+        val fill = if (isSystemInDarkTheme()) Color(PresentationTokens.card_dark) else Color(0xFFEBEBEB)
+        val bubble = Modifier.clip(userBubbleShape).background(fill)
         Column(Modifier.widthIn(max = 320.dp), horizontalAlignment = androidx.compose.ui.Alignment.End,
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
             message.sentBy?.let { sender ->
@@ -680,7 +766,7 @@ private fun IncomingMessageRow(text: String, sources: List<CitationSource>) {
     if (relayed == null) { TriggerRowView(listOf(TriggerEntry(parseTrigger(text), null)), sources); return }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.sent_by, REGENT_NAME), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.widthIn(max = 320.dp).background(suzentYellow().copy(alpha = .85f), RoundedCornerShape(PresentationTokens.radiusBubble.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Box(Modifier.widthIn(max = 320.dp).background(suzentYellow().copy(alpha = .85f), RoundedCornerShape(MobileRadius.bubble)).padding(horizontal = 16.dp, vertical = 10.dp)) {
             SelectionContainer { Text(relayed, color = Color.Black, fontSize = PresentationTokens.typeChat.sp) }
         }
     }
@@ -794,7 +880,7 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
                     if (canRetry) IconButton(modifier = Modifier.size(32.dp), onClick = { action = "retry" }) { Icon(painterResource(R.drawable.ic_message_retry), stringResource(R.string.message_retry), Modifier.size(18.dp), tint = ink) }
                     if (canFork) IconButton(modifier = Modifier.size(32.dp), onClick = { action = "fork" }) { Icon(painterResource(R.drawable.ic_message_fork), stringResource(R.string.message_fork), Modifier.size(18.dp), tint = ink) }
                 }
-                if (hasSources) TextButton(onClick = { sourcesOpen = true }, contentPadding = PaddingValues(horizontal = 4.dp), shape = RectangleShape,
+                if (hasSources) TextButton(onClick = { sourcesOpen = true }, contentPadding = PaddingValues(horizontal = 4.dp), shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.widthIn(min = 32.dp).height(32.dp)
                         .semantics(mergeDescendants = true) { contentDescription = context.getString(R.string.message_sources, message.citationSources.size) }) {
                     Icon(painterResource(R.drawable.ic_globe), contentDescription = null, modifier = Modifier.size(14.dp), tint = ink)
@@ -867,14 +953,28 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
     if (sourcesOpen) CitationSourcesSheet(message.citationSources.distinctBy { it.id }, dismiss = { sourcesOpen = false })
 }
 
+/**
+ * Keeps a fling that runs past the end of a sheet's list from carrying the sheet itself upward, which made it bounce
+ * past its height and over the status bar. Downward scroll still reaches the sheet, so dragging it closed works.
+ */
+private object KeepSheetInPlace : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset =
+        if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+
+    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity =
+        if (available.y < 0f) androidx.compose.ui.unit.Velocity(0f, available.y) else androidx.compose.ui.unit.Velocity.Zero
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SuzentDetailSheet(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun SuzentDetailSheet(title: String, dismiss: () -> Unit, fixedHeight: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * .85f
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface, shape = suzentSheetShape(),
+        contentColor = MaterialTheme.colorScheme.onSurface, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).imePadding()) {
+        // A long list gets a fixed height: wrapping it let a fling resize the sheet, and the resize moved the list again.
+        Column(Modifier.fillMaxWidth().then(if (fixedHeight) Modifier.height(maxHeight) else Modifier.heightIn(max = maxHeight))
+            .nestedScroll(KeepSheetInPlace).imePadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -920,7 +1020,7 @@ private fun CitationSourcesSheet(sources: List<CitationSource>, dismiss: () -> U
                             Button(onClick = { androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) },
                                 modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                shape = RoundedCornerShape(PresentationTokens.radiusControl.dp),
+                                shape = RoundedCornerShape(MobileRadius.control),
                                 colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black)) {
                                 Text(stringResource(R.string.citation_read), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -1063,9 +1163,8 @@ fun SuzentMenuItem(label: String, icon: Int, enabled: Boolean = true, danger: Bo
     val pressed by interaction.collectIsPressedAsState()
     val foreground = (if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         .copy(alpha = if (enabled) 1f else DisabledAlpha)
-    Row(Modifier.fillMaxWidth().background(if (pressed && enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent,
-        RoundedCornerShape(6.dp))
-        .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = action)
+    Row(Modifier.fillMaxWidth()
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, onClick = action)
         .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(12.dp))
@@ -1081,9 +1180,8 @@ fun SuzentBarItem(label: String, icon: Int, enabled: Boolean = true, action: () 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val foreground = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha)
-    Column(Modifier.widthIn(min = 56.dp).background(if (pressed && enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent,
-        RoundedCornerShape(6.dp))
-        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action)
+    Column(Modifier.widthIn(min = 56.dp)
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action)
         .padding(horizontal = 6.dp, vertical = 8.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(20.dp))
@@ -1127,7 +1225,7 @@ fun SuzentInputSheet(title: String, value: String, onValueChange: (String) -> Un
                      saveEnabled: Boolean, dismiss: () -> Unit, save: () -> Unit, multiline: Boolean = false) {
     val focus = remember { FocusRequester() }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface) {
+        shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = PresentationTokens.spacePage.dp).padding(bottom = PresentationTokens.spacePage.dp),
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -1141,29 +1239,58 @@ fun SuzentInputSheet(title: String, value: String, onValueChange: (String) -> Un
     }
 }
 
-/** Transient error toast: square, 2 px rule, error surface, Dismiss, gone after 6 s (longer if accessibility asks). */
+/**
+ * The one toast shape: a rounded, borderless pill with a soft shadow, a leading icon, the message and
+ * an optional text action. Errors tint it red; other notices use the inverse surface.
+ */
+@Composable
+fun SuzentToast(message: String, icon: Int, modifier: Modifier = Modifier, error: Boolean = false,
+                actionLabel: String? = null, actionColor: Color? = null, onAction: () -> Unit = {}) {
+    val dark = isSystemInDarkTheme()
+    val shape = RoundedCornerShape(16.dp)
+    val fill = when {
+        error -> Color(if (dark) PresentationTokens.error_surface_dark else PresentationTokens.error_surface)
+        dark -> MaterialTheme.colorScheme.surface
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val ink = if (error || dark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.background
+    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+        .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = .25f), spotColor = Color.Black.copy(alpha = .25f))
+        .background(fill, shape).heightIn(min = 52.dp).padding(start = 16.dp, end = if (actionLabel != null) 4.dp else 16.dp)
+        .semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp),
+            tint = if (error) MaterialTheme.colorScheme.error else ink)
+        Text(message, Modifier.weight(1f).padding(start = 12.dp, top = 14.dp, bottom = 14.dp), color = ink,
+            fontSize = 14.sp, lineHeight = 20.sp)
+        if (actionLabel != null) SuzentTextButton(onClick = onAction, modifier = Modifier.heightIn(min = 44.dp)) {
+            Text(actionLabel, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = actionColor ?: ink)
+        }
+    }
+}
+
+/** Shows [MobileModel.error] as a [SuzentToast] that slides up, then leaves after 6 s (longer if accessibility asks). */
 @Composable
 fun SuzentErrorHost(model: MobileModel, modifier: Modifier = Modifier) {
-    val host = remember { SnackbarHostState() }
     val accessibility = LocalAccessibilityManager.current
     val dismissLabel = stringResource(R.string.dismiss)
+    val motion = android.animation.ValueAnimator.areAnimatorsEnabled()
+    var shown by remember { mutableStateOf<String?>(null) }
+    var visible by remember { mutableStateOf(false) }
     LaunchedEffect(model.error) {
-        val message = model.error ?: return@LaunchedEffect
-        val timeout = accessibility?.calculateRecommendedTimeoutMillis(6000L, false, true, true) ?: 6000L
-        withTimeoutOrNull(timeout) { host.showSnackbar(message, actionLabel = dismissLabel, duration = SnackbarDuration.Indefinite) }
+        val message = model.error
+        if (message == null) { visible = false; return@LaunchedEffect }
+        // A new message while one is up swaps in place; the text stays put while the toast animates out.
+        shown = message
+        visible = true
+        kotlinx.coroutines.delay(accessibility?.calculateRecommendedTimeoutMillis(6000L, false, true, true) ?: 6000L)
         if (model.error == message) model.error = null
     }
-    val surface = Color(if (isSystemInDarkTheme()) PresentationTokens.error_surface_dark else PresentationTokens.error_surface)
-    SnackbarHost(host, modifier) { data ->
-        val toast = RoundedCornerShape(PresentationTokens.radiusCard.dp)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).background(surface, toast)
-            .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline, toast).padding(start = 12.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(data.visuals.message, Modifier.weight(1f).padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurface,
-                fontSize = PresentationTokens.typeCaption.sp)
-            SuzentTextButton(onClick = { data.dismiss() }, modifier = Modifier.heightIn(min = PresentationTokens.controlHeight.dp)) {
-                Text(data.visuals.actionLabel ?: dismissLabel, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold)
-            }
+    AnimatedVisibility(visible, modifier,
+        enter = if (motion) fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = .85f, stiffness = 500f)) { it } else fadeIn(tween(0)),
+        exit = if (motion) fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 } else fadeOut(tween(0))) {
+        SuzentToast(shown.orEmpty(), R.drawable.ic_alert, error = true, actionLabel = dismissLabel) {
+            if (model.error == shown) model.error = null
         }
     }
 }
@@ -1177,7 +1304,7 @@ fun SuzentTextButton(
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    TextButton(onClick = onClick, modifier = modifier, enabled = enabled, shape = RectangleShape, contentPadding = contentPadding,
+    TextButton(onClick = onClick, modifier = modifier, enabled = enabled, shape = RoundedCornerShape(12.dp), contentPadding = contentPadding,
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface,
             disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledAlpha)), content = content)
 }
@@ -1185,33 +1312,45 @@ fun SuzentTextButton(
 @Composable
 fun SuzentAction(label: String, onClick: () -> Unit, prominent: Boolean = false, enabled: Boolean = true, compact: Boolean = false, quiet: Boolean = false,
                  destructive: Boolean = false, leadingIcon: Int? = null) {
-    val outline = MaterialTheme.colorScheme.outline
-    val shadowColor = suzentShadow
+    // A soft rounded fill, like SuzentSoftAction: the desktop's black frame and offset shadow read as a box on a phone.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val shadow = if (quiet) 0.dp else PresentationTokens.shadowOffset.dp
-    val plate = RoundedCornerShape(PresentationTokens.radiusControl.dp)
-    Box((if (compact) Modifier else Modifier.fillMaxWidth()).alpha(if (enabled) 1f else DisabledAlpha).drawBehind {
-        val offset = shadow.toPx()
-        val radius = PresentationTokens.radiusControl.dp.toPx()
-        if (!quiet && !pressed) drawRoundRect(shadowColor, topLeft = Offset(offset, offset),
-            size = androidx.compose.ui.geometry.Size((size.width - offset).coerceAtLeast(0f), (size.height - offset).coerceAtLeast(0f)),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-    }.padding(end = shadow, bottom = shadow)) {
-        Row((if (compact) Modifier else Modifier.fillMaxWidth())
-            .offset(x = if (pressed) shadow else 0.dp, y = if (pressed) shadow else 0.dp)
-            .background(if (prominent) Color(PresentationTokens.blue) else MaterialTheme.colorScheme.surface, plate)
-            .then(if (quiet) Modifier else Modifier.border(PresentationTokens.borderWidth.dp, outline, plate))
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .heightIn(min = PresentationTokens.controlHeight.dp)
-            .padding(horizontal = (if (compact) PresentationTokens.spaceMedium else PresentationTokens.spacePage).dp, vertical = PresentationTokens.spaceSmall.dp),
-            horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            val foreground = if (destructive) MaterialTheme.colorScheme.error else if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
-            if (leadingIcon != null) Icon(painterResource(leadingIcon), contentDescription = null, tint = foreground,
-                modifier = Modifier.padding(end = 6.dp).size(18.dp))
-            Text(label, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, color = foreground)
-        }
+    val plate = RoundedCornerShape(MobileRadius.control)
+    val fill = when {
+        prominent -> Color(PresentationTokens.blue)
+        quiet -> Color.Transparent
+        else -> suzentSelection
     }
+    Row((if (compact) Modifier else Modifier.fillMaxWidth())
+        .alpha(if (!enabled) DisabledAlpha else if (pressed) .82f else 1f)
+        .clip(plate).background(fill)
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .heightIn(min = if (compact) PresentationTokens.controlHeight.dp else 48.dp)
+        .padding(horizontal = (if (compact) PresentationTokens.spaceMedium else PresentationTokens.spacePage).dp, vertical = PresentationTokens.spaceSmall.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        val foreground = if (destructive) MaterialTheme.colorScheme.error else if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
+        if (leadingIcon != null) Icon(painterResource(leadingIcon), contentDescription = null, tint = foreground,
+            modifier = Modifier.padding(end = 6.dp).size(18.dp))
+        Text(label, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, color = foreground)
+    }
+}
+
+/** A content placeholder whose soft highlight sweeps across while something loads; still when animations are off. */
+@Composable
+fun SuzentShimmer(modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(MobileRadius.media)) {
+    val motion = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val base = suzentSelection
+    val glow = MaterialTheme.colorScheme.onSurface.copy(alpha = .06f).compositeOver(base)
+    val sweep = if (motion) androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer").animateFloat(-1f, 2f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1300, easing = androidx.compose.animation.core.LinearEasing)), label = "sweep").value else -1f
+    Box(modifier.clip(shape).drawBehind {
+        drawRect(base)
+        if (motion) {
+            val width = size.width
+            drawRect(Brush.linearGradient(listOf(base, glow, base),
+                start = Offset(width * sweep - width * .5f, 0f), end = Offset(width * sweep + width * .5f, size.height * .3f)))
+        }
+    })
 }
 
 /** Plain icon control: 44 target, no border or shadow, quiet pressed fill (desktop header icons). */
@@ -1221,8 +1360,7 @@ fun SuzentIconButton(onClick: () -> Unit, label: String, modifier: Modifier = Mo
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(modifier.size(PresentationTokens.controlHeight.dp).alpha(if (enabled) 1f else DisabledAlpha)
-        .background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = PressedAlpha) else Color.Transparent, RectangleShape)
-        .clickable(interactionSource = interaction, indication = null, enabled = enabled,
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled,
             role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
         .semantics { contentDescription = label },
         contentAlignment = androidx.compose.ui.Alignment.Center) {
@@ -1237,8 +1375,7 @@ fun SuzentRowButton(label: String, onClick: () -> Unit, modifier: Modifier = Mod
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Row(modifier.fillMaxWidth().alpha(if (enabled) 1f else DisabledAlpha)
-        .background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = PressedAlpha) else Color.Transparent)
-        .clickable(interactionSource = interaction, indication = null, enabled = enabled,
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled,
             role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
         .heightIn(min = 40.dp)
         .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1260,9 +1397,9 @@ fun SuzentTextInput(value: String, onValueChange: (String) -> Unit, placeholder:
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
         modifier = modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(PresentationTokens.radiusControl.dp))
-            .border(PresentationTokens.borderWidth.dp, if (focused) suzentLink else MaterialTheme.colorScheme.outline,
-                RoundedCornerShape(PresentationTokens.radiusControl.dp))
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(MobileRadius.control))
+            .border(if (focused) 1.5.dp else 1.dp, if (focused) suzentLink else suzentLine,
+                RoundedCornerShape(MobileRadius.control))
             .heightIn(min = PresentationTokens.controlHeight.dp).padding(PresentationTokens.spaceMedium.dp),
         decorationBox = { input -> Box { if (value.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = PresentationTokens.typeControl.sp); input() } })
 }
@@ -1450,51 +1587,82 @@ internal fun approvalToolTitle(tool: String): String =
 fun GreetingCube(engaged: Boolean, modifier: Modifier = Modifier) {
     val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
     val seconds = remember { mutableDoubleStateOf(0.0) }
+    val orbits = remember { GreetingOrbitState() }
+    val engagedNow by rememberUpdatedState(engaged)
     LaunchedEffect(reduced) {
         if (reduced) return@LaunchedEffect
         var previous = 0L
         while (true) withFrameNanos { now ->
-            if (previous != 0L) seconds.doubleValue += minOf((now - previous) / 1_000_000_000.0, .05)
+            val dt = if (previous != 0L) minOf((now - previous) / 1_000_000_000.0, .05) else 0.0
             previous = now
+            orbits.step(engagedNow, dt)
+            seconds.doubleValue += dt
         }
     }
+    if (reduced) orbits.settle(engaged)
     val ink = MaterialTheme.colorScheme.onSurface.toArgb().toLong() and 0xFFFFFFFFL
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val haloAlpha by animateFloatAsState(if (engaged) 1f else 0.6f, tween(600), label = "greetingHalo")
     Canvas(modifier) {
-        val marks = GreetingCubeScene.frame(seconds.doubleValue, engaged, reduced, ink)
+        // Desktop halo: a faint glow behind the cube that brightens while engaged.
+        val haloRadius = size.minDimension * 0.5f
+        drawCircle(Brush.radialGradient(listOf((if (dark) Color.White.copy(alpha = .07f) else Color.Black.copy(alpha = .055f)), Color.Transparent),
+            center = Offset(size.width / 2, size.height * 0.45f), radius = haloRadius * (if (engaged) 1.08f else 1f)),
+            radius = haloRadius * 1.08f, center = Offset(size.width / 2, size.height * 0.45f), alpha = haloAlpha)
+        val marks = GreetingCubeScene.frame(seconds.doubleValue, engaged, reduced, ink, dark, orbits)
         scale(size.width / 160f, size.height / 160f, pivot = Offset.Zero) {
             marks.forEach { mark ->
                 val path = androidx.compose.ui.graphics.Path().apply {
                     mark.points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x.toFloat(), p.y.toFloat()) else lineTo(p.x.toFloat(), p.y.toFloat()) }
-                    if (mark.points.size > 2) close()
+                    if (!mark.open && mark.points.size > 2) close()
                 }
                 val color = Color(mark.color).copy(alpha = mark.alpha.toFloat())
-                if (mark.stroke) drawPath(path, color, style = Stroke(mark.width.toFloat())) else drawPath(path, color)
+                val to = mark.gradientTo
+                when {
+                    mark.stroke -> drawPath(path, color, style = Stroke(mark.width.toFloat(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    to != null -> {
+                        val bounds = path.getBounds()
+                        drawPath(path, Brush.linearGradient(listOf(color, Color(to).copy(alpha = mark.alpha.toFloat())),
+                            start = bounds.topLeft, end = bounds.bottomRight))
+                    }
+                    else -> drawPath(path, color)
+                }
             }
         }
     }
 }
 
+/**
+ * A rounded, borderless, shadowless button for onboarding and connection screens, where the framed
+ * [SuzentAction] reads as a hard box. Prominent fills with brand blue; otherwise a quiet tint.
+ */
 @Composable
-fun SuzentSelectionTrigger(value: String, onClick: () -> Unit, enabled: Boolean = true, prefix: String? = null) {
-    val outline = MaterialTheme.colorScheme.outline
-    val shadowColor = suzentShadow
+fun SuzentSoftAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, prominent: Boolean = false,
+                     enabled: Boolean = true, container: Color? = null, content: Color? = null) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val offset = PresentationTokens.shadowOffset.dp
-    val plate = RoundedCornerShape(PresentationTokens.radiusControl.dp)
-    Row(Modifier.alpha(if (enabled) 1f else DisabledAlpha).padding(end = offset, bottom = offset)
-        .drawBehind {
-            if (!pressed) {
-                val shift = offset.toPx()
-                val radius = PresentationTokens.radiusControl.dp.toPx()
-                drawRoundRect(shadowColor, topLeft = Offset(shift, shift), size = size,
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-            }
-        }
-        .offset(x = if (pressed) offset else 0.dp, y = if (pressed) offset else 0.dp)
-        .background(MaterialTheme.colorScheme.surface, plate).border(PresentationTokens.borderWidth.dp, outline, plate)
+    val shape = RoundedCornerShape(14.dp)
+    val fill = container ?: if (prominent) Color(PresentationTokens.blue) else suzentSelection
+    val ink = content ?: if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
+    Box(modifier.heightIn(min = 52.dp).alpha(if (!enabled) DisabledAlpha else if (pressed) 0.82f else 1f)
+        .background(fill, shape).clip(shape)
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled,
+            role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .padding(horizontal = 20.dp, vertical = 12.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
+fun SuzentSelectionTrigger(value: String, onClick: () -> Unit, enabled: Boolean = true, prefix: String? = null) {
+    val outline = MaterialTheme.colorScheme.onSurfaceVariant
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val plate = androidx.compose.foundation.shape.CircleShape
+    Row(Modifier.alpha(if (!enabled) DisabledAlpha else if (pressed) .82f else 1f)
+        .clip(plate).background(suzentSelection)
         .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-        .heightIn(min = PresentationTokens.controlHeight.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (prefix != null) Text(prefix, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         Text(value, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
@@ -1520,12 +1688,7 @@ fun SuzentSelectionPanel(title: String, options: List<Pair<String, String>>, sel
             .groupBy { if ('/' in it.first) it.first.substringBefore('/') else fallbackGroup }
             .toSortedMap().map { it.key to it.value }
     } else listOf("" to options)
-    SuzentDetailSheet(title, dismiss) {
-        if (modelPicker && canManageModels) {
-            TextButton(onClick = refreshModels, enabled = !modelsBusy, modifier = Modifier.align(androidx.compose.ui.Alignment.End).padding(end = 8.dp)) {
-                Text(stringResource(if (modelsBusy) R.string.refreshing_models else R.string.refresh_models), color = MaterialTheme.colorScheme.onSurface)
-            }
-        }
+    SuzentDetailSheet(title, dismiss, fixedHeight = modelPicker) {
         if (modelPicker) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.model_selection_scope), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1534,10 +1697,10 @@ fun SuzentSelectionPanel(title: String, options: List<Pair<String, String>>, sel
                     TextButton(onClick = refreshModels, enabled = !modelsBusy) { Text(stringResource(R.string.retry_models)) }
                 }
                 OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text(stringResource(R.string.search_models)) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(PresentationTokens.radiusControl.dp))
+                    placeholder = { Text(stringResource(R.string.search_models)) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(MobileRadius.control))
             }
         }
-        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = modelPicker)) {
             if (modelPicker && filtered.none { it.first.isNotEmpty() }) {
                 item { Text(stringResource(R.string.no_matching_models), Modifier.padding(16.dp)) }
             }
@@ -1571,7 +1734,7 @@ fun SuzentSelectionPanel(title: String, options: List<Pair<String, String>>, sel
                                 Text(defaultModel, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (active) Icon(painterResource(R.drawable.ic_message_check), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp).background(suzentYellow()))
+                        if (active) Icon(painterResource(R.drawable.ic_message_check), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp).background(suzentYellow(), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)))
                         }
                         if (modelPicker && id.isNotEmpty() && canManageModels) {
                             val starred = id in starredModels

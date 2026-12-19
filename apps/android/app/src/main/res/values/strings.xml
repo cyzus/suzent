@@ -44,6 +44,10 @@
     <string name="pairing_intro">Connect to your desktop. Continue conversations wherever you are.</string>
     <string name="pairing_steps">On desktop, open Settings → Devices → Mobile access, then choose Pair a phone.</string>
     <string name="pairing_where">On desktop: Settings → Devices → Mobile access</string>
+    <string name="pairing_steps_heading">Three steps</string>
+    <string name="pairing_step_open">On your desktop, open Settings → Devices → Mobile access</string>
+    <string name="pairing_step_generate">Choose Pair a phone to show a QR code</string>
+    <string name="pairing_step_scan">Scan it with this phone, then choose Allow on the desktop</string>
     <string name="scan_desktop">Scan desktop QR code</string>
     <string name="paste_invitation">Paste an invitation instead</string>
     <string name="pairing_invitation">Pairing invitation</string>
@@ -287,6 +291,7 @@
     <string name="paired_desktops">Paired desktops</string>
     <string name="pair_another_desktop">Pair another desktop</string>
     <string name="other_desktops">Other desktops</string>
+    <string name="switch_desktop">Switch desktop</string>
     <string name="desktops_footer">Switching shows that desktop’s chats and tasks. Swipe left on a desktop to forget it.</string>
     <string name="desktop_checking">Checking…</string>
     <string name="desktop_connected">Connected · %1$s</string>
@@ -372,6 +377,12 @@
     <string name="surface_choose">Choose</string>
     <string name="surface_free_text">Or type your own</string>
     <string name="surface_chose">Chose %1$s</string>
+    <string name="surface_question_progress">Question %1$d of %2$d</string>
+    <string name="surface_back">Back</string>
+    <string name="surface_skip">Skip</string>
+    <string name="surface_next">Next</string>
+    <string name="surface_something_else">Something else…</string>
+    <string name="surface_own_answer">Something else</string>
     <string name="reconnect_finding">Finding a connection</string>
     <string name="reconnect_verifying">Verifying connection</string>
     <string name="reconnect_syncing">Syncing desktop</string>
@@ -457,8 +468,6 @@
     <string name="models_group">Models</string>
     <string name="no_matching_models">No matching models</string>
     <string name="model_selection_scope">Applies to your next message in this conversation.</string>
-    <string name="refresh_models">Refresh models</string>
-    <string name="refreshing_models">Refreshing…</string>
     <string name="favorite_models">★ Favorites</string>
     <string name="retry_models">Try again</string>
     <string name="models_expanded">Expanded</string>

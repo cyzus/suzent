@@ -215,8 +215,8 @@ fun RegentGreeting(onQuickPrompt: ((String) -> Unit)? = null) {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 prompts.forEach { prompt ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, suzentLine)
+                        .background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
+                        .border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
                         .clickable(role = Role.Button) { onQuickPrompt(prompt) }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +245,7 @@ fun RegentHero(
     hasBlockingWait: Boolean = false,
     lastMessage: String? = null,
 ) {
-    val preview = lastMessage?.replace("**", "")?.replace("`", "")?.trim()?.takeIf(String::isNotEmpty)
+    val preview = lastMessage?.let(::regentPreview)?.takeIf(String::isNotEmpty)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

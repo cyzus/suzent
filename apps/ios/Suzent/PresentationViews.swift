@@ -14,6 +14,8 @@ extension Color {
     static let suzentShadow = Color(uiColor: .suzentAdaptive(light: PresentationTokens.black, dark: PresentationTokens.shadow_dark))
     static let userMessageText = Color(uiColor: .suzentAdaptive(light: 0x000000, dark: 0xE4E4E7))
     static let suzentSelection = Color(uiColor: .suzentAdaptive(light: PresentationTokens.selection_light, dark: PresentationTokens.selection_dark))
+    static let suzentHairline = Color(uiColor: .suzentAdaptive(light: PresentationTokens.hairline_light, dark: PresentationTokens.hairline_dark))
+    static let suzentUserBubble = Color(uiColor: .suzentAdaptive(light: 0xEBEBEB, dark: PresentationTokens.card_dark))
     static let suzentRowDivider = Color(uiColor: .suzentAdaptive(light: PresentationTokens.line_light, dark: PresentationTokens.line_dark))
     static let suzentLink = Color(uiColor: .suzentAdaptive(light: PresentationTokens.blue, dark: PresentationTokens.link_dark))
     static let suzentCodeBackground = Color(uiColor: .suzentAdaptive(light: PresentationTokens.code_bg, dark: PresentationTokens.surface_dark))
@@ -53,7 +55,7 @@ extension Color {
     }
 }
 
-private extension UIColor {
+extension UIColor {
     static func suzentAdaptive(light: UInt32, dark: UInt32) -> UIColor {
         UIColor { traits in
             let value = traits.userInterfaceStyle == .dark ? dark : light
@@ -117,8 +119,21 @@ extension Date {
     }
 }
 
-/// A user bubble: plain yellow, matching desktop's clean square/low-radius contract.
-private let userBubbleShape = RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble)
+/// Corner radii for the phone. The shared tokens are square for the desktop's brutalist frame; on a touch screen
+/// rounded surfaces read as one family with the system's own sheets and keyboards.
+enum MobileRadius {
+    static let badge: CGFloat = 6
+    static let control: CGFloat = 12
+    /// Pictures and agent pages in a conversation: their own content carries the shape, so the frame stays quiet.
+    static let media: CGFloat = 8
+    static let card: CGFloat = 16
+    static let bubble: CGFloat = 20
+    static let sheet: CGFloat = 28
+}
+
+/// A user bubble. The corner nearest the screen edge stays tighter, so the bubble reads as coming from that side.
+private let userBubbleShape = UnevenRoundedRectangle(topLeadingRadius: MobileRadius.bubble, bottomLeadingRadius: MobileRadius.bubble,
+                                                     bottomTrailingRadius: 6, topTrailingRadius: MobileRadius.bubble, style: .continuous)
 
 /// Desktop-aligned Regent reply container: full-width borderless prose with a compact top identity row
 /// on the active/latest turn, freeing horizontal reading width on narrow phones.
@@ -272,11 +287,11 @@ struct MessageView: View {
                         AttachmentChip(name: file.filename, mimeType: file.mimeType, foreground: .userMessageText)
                     }
                     if !message.text.isEmpty {
-                        // Plain yellow, no border or offset shadow: the message reads as something said, not a form field.
+                        // Desktop's user bubble: zinc-800 on the dark page, a quiet gray on the light one; yellow stays for actions.
                         Text(message.text).suzentFont(PresentationTokens.typeChat).lineSpacing(3)
                             .padding(.horizontal, 14).padding(.vertical, 9)
-                            .foregroundStyle(Color.black)
-                            .background(Color.suzentYellow, in: userBubbleShape)
+                            .foregroundStyle(Color.suzentText)
+                            .background(Color.suzentUserBubble, in: userBubbleShape)
                             .contentShape(.contextMenuPreview, userBubbleShape)
                             .contextMenu { menuItems }
                     }
@@ -354,7 +369,7 @@ struct MessageView: View {
                                 .disabled(edited.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                     }
-            }.presentationDetents([.medium, .large]).presentationCornerRadius(PresentationTokens.radius)
+            }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
         }
         .sheet(isPresented: $selecting) {
             NavigationStack {
@@ -363,7 +378,7 @@ struct MessageView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 }.navigationTitle("Select text").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { selecting = false } } }
-            }.presentationDetents([.medium, .large]).presentationCornerRadius(PresentationTokens.radius)
+            }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
         }
         .sheet(isPresented: $sourcesOpen) {
             NavigationStack {
@@ -377,12 +392,12 @@ struct MessageView: View {
                                     Link("Read article", destination: url)
                                 }
                             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                                .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+                                .overlay(RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
                         }
                     }.padding(20)
                 }.navigationTitle("Sources").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { sourcesOpen = false } } }
-            }.presentationDetents([.medium, .large]).presentationCornerRadius(PresentationTokens.radius)
+            }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
         }
     }
 
@@ -550,7 +565,7 @@ struct IncomingMessageRow: View {
                 Text(String(format: String(localized: "Sent by %@"), regentName)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
                 Text(relayed).suzentFont(PresentationTokens.typeChat).foregroundStyle(Color.black)
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Color.suzentYellow.opacity(0.85), in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
+                    .background(Color.suzentYellow.opacity(0.85), in: RoundedRectangle(cornerRadius: MobileRadius.bubble, style: .continuous))
             }.frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             TriggerRowView(entries: [TriggerEntry(trigger: parseTrigger(text), timestamp: nil)], citationSources: citationSources)
@@ -616,21 +631,28 @@ private struct TriggerReferenceView: View {
     }
 }
 
+/// A list row: a quiet rounded fill while pressed or selected, the way the system's own lists answer a touch.
 struct ChatRowButtonStyle: ButtonStyle {
     var selected: Bool
     var destructive = false
     var divider = false
+    /// A faint rule above the row, inset from both edges, between rows of one group.
+    var hairline = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(configuration.isPressed ? (destructive ? Color.white : Color.black) : (destructive ? Color.suzentDanger : Color.primary))
+            .foregroundStyle(destructive ? Color.suzentDanger : Color.primary)
             .background {
-                RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
-                    .fill(configuration.isPressed ? (destructive ? Color.suzentDanger : Color.suzentYellow) : selected ? Color.suzentSelection : Color.clear)
+                RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
+                    .fill(configuration.isPressed ? Color.suzentText.opacity(0.07) : selected ? Color.suzentSelection : Color.clear)
                     .padding(.horizontal, 8).padding(.vertical, 2)
+                    .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.25), value: configuration.isPressed)
             }
             .background(Color.suzentBackground)
+            .overlay(alignment: .top) {
+                if hairline { Rectangle().fill(Color.suzentHairline).frame(height: 1).padding(.horizontal, 20) }
+            }
             .overlay(alignment: .bottom) {
                 if divider { Rectangle().fill(Color.suzentLine).frame(height: 1) }
             }
@@ -638,6 +660,7 @@ struct ChatRowButtonStyle: ButtonStyle {
     }
 }
 
+/// A soft rounded fill: the desktop's black frame and offset shadow read as a hard box on a phone.
 struct SuzentButtonStyle: ButtonStyle {
     var prominent = false
     var compact = false
@@ -646,24 +669,16 @@ struct SuzentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let outline = Color.suzentOutline
-        return configuration.label
+        configuration.label
             .suzentFont(PresentationTokens.typeControl, weight: .semibold)
             .padding(.horizontal, compact ? PresentationTokens.spaceMedium : PresentationTokens.spacePage)
             .padding(.vertical, PresentationTokens.spaceSmall)
-            .frame(maxWidth: compact ? nil : .infinity, minHeight: PresentationTokens.controlHeight)
+            .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? PresentationTokens.controlHeight : 48)
             .foregroundStyle(destructive ? Color.suzentDanger : prominent ? .white : Color.suzentText)
-            .background(prominent ? Color(presentation: PresentationTokens.blue) : Color.suzentSurface,
-                        in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
-                .strokeBorder(quiet ? .clear : outline, lineWidth: PresentationTokens.borderWidth))
-            .compositingGroup()
-            .shadow(color: quiet ? .clear : Color.suzentShadow, radius: 0, x: configuration.isPressed ? 0 : PresentationTokens.shadowOffset,
-                    y: configuration.isPressed ? 0 : PresentationTokens.shadowOffset)
-            .offset(x: configuration.isPressed && !quiet ? PresentationTokens.shadowOffset : 0, y: configuration.isPressed && !quiet ? PresentationTokens.shadowOffset : 0)
-            .padding(.trailing, quiet ? 0 : PresentationTokens.shadowOffset)
-            .padding(.bottom, quiet ? 0 : PresentationTokens.shadowOffset)
-            .opacity(enabled ? 1 : PresentationTokens.disabledAlpha)
+            .background(prominent ? Color(presentation: PresentationTokens.blue) : quiet ? Color.clear : Color.suzentSelection,
+                        in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+            .opacity(!enabled ? PresentationTokens.disabledAlpha : configuration.isPressed ? 0.82 : 1)
     }
 }
 
@@ -675,7 +690,7 @@ struct SuzentIconButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(Color.suzentText)
             .frame(width: PresentationTokens.controlHeight, height: PresentationTokens.controlHeight)
-            .background(configuration.isPressed ? Color.suzentText.opacity(PresentationTokens.pressedAlpha) : Color.clear, in: Rectangle())
+            .background(configuration.isPressed ? Color.suzentText.opacity(PresentationTokens.pressedAlpha) : Color.clear, in: Circle())
             .opacity(enabled ? 1 : PresentationTokens.disabledAlpha)
     }
 }
@@ -690,7 +705,7 @@ struct SuzentRowButtonStyle: ButtonStyle {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             .background(configuration.isPressed ? Color.suzentText.opacity(PresentationTokens.pressedAlpha) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
             .opacity(enabled ? 1 : PresentationTokens.disabledAlpha)
     }
 }
@@ -707,29 +722,54 @@ struct SuzentTextInput: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .focused($focused).padding(PresentationTokens.spaceMedium)
             .frame(minHeight: PresentationTokens.controlHeight)
-            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
-                .stroke(focused ? Color.suzentLink : Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
+                .stroke(focused ? Color.suzentLink : Color.suzentLine, lineWidth: focused ? 1.5 : 1))
     }
 }
 
-/// Transient error: square, outlined, on the error surface. Never yellow, which is reserved for accents.
+/// The one toast shape: a rounded, borderless pill with a soft shadow, a leading icon, the message and an optional
+/// text action. Errors tint it red; other notices use the inverse surface.
+struct SuzentToast: View {
+    let message: String
+    var systemImage = "exclamationmark.circle"
+    var error = false
+    var actionLabel: LocalizedStringKey? = nil
+    var actionColor: Color? = nil
+    var action: () -> Void = {}
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        let fill = error ? Color.suzentErrorSurface : dark ? Color.suzentSurface : Color.suzentText
+        let ink = error || dark ? Color.suzentText : Color.suzentBackground
+        HStack(spacing: 12) {
+            Image(systemName: systemImage).font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(error ? Color.suzentDanger : ink)
+            Text(message).suzentFont(14).foregroundStyle(ink)
+                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 14)
+            if let actionLabel {
+                Button(action: action) {
+                    Text(actionLabel).suzentFont(14, weight: .semibold).foregroundStyle(actionColor ?? ink)
+                        .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }.padding(.leading, 16).padding(.trailing, actionLabel == nil ? 16 : 4)
+            .frame(minHeight: 52)
+            .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .accessibilityElement(children: .contain)
+    }
+}
+
+/// Transient error, as a red-tinted toast. Never yellow, which is reserved for accents.
 struct SuzentErrorToast: View {
     let message: String
     let dismiss: () -> Void
     var body: some View {
-        HStack(spacing: 12) {
-            Text(message).suzentFont(PresentationTokens.typeCaption)
-                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-            Button("Dismiss", action: dismiss).suzentFont(PresentationTokens.typeCaption, weight: .semibold)
-                .frame(minWidth: 44, minHeight: PresentationTokens.controlHeight).contentShape(Rectangle()).buttonStyle(.plain)
-        }.padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 2)
-            .foregroundStyle(Color.suzentText)
-            .background(Color.suzentErrorSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                .strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
-            .padding(.horizontal, 12).padding(.bottom, 8)
-            .accessibilityElement(children: .contain)
+        SuzentToast(message: message, error: true, actionLabel: "Dismiss", action: dismiss)
     }
 }
 
@@ -1073,7 +1113,7 @@ struct SuzentMarkdown: View {
                     }.padding(24)
                 }
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-                .presentationCornerRadius(PresentationTokens.radius)
+                .presentationCornerRadius(MobileRadius.sheet)
                 .sheet(isPresented: Binding(get: { browserLink != nil }, set: { if !$0 { browserLink = nil } })) {
                     if let browserLink { CitationBrowser(url: browserLink).ignoresSafeArea() }
                 }
@@ -1105,11 +1145,22 @@ struct SuzentMarkdown: View {
                 .heading3 { configuration in
                     configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.08)) }.markdownMargin(top: 6, bottom: 4)
                 }
+                // Desktop's table: zinc header, faint stripes and soft rules in a rounded frame, with roomier cells for touch.
                 .table { configuration in
                     configuration.label
-                        .markdownTableBorderStyle(.init(color: Color.suzentTableBorder))
+                        .markdownTableBorderStyle(.init(.insideBorders, color: Color.suzentTableBorder))
                         .markdownTableBackgroundStyle(.alternatingRows(Color.clear, Color.suzentTableStripe, header: Color.suzentTableHeader))
+                        .clipShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).stroke(Color.suzentTableBorder, lineWidth: 1))
                         .markdownMargin(top: 0, bottom: 12)
+                }
+                .tableCell { configuration in
+                    configuration.label
+                        .markdownTextStyle {
+                            FontSize(textSize * 0.9 * scale / 100)
+                            if configuration.row == 0 { FontWeight(.semibold) }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 7)
                 }
                 .paragraph { configuration in
                     if configuration.content.renderMarkdown().contains("suzent-citation://") {
@@ -1139,17 +1190,21 @@ struct SuzentMarkdown: View {
                             .foregroundStyle(Color.suzentCodeSurfaceHeaderText)
                             .background(Color.suzentCodeSurfaceHeader)
                         Rectangle().fill(Color.suzentInlineCodeBorder).frame(height: 1)
-                        ScrollView(.horizontal) {
-                            configuration.label
-                                .markdownTextStyle {
-                                    FontFamilyVariant(.monospaced)
-                                    FontSize(14 * scale / 100)
-                                    ForegroundColor(Color.suzentCodeSurfaceText)
-                                    BackgroundColor(.clear)
-                                }
-                                .fixedSize(horizontal: true, vertical: false).padding(14)
-                        }.background(Color.suzentCodeSurface)
-                    }.overlay(Rectangle().stroke(Color.suzentInlineCodeBorder, lineWidth: 1))
+                        // Long lines wrap rather than scroll sideways, so the whole block reads without panning.
+                        configuration.label
+                            .markdownTextStyle {
+                                FontFamilyVariant(.monospaced)
+                                FontSize(13 * scale / 100)
+                                ForegroundColor(Color.suzentCodeSurfaceText)
+                                BackgroundColor(.clear)
+                            }
+                            .relativeLineSpacing(.em(0.3))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 14).padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.suzentCodeSurface)
+                    }.clipShape(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).stroke(Color.suzentInlineCodeBorder, lineWidth: 1))
                         .markdownMargin(top: 8, bottom: 16)
                 }
     }
@@ -1362,25 +1417,66 @@ struct GreetingCube: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @State private var started = Date()
+    @State private var orbits = GreetingOrbitState()
+    @State private var clock = FrameClock()
+
+    /// When the orbits were last stepped; kept out of view state so stepping inside a draw never invalidates the view.
+    private final class FrameClock { var last: Date? }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
+        let dark = colorScheme == .dark
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { timeline in
             Canvas { context, size in
+                if reduceMotion {
+                    orbits.settle(engaged: engaged)
+                } else {
+                    let dt = clock.last.map { min(max(timeline.date.timeIntervalSince($0), 0), 0.05) } ?? 0
+                    clock.last = timeline.date
+                    orbits.step(engaged: engaged, dt: dt)
+                }
                 context.scaleBy(x: size.width / 160, y: size.height / 160)
-                let ink: UInt32 = colorScheme == .dark ? PresentationTokens.text_dark : PresentationTokens.black
-                for mark in GreetingCubeScene.frame(seconds: timeline.date.timeIntervalSince(started), engaged: engaged, reduced: reduceMotion, inkColor: ink) {
+                let ink: UInt32 = dark ? PresentationTokens.text_dark : PresentationTokens.black
+                let marks = GreetingCubeScene.frame(seconds: timeline.date.timeIntervalSince(started), engaged: engaged,
+                                                    reduced: reduceMotion, inkColor: ink, dark: dark, orbits: orbits)
+                for mark in marks {
                     var path = Path()
                     for (index, point) in mark.points.enumerated() {
                         let position = CGPoint(x: point.x, y: point.y)
                         if index == 0 { path.move(to: position) } else { path.addLine(to: position) }
                     }
-                    if mark.points.count > 2 { path.closeSubpath() }
-                    let shading = GraphicsContext.Shading.color(Color(presentation: mark.color).opacity(mark.alpha))
-                    if mark.stroke { context.stroke(path, with: shading, lineWidth: mark.width) }
-                    else { context.fill(path, with: shading) }
+                    if !mark.open && mark.points.count > 2 { path.closeSubpath() }
+                    let color = Color(presentation: mark.color).opacity(mark.alpha)
+                    if mark.stroke {
+                        context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: mark.width, lineCap: .round, lineJoin: .round))
+                    } else if let to = mark.gradientTo {
+                        let bounds = path.boundingRect
+                        context.fill(path, with: .linearGradient(Gradient(colors: [color, Color(presentation: to).opacity(mark.alpha)]),
+                                                                 startPoint: bounds.origin, endPoint: CGPoint(x: bounds.maxX, y: bounds.maxY)))
+                    } else {
+                        context.fill(path, with: .color(color))
+                    }
                 }
             }
-        }.accessibilityHidden(true)
+        }
+        // Desktop halo: a faint glow behind the cube that brightens while engaged.
+        .background {
+            GeometryReader { proxy in
+                let radius = min(proxy.size.width, proxy.size.height) * 0.5
+                RadialGradient(colors: [dark ? .white.opacity(0.07) : .black.opacity(0.055), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.45), startRadius: 0, endRadius: radius * (engaged ? 1.08 : 1))
+                    .opacity(engaged ? 1 : 0.6)
+                    .animation(.easeInOut(duration: 0.6), value: engaged)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Dims what is pressed, nothing more: for controls whose own shape already says they can be tapped.
+struct SuzentPressStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(!enabled ? PresentationTokens.disabledAlpha : configuration.isPressed ? 0.82 : 1)
     }
 }
 
@@ -1394,12 +1490,16 @@ struct SuzentSelectionTrigger: View {
                 if let prefix { Text(prefix).foregroundStyle(Color.suzentMuted).lineLimit(1) }
                 Text(value).lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
-            }
-        }.buttonStyle(SuzentButtonStyle(compact: true))
+            }.suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 40)
+                .foregroundStyle(Color.suzentText)
+                .background(Color.suzentSelection, in: Capsule())
+                .contentShape(Capsule())
+        }.buttonStyle(SuzentPressStyle())
     }
 }
 
-/// Picker content for a bottom sheet: black header, yellow selected row, 48 minimum rows.
+/// Picker content for a bottom sheet: a plain title row over a hairline, a yellow check on the chosen row, 48 minimum rows.
 struct SuzentSelectionPanel: View {
     let title: String
     let options: [(id: String, title: String)]
@@ -1445,20 +1545,16 @@ struct SuzentSelectionPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).suzentFont(15, weight: .bold, design: .monospaced)
+                Text(title).suzentFont(18, weight: .bold)
                     .accessibilityAddTraits(.isHeader).accessibilityFocused($titleFocused)
                 Spacer()
-                if modelPicker && canManageModels {
-                    Button { refreshModels?() } label: {
-                        if modelsBusy { ProgressView().tint(.white).frame(width: 44, height: 44) }
-                        else { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44) }
-                    }.disabled(modelsBusy).accessibilityLabel("Refresh models")
-                }
-                Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Dismiss")
-            }.padding(.leading, 16).padding(.top, 12).foregroundStyle(.white).background(.black)
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44) }
+                    .accessibilityLabel("Dismiss")
+            }.padding(.leading, 20).padding(.trailing, 8).padding(.top, 20).padding(.bottom, 4).foregroundStyle(Color.suzentText)
+            Rectangle().fill(Color.suzentLine).frame(height: 1)
             if modelPicker {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Applies to your next message in this conversation.").suzentFont(13).foregroundStyle(.secondary)
+                    Text("Applies to your next message in this conversation.").suzentFont(13).foregroundStyle(Color.suzentMuted)
                     if let modelsError {
                         HStack {
                             Text(modelsError).suzentFont(13).foregroundStyle(.red)
@@ -1466,8 +1562,10 @@ struct SuzentSelectionPanel: View {
                         }
                     }
                     TextField(String(localized: "Search models"), text: $query)
-                        .textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
-                }.padding(16)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .padding(.horizontal, 14).frame(minHeight: 48)
+                        .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).stroke(Color.suzentLine, lineWidth: 1))
+                }.padding(.horizontal, 20).padding(.vertical, 12)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -1477,12 +1575,13 @@ struct SuzentSelectionPanel: View {
                     ForEach(groups, id: \.title) { group in
                         if !group.title.isEmpty {
                             Button { toggleGroup(group.title) } label: {
-                                HStack {
+                                HStack(spacing: 12) {
                                     Image(systemName: !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !collapsedGroups.contains(group.title) ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.suzentMuted).frame(width: 14)
                                     Text(group.title).suzentFont(13, weight: .semibold, design: .monospaced)
                                     Spacer()
                                     Text("\(group.options.count)").suzentFont(13)
-                                }.padding(16).frame(minHeight: 48)
+                                }.padding(16).frame(minHeight: 48).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .accessibilityValue(!query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !collapsedGroups.contains(group.title) ? String(localized: "Expanded") : String(localized: "Collapsed"))
                         }
@@ -1495,14 +1594,17 @@ struct SuzentSelectionPanel: View {
                                                 Text(modelPicker && !option.id.isEmpty && option.title.contains("/") ? String(option.title.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)[1]) : option.title)
                                                     .suzentFont(15, weight: option.id == selected ? .semibold : .regular).multilineTextAlignment(.leading)
                                                 if modelPicker && option.id.isEmpty, let defaultModel {
-                                                    Text(defaultModel).suzentFont(13).multilineTextAlignment(.leading)
+                                                    Text(defaultModel).suzentFont(13).foregroundStyle(Color.suzentMuted).multilineTextAlignment(.leading)
                                                 }
                                             }
                                             Spacer(minLength: 8)
-                                            Image(systemName: "checkmark").opacity(option.id == selected ? 1 : 0)
+                                            if option.id == selected {
+                                                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.black)
+                                                    .frame(width: 18, height: 18)
+                                                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
+                                            }
                                         }.padding(16).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                                            .foregroundStyle(option.id == selected ? Color.black : Color.primary)
-                                            .background(option.id == selected ? Color.suzentYellow : Color.suzentSurface)
+                                            .contentShape(Rectangle())
                                     }.buttonStyle(.plain).accessibilityAddTraits(option.id == selected ? .isSelected : [])
                                     if modelPicker && !option.id.isEmpty && canManageModels {
                                         Button { toggleStar?(option.id) } label: {
@@ -1511,9 +1613,8 @@ struct SuzentSelectionPanel: View {
                                             .accessibilityLabel(starredModels.contains(option.id) ? String(localized: "Remove favorite") : String(localized: "Add favorite"))
                                             .accessibilityValue(option.title)
                                     }
-                                }.foregroundStyle(option.id == selected ? Color.black : Color.primary)
-                                    .background(option.id == selected ? Color.suzentYellow : Color.suzentSurface)
-                                Divider()
+                                }.foregroundStyle(Color.suzentText)
+                                Rectangle().fill(Color.suzentLine).frame(height: 1).padding(.horizontal, 20)
                             }
                         }
                     }
@@ -1521,9 +1622,10 @@ struct SuzentSelectionPanel: View {
             }
         }.background(Color.suzentSurface)
             .onAppear { titleFocused = true }
-            .presentationDetents([.medium, .large])
+            // A long model list opens at its full height, so scrolling it never also resizes the sheet.
+            .presentationDetents(modelPicker ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
-            .presentationCornerRadius(PresentationTokens.radiusSheet)
+            .presentationCornerRadius(MobileRadius.sheet)
             .presentationBackground(Color.suzentSurface)
     }
 }
@@ -1768,10 +1870,9 @@ struct AssemblyBadge: View {
                     }
                 }
             }.frame(maxWidth: 320).frame(height: 108)
-                .background(Color.suzentSurface).clipped()
-                .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
-                .background { Rectangle().fill(Color.suzentShadow).offset(x: PresentationTokens.shadowOffsetOverlay, y: PresentationTokens.shadowOffsetOverlay) }
-                .padding(.trailing, PresentationTokens.shadowOffsetOverlay).padding(.bottom, PresentationTokens.shadowOffsetOverlay)
+                .background(Color.suzentSurface)
+                .clipShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).stroke(Color.suzentLine, lineWidth: 1))
                 .accessibilityElement(children: .ignore).accessibilityLabel("Suzent")
         } else { RobotBadge(parts: parts, streaming: streaming) }
     }

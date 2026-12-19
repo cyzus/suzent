@@ -86,14 +86,20 @@ class SurfaceTest {
         assertTrue(fragment.startsWith("<!DOCTYPE html>\n<meta name=\"viewport\""))
         assertTrue("body.scrollHeight" in fragment && "SuzentSurface.post" in fragment && "a2ui:action" in fragment)
         val own = surfaceHtmlDocument("<!doctype html><meta name='viewport' content='width=400'><p>Hi</p>")
-        assertTrue(own.startsWith("<!doctype html><meta name='viewport'"))
+        assertTrue(own.startsWith("<!doctype html><style>:where(body)"))
+        assertFalse("width=device-width" in own)
+        val bare = surfaceHtmlDocument("<!DOCTYPE html><p>Hi</p>")
+        assertTrue(bare.startsWith("<!DOCTYPE html><meta name=\"viewport\""))
+        assertTrue(fragment.indexOf(":where(body)") < fragment.indexOf("<p>Hi</p>"))
     }
 
-    @Test fun demoTripReplyCarriesASurface() = runBlocking {
+    @Test fun demoTripReplyCarriesASurfaceAndAQuestion() = runBlocking {
         val demo = DemoClient(requireNotNull(javaClass.classLoader?.getResource("demo.json")).readText(), language = "en")
         val reply = presentMessages(demo.chat("demo-trip").messages).last()
-        assertEquals(listOf("text", "a2ui"), reply.parts.map { it.type })
-        assertEquals("demo-fado", reply.parts.last().surface?.id)
+        assertEquals(listOf("text", "a2ui", "a2ui"), reply.parts.map { it.type })
+        assertEquals(listOf(null, "demo-fado", "demo-question"), reply.parts.map { it.surface?.id })
+        val question = reply.parts.last().surface?.component as A2UIComponent.Form
+        assertTrue(question.paged && question.action == "submit_question" && question.fields.all { it.allowFreeText })
         assertEquals(0, activityFinalStart(reply.parts))
         assertTrue(demo.supportsSurfaces)
         assertNull(reply.parts.first().surface)

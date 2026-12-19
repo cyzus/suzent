@@ -1,21 +1,19 @@
 import SwiftUI
 import SuzentCore
 
-/// The desktop's board marks: an outline square while a chat waits on a reply, a yellow one while it needs
-/// an answer or approval, blue while it runs, and green once resolved.
+/// The desktop's board marks, drawn as small solid dots on the phone: yellow while a chat needs an answer or approval,
+/// blue while it runs, and green once resolved. A chat that only waits on a reply gets none: its section heading says so.
 struct ChatBoardMark: View {
     let row: ChatBoardRow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
+    static func shows(_ row: ChatBoardRow) -> Bool { !(row.state == .waiting && !row.blocksChat) }
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 2, style: .continuous)
+        Circle()
             .fill(fill)
-            .overlay {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .strokeBorder(outline, lineWidth: row.state == .waiting && !row.blocksChat ? 2 : 1)
-            }
-            .frame(width: 12, height: 12)
+            .frame(width: 8, height: 8)
             .opacity(row.state == .running && dim ? 0.35 : 1)
             .onAppear {
                 guard row.state == .running, !reduceMotion else { return }
@@ -26,18 +24,10 @@ struct ChatBoardMark: View {
 
     private var fill: Color {
         switch row.state {
-        case .waiting: row.blocksChat ? Color.suzentYellow : .clear
+        case .waiting: Color.suzentYellow
         case .running: Color.suzentLink
         case .idle: Color.suzentMuted.opacity(0.35)
         case .resolved: Color(presentation: PresentationTokens.green)
-        }
-    }
-
-    private var outline: Color {
-        switch row.state {
-        case .waiting: row.blocksChat ? Color.black.opacity(0.25) : Color.suzentMuted
-        case .resolved: Color.black.opacity(0.15)
-        default: .clear
         }
     }
 }
@@ -59,13 +49,13 @@ struct ChatBoardRowView: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(alignment: .top, spacing: ChatRowLead.spacing) {
-                ChatBoardMark(row: row).padding(.top, 5).frame(width: ChatRowLead.width)
+            HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .center, spacing: 8) {
                         Text(row.title).suzentFont(16.5, weight: .medium)
                             .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
+                        if ChatBoardMark.shows(row) { ChatBoardMark(row: row) }
                         if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
                     }
                     if let reason {
@@ -73,14 +63,29 @@ struct ChatBoardRowView: View {
                             .foregroundStyle(row.state == .waiting ? Color.suzentText : Color.suzentMuted)
                             .lineLimit(compact ? 1 : 2).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let meta {
-                        Text(meta).suzentFont(13, weight: .medium).monospacedDigit()
-                            .foregroundStyle(Color.suzentMuted).lineLimit(1).truncationMode(.tail)
+                    if hasMeta {
+                        // Icons instead of dot-joined words: the section heading and the mark already say why it waits.
+                        HStack(spacing: 14) {
+                            if taskTotal > 0 {
+                                HStack(spacing: 5) {
+                                    TaskProgressRing(done: row.doneTasks, total: taskTotal)
+                                    Text(verbatim: "\(row.doneTasks)/\(taskTotal)").monospacedDigit()
+                                }.accessibilityElement(children: .ignore)
+                                    .accessibilityLabel(Text("\(row.doneTasks)/\(taskTotal) tasks"))
+                            }
+                            if let project = row.projectName {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "folder").font(.system(size: 11, weight: .medium)).accessibilityHidden(true)
+                                    Text(project).lineLimit(1).truncationMode(.tail)
+                                }
+                            }
+                        }
+                        .suzentFont(12.5, weight: .medium).foregroundStyle(Color.suzentMuted).padding(.top, 2)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12).padding(.vertical, 13)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).contentShape(Rectangle())
+            .padding(.horizontal, 12).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
             .contentShape(.contextMenuPreview, Rectangle())
             .contextMenu {
@@ -112,7 +117,7 @@ struct ChatBoardRowView: View {
             }
     }
 
-    private var stamp: String? { row.lastActiveAt.flatMap(suzentParseDate).map(mailboxRelativeStamp) }
+    private var stamp: String? { row.lastActiveAt.flatMap(suzentParseDate).map { chatListStamp($0) } }
 
     private var reason: String? {
         let text = row.state == .waiting ? (row.waitingReason ?? row.summary ?? waitingLabel) : row.summary
@@ -138,13 +143,23 @@ struct ChatBoardRowView: View {
         }
     }
 
-    private var meta: String? {
-        var parts: [String] = []
-        if row.state == .waiting, let waitingLabel { parts.append(waitingLabel) }
-        let total = row.openTasks + row.doneTasks
-        if total > 0 { parts.append(String(localized: "\(row.doneTasks)/\(total) tasks")) }
-        if let project = row.projectName { parts.append(project) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    private var taskTotal: Int { row.openTasks + row.doneTasks }
+
+    private var hasMeta: Bool { taskTotal > 0 || row.projectName != nil }
+}
+
+/// A small ring that fills as a chat's tasks are done.
+struct TaskProgressRing: View {
+    let done: Int
+    let total: Int
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.suzentMuted.opacity(0.3), lineWidth: 2)
+            Circle().trim(from: 0, to: total > 0 ? CGFloat(done) / CGFloat(total) : 0)
+                .stroke(Color.suzentMuted, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }.frame(width: 11, height: 11).accessibilityHidden(true)
     }
 }
 
@@ -159,12 +174,21 @@ enum ChatRowLead {
 
 /// A quiet sentence-case heading for the home list, on the rows' left edge, with an optional count after a dot.
 struct ChatListHeading: View {
-    let title: LocalizedStringKey
+    let title: Text
     var count: Int? = nil
+
+    init(title: LocalizedStringKey, count: Int? = nil) {
+        self.title = Text(title)
+        self.count = count
+    }
+
+    init(verbatim: String) {
+        title = Text(verbatim: verbatim)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(title)
+            title
             if let count { Text(" · \(count)").monospacedDigit() }
         }
         .suzentFont(13, weight: .semibold)
@@ -175,4 +199,16 @@ struct ChatListHeading: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
+}
+
+/// A chat's time as a messaging app shows it: the clock today, then yesterday, the weekday within the week,
+/// the date this year, and the full short date before that.
+func chatListStamp(_ date: Date, calendar: Calendar = .current, now: Date = .now) -> String {
+    if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
+    let day = calendar.startOfDay(for: date)
+    let days = calendar.dateComponents([.day], from: day, to: calendar.startOfDay(for: now)).day ?? 0
+    if days == 1 { return String(localized: "Yesterday") }
+    if days > 1 && days < 7 { return date.formatted(.dateTime.weekday(.abbreviated)) }
+    if calendar.isDate(date, equalTo: now, toGranularity: .year) { return date.formatted(.dateTime.month(.abbreviated).day()) }
+    return date.formatted(date: .numeric, time: .omitted)
 }

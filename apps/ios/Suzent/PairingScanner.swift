@@ -14,128 +14,270 @@ struct PairingScanner: View {
     @State private var paste = false
     private var found: Bool { model.pairingInvitation != nil || model.awaitingDesktop }
     private var scanning: Bool { !found && !model.busy && model.error == nil && !paste }
+    private var cameraLive: Bool { allowed == true && DataScannerViewController.isSupported && !failed }
     private func reset() { model.cancelPairing(); model.error = nil }
     private func setTorch(_ enabled: Bool) {
         guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
         do { try device.lockForConfiguration(); device.torchMode = enabled ? .on : .off; device.unlockForConfiguration(); torch = enabled }
         catch { torch = false }
     }
+    private static let translucent = Color.white.opacity(0.16)
+
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if allowed == true, DataScannerViewController.isSupported, !failed {
-                    ScannerController(active: scanning && scenePhase == .active, onScan: model.stageInvitation, onFailure: { failed = true }).ignoresSafeArea()
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if cameraLive {
+                ScannerController(active: scanning && scenePhase == .active, onScan: model.stageInvitation, onFailure: { failed = true }).ignoresSafeArea()
+                ScanOverlay(scanning: scanning, found: found).ignoresSafeArea().allowsHitTesting(false)
+            } else if allowed != nil {
+                VStack(spacing: 8) {
+                    Text("Camera unavailable").suzentFont(17, weight: .semibold).foregroundStyle(.white)
+                    Text("Allow camera access in Settings, or paste the pairing invitation from your desktop.")
+                        .suzentFont(15).foregroundStyle(.white.opacity(0.8))
+                }.multilineTextAlignment(.center).padding(32)
+            }
+            VStack(spacing: 0) {
+                Button { reset(); dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40).background(Self.translucent, in: Circle())
+                        .frame(width: PresentationTokens.controlHeight, height: PresentationTokens.controlHeight)
+                        .contentShape(Rectangle())
                 }
-                LinearGradient(colors: [.black.opacity(0.75), .clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false)
-                VStack {
-                    HStack { SuzentWordmark(); Spacer(); Button { reset(); dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }.accessibilityLabel("Cancel") }
-                    VStack(spacing: 8) {
-                        Text("Connect your desktop").font(.title2.bold())
-                        Text("Place the pairing code inside the frame").font(.subheadline)
-                    }.padding(.top, 24)
-                    Spacer()
-                }.padding(.horizontal, 24).foregroundStyle(.white)
-                if allowed == true && !failed {
-                    ScanFrame(active: scanning, found: found)
-                        .frame(width: geometry.size.width * 0.76, height: min(geometry.size.width * 0.76, geometry.size.height * 0.38))
-                        .offset(y: found ? -65 : -20).allowsHitTesting(false)
+                .accessibilityLabel("Cancel pairing")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                if !found {
+                    VStack(spacing: 6) {
+                        Text("Connect your desktop").suzentFont(24, weight: .bold).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                        Text("Place the pairing code inside the frame").suzentFont(15).foregroundStyle(.white.opacity(0.72))
+                    }.multilineTextAlignment(.center).padding(.top, 12).transition(.opacity)
+                }
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 20).padding(.vertical, 8)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if found {
+                    ScanFoundSheet(model: model, rescan: reset).transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "camera").font(.largeTitle)
-                        Text("Camera unavailable").font(.headline)
-                        Text("Allow camera access in Settings, or paste the pairing invitation from your desktop.").font(.subheadline).multilineTextAlignment(.center)
-                    }.foregroundStyle(.white).padding(32)
+                    controls.transition(.opacity)
                 }
-                VStack { Spacer()
-                    if found {
-                        confirmation.transition(.move(edge: .bottom).combined(with: .opacity))
-                    } else {
-                        VStack(spacing: 18) {
-                            if let error = model.error {
-                                HStack {
-                                    Text(error).font(.footnote).foregroundStyle(.primary)
-                                    Spacer()
-                                    Button("Scan again", action: reset).font(.footnote.bold())
-                                }.padding(16).background(Color(uiColor: .systemBackground))
-                                    .overlay(alignment: .leading) { Rectangle().fill(Color.suzentYellow).frame(width: 3) }
-                                    .transition(.offset(y: 12).combined(with: .opacity))
-                            } else if model.busy {
-                                VStack(spacing: 12) {
-                                    ProgressView(model.pairingStatus ?? String(localized: "Checking desktop addresses…"))
-                                    Text("Keep Suzent open on your desktop and check Wi-Fi or Tailscale.").font(.footnote)
-                                    Button("Cancel pairing", action: model.cancelPairing)
-                                }.padding(16).frame(maxWidth: .infinity)
-                                    .background(Color.suzentSurface).foregroundStyle(Color.suzentText)
-                            }
-                            HStack(spacing: 12) {
-                                Button { setTorch(!torch) } label: { Image(systemName: torch ? "flashlight.on.fill" : "flashlight.off.fill").frame(width: 44, height: 44) }
-                                    .foregroundStyle(torch ? .black : .white).background(torch ? Color.suzentYellow : .black.opacity(0.6))
-                                    .accessibilityLabel("Flashlight").disabled(allowed != true || failed)
-                                Button("Paste an invitation instead") { paste = true }.buttonStyle(SuzentButtonStyle(compact: true))
-                            }
-                            Text("On desktop, open Settings → Devices → Mobile access, then choose Pair a phone.").font(.caption).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
-                        }.padding(24)
-                    }
-                }
-            }.animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.9), value: found)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.error)
+            }
         }
+        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.9), value: found)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.error)
         .task { allowed = await AVCaptureDevice.requestAccess(for: .video) }
         .onChange(of: model.pairingVersion) { _, _ in dismiss() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { setTorch(false) } }
         .onDisappear { setTorch(false) }
         .sheet(isPresented: $paste) {
-            VStack(spacing: 20) {
-                Text("Paste an invitation instead").font(.headline)
-                TextField("Pairing invitation", text: $model.invitationText, axis: .vertical).lineLimit(3...6).textInputAutocapitalization(.never).autocorrectionDisabled().padding().border(.secondary)
-                Button("Review invitation") { paste = false; model.stageInvitation(model.invitationText) }.buttonStyle(SuzentButtonStyle(prominent: true)).disabled(model.busy || model.invitationText.isEmpty)
-            }.padding(24).presentationDetents([.medium])
+            VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+                Text("Pairing invitation").suzentFont(PresentationTokens.typeSection, weight: .bold)
+                SuzentTextInput(placeholder: "Pairing invitation", text: $model.invitationText, multiline: true)
+                Button("Review invitation") { paste = false; model.stageInvitation(model.invitationText) }
+                    .buttonStyle(SuzentSoftButtonStyle(prominent: true)).disabled(model.busy || model.invitationText.isEmpty)
+                Spacer(minLength: 0)
+            }
+            .padding(PresentationTokens.spacePage).padding(.top, PresentationTokens.spaceSmall)
+            .presentationDetents([.height(280), .large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(MobileRadius.sheet)
+            .presentationBackground(Color.suzentSurface)
         }
     }
-    private var confirmation: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack { Text("Desktop recognized").font(.caption.monospaced().bold()); Spacer(); Button("Scan again", action: reset).font(.caption) }
-                HStack(spacing: 12) { SuzentLogoMark().frame(width: 42, height: 42)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(model.pairingPreview?.desktopName ?? String(localized: "Connect to this desktop?")).font(.headline)
-                        Text(model.pairingInvitation?.origin ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
+
+    private var controls: some View {
+        VStack(spacing: 14) {
+            if let error = model.error {
+                ScanCard {
+                    HStack(spacing: 12) {
+                        Text(error).suzentFont(14).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Scan again", action: reset).suzentFont(15, weight: .semibold).buttonStyle(.borderless)
+                            .frame(minHeight: PresentationTokens.controlHeight)
                     }
+                }.transition(.offset(y: 12).combined(with: .opacity))
+            } else if model.busy {
+                ScanCard {
+                    PairingProgressRow(status: model.pairingStatus ?? String(localized: "Checking desktop addresses…"), tint: Color.suzentText)
+                    Text("Keep Suzent open on your desktop and check Wi-Fi or Tailscale.")
+                        .suzentFont(13.5).lineSpacing(3).foregroundStyle(Color.suzentMuted).padding(.top, 8)
+                    Button("Cancel pairing", action: model.cancelPairing).suzentFont(15, weight: .semibold).buttonStyle(.borderless)
+                        .frame(minHeight: PresentationTokens.controlHeight)
                 }
-                if model.awaitingDesktop { Text("Waiting for desktop approval").font(.headline); Text("Click Allow on your computer to finish connecting.").font(.footnote).foregroundStyle(.secondary) }
-                else if let invitation = model.pairingInvitation {
-                    if let preview = model.pairingPreview { DisclosureGroup("Desktop access") { PairingPermissionsView(permissions: preview.permissions) } }
-                    Text(invitation.phoneConfirmation ? String(localized: "Confirm to connect with the permissions shown above. You do not need to approve again on desktop.") : String(localized: "Your desktop will ask you to approve this phone. Node access stays separate.")).font(.footnote).foregroundStyle(.secondary)
-                    if let error = model.error { Text(error).font(.footnote).foregroundStyle(Color.suzentDanger) }
-                    if model.busy { ProgressView(model.pairingStatus ?? String(localized: "Finishing connection…")) }
-                    Button(invitation.phoneConfirmation ? String(localized: "Confirm connection") : String(localized: "Request pairing"), action: model.approveDestination).buttonStyle(SuzentButtonStyle(prominent: true)).disabled(model.busy)
+            }
+            Text("On desktop, open Settings → Devices → Mobile access, then choose Pair a phone.")
+                .suzentFont(13.5).lineSpacing(3).foregroundStyle(.white.opacity(0.72)).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            HStack(spacing: 10) {
+                // Translucent over the camera, so the controls sit on the picture instead of boxing it in.
+                if cameraLive {
+                    Button("Flashlight") { setTorch(!torch) }
+                        .buttonStyle(SuzentSoftButtonStyle(expands: false, container: torch ? Color.suzentYellow : Self.translucent,
+                                                           content: torch ? .black : .white))
+                        .accessibilityAddTraits(torch ? .isSelected : [])
                 }
-            }.padding(24)
-        }.frame(maxHeight: 340).background(Color(uiColor: .systemBackground))
-            .overlay(alignment: .top) { Rectangle().fill(Color.primary).frame(height: 2) }
+                Button("Paste an invitation instead") { paste = true }
+                    .buttonStyle(SuzentSoftButtonStyle(container: Self.translucent, content: .white))
+            }
+        }.padding(20)
     }
 }
 
-private struct ScanFrame: View {
-    let active: Bool
+private struct ScanCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .foregroundStyle(Color.suzentText)
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// The recognized desktop, rising from the bottom once a code is read.
+private struct ScanFoundSheet: View {
+    @Bindable var model: MobileModel
+    let rescan: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .frame(maxHeight: 480)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
+                .fill(Color.suzentSurface).ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Desktop recognized").suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                Spacer(minLength: 8)
+                Button("Scan again", action: rescan).suzentFont(14, weight: .semibold).buttonStyle(.borderless)
+                    .padding(.horizontal, 8).frame(minHeight: PresentationTokens.controlHeight)
+            }
+            Text(verbatim: model.pairingPreview?.desktopName ?? String(localized: "Connect to this desktop?"))
+                .suzentFont(26, weight: .bold).accessibilityAddTraits(.isHeader).padding(.top, 2)
+            Text(verbatim: model.pairingInvitation?.origin ?? "").suzentFont(13).foregroundStyle(Color.suzentMuted).padding(.top, 4)
+            if model.awaitingDesktop {
+                PairingProgressRow(status: String(localized: "Waiting for desktop approval")).padding(.top, 24)
+                Text("Click Allow on your computer to finish connecting.")
+                    .suzentFont(13.5).lineSpacing(3).foregroundStyle(Color.suzentMuted).padding(.top, 8)
+            } else if let invitation = model.pairingInvitation {
+                if let preview = model.pairingPreview { PairingPermissionsView(permissions: preview.permissions).padding(.top, 20) }
+                Text(invitation.phoneConfirmation
+                     ? String(localized: "Confirm to connect with the permissions shown above. You do not need to approve again on desktop.")
+                     : String(localized: "Your desktop will ask you to approve this phone. Node access stays separate."))
+                    .suzentFont(13.5).lineSpacing(3).foregroundStyle(Color.suzentMuted).padding(.top, 16)
+                if let error = model.error {
+                    Text(error).suzentFont(13.5).foregroundStyle(Color.suzentDanger).padding(.top, 12)
+                }
+                if model.busy {
+                    PairingProgressRow(status: model.pairingStatus ?? String(localized: "Finishing connection…")).padding(.top, 16)
+                }
+                Button(invitation.phoneConfirmation ? String(localized: "Confirm connection") : String(localized: "Request pairing"),
+                       action: model.approveDestination)
+                    .buttonStyle(SuzentSoftButtonStyle(prominent: true)).disabled(model.busy).padding(.top, 20)
+            }
+        }
+        .foregroundStyle(Color.suzentText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 16)
+    }
+}
+
+/// Dims the camera everywhere but a rounded window, marks that window's corners, and sweeps a soft
+/// band of light down it while scanning. The window turns green once a code is read.
+private struct ScanOverlay: View {
+    let scanning: Bool
     let found: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let radius: CGFloat = 28
+    private static let foundTint = Color(red: 0xB5 / 255, green: 0xE4 / 255, blue: 0xC3 / 255)
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active || reduceMotion)) { timeline in
-            Canvas { context, size in
-                let length: CGFloat = found ? 34 : 26
-                for (x, y, dx, dy) in [(0.0, 0.0, 1.0, 1.0), (size.width, 0.0, -1.0, 1.0), (0.0, size.height, 1.0, -1.0), (size.width, size.height, -1.0, -1.0)] {
-                    var path = Path(); path.move(to: CGPoint(x: x, y: y + dy * length)); path.addLine(to: CGPoint(x: x, y: y)); path.addLine(to: CGPoint(x: x + dx * length, y: y))
-                    context.stroke(path, with: .color(found ? .green : .white), lineWidth: 3)
+        GeometryReader { proxy in
+            let side = min(proxy.size.width * 0.72, proxy.size.height * 0.36)
+            let offset: CGFloat = found ? -110 : -24
+            ZStack {
+                ScanScrim(side: side, offsetY: offset, radius: Self.radius)
+                    .fill(Color.black.opacity(found ? 0.72 : 0.55), style: FillStyle(eoFill: true))
+                Group {
+                    if scanning && !reduceMotion { ScanSweep(side: side) }
+                    ScanCorners(radius: Self.radius, run: found ? 30 : 22)
+                        .stroke(found ? Self.foundTint : .white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                 }
-                if active {
-                    let fraction = reduceMotion ? 0.5 : (sin(timeline.date.timeIntervalSinceReferenceDate * 1.6) + 1) / 2
-                    let y = 20 + fraction * max(0, size.height - 40)
-                    context.fill(Path(CGRect(x: 12, y: y, width: size.width - 24, height: 1)), with: .color(Color(presentation: PresentationTokens.blue)))
-                }
+                .frame(width: side, height: side)
+                .offset(y: offset)
             }
-        }.accessibilityHidden(true)
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.9), value: found)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ScanScrim: Shape {
+    let side: CGFloat
+    var offsetY: CGFloat
+    let radius: CGFloat
+    var animatableData: CGFloat {
+        get { offsetY }
+        set { offsetY = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        let window = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2 + offsetY, width: side, height: side)
+        path.addRoundedRect(in: window, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
+        return path
+    }
+}
+
+/// Each corner: a quarter arc on the window's rounding with short straight runs either side.
+private struct ScanCorners: Shape {
+    let radius: CGFloat
+    var run: CGFloat
+    var animatableData: CGFloat {
+        get { run }
+        set { run = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for (fx, fy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let x = rect.minX + fx * rect.width, y = rect.minY + fy * rect.height
+            let sx: CGFloat = fx == 0 ? 1 : -1, sy: CGFloat = fy == 0 ? 1 : -1
+            path.move(to: CGPoint(x: x, y: y + sy * (radius + run)))
+            path.addLine(to: CGPoint(x: x, y: y + sy * radius))
+            path.addQuadCurve(to: CGPoint(x: x + sx * radius, y: y), control: CGPoint(x: x, y: y))
+            path.addLine(to: CGPoint(x: x + sx * (radius + run), y: y))
+        }
+        return path
+    }
+}
+
+/// A soft elliptical glow with no hard edge, fading evenly toward every side, drifting down the window.
+private struct ScanSweep: View {
+    let side: CGFloat
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            Canvas { context, size in
+                let p = timeline.date.timeIntervalSince(start).truncatingRemainder(dividingBy: 2.4) / 2.4
+                let eased = p * p * (3 - 2 * p)
+                let band: CGFloat = 120
+                let centre = CGPoint(x: size.width / 2, y: -band / 2 + eased * (size.height + band))
+                let r = size.width / 2
+                var glow = context
+                glow.clip(to: Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 28, style: .continuous))
+                glow.translateBy(x: centre.x, y: centre.y)
+                glow.scaleBy(x: 1, y: band / size.width)
+                glow.fill(Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)),
+                          with: .radialGradient(Gradient(colors: [.white.opacity(0.16), .clear]), center: .zero, startRadius: 0, endRadius: r))
+            }
+        }
     }
 }
 

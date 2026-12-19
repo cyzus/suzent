@@ -327,7 +327,7 @@ fun ToolActivityBlock(part: MessagePart, live: Boolean, last: Boolean = true, cu
             val overlaySurface = surface?.takeIf(::runningSurfaceIsRowOverlay)
             val slotSurface = surface?.takeUnless(::runningSurfaceIsRowOverlay)
             SuzentTextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                .then(if (surface != null) Modifier.border(2.dp, ink, androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp)) else Modifier).runningSurface(overlaySurface, ink)
+                .then(if (surface != null) Modifier.border(2.dp, ink, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)) else Modifier).runningSurface(overlaySurface, ink)
                 .semantics { stateDescription = "$status, $expandedLabel" }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 ActivityHeaderLayout(
                     modifier = Modifier.fillMaxWidth(),
@@ -760,7 +760,7 @@ private fun railTotals(parts: List<MessagePart>, live: Boolean): String =
 @Composable
 fun RailSheet(state: RailSheetState) {
     val target = state.target ?: return
-    ModalBottomSheet(onDismissRequest = state::close, shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface,
+    ModalBottomSheet(onDismissRequest = state::close, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val rows = remember(target.parts) { activityRows(target.parts) }
         // Opens on the latest step, and keeps following new steps while the turn runs.

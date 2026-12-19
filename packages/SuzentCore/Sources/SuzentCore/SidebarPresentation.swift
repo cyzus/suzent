@@ -472,3 +472,45 @@ public func scheduledSidebarGroups(
     }
     return result
 }
+
+/// One day's slice of the recent list: its root chats, each followed by its visible descendants.
+public struct SidebarDayGroup: Sendable {
+    /// Midnight of the day in the calendar's time zone, or nil when the root's time could not be read.
+    public let day: Date?
+    public let rows: [SidebarChatEntry]
+}
+
+/// The local calendar day an ISO time falls on, as that day's start, or nil when it cannot be read.
+public func sidebarLocalDay(_ raw: String?, calendar: Calendar) -> Date? {
+    guard let raw else { return nil }
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    guard let date = parser.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) else { return nil }
+    return calendar.startOfDay(for: date)
+}
+
+/// Splits newest-first rows into runs of the same local day, judged by each root chat's last update.
+/// Descendants stay with their root, so a tree never breaks across headings.
+public func sidebarDayGroups(_ rows: [SidebarChatEntry], calendar: Calendar) -> [SidebarDayGroup] {
+    var groups: [SidebarDayGroup] = []
+    var day: Date?
+    var current: [SidebarChatEntry] = []
+    for entry in rows {
+        if entry.depth == 0 {
+            let entryDay = sidebarLocalDay(entry.chat.updatedAt, calendar: calendar)
+            // The list is ordered by activity, which can put a chat dated later below an older one; such a chat
+            // stays in the group it sits in, so each day heads at most one group.
+            let older = entryDay.map { candidate in day.map { candidate < $0 } ?? true } ?? false
+            if current.isEmpty {
+                day = entryDay
+            } else if older {
+                groups.append(SidebarDayGroup(day: day, rows: current))
+                current = []
+                day = entryDay
+            }
+        }
+        current.append(entry)
+    }
+    if !current.isEmpty { groups.append(SidebarDayGroup(day: day, rows: current)) }
+    return groups
+}

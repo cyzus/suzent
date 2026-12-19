@@ -24,10 +24,9 @@ struct ChatInfoPanel: View {
             // Closing is the sheet's drag or the header toggle, so the title stands alone.
             Text(model.selected?.isRegent == true ? LocalizedStringKey("Regent") : LocalizedStringKey("Conversation info"))
                 .suzentFont(PresentationTokens.typeControl, weight: .semibold)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, PresentationTokens.spacePage).padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PresentationTokens.spacePage).padding(.top, 18).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
-            Rectangle().fill(Color.suzentOutline).frame(height: PresentationTokens.borderWidthHeavy)
             ScrollView {
                 VStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                     if let overview {
@@ -169,8 +168,8 @@ private struct RegentWorkQueue: View {
                 .monospacedDigit()
                 .foregroundStyle(active ? Color.suzentTabBlockText : Color.suzentText)
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(active ? Color.suzentTabBlock : Color.suzentSurface)
-                .overlay(Rectangle().strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
+                .background(active ? Color.suzentTabBlock : Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -378,7 +377,7 @@ struct ChatStatusMark: View {
     @State private var dimmed = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 2)
+        let shape = Circle()
         Group {
             switch kind {
             case "approval", "question":
@@ -467,7 +466,7 @@ private struct PlanProgressBar: View {
     var body: some View {
         HStack(spacing: 3) {
             ForEach(tasks) { task in
-                Rectangle().fill(planColor(task.status)).frame(height: 6)
+                Capsule().fill(planColor(task.status)).frame(height: 6)
             }
         }.accessibilityHidden(true)
     }
@@ -545,8 +544,7 @@ private struct ContextSection: View {
                     VStack(spacing: 8) {
                         ForEach(Array(context.categories.enumerated()), id: \.element.id) { index, category in
                             HStack(spacing: 10) {
-                                Rectangle().fill(swatch(index)).frame(width: 10, height: 10)
-                                    .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: 1))
+                                Circle().fill(swatch(index)).frame(width: 10, height: 10)
                                 Text(categoryLabel(category.id)).font(.subheadline)
                                 Spacer()
                                 Text(compactTokens(category.tokens)).font(.subheadline.monospacedDigit()).foregroundStyle(Color.suzentMuted)
@@ -580,9 +578,9 @@ private struct ContextSection: View {
                 Spacer(minLength: 0)
             }
         }
-        .frame(height: 12)
+        .frame(height: 10)
         .background(Color.suzentSelection)
-        .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+        .clipShape(Capsule())
         .accessibilityHidden(true)
     }
 

@@ -60,7 +60,8 @@ public indirect enum A2UIComponent: Decodable, Sendable, Equatable {
     case badge(label: String, color: String?)
     case button(label: String, action: String, context: [String: JSONValue], variant: String?, disabled: Bool)
     case table(columns: [A2UITableColumn], rows: [[String: JSONValue]])
-    case form(fields: [A2UIFormField], submitLabel: String?, action: String)
+    /// `paged` (ask_question) shows one field at a time, as on the desktop.
+    case form(fields: [A2UIFormField], submitLabel: String?, action: String, paged: Bool)
     case list(items: [String], ordered: Bool)
     case progress(value: Double, label: String?)
     case divider
@@ -73,7 +74,7 @@ public indirect enum A2UIComponent: Decodable, Sendable, Equatable {
 
     private enum Keys: String, CodingKey {
         case type, content, variant, markdown, label, color, action, context, disabled, columns, rows
-        case fields, items, ordered, value, html, height, title, children, ratios, gap
+        case fields, items, ordered, value, html, height, title, children, ratios, gap, paged
         case submitLabel = "submit_label"
     }
 
@@ -98,7 +99,8 @@ public indirect enum A2UIComponent: Decodable, Sendable, Equatable {
         case "form":
             self = .form(fields: try c.decodeIfPresent([A2UIFormField].self, forKey: .fields) ?? [],
                          submitLabel: try c.decodeIfPresent(String.self, forKey: .submitLabel),
-                         action: try c.decodeIfPresent(String.self, forKey: .action) ?? "submit")
+                         action: try c.decodeIfPresent(String.self, forKey: .action) ?? "submit",
+                         paged: (try? c.decodeIfPresent(Bool.self, forKey: .paged)) ?? false)
         case "list": self = .list(items: try c.decodeIfPresent([String].self, forKey: .items) ?? [], ordered: try c.decodeIfPresent(Bool.self, forKey: .ordered) ?? false)
         case "progress": self = .progress(value: try c.decodeIfPresent(Double.self, forKey: .value) ?? 0, label: try c.decodeIfPresent(String.self, forKey: .label))
         case "divider": self = .divider
@@ -228,14 +230,20 @@ extension JSONValue {
 /// height would need scrolling inside the page, which the chat's own scroll takes over.
 public func surfaceHTMLDocument(_ html: String) -> String {
     var document = html
+    let doctype = document.range(of: #"^\s*<!doctype[^>]*>"#, options: [.regularExpression, .caseInsensitive])
+    var head = ""
     if document.range(of: #"<meta[^>]+name=["']?viewport"#, options: [.regularExpression, .caseInsensitive]) == nil {
-        document = #"<meta name="viewport" content="width=device-width, initial-scale=1">"# + document
+        head += #"<meta name="viewport" content="width=device-width, initial-scale=1">"#
     }
-    if document.range(of: #"^\s*<!doctype\s"#, options: [.regularExpression, .caseInsensitive]) == nil {
-        document = "<!DOCTYPE html>\n" + document
-    }
+    // Phone defaults come before the agent's markup and match nothing more specific than a bare tag, so any style
+    // the agent wrote wins. They go after the agent's doctype, which has to stay first.
+    head += surfaceHTMLBaseStyle
+    if let doctype { document.insert(contentsOf: head, at: doctype.upperBound) } else { document = "<!DOCTYPE html>\n" + head + document }
     return document + "\n" + surfaceHTMLShim
 }
+
+/// What an unstyled page looks like on a phone: the system font, pictures that fit, soft gray controls, and a dark submit button, as the native cards draw them.
+let surfaceHTMLBaseStyle = #"<style>:where(body){margin:0;font:15px/1.45 -apple-system,system-ui,Roboto,sans-serif;color:#18181b;-webkit-text-size-adjust:100%}@media (prefers-color-scheme:dark){:where(body){color:#f4f4f5}}:where(img,svg,video,canvas){max-width:100%;height:auto}:where(body){accent-color:#18181b}@media (prefers-color-scheme:dark){:where(body){accent-color:#f4f4f5}}:where(button,input,select,textarea){font:inherit;color:inherit}:where(button){min-height:44px;padding:0 16px;border:0;border-radius:10px;background:rgba(127,127,127,.14);font-weight:600}:where(button[type=submit],button.primary){background:#18181b;color:#fff}@media (prefers-color-scheme:dark){:where(button[type=submit],button.primary){background:#f4f4f5;color:#18181b}}:where(button:active){opacity:.75}:where(input,select,textarea){padding:10px 12px;border:0;border-radius:10px;background:rgba(127,127,127,.1)}:where(table){border-collapse:collapse}:where(th,td){padding:6px 8px;border-bottom:1px solid rgba(127,127,127,.2);text-align:left}:where(th){font-weight:600}:where(a){color:#0066ff}@media (prefers-color-scheme:dark){:where(a){color:#5c9dff}}</style>"#
 
 let surfaceHTMLShim = #"""
 <style>html, body { height: auto !important; min-height: 0 !important; }</style>

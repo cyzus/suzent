@@ -191,11 +191,8 @@ struct RegentHero: View {
 
     private var previewText: String? {
         guard let raw = lastMessage else { return nil }
-        let cleaned = raw
-            .replacingOccurrences(of: "**", with: "")
-            .replacingOccurrences(of: "`", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? nil : cleaned
+        let preview = regentPreview(raw)
+        return preview.isEmpty ? nil : preview
     }
 
     private var stamp: String? {
@@ -380,8 +377,8 @@ struct RegentGreeting: View {
                             }
                             .padding(.horizontal, 12).padding(.vertical, 10)
                             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                            .background(Color.suzentSurface)
-                            .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }

@@ -139,7 +139,7 @@ struct AttachmentPanel: View {
             .padding(PresentationTokens.spacePage).padding(.top, PresentationTokens.spaceSmall)
             .presentationDetents([.height(210)])
             .presentationDragIndicator(.visible)
-            .presentationCornerRadius(PresentationTokens.radiusSheet)
+            .presentationCornerRadius(MobileRadius.sheet)
             .presentationBackground(Color.suzentSurface)
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems,
@@ -207,7 +207,8 @@ struct AttachmentChip: View {
     var body: some View {
         HStack(spacing: 6) {
             if let thumbnail {
-                Image(uiImage: thumbnail).resizable().scaledToFill().frame(width: 28, height: 28).clipped().accessibilityHidden(true)
+                Image(uiImage: thumbnail).resizable().scaledToFill().frame(width: 28, height: 28)
+                    .clipShape(RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous)).accessibilityHidden(true)
             } else {
                 Image(systemName: symbol).font(.system(size: 12)).accessibilityHidden(true)
             }
@@ -219,8 +220,8 @@ struct AttachmentChip: View {
             }
         }
         .foregroundStyle(foreground)
-        .padding(.leading, thumbnail == nil ? 8 : 2).padding(.trailing, 8).padding(.vertical, thumbnail == nil ? 4 : 2)
-        .overlay(Rectangle().strokeBorder(foreground, lineWidth: PresentationTokens.borderWidth))
+        .padding(.leading, thumbnail == nil ? 10 : 4).padding(.trailing, 10).padding(.vertical, thumbnail == nil ? 6 : 4)
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(foreground.opacity(0.35), lineWidth: 1))
         .task(id: preview) {
             guard let preview, mimeType.hasPrefix("image/") else { thumbnail = nil; return }
             thumbnail = await Task.detached(priority: .utility) {

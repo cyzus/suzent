@@ -65,10 +65,15 @@ fun mailboxVisibleThreads(threads: List<MailboxThread>, scope: MailboxScope, arc
     threads.filter { it.matches(scope) && it.latest.id !in archived }
 
 /** A short plain-text preview of what an event says, beyond its title. */
+/** The title as plain words: agents often write it in markdown. */
+fun mailboxTitle(item: MailboxItem): String = mailboxPlainText(item.display.title).ifEmpty { item.display.title }
+
 fun mailboxSnippet(item: MailboxItem): String? {
-    val title = item.display.title
-    item.card?.body?.let(::mailboxPlainText)?.takeIf { it.isNotEmpty() && it != title }?.let { return it }
-    mailboxPlainText(item.summary).takeIf { it.isNotEmpty() && it != title }?.let { return it }
+    val title = mailboxTitle(item)
+    // A body that only restates the title would print the same words twice.
+    fun repeats(text: String) = text.startsWith(title.take(24)) || title.startsWith(text.take(24))
+    item.card?.body?.let(::mailboxPlainText)?.takeIf { it.isNotEmpty() && !repeats(it) }?.let { return it }
+    mailboxPlainText(item.summary).takeIf { it.isNotEmpty() && !repeats(it) }?.let { return it }
     return item.card?.facts?.take(3)?.map { it.value }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 

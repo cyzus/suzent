@@ -1,5 +1,7 @@
 package com.suzent.mobile
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -47,6 +49,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -89,24 +92,27 @@ typealias SurfaceAct = (String, Map<String, Any?>, (Boolean) -> Unit) -> Unit
 
 /** Corners shared by every framed part of a canvas, matching the composer. */
 private val surfaceShape = RoundedCornerShape(8.dp)
+private val fieldShape = RoundedCornerShape(10.dp)
 
-/** An agent-rendered surface inside a reply: a card set apart by a lighter fill instead of a border, like a rich message. */
+/** An agent-rendered surface inside a reply: a card on its own fill with a hairline frame, like a rich message. */
 @Composable
 fun SurfaceBlock(surface: A2UISurface) {
     val handler = LocalSurfaceHandler.current
     val interactive = handler?.interactive?.invoke(surface) ?: false
     val act: SurfaceAct = { action, context, done -> handler?.act?.invoke(surface, action, context, done) ?: done(false) }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(14.dp),
+    val frame = RoundedCornerShape(MobileRadius.media)
+    val titled = !surface.title.isNullOrBlank()
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, frame).border(1.dp, suzentLine, frame).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         surface.title?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        SurfaceComponent(surface.component, interactive, act, root = true)
+        SurfaceComponent(surface.component, interactive, act, root = true, titled = titled)
     }
 }
 
 @Composable
-private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act: SurfaceAct, root: Boolean = false) {
+private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act: SurfaceAct, root: Boolean = false, titled: Boolean = false) {
     when (component) {
         is A2UIComponent.Text -> if (component.markdown) MarkdownText(component.content) else SurfaceText(component)
         is A2UIComponent.Badge -> SurfaceBadge(component)
@@ -114,7 +120,9 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
             prominent = component.variant == null || component.variant == "primary", destructive = component.variant == "danger",
             enabled = interactive && !component.disabled)
         is A2UIComponent.Table -> SurfaceTable(component)
-        is A2UIComponent.Form -> SurfaceForm(component, interactive) { payload, done -> act(component.action, payload, done) }
+        is A2UIComponent.Form -> if (component.paged && component.fields.isNotEmpty())
+            SurfaceQuestion(component, interactive) { payload, done -> act(component.action, payload, done) }
+        else SurfaceForm(component, interactive) { payload, done -> act(component.action, payload, done) }
         is A2UIComponent.ListItems -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             component.items.forEachIndexed { index, item ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -129,7 +137,11 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
         is A2UIComponent.Card -> Column(Modifier.fillMaxWidth()
             .then(if (root) Modifier else Modifier.border(1.dp, suzentLine, surfaceShape).padding(PresentationTokens.spaceMedium.dp)),
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
-            component.title?.takeIf { it.isNotBlank() }?.let { Text(it, fontWeight = FontWeight.Bold, fontSize = PresentationTokens.typeControl.sp) }
+            // Under the surface's own title, a top-level card's title reads as its subtitle.
+            component.title?.takeIf { it.isNotBlank() }?.let {
+                if (root && titled) Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Text(it, fontWeight = FontWeight.Bold, fontSize = PresentationTokens.typeControl.sp)
+            }
             component.children.forEach { SurfaceComponent(it, interactive, act) }
         }
         is A2UIComponent.Columns -> SurfaceColumns(component, interactive, act)
@@ -143,7 +155,7 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
 @Composable
 private fun SurfaceText(text: A2UIComponent.Text) = when (text.variant) {
     "heading" -> Text(text.content, fontSize = PresentationTokens.typeSection.sp, fontWeight = FontWeight.Bold)
-    "subheading" -> Text(text.content, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
+    "subheading" -> Text(text.content, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     "caption" -> Text(text.content, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     "code" -> Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState()).padding(10.dp)) {
         Text(text.content, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeCaption.sp)
@@ -153,15 +165,18 @@ private fun SurfaceText(text: A2UIComponent.Text) = when (text.variant) {
 
 @Composable
 private fun SurfaceBadge(badge: A2UIComponent.Badge) {
+    // A soft tint with the same hue's dark ink, so a status reads without shouting over the card.
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    fun tone(light: Long, night: Long) = Color(if (dark) night else light)
     val (fill, ink) = when (badge.color) {
-        "success" -> Color(PresentationTokens.green) to Color.Black
-        "warning" -> suzentYellow() to Color.Black
-        "error" -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.onError
-        "info" -> Color(PresentationTokens.blue) to Color.White
+        "success" -> tone(0xFFEAF3DE, 0xFF1F3310) to tone(0xFF3B6D11, 0xFFA6D46E)
+        "warning" -> tone(0xFFFAEEDA, 0xFF3A2A0A) to tone(0xFF854F0B, 0xFFF2C46D)
+        "error" -> tone(0xFFFCEBEB, 0xFF3D1515) to tone(0xFFA32D2D, 0xFFF09595)
+        "info" -> tone(0xFFE6F1FB, 0xFF0E2A45) to tone(0xFF185FA5, 0xFF85B7EB)
         else -> suzentSelection to MaterialTheme.colorScheme.onSurface
     }
-    Text(badge.label, Modifier.background(fill).border(1.5.dp, MaterialTheme.colorScheme.outline).padding(horizontal = 6.dp, vertical = 1.dp),
-        color = ink, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Bold)
+    Text(badge.label, Modifier.background(fill, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)).padding(horizontal = 6.dp, vertical = 1.dp),
+        color = ink, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -238,9 +253,12 @@ private fun SurfaceColumns(columns: A2UIComponent.Columns, interactive: Boolean,
         val weights = columns.children.indices.map { columns.ratios.getOrNull(it)?.takeIf { r -> r > 0 }?.toFloat() ?: 1f }
         val spacing = PresentationTokens.spaceMedium.dp
         val narrowest = (maxWidth - spacing * (count - 1)) * (weights.minOrNull() ?: 1f) / weights.sum().coerceAtLeast(1f)
-        // A row of actions stacks on a phone: full-width, main action first, within the thumb's reach.
         val actions = columns.children.all { it is A2UIComponent.Button }
-        if (actions) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        fun primary(child: A2UIComponent) = (child as A2UIComponent.Button).let { it.variant == null || it.variant == "primary" }
+        // Two actions share a row, the main one last, where the thumb lands; more stack, main action first.
+        if (actions && columns.children.size == 2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            columns.children.sortedBy { primary(it) }.forEach { Box(Modifier.weight(1f)) { SurfaceComponent(it, interactive, act) } }
+        } else if (actions) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             columns.children.sortedBy { (it as A2UIComponent.Button).let { b -> b.variant != null && b.variant != "primary" } }
                 .forEach { SurfaceComponent(it, interactive, act) }
         } else if (narrowest >= 140.dp) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
@@ -260,21 +278,7 @@ private fun SurfaceForm(form: A2UIComponent.Form, interactive: Boolean, submit: 
     var picking by remember { mutableStateOf<A2UIFormField?>(null) }
     val enabled = interactive && !submitted
 
-    // What the agent receives: each field by name. Typed free text replaces a select's choice and joins a
-    // multiselect's choices, as on the desktop; number fields are converted only now, so editing keeps "1.".
-    fun payload(): Map<String, Any?> = form.fields.associate { field ->
-        val typed = otherText[field.name]?.trim().orEmpty()
-        val value = values[field.name]
-        field.name to when {
-            field.kind == "number" && value is String -> value.replace(',', '.').toDoubleOrNull() ?: value
-            field.kind == "multiselect" && typed.isNotEmpty() -> ((value as? List<*>) ?: emptyList<Any?>()) + typed
-            field.kind == "select" && typed.isNotEmpty() -> typed
-            value != null -> value
-            field.kind == "checkbox" -> false
-            field.kind == "multiselect" -> emptyList<String>()
-            else -> ""
-        }
-    }
+    fun payload(): Map<String, Any?> = formPayload(form.fields, values, otherText)
     val complete = form.fields.filter { it.required }.all { field ->
         when (val value = payload()[field.name]) {
             is String -> value.isNotBlank()
@@ -312,13 +316,12 @@ private fun SurfaceForm(form: A2UIComponent.Form, interactive: Boolean, submit: 
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             field.options.forEach { option ->
                                 val on = option in chosen
-                                Text(option, Modifier.clip(surfaceShape).background(if (on) suzentYellow() else MaterialTheme.colorScheme.surface)
-                                    .then(if (on) Modifier else Modifier.border(1.dp, suzentLine, surfaceShape))
+                                Text(option, Modifier.clip(surfaceShape).background(if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.background)
                                     .toggleable(on, enabled, Role.Checkbox) {
                                         val next = if (on) chosen - option else chosen + option
                                         values[field.name] = field.options.filter { it in next }
                                     }.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    color = if (on) Color.Black else MaterialTheme.colorScheme.onSurface,
+                                    color = if (on) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
                                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -350,32 +353,215 @@ private fun SurfaceInput(value: String, onValueChange: (String) -> Unit, placeho
         minLines = if (multiline) 3 else 1, maxLines = if (multiline) 6 else 1, keyboardOptions = keyboard,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, surfaceShape)
-            .border(1.dp, suzentLine, surfaceShape).heightIn(min = 40.dp).padding(10.dp),
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background, fieldShape).heightIn(min = 44.dp)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         decorationBox = { input -> Box { if (value.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium); input() } })
 }
 
-/** The main action is the app's own square, hard-shadow button at full width; every other action is quiet centred text. */
-@Composable
-private fun SurfaceButton(label: String, onClick: () -> Unit, prominent: Boolean, destructive: Boolean = false, enabled: Boolean = true) {
-    if (prominent && !destructive) {
-        SuzentAction(label, onClick, prominent = true, enabled = enabled)
-        return
+/**
+ * What the agent receives: each field by name. Typed free text replaces a select's choice and joins a
+ * multiselect's choices, as on the desktop; number fields are converted only now, so editing keeps "1.".
+ */
+private fun formPayload(fields: List<A2UIFormField>, values: Map<String, Any?>, otherText: Map<String, String>): Map<String, Any?> =
+    fields.associate { field ->
+        val typed = otherText[field.name]?.trim().orEmpty()
+        val value = values[field.name]
+        field.name to when {
+            field.kind == "number" && value is String -> value.replace(',', '.').toDoubleOrNull() ?: value
+            field.kind == "multiselect" && typed.isNotEmpty() -> ((value as? List<*>) ?: emptyList<Any?>()) + typed
+            field.kind == "select" && typed.isNotEmpty() -> typed
+            value != null -> value
+            field.kind == "checkbox" -> false
+            field.kind == "multiselect" -> emptyList<String>()
+            else -> ""
+        }
     }
-    Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).alpha(if (enabled) 1f else DisabledAlpha)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+
+/** One dark main action per card; other actions sit on a soft gray fill, and [quiet] ones are plain text. */
+@Composable
+private fun SurfaceButton(label: String, onClick: () -> Unit, prominent: Boolean, destructive: Boolean = false, enabled: Boolean = true,
+                          quiet: Boolean = false) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val main = prominent && !destructive
+    val fill = when {
+        main -> MaterialTheme.colorScheme.onSurface
+        quiet -> Color.Transparent
+        else -> suzentSelection
+    }
+    val ink = when {
+        main -> MaterialTheme.colorScheme.background
+        destructive -> MaterialTheme.colorScheme.error
+        quiet -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).alpha(if (!enabled) DisabledAlpha else if (pressed) .75f else 1f)
+        .clip(fieldShape).background(fill)
+        .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center) {
-        Text(label, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = ink, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** A choice field: the current value and a chevron in a light frame, opening the options sheet. */
+/**
+ * ask_question's form, as on the desktop: one question at a time, its choices as rows to tap, with a row
+ * that opens for an answer of the user's own.
+ */
+@Composable
+private fun SurfaceQuestion(form: A2UIComponent.Form, interactive: Boolean, submit: (Map<String, Any?>, (Boolean) -> Unit) -> Unit) {
+    val values = remember(form) { mutableStateMapOf<String, Any?>().apply { form.fields.forEach { f -> f.default?.let { put(f.name, it) } } } }
+    val otherText = remember(form) { mutableStateMapOf<String, String>() }
+    var page by rememberSaveable(form) { mutableStateOf(0) }
+    var writing by remember(form) { mutableStateOf<String?>(null) }
+    var submitted by rememberSaveable(form) { mutableStateOf(false) }
+    val enabled = interactive && !submitted
+    val field = form.fields[page.coerceAtMost(form.fields.lastIndex)]
+    val last = page >= form.fields.lastIndex
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+
+    fun answered(field: A2UIFormField): Boolean = otherText[field.name].orEmpty().isNotBlank() || when (val value = values[field.name]) {
+        is String -> value.isNotBlank()
+        is List<*> -> value.isNotEmpty()
+        null -> false
+        else -> true
+    }
+    fun move(to: Int) { writing = null; page = to }
+    fun advance() {
+        if (!last) return move(page + 1)
+        // Locked while sending so a double tap cannot answer twice; a failed send unlocks it to retry.
+        submitted = true
+        submit(formPayload(form.fields, values, otherText)) { ok -> if (!ok) submitted = false }
+    }
+
+    Column(Modifier.fillMaxWidth().alpha(if (enabled) 1f else DisabledAlpha), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (form.fields.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.surface_question_progress, page + 1, form.fields.size), Modifier.weight(1f),
+                fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                form.fields.indices.forEach { index ->
+                    Box(Modifier.width(16.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                        .background(if (index <= page) MaterialTheme.colorScheme.onSurface else suzentLine))
+                }
+            }
+        }
+        Row {
+            Text(field.label, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
+            if (field.required) Text("*", color = MaterialTheme.colorScheme.error, modifier = Modifier.clearAndSetSemantics {})
+        }
+        key(field.name) {
+            when (field.kind) {
+                "select", "multiselect" -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val multi = field.kind == "multiselect"
+                    val chosen = if (multi) (values[field.name] as? List<*>)?.map { jsonDisplay(it) }?.toSet() ?: emptySet()
+                        else setOfNotNull(values[field.name]?.let { jsonDisplay(it) })
+                    field.options.forEach { option ->
+                        val on = option in chosen
+                        OptionRow(option, on, multi, enabled) {
+                            if (multi) {
+                                val next = if (on) chosen - option else chosen + option
+                                values[field.name] = field.options.filter { it in next }
+                            } else {
+                                values[field.name] = option; otherText.remove(field.name); writing = null
+                            }
+                        }
+                    }
+                    if (field.allowFreeText) {
+                        val typed = otherText[field.name].orEmpty()
+                        if (writing == field.name || typed.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth().clip(fieldShape).background(suzentSelection).heightIn(min = 44.dp)
+                                .padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OptionMark(on = true, multi = multi)
+                                androidx.compose.foundation.text.BasicTextField(typed, { otherText[field.name] = it }, enabled = enabled, maxLines = 4,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
+                                    modifier = Modifier.weight(1f).focusRequester(focus),
+                                    decorationBox = { input -> Box { if (typed.isEmpty()) Text(stringResource(R.string.surface_own_answer),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium); input() } })
+                            }
+                            androidx.compose.runtime.LaunchedEffect(Unit) { if (writing == field.name) runCatching { focus.requestFocus() } }
+                        } else OptionRow(stringResource(R.string.surface_something_else), on = false, multi = multi, enabled = enabled, placeholder = true) {
+                            if (!multi) values.remove(field.name)
+                            writing = field.name
+                        }
+                    }
+                }
+                "checkbox" -> {
+                    val checked = values[field.name] == true
+                    Row(Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Switch) { values[field.name] = it }.heightIn(min = 44.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(field.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+                    }
+                }
+                "number" -> SurfaceInput(jsonDisplay(values[field.name]), { values[field.name] = it }, field.placeholder ?: "", enabled,
+                    KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                else -> SurfaceInput(jsonDisplay(values[field.name]), { values[field.name] = it }, field.placeholder ?: "", enabled,
+                    multiline = field.kind == "textarea")
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (page > 0) Box(Modifier.weight(1f)) {
+                SurfaceButton(stringResource(R.string.surface_back), onClick = { move(page - 1) }, prominent = false, enabled = enabled)
+            }
+            Box(Modifier.weight(1f)) {
+                SurfaceButton(stringResource(R.string.surface_skip), onClick = ::advance, prominent = false, enabled = enabled, quiet = true)
+            }
+            Box(Modifier.weight(1f)) {
+                SurfaceButton(if (last) form.submitLabel ?: stringResource(R.string.surface_submit) else stringResource(R.string.surface_next),
+                    onClick = ::advance, prominent = true, enabled = enabled && answered(field))
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionRow(label: String, on: Boolean, multi: Boolean, enabled: Boolean, placeholder: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(fieldShape).background(if (on) suzentSelection else Color.Transparent)
+        .then(if (placeholder) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            else Modifier.toggleable(on, enabled, if (multi) Role.Checkbox else Role.RadioButton) { onClick() })
+        .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OptionMark(on, multi, dashed = placeholder)
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+            color = if (placeholder) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** A radio for one answer, a check box for several. */
+@Composable
+private fun OptionMark(on: Boolean, multi: Boolean, dashed: Boolean = false) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val paper = MaterialTheme.colorScheme.background
+    androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+        val line = 1.5.dp.toPx()
+        val effect = if (dashed) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2.5.dp.toPx(), 2.5.dp.toPx())) else null
+        val outline = androidx.compose.ui.graphics.drawscope.Stroke(line, pathEffect = effect)
+        if (multi) {
+            val corner = CornerRadius(5.dp.toPx())
+            if (on) {
+                drawRoundRect(ink, cornerRadius = corner)
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(size.width * .27f, size.height * .52f); lineTo(size.width * .43f, size.height * .68f); lineTo(size.width * .74f, size.height * .34f)
+                }
+                drawPath(path, paper, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            } else drawRoundRect(muted, topLeft = Offset(line / 2, line / 2),
+                size = androidx.compose.ui.geometry.Size(size.width - line, size.height - line), cornerRadius = corner, style = outline)
+        } else if (on) {
+            drawCircle(ink, radius = size.minDimension / 2 - 2.75.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(5.5.dp.toPx()))
+        } else drawCircle(muted, radius = size.minDimension / 2 - line / 2, style = outline)
+    }
+}
+
+/** A choice field: the current value and a chevron on a soft fill, opening the options sheet. */
 @Composable
 private fun SurfaceSelect(value: String, onClick: () -> Unit, enabled: Boolean) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(surfaceShape).background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, suzentLine, surfaceShape).alpha(if (enabled) 1f else DisabledAlpha)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(fieldShape).background(MaterialTheme.colorScheme.background).alpha(if (enabled) 1f else DisabledAlpha)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
@@ -402,21 +588,25 @@ private object SurfacePages {
     fun height(html: String): Float? = heights[html]
     fun remember(html: String, height: Float) { heights[html] = height }
 
-    fun obtain(context: android.content.Context, html: String): Pair<WebView, SurfaceBridge> {
-        views[html]?.let { cached ->
+    fun obtain(context: android.content.Context, html: String, dark: Boolean): Pair<WebView, SurfaceBridge> {
+        val key = if (dark) "dark\u0000$html" else html
+        views[key]?.let { cached ->
             // A page from an earlier activity (rotation, language change) cannot move into this one.
-            if (cached.first.context === context) {
+            if ((cached.first.context as? android.content.ContextWrapper)?.baseContext === context) {
                 (cached.first.parent as? android.view.ViewGroup)?.removeView(cached.first)
                 return cached
             }
-            views.remove(html)?.first?.destroy()
+            views.remove(key)?.first?.destroy()
         }
         val bridge = SurfaceBridge()
-        val view = createPage(context, html, bridge)
-        views[html] = view to bridge
+        // WebView answers prefers-color-scheme from its context's theme, and the app's own theme is always light.
+        val themed = android.view.ContextThemeWrapper(context,
+            if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+        val view = createPage(themed, html, bridge)
+        views[key] = view to bridge
         while (views.size > LIMIT) {
             // Pages on screen stay; the cache may run over its limit until one scrolls away.
-            val eldest = views.entries.firstOrNull { it.value.first.parent == null && it.key != html } ?: break
+            val eldest = views.entries.firstOrNull { it.value.first.parent == null && it.key != key } ?: break
             views.remove(eldest.key)?.first?.destroy()
         }
         return view to bridge
@@ -476,14 +666,23 @@ private fun SurfaceHtml(html: A2UIComponent.Html, interactive: Boolean, act: Sur
     val currentAct by rememberUpdatedState(act)
     // The agent's height is only a first guess until the page reports its content height.
     val height = measured ?: html.height?.toFloat() ?: 120f
-    key(html.html) {
-        AndroidView(factory = { context ->
-            val (view, bridge) = SurfacePages.obtain(context, html.html)
-            bridge.onHeight = { measured = it }
-            bridge.onAction = { name, context -> if (canAct) currentAct(name, context) {} }
-            view
-        }, onRelease = SurfacePages::release,
-            modifier = Modifier.fillMaxWidth().height(height.dp))
+    // A page already measured was shown before and is cached, so only a first load gets the placeholder.
+    val loaded = measured != null
+    val reveal by androidx.compose.animation.core.animateFloatAsState(if (loaded) 1f else 0f,
+        androidx.compose.animation.core.tween(220), label = "page")
+    val firstLoad = remember(html.html) { SurfacePages.height(html.html) == null }
+    Box(Modifier.fillMaxWidth().height(height.dp)) {
+        val dark = androidx.compose.foundation.isSystemInDarkTheme()
+        key(html.html, dark) {
+            AndroidView(factory = { context ->
+                val (view, bridge) = SurfacePages.obtain(context, html.html, dark)
+                bridge.onHeight = { measured = it }
+                bridge.onAction = { name, context -> if (canAct) currentAct(name, context) {} }
+                view
+            }, onRelease = SurfacePages::release,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (firstLoad) reveal else 1f })
+        }
+        if (firstLoad && reveal < 1f) SuzentShimmer(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal })
     }
 }
 

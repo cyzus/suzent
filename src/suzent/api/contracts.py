@@ -163,6 +163,7 @@ class ApiChat(BaseModel):
     platform: str | None = None
     unreadCount: int | None = None
     updatedAt: str | None = None
+    lastMessage: str | None = None
     parentChatId: str | None = None
     runtime: str | None = None
     acpAgentName: str | None = None
