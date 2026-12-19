@@ -706,3 +706,75 @@ def test_cua_prompt_budgets_and_rule_ownership() -> None:
         len(FRONT_DESK_INSTRUCTIONS),
         len(tool_docs),
     )
+
+
+@pytest.mark.asyncio
+async def test_desktop_tool_observe_returns_multimodal_binary_content_only_for_vision_run_context(
+    monkeypatch,
+) -> None:
+    """Fix 5: observe attaches BinaryContent(image/jpeg) inside ToolReturn for vision-capable RunContext models."""
+    import suzent.core.model_registry as reg_mod
+    from pydantic_ai import BinaryContent, RunContext, RunUsage, ToolReturn
+    from pydantic_ai.models.test import TestModel
+
+    from suzent.tools.base import ToolResult
+
+    fake_driver = _FakeDriver()
+    tool_mod._SESSIONS["chat-vis"] = DesktopSession(
+        "chat-vis",
+        driver=fake_driver,
+        permission_mode_resolver=lambda _cid: PermissionMode.FULL_ACCESS,
+    )
+    tool = DesktopTool()
+
+    vision_models = {"gemini/gemini-2.5-pro", "gpt-4o"}
+
+    class _FakeRegistry:
+        def supports_vision(self, model_id: str) -> bool:
+            return model_id in vision_models
+
+    monkeypatch.setattr(reg_mod, "get_model_registry", lambda: _FakeRegistry())
+
+    # 1. Direct SimpleNamespace context (unit test harness) continues receiving plain ToolResult.
+    ns_ctx = SimpleNamespace(
+        deps=SimpleNamespace(chat_id="chat-vis", model_id="gemini/gemini-2.5-pro")
+    )
+    ns_res = await tool.forward(ns_ctx, action="observe", app="网易云音乐")
+    assert isinstance(ns_res, ToolResult)
+    assert ns_res.success is True
+
+    # 2. Real RunContext with a vision-capable deps.model_id returns ToolReturn + BinaryContent(image/jpeg)!
+    vis_ctx = RunContext(
+        deps=SimpleNamespace(chat_id="chat-vis", model_id="gemini/gemini-2.5-pro"),
+        model=TestModel(),
+        usage=RunUsage(),
+    )
+    vis_ret = await tool.forward(vis_ctx, action="observe", app="网易云音乐")
+    assert isinstance(vis_ret, ToolReturn)
+    assert isinstance(vis_ret.return_value, ToolResult)
+    assert vis_ret.return_value.success is True
+    assert vis_ret.return_value.metadata["window_id"] == 9001
+    assert vis_ret.content is not None and len(vis_ret.content) == 1
+    part = vis_ret.content[0]
+    assert isinstance(part, BinaryContent)
+    assert part.media_type == "image/jpeg"
+    assert part.data == _make_jpeg_bytes()
+
+    # 3. Fallback to ctx.model.model_name when deps.model_id is None also attaches BinaryContent if vision-capable.
+    fallback_ctx = RunContext(
+        deps=SimpleNamespace(chat_id="chat-vis", model_id=None),
+        model=SimpleNamespace(model_name="gpt-4o"),  # type: ignore[arg-type]
+        usage=RunUsage(),
+    )
+    fb_ret = await tool.forward(fallback_ctx, action="observe", app="网易云音乐")
+    assert isinstance(fb_ret, ToolReturn)
+
+    # 4. Real RunContext with a text-only model returns plain ToolResult (no image sent to non-vision model).
+    txt_ctx = RunContext(
+        deps=SimpleNamespace(chat_id="chat-vis", model_id="deepseek/deepseek-reasoner"),
+        model=TestModel(),
+        usage=RunUsage(),
+    )
+    txt_res = await tool.forward(txt_ctx, action="observe", app="网易云音乐")
+    assert isinstance(txt_res, ToolResult)
+    assert txt_res.success is True

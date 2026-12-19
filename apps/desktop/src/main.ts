@@ -541,6 +541,7 @@ const commands: Record<string, Handler> = {
     if (nativeTheme.themeSource !== themeSource) {
       nativeTheme.themeSource = themeSource;
     }
+    desktopOverlay?.setThemeDark(args.dark);
     if (process.platform === 'win32') {
       const color = typeof args.color === 'string' ? args.color : undefined;
       mainWindow?.setTitleBarOverlay(windowsTitleBarOverlay(args.dark, color));
@@ -792,6 +793,10 @@ if (!app.requestSingleInstanceLock()) {
     desktopOverlay = new DesktopOverlay({
       onControl: (action) => agentLink?.emit('overlay.control', { action }),
       isAppForeground: isMainWindowForeground,
+      initialThemeDark: nativeTheme.shouldUseDarkColors,
+    });
+    nativeTheme.on('updated', () => {
+      desktopOverlay?.setThemeDark(nativeTheme.shouldUseDarkColors);
     });
     const onWindowStateChange = () => setImmediate(syncOverlayForeground);
     mainWindow.on('focus', onWindowStateChange);
