@@ -6,7 +6,7 @@ from suzent.desktop.driver import (
     FocusedControlInfo,
     InstalledAppSpec,
     WindowSummary,
-    resolve_installed_app,
+    match_installed_app,
 )
 from suzent.desktop.elements import (
     CaptureRegion,
@@ -44,5 +44,5 @@ __all__ = [
     "frame_has_major_layout_shift",
     "frame_has_visual_change",
     "parse_command_line",
-    "resolve_installed_app",
+    "match_installed_app",
 ]

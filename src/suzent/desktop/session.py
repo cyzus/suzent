@@ -31,7 +31,6 @@ from suzent.desktop.driver import (
     is_blocked_shell_spec,
     is_blocked_shell_window,
     normalize_key_combo,
-    resolve_installed_app,
 )
 from suzent.desktop.elements import (
     THUMB_HEIGHT,
@@ -1249,12 +1248,12 @@ class DesktopSession:
                     return False
             except Exception:
                 pass
-        try:
-            spec = await asyncio.to_thread(resolve_installed_app, app_query)
-            if is_blocked_shell_spec(spec):
-                return True
-        except Exception:
-            pass
+        if hasattr(self.driver, "resolve_app"):
+            try:
+                if is_blocked_shell_spec(await self.driver.resolve_app(app_query)):
+                    return True
+            except Exception:
+                pass
         return False
 
     async def _window_matches_app_query(self, win: Any, explicit_app: str) -> bool:
