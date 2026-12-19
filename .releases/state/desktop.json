@@ -74,6 +74,7 @@
     ".releases/changes/cache-model-catalog.json",
     ".releases/changes/cache-session-affinity.json",
     ".releases/changes/cached-compaction-summaries.json",
+    ".releases/changes/calm-media-preview-alignment.json",
     ".releases/changes/calm-neo-brutalist-ui-unification.json",
     ".releases/changes/camera-optional.json",
     ".releases/changes/canvas-action-receipt-rendering.json",
