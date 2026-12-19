@@ -32,8 +32,7 @@ interface ProjectSettingsDialogProps {
   rootDataAttrs?: Record<string, string>;
 }
 
-const SECTION_LABEL_CLASS =
-  'block text-xs font-medium text-neutral-500 dark:text-zinc-400';
+const SECTION_LABEL_CLASS = 'block text-xs font-medium text-neutral-500 dark:text-zinc-400';
 const ADD_BUTTON_CLASS =
   'flex items-center justify-center gap-1.5 w-full px-3 py-2 text-xs font-medium border border-dashed border-neutral-300 dark:border-zinc-700 text-neutral-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 transition-colors focus:outline-hidden';
 

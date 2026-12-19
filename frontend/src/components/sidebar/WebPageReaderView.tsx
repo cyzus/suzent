@@ -105,7 +105,11 @@ export const WebPageReaderView: React.FC<WebPageReaderViewProps> = ({
               aria-label={browserUrl}
               className="inline-flex h-7 w-7 items-center justify-center border border-transparent text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >
-              <ArrowTopRightOnSquareIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <ArrowTopRightOnSquareIcon
+                className="h-4 w-4"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
             </a>
           </div>
         )}

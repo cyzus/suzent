@@ -240,7 +240,11 @@ const SHARED: Components = {
   ),
   hr: () => <hr className="my-3 border-t-2 border-neutral-200 dark:border-zinc-700" />,
   img: ({ src, alt }) => (
-    <img src={src} alt={alt} className="my-2 max-w-full border border-neutral-200 dark:border-zinc-700" />
+    <img
+      src={src}
+      alt={alt}
+      className="my-2 max-w-full border border-neutral-200 dark:border-zinc-700"
+    />
   ),
 };
 

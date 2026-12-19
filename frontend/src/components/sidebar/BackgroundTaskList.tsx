@@ -62,7 +62,10 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
         )}
       </div>
       {stopError && (
-        <p role="alert" className="text-xs text-brutal-red px-3 py-1.5 border-b border-brutal-red/30 bg-red-50/70 dark:bg-red-950/20">
+        <p
+          role="alert"
+          className="text-xs text-brutal-red px-3 py-1.5 border-b border-brutal-red/30 bg-red-50/70 dark:bg-red-950/20"
+        >
           {t('backgroundTasks.stopFailed')}
         </p>
       )}

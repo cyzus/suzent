@@ -31,9 +31,7 @@ function Section({
 }): React.ReactElement {
   return (
     <section className="space-y-2">
-      <h4 className="font-sans text-xs font-medium text-neutral-500 dark:text-zinc-400">
-        {label}
-      </h4>
+      <h4 className="font-sans text-xs font-medium text-neutral-500 dark:text-zinc-400">{label}</h4>
       {children}
     </section>
   );

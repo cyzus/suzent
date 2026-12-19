@@ -715,7 +715,9 @@ export function VoiceSettingsCard({
             actions={renderPreviewButton('realtime', realtimePreviewDisabled)}
           />
           <fieldset className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-            <label className={`${fieldLabelClass} ${realtimeModelSpansFull ? 'sm:col-span-2' : ''}`}>
+            <label
+              className={`${fieldLabelClass} ${realtimeModelSpansFull ? 'sm:col-span-2' : ''}`}
+            >
               {t('voice.settings.model')}
               <BrutalSelect
                 className="mt-1.5"

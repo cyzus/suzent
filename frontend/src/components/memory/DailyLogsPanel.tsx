@@ -6,11 +6,7 @@ import type { JSX } from 'react';
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import {
-  CalendarDaysIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from '@heroicons/react/24/outline';
+import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
 import { memoryApi } from '../../lib/memoryApi';
 import { useI18n } from '../../i18n';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';

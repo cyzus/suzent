@@ -454,7 +454,8 @@ export function MobileAccessCard({
       !settled.includes(device.device_id) &&
       devices.some((other) => other.approved_at < device.approved_at)
   );
-  const showPairingPanel = !embedded || embedded.pairingOpen || invitationActive || !!scanned || expired;
+  const showPairingPanel =
+    !embedded || embedded.pairingOpen || invitationActive || !!scanned || expired;
 
   const closePairing = () => {
     void act(cancelActive);

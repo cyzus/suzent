@@ -209,7 +209,12 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
 
   const extLabel = (name: string): string => {
     const dot = name.lastIndexOf('.');
-    return dot > 0 ? name.slice(dot + 1).toUpperCase().slice(0, 5) : 'FILE';
+    return dot > 0
+      ? name
+          .slice(dot + 1)
+          .toUpperCase()
+          .slice(0, 5)
+      : 'FILE';
   };
 
   const row = (item: IndexedArtifact): React.ReactNode => {

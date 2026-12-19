@@ -603,7 +603,10 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
       <aside className="flex max-h-[25dvh] flex-col border-b border-neutral-200 dark:border-zinc-700 lg:max-h-none lg:w-[clamp(9rem,18%,13rem)] lg:shrink-0 lg:border-b-0 lg:border-r">
         <div className="flex items-center gap-1 border-b border-neutral-200 p-2 dark:border-zinc-700">
           <label className="flex min-w-0 flex-1 items-center gap-1.5 border border-neutral-300 bg-white px-2 py-1 focus-within:border-neutral-500 dark:border-zinc-600 dark:bg-zinc-900 dark:focus-within:border-zinc-400">
-            <MagnifyingGlassIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400" aria-hidden="true" />
+            <MagnifyingGlassIcon
+              className="h-3.5 w-3.5 shrink-0 text-neutral-400"
+              aria-hidden="true"
+            />
             <span className="sr-only">{t('memoryView.vault.search')}</span>
             <input
               type="search"

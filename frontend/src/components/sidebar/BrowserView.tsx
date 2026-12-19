@@ -349,7 +349,8 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
     );
   }
 
-  const canStartPreview = Boolean(details) && !(details?.mode === 'extension' && !details.connected);
+  const canStartPreview =
+    Boolean(details) && !(details?.mode === 'extension' && !details.connected);
 
   return (
     <div

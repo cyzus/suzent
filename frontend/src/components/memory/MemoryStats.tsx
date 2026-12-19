@@ -144,7 +144,9 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-neutral-700 dark:text-neutral-300">
             {tiers.map((tier) => (
               <div key={tier.key} className="flex items-center gap-1.5" title={tier.title}>
-                <div className={`h-2.5 w-2.5 border border-black/15 dark:border-white/15 ${tier.fill}`} />
+                <div
+                  className={`h-2.5 w-2.5 border border-black/15 dark:border-white/15 ${tier.fill}`}
+                />
                 <span>{tier.legend}</span>
                 <span className="font-mono text-neutral-500 dark:text-neutral-400">
                   {share(tier.count).toFixed(1)}%

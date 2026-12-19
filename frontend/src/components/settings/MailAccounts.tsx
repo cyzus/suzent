@@ -254,7 +254,9 @@ export function MailAccounts({
                         variant="default"
                         disabled={probe?.testing}
                         onClick={() => void test(account.id)}
-                        label={probe?.testing ? t('settings.plugins.working') : t('settings.email.test')}
+                        label={
+                          probe?.testing ? t('settings.plugins.working') : t('settings.email.test')
+                        }
                       >
                         {probe?.testing ? (
                           <ArrowPathIcon
@@ -407,90 +409,92 @@ export function MailAccounts({
             if (canAdd) void add();
           }}
         >
-        <BrutalSelect
-          value={form.provider}
-          onChange={(value) => update({ provider: value, usePasswordForOAuth: false })}
-          options={providers.map((p) => ({ value: p.id, label: p.label }))}
-        />
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            value={form.email}
-            onChange={(event) => update({ email: event.target.value })}
-            onBlur={guessProvider}
-            aria-label={t('settings.email.emailPlaceholder')}
-            placeholder={t('settings.email.emailPlaceholder')}
-            autoComplete="off"
-            className={INPUT_CLASS}
+          <BrutalSelect
+            value={form.provider}
+            onChange={(value) => update({ provider: value, usePasswordForOAuth: false })}
+            options={providers.map((p) => ({ value: p.id, label: p.label }))}
           />
-          {!useOAuth && (
-            <input
-              type="password"
-              value={form.password}
-              onChange={(event) => update({ password: event.target.value })}
-              aria-label={t('settings.email.passwordPlaceholder')}
-              placeholder={t('settings.email.passwordPlaceholder')}
-              autoComplete="new-password"
-              className={INPUT_CLASS}
-            />
-          )}
-        </div>
-        {isCustom && (
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
-              value={form.imapHost}
-              onChange={(event) => update({ imapHost: event.target.value })}
-              aria-label={t('settings.email.imapHost')}
-              placeholder={t('settings.email.imapHost')}
+              value={form.email}
+              onChange={(event) => update({ email: event.target.value })}
+              onBlur={guessProvider}
+              aria-label={t('settings.email.emailPlaceholder')}
+              placeholder={t('settings.email.emailPlaceholder')}
+              autoComplete="off"
               className={INPUT_CLASS}
             />
-            <input
-              value={form.smtpHost}
-              onChange={(event) => update({ smtpHost: event.target.value })}
-              aria-label={t('settings.email.smtpHost')}
-              placeholder={t('settings.email.smtpHost')}
-              className={INPUT_CLASS}
-            />
+            {!useOAuth && (
+              <input
+                type="password"
+                value={form.password}
+                onChange={(event) => update({ password: event.target.value })}
+                aria-label={t('settings.email.passwordPlaceholder')}
+                placeholder={t('settings.email.passwordPlaceholder')}
+                autoComplete="new-password"
+                className={INPUT_CLASS}
+              />
+            )}
           </div>
-        )}
-        {waitingForOAuth && (
-          <p className="text-xs text-neutral-600 dark:text-zinc-300">
-            {t('settings.email.waitingForBrowser')}
-          </p>
-        )}
-        {(error || oauthError) && (
-          <p role="alert" className="wrap-break-word text-xs text-red-700 dark:text-red-300">
-            {error || oauthError}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {supportsOAuth && !provider?.oauth_only ? (
-            <button
-              type="button"
-              className="text-xs text-neutral-500 underline dark:text-neutral-400"
-              onClick={() => update({ usePasswordForOAuth: !form.usePasswordForOAuth })}
-            >
-              {useOAuth ? t('settings.email.useAppPassword') : t('settings.email.useBrowserSignIn')}
-            </button>
-          ) : !useOAuth && provider?.password_help_url ? (
-            <button
-              type="button"
-              className="text-xs text-neutral-500 underline dark:text-neutral-400"
-              onClick={() => openLink(provider.password_help_url)}
-            >
-              {t('settings.email.getPassword')}
-            </button>
-          ) : (
-            <span />
+          {isCustom && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                value={form.imapHost}
+                onChange={(event) => update({ imapHost: event.target.value })}
+                aria-label={t('settings.email.imapHost')}
+                placeholder={t('settings.email.imapHost')}
+                className={INPUT_CLASS}
+              />
+              <input
+                value={form.smtpHost}
+                onChange={(event) => update({ smtpHost: event.target.value })}
+                aria-label={t('settings.email.smtpHost')}
+                placeholder={t('settings.email.smtpHost')}
+                className={INPUT_CLASS}
+              />
+            </div>
           )}
-          <SettingsListAction tone="blue" type="submit" disabled={!canAdd}>
-            {adding || waitingForOAuth
-              ? t('settings.plugins.working')
-              : useOAuth
-                ? t('settings.email.signInBrowser')
-                : t('settings.email.add')}
-          </SettingsListAction>
-        </div>
-      </form>
+          {waitingForOAuth && (
+            <p className="text-xs text-neutral-600 dark:text-zinc-300">
+              {t('settings.email.waitingForBrowser')}
+            </p>
+          )}
+          {(error || oauthError) && (
+            <p role="alert" className="wrap-break-word text-xs text-red-700 dark:text-red-300">
+              {error || oauthError}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {supportsOAuth && !provider?.oauth_only ? (
+              <button
+                type="button"
+                className="text-xs text-neutral-500 underline dark:text-neutral-400"
+                onClick={() => update({ usePasswordForOAuth: !form.usePasswordForOAuth })}
+              >
+                {useOAuth
+                  ? t('settings.email.useAppPassword')
+                  : t('settings.email.useBrowserSignIn')}
+              </button>
+            ) : !useOAuth && provider?.password_help_url ? (
+              <button
+                type="button"
+                className="text-xs text-neutral-500 underline dark:text-neutral-400"
+                onClick={() => openLink(provider.password_help_url)}
+              >
+                {t('settings.email.getPassword')}
+              </button>
+            ) : (
+              <span />
+            )}
+            <SettingsListAction tone="blue" type="submit" disabled={!canAdd}>
+              {adding || waitingForOAuth
+                ? t('settings.plugins.working')
+                : useOAuth
+                  ? t('settings.email.signInBrowser')
+                  : t('settings.email.add')}
+            </SettingsListAction>
+          </div>
+        </form>
       )}
     </div>
   );

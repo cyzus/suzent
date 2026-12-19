@@ -56,9 +56,7 @@ const McpServerIcon: React.FC<{ server: RegistryMcpServer; size?: 'sm' | 'md' }>
 
   if (server.icon_url && !failed) {
     return (
-      <span
-        className={`${box} shrink-0 inline-flex items-center justify-center overflow-hidden`}
-      >
+      <span className={`${box} shrink-0 inline-flex items-center justify-center overflow-hidden`}>
         <img
           src={server.icon_url}
           alt={server.title}

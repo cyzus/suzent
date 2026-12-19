@@ -145,7 +145,12 @@ export function BrowserExtensionSetup(): React.ReactElement {
             <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
               {t('settings.browser.extensionPair')}
             </p>
-            <BrutalButton size="sm" variant="primary" disabled={busy} onClick={() => void action('pair')}>
+            <BrutalButton
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={() => void action('pair')}
+            >
               {t('settings.browser.extensionPairButton')}
             </BrutalButton>
           </li>

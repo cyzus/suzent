@@ -871,10 +871,7 @@ export function EnvironmentSummary({
     <div className="space-y-1.5">
       {project && (
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span
-            className="flex min-w-0 items-center gap-1.5"
-            title={runtimeLine || project.name}
-          >
+          <span className="flex min-w-0 items-center gap-1.5" title={runtimeLine || project.name}>
             <ComputerDesktopIcon
               className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
               aria-hidden="true"

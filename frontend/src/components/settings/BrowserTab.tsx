@@ -139,7 +139,10 @@ export function BrowserTab(): React.ReactElement {
                     }))}
                   />
                   {!data.available_browsers[data.settings.channel] && (
-                    <p role="alert" className="mt-2 text-xs font-medium text-red-700 dark:text-red-300">
+                    <p
+                      role="alert"
+                      className="mt-2 text-xs font-medium text-red-700 dark:text-red-300"
+                    >
                       {t('settings.browser.selectedUnavailable')}
                     </p>
                   )}

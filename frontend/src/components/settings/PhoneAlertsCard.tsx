@@ -75,7 +75,10 @@ export function PhoneAlertsCard(): React.ReactElement {
           <ul className="divide-y divide-neutral-200 border border-neutral-200 dark:divide-zinc-800 dark:border-zinc-700 text-sm">
             {phones.map((phone) => (
               <li key={phone.device_id} className="flex items-center gap-2.5 px-3 py-2">
-                <DevicePhoneMobileIcon className="h-4 w-4 text-neutral-500 dark:text-zinc-400" aria-hidden="true" />
+                <DevicePhoneMobileIcon
+                  className="h-4 w-4 text-neutral-500 dark:text-zinc-400"
+                  aria-hidden="true"
+                />
                 <span className="font-medium text-neutral-900 dark:text-white">{phone.name}</span>
                 <span className="text-xs text-neutral-500 dark:text-zinc-400">
                   {[

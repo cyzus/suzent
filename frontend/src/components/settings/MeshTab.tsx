@@ -358,7 +358,9 @@ export function MeshTab(): React.ReactElement {
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <ReachBadge reach="suzent" />
-                  <span className="font-semibold text-sm truncate">{peer.name || peer.base_url}</span>
+                  <span className="font-semibold text-sm truncate">
+                    {peer.name || peer.base_url}
+                  </span>
                   <code className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
                     {peer.base_url}
                   </code>
@@ -494,7 +496,12 @@ export function MeshTab(): React.ReactElement {
               disabled={busy === 'add'}
               onChange={(e) => setAddToken(e.target.value)}
             />
-            <BrutalButton size="sm" surface="flat" disabled={busy === 'add' || !addUrl.trim()} onClick={handleAdd}>
+            <BrutalButton
+              size="sm"
+              surface="flat"
+              disabled={busy === 'add' || !addUrl.trim()}
+              onClick={handleAdd}
+            >
               {busy === 'add' ? 'Fetching…' : 'Add'}
             </BrutalButton>
           </div>

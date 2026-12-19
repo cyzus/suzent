@@ -122,7 +122,10 @@ function AddMenu({
               }}
               className="flex w-full items-start gap-3 px-3 py-2.5 text-left text-neutral-800 transition-colors hover:bg-neutral-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
-              <Icon className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400" aria-hidden="true" />
+              <Icon
+                className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
+                aria-hidden="true"
+              />
               <span className="min-w-0">
                 <span className="block font-sans text-xs font-medium">{label}</span>
                 <span className="mt-0.5 block font-sans text-[11px] text-neutral-500 dark:text-zinc-400">

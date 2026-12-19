@@ -93,7 +93,10 @@ function AccessoriesCard({
       />
       <div className="space-y-3">
         {pending.map((p) => (
-          <SettingsListItem key={`pending:${p.pairing_code}`} className="border-neutral-400 p-3 dark:border-zinc-500">
+          <SettingsListItem
+            key={`pending:${p.pairing_code}`}
+            className="border-neutral-400 p-3 dark:border-zinc-500"
+          >
             <div className="flex w-full items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="truncate font-semibold">

@@ -128,7 +128,10 @@ export function AcpConnections(): React.ReactElement {
       {status.grants.length > 0 && (
         <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
           {status.grants.map((grant) => (
-            <div key={grant.grant_id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <div
+              key={grant.grant_id}
+              className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+            >
               <div className="min-w-0">
                 <p className="text-sm font-semibold wrap-break-word">{grant.client_name}</p>
                 <p className="text-xs text-neutral-500 dark:text-zinc-400">

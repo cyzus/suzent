@@ -41,11 +41,7 @@ import {
   describeSchedule,
 } from './ScheduleBuilder';
 import { SettingsHeader } from './SettingsHeader';
-import {
-  SettingsCard,
-  SectionCardHeader,
-  SettingsPage,
-} from './SettingsCard';
+import { SettingsCard, SectionCardHeader, SettingsPage } from './SettingsCard';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { hoverText } from '../../lib/hoverText';

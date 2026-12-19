@@ -101,9 +101,7 @@ export function McpServeCard(): React.ReactElement {
                 {t(app)}
               </span>
               {hint && (
-                <span className="text-[11px] text-neutral-400 dark:text-zinc-500">
-                  {t(hint)}
-                </span>
+                <span className="text-[11px] text-neutral-400 dark:text-zinc-500">{t(hint)}</span>
               )}
             </div>
             <div className="flex items-start gap-2">
@@ -122,9 +120,14 @@ export function McpServeCard(): React.ReactElement {
         </div>
         <ul className="mt-2 divide-y divide-neutral-200/80 dark:divide-zinc-800">
           {SWITCHES.map(({ key, label, desc }) => (
-            <li key={key} className="flex items-center justify-between gap-4 py-2.5 first:pt-1 last:pb-0">
+            <li
+              key={key}
+              className="flex items-center justify-between gap-4 py-2.5 first:pt-1 last:pb-0"
+            >
               <div className="min-w-0">
-                <div className="text-sm font-medium text-neutral-900 dark:text-white">{t(label)}</div>
+                <div className="text-sm font-medium text-neutral-900 dark:text-white">
+                  {t(label)}
+                </div>
                 {desc && (
                   <p className="text-xs text-neutral-500 dark:text-zinc-400 mt-0.5">{t(desc)}</p>
                 )}

@@ -424,10 +424,7 @@ function DeviceList({ devices }: { devices: NotebookDevice[] }): React.ReactElem
       </h4>
       <ul className="divide-y divide-neutral-200 border border-neutral-200 dark:divide-zinc-800 dark:border-zinc-700">
         {devices.map((device) => (
-          <li
-            key={device.name}
-            className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
-          >
+          <li key={device.name} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
             <span className="font-mono font-medium text-neutral-900 dark:text-white">
               {device.name}
             </span>

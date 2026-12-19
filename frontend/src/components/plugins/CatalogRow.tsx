@@ -8,10 +8,7 @@ export function CatalogIcon({ item }: { item: CatalogItem }): React.ReactElement
     item.kind === 'skill' ? SparklesIcon : item.kind === 'connection' ? LinkIcon : PuzzlePieceIcon;
   const image = item.kind === 'plugin' ? item.plugin.icon : null;
   return (
-    <div
-      aria-hidden="true"
-      className="flex h-7 w-7 shrink-0 items-center justify-center"
-    >
+    <div aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center">
       {image ? (
         <img src={image} alt="" className="h-5 w-5 object-contain" />
       ) : (

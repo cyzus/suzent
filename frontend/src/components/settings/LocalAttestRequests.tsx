@@ -98,7 +98,10 @@ export function LocalAttestRows({
     <div className="mt-3 space-y-2">
       <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
         {rows.map(({ asker, kind }) => (
-          <div key={asker.device_key} className="flex w-full flex-wrap items-center gap-3 px-4 py-3">
+          <div
+            key={asker.device_key}
+            className="flex w-full flex-wrap items-center gap-3 px-4 py-3"
+          >
             <LinkIcon className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -116,12 +119,20 @@ export function LocalAttestRows({
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {kind !== 'approved' && (
-                <SettingsListAction tone="blue" disabled={busy} onClick={() => onDecide(asker, true)}>
+                <SettingsListAction
+                  tone="blue"
+                  disabled={busy}
+                  onClick={() => onDecide(asker, true)}
+                >
                   {t('identity.localAttestAllow')}
                 </SettingsListAction>
               )}
               {kind !== 'denied' && (
-                <SettingsListAction tone="red" disabled={busy} onClick={() => onDecide(asker, false)}>
+                <SettingsListAction
+                  tone="red"
+                  disabled={busy}
+                  onClick={() => onDecide(asker, false)}
+                >
                   {kind === 'approved'
                     ? t('identity.localAttestWithdraw')
                     : t('identity.localAttestDeny')}

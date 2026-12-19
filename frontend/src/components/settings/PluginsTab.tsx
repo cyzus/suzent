@@ -473,7 +473,11 @@ export function IntegrationRow({
               {integration.requiresOAuthClient && !integration.connected && (
                 <>
                   {' '}
-                  <button type="button" className="underline" onClick={() => setEditingClient(true)}>
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => setEditingClient(true)}
+                  >
                     {t('settings.plugins.changeCredentials')}
                   </button>
                   {integration.oauthClientSource === 'stored' && (

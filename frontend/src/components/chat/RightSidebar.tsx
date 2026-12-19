@@ -1060,19 +1060,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       collapsible: false,
       fullView: false,
       summary:
-        gitRepositories.length > 1
-          ? dirtyRepoCount > 0
-            ? (
-                <span className="font-sans text-amber-700 dark:text-amber-300">
-                  {t('status.gitDirtyCount', { count: String(dirtyRepoCount) })}
-                </span>
-              )
-            : (
-                <span className="font-sans text-emerald-700 dark:text-emerald-400">
-                  {t('status.gitAllClean')}
-                </span>
-              )
-          : undefined,
+        gitRepositories.length > 1 ? (
+          dirtyRepoCount > 0 ? (
+            <span className="font-sans text-amber-700 dark:text-amber-300">
+              {t('status.gitDirtyCount', { count: String(dirtyRepoCount) })}
+            </span>
+          ) : (
+            <span className="font-sans text-emerald-700 dark:text-emerald-400">
+              {t('status.gitAllClean')}
+            </span>
+          )
+        ) : undefined,
       body: <GitStatusSection repositories={gitRepositories} pullRequests={gitPullRequests} />,
     },
   };
@@ -1099,7 +1097,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         id: tab.id,
         icon: tab.icon,
         label,
-        activityClass: tab.id === 'git' ? undefined : tab.hasActivity ? tab.activityClass : undefined,
+        activityClass:
+          tab.id === 'git' ? undefined : tab.hasActivity ? tab.activityClass : undefined,
         body: null,
         ...overviewContent[tab.id],
       },

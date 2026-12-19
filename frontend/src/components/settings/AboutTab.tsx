@@ -477,9 +477,7 @@ interface AboutDetailRowProps {
 export function AboutDetailRow({ label, value, badge }: AboutDetailRowProps): React.ReactElement {
   return (
     <div className="grid gap-1 border-b border-neutral-200 py-3 last:border-b-0 dark:border-zinc-800 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-start sm:gap-4">
-      <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-        {label}
-      </dt>
+      <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</dt>
       <dd className="min-w-0 text-sm font-medium text-neutral-900 dark:text-white">
         <div className="flex flex-wrap items-center gap-2">
           <span>{value}</span>

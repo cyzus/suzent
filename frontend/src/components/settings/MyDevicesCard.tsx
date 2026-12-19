@@ -30,12 +30,7 @@ import {
   notifyIdentityChanged,
   onIdentityChanged,
 } from '../identity/identityEvents';
-import {
-  Badge,
-  SectionCardHeader,
-  SettingsCard,
-  SettingsListAction,
-} from './SettingsCard';
+import { Badge, SectionCardHeader, SettingsCard, SettingsListAction } from './SettingsCard';
 import { LocalAttestRequests } from './LocalAttestRequests';
 import { MobileAccessCard } from './MobileAccessCard';
 import { RejoinRequests } from './RejoinRequests';
@@ -394,7 +389,9 @@ export function MyDevicesCard({
                   if (!ok) return;
                   const next = await revokeIdentityDevice(device.device_key);
                   setKeysAtRisk(
-                    next.api_keys_at_risk ? { name: device.name, count: next.api_keys_at_risk } : null
+                    next.api_keys_at_risk
+                      ? { name: device.name, count: next.api_keys_at_risk }
+                      : null
                   );
                   return next;
                 })

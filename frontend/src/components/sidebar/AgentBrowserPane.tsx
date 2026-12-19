@@ -351,7 +351,12 @@ export function AgentBrowserPane({
               {t('browser.desktopEmpty')}
             </p>
             <div className="mt-3.5">
-              <BrutalButton size="xs" surface="flat" variant="primary" onClick={() => command('new')}>
+              <BrutalButton
+                size="xs"
+                surface="flat"
+                variant="primary"
+                onClick={() => command('new')}
+              >
                 <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('browser.newTab')}
               </BrutalButton>

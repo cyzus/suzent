@@ -489,12 +489,7 @@ function RoleRow({
             </div>
           )}
           <div className="flex items-center justify-end gap-2 border-t border-neutral-200 pt-3 dark:border-zinc-700">
-            <BrutalButton
-              size="sm"
-              surface="flat"
-              type="button"
-              onClick={close}
-            >
+            <BrutalButton size="sm" surface="flat" type="button" onClick={close}>
               {t('common.cancel')}
             </BrutalButton>
             <BrutalButton

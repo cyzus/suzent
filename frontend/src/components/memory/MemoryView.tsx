@@ -112,127 +112,129 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
           tabClassName="flex-1 px-4 py-2 font-semibold text-xs md:text-sm"
         />
 
-      {/* Tab content */}
-      {activeTab === 'overview' && (
-        <div className="space-y-6 animate-view-fade">
-          {/* Stats Dashboard */}
-          <section>
-            <MemoryStatsComponent stats={stats} isLoading={statsLoading} />
-          </section>
+        {/* Tab content */}
+        {activeTab === 'overview' && (
+          <div className="space-y-6 animate-view-fade">
+            {/* Stats Dashboard */}
+            <section>
+              <MemoryStatsComponent stats={stats} isLoading={statsLoading} />
+            </section>
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            {/* Core Memory Section */}
-            <div className="xl:col-span-5 space-y-4">
-              <div className="flex items-center justify-between gap-3 border border-neutral-200 bg-white px-3 py-2 text-brutal-black dark:border-zinc-700 dark:bg-zinc-800 dark:text-white">
-                <div className="min-w-0">
-                  <h3 className="font-brutal text-base uppercase tracking-tight leading-none">
-                    {t('memoryView.coreMemoryTitle')}
-                  </h3>
-                  <p className="text-[11px] text-neutral-600 dark:text-neutral-400 font-mono truncate">
-                    {t('memoryView.coreMemoryDesc')}
-                  </p>
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+              {/* Core Memory Section */}
+              <div className="xl:col-span-5 space-y-4">
+                <div className="flex items-center justify-between gap-3 border border-neutral-200 bg-white px-3 py-2 text-brutal-black dark:border-zinc-700 dark:bg-zinc-800 dark:text-white">
+                  <div className="min-w-0">
+                    <h3 className="font-brutal text-base uppercase tracking-tight leading-none">
+                      {t('memoryView.coreMemoryTitle')}
+                    </h3>
+                    <p className="text-[11px] text-neutral-600 dark:text-neutral-400 font-mono truncate">
+                      {t('memoryView.coreMemoryDesc')}
+                    </p>
+                  </div>
+                  <BrutalIconButton
+                    onClick={() => setShowCoreMemory(!showCoreMemory)}
+                    aria-expanded={showCoreMemory}
+                    label={
+                      showCoreMemory
+                        ? t('memoryView.collapseSection')
+                        : t('memoryView.expandSection')
+                    }
+                  >
+                    <ChevronDownIcon
+                      className={`h-4 w-4 stroke-2 transition-transform ${showCoreMemory ? '' : '-rotate-90'}`}
+                    />
+                  </BrutalIconButton>
                 </div>
-                <BrutalIconButton
-                  onClick={() => setShowCoreMemory(!showCoreMemory)}
-                  aria-expanded={showCoreMemory}
-                  label={
-                    showCoreMemory ? t('memoryView.collapseSection') : t('memoryView.expandSection')
-                  }
-                >
-                  <ChevronDownIcon
-                    className={`h-4 w-4 stroke-2 transition-transform ${showCoreMemory ? '' : '-rotate-90'}`}
-                  />
-                </BrutalIconButton>
+
+                {showCoreMemory && (
+                  <div className="space-y-4">
+                    {coreMemoryLoading && !coreMemory
+                      ? [1, 2].map((i) => (
+                          <div
+                            key={i}
+                            className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-4 animate-brutal-blink"
+                          >
+                            <div className="h-3 bg-neutral-200 dark:bg-zinc-700 mb-3 w-1/3"></div>
+                            <div className="h-16 bg-neutral-200 dark:bg-zinc-700"></div>
+                          </div>
+                        ))
+                      : coreMemory &&
+                        // Project context is rendered from the project listing below.
+                        (Object.keys(coreMemory) as CoreMemoryLabel[])
+                          .filter((label) => label !== 'context')
+                          .map((label) => (
+                            <div key={label}>
+                              <CoreMemoryBlock
+                                label={label}
+                                content={coreMemory[label]}
+                                onUpdate={updateCoreMemoryBlock}
+                                onOpenNote={openNote}
+                              />
+                            </div>
+                          ))}
+
+                    {projectContextsError && (
+                      <div className="border-2 border-brutal-red bg-white dark:bg-zinc-800 p-3 font-mono text-xs text-brutal-red">
+                        {projectContextsError}
+                      </div>
+                    )}
+
+                    {visibleProjectContexts.length > 0 && (
+                      <section className="space-y-3">
+                        <div className="border-b border-neutral-200 pb-1 dark:border-zinc-700">
+                          <h4 className="font-brutal text-sm uppercase tracking-tight">
+                            {t('memoryView.projectContextTitle')}
+                          </h4>
+                        </div>
+                        {visibleProjectContexts.map((project) => (
+                          <CoreMemoryBlock
+                            key={project.projectId}
+                            label="context"
+                            content={project.content}
+                            titleOverride={t('coreMemory.labels.context.title')}
+                            descriptionOverride={t('memoryView.projectContextMeta', {
+                              name: project.projectName,
+                              count: project.chatCount,
+                            })}
+                            collapsible
+                            defaultCollapsed
+                            onUpdate={(_label, content) =>
+                              updateProjectContext(project.projectId, content)
+                            }
+                          />
+                        ))}
+                      </section>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {showCoreMemory && (
-                <div className="space-y-4">
-                  {coreMemoryLoading && !coreMemory
-                    ? [1, 2].map((i) => (
-                        <div
-                          key={i}
-                          className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-4 animate-brutal-blink"
-                        >
-                          <div className="h-3 bg-neutral-200 dark:bg-zinc-700 mb-3 w-1/3"></div>
-                          <div className="h-16 bg-neutral-200 dark:bg-zinc-700"></div>
-                        </div>
-                      ))
-                    : coreMemory &&
-                      // Project context is rendered from the project listing below.
-                      (Object.keys(coreMemory) as CoreMemoryLabel[])
-                        .filter((label) => label !== 'context')
-                        .map((label) => (
-                          <div key={label}>
-                            <CoreMemoryBlock
-                              label={label}
-                              content={coreMemory[label]}
-                              onUpdate={updateCoreMemoryBlock}
-                              onOpenNote={openNote}
-                            />
-                          </div>
-                        ))}
-
-                  {projectContextsError && (
-                    <div className="border-2 border-brutal-red bg-white dark:bg-zinc-800 p-3 font-mono text-xs text-brutal-red">
-                      {projectContextsError}
-                    </div>
-                  )}
-
-                  {visibleProjectContexts.length > 0 && (
-                    <section className="space-y-3">
-                      <div className="border-b border-neutral-200 pb-1 dark:border-zinc-700">
-                        <h4 className="font-brutal text-sm uppercase tracking-tight">
-                          {t('memoryView.projectContextTitle')}
-                        </h4>
-                      </div>
-                      {visibleProjectContexts.map((project) => (
-                        <CoreMemoryBlock
-                          key={project.projectId}
-                          label="context"
-                          content={project.content}
-                          titleOverride={t('coreMemory.labels.context.title')}
-                          descriptionOverride={t('memoryView.projectContextMeta', {
-                            name: project.projectName,
-                            count: project.chatCount,
-                          })}
-                          collapsible
-                          defaultCollapsed
-                          onUpdate={(_label, content) =>
-                            updateProjectContext(project.projectId, content)
-                          }
-                        />
-                      ))}
-                    </section>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Archival Memory Section — its own header lives inside the list. */}
-            <div className="xl:col-span-7">
-              <ArchivalMemoryList onOpenNote={openNote} />
+              {/* Archival Memory Section — its own header lives inside the list. */}
+              <div className="xl:col-span-7">
+                <ArchivalMemoryList onOpenNote={openNote} />
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {activeTab === 'vault' && (
-        <div className="min-h-0 lg:flex-1 animate-view-fade">
-          <VaultBrowser openTarget={vaultTarget} />
-        </div>
-      )}
+        {activeTab === 'vault' && (
+          <div className="min-h-0 lg:flex-1 animate-view-fade">
+            <VaultBrowser openTarget={vaultTarget} />
+          </div>
+        )}
 
-      {activeTab === 'organize' && (
-        <div className="animate-view-fade">
-          <OrganizePanel />
-        </div>
-      )}
+        {activeTab === 'organize' && (
+          <div className="animate-view-fade">
+            <OrganizePanel />
+          </div>
+        )}
 
-      {activeTab === 'raw' && (
-        <div className="animate-view-fade">
-          <DailyLogsPanel />
-        </div>
-      )}
+        {activeTab === 'raw' && (
+          <div className="animate-view-fade">
+            <DailyLogsPanel />
+          </div>
+        )}
       </div>
     </div>
   );

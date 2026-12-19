@@ -22,12 +22,7 @@ import {
 } from '../../lib/api';
 import { BrutalSelect } from '../BrutalSelect';
 import { SettingsHeader } from './SettingsHeader';
-import {
-  SectionCardHeader,
-  SettingsCard,
-  Badge,
-  SettingsPage,
-} from './SettingsCard';
+import { SectionCardHeader, SettingsCard, Badge, SettingsPage } from './SettingsCard';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { formatKeyValueList, parseKeyValueList } from '../../lib/mcpKeyValue';

@@ -226,7 +226,8 @@ export function TextFileEditor({
     bracketPairColorization: { enabled: false },
     scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
   };
-  const toggleClass = 'px-2! py-0.5! text-[11px]! font-medium! whitespace-nowrap focus:outline-hidden';
+  const toggleClass =
+    'px-2! py-0.5! text-[11px]! font-medium! whitespace-nowrap focus:outline-hidden';
   const conflictActionClass =
     'border border-neutral-300 bg-white px-2 py-0.5 font-sans text-[11px] font-medium text-neutral-800 transition-colors cursor-pointer hover:border-neutral-400 hover:bg-neutral-50 focus:border-neutral-500 focus:outline-hidden disabled:opacity-40 aria-pressed:border-zinc-900 aria-pressed:bg-zinc-900 aria-pressed:text-white dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 dark:focus:border-zinc-400 dark:aria-pressed:border-zinc-100 dark:aria-pressed:bg-zinc-100 dark:aria-pressed:text-zinc-900';
   const toolbarControls = (
@@ -276,9 +277,7 @@ export function TextFileEditor({
         (draft || saving) && (
           <span
             className={`px-0.5 font-sans text-[11px] font-medium ${
-              saving
-                ? 'text-neutral-500 dark:text-zinc-400'
-                : 'text-neutral-900 dark:text-zinc-100'
+              saving ? 'text-neutral-500 dark:text-zinc-400' : 'text-neutral-900 dark:text-zinc-100'
             }`}
             role="status"
             aria-label={t(saving ? 'fileViewer.saving' : 'fileViewer.unsaved')}

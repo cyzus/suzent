@@ -101,8 +101,7 @@ function fileExt(name: string): string {
     : 'FILE';
 }
 
-const sectionTitleClass =
-  'font-sans text-[11px] font-normal text-neutral-500 dark:text-zinc-400';
+const sectionTitleClass = 'font-sans text-[11px] font-normal text-neutral-500 dark:text-zinc-400';
 
 const sectionActionClass =
   'inline-flex shrink-0 items-center gap-0.5 font-sans text-[11px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white';

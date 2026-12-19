@@ -71,9 +71,7 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
   }, [history, isBrowserStreamActive, lastHistoryCount]);
 
   const activeLog =
-    activeViewId === 'browser_active'
-      ? undefined
-      : history.find((h) => h.id === activeViewId);
+    activeViewId === 'browser_active' ? undefined : history.find((h) => h.id === activeViewId);
 
   const renderContent = () => {
     if (!activeLog) return null;

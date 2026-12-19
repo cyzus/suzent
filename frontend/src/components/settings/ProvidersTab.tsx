@@ -223,8 +223,7 @@ export function ProviderIcon({ provider }: { provider: ApiProvider }) {
   const logoUrl = bundledLogo ?? customLogo;
   const isBundledRaster =
     !!bundledLogo &&
-    (provider.id === 'litellm_proxy' ||
-      /\.png(?:$|\?)|^data:image\/png/i.test(bundledLogo));
+    (provider.id === 'litellm_proxy' || /\.png(?:$|\?)|^data:image\/png/i.test(bundledLogo));
   const initials = getProviderInitials(provider.label);
 
   if (logoUrl && !imgFailed) {
@@ -735,9 +734,7 @@ function ChatGPTProviderCard({
           <div className="flex min-w-0 items-center gap-2" role="status">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                connected
-                  ? 'bg-emerald-500 dark:bg-emerald-400'
-                  : 'bg-neutral-300 dark:bg-zinc-600'
+                connected ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-neutral-300 dark:bg-zinc-600'
               }`}
               aria-hidden="true"
             />
@@ -1246,7 +1243,9 @@ export function ProvidersTab({
                         </label>
                         {isConfigured && (
                           <span className="text-[11px] text-neutral-400 dark:text-zinc-500">
-                            {t(`settings.providers.${isEnvKey ? 'environmentValue' : 'savedValue'}`)}
+                            {t(
+                              `settings.providers.${isEnvKey ? 'environmentValue' : 'savedValue'}`
+                            )}
                           </span>
                         )}
                       </div>

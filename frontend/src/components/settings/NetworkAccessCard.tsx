@@ -118,10 +118,7 @@ export function NetworkAccessCard(): React.ReactElement {
       {bound && active && (
         <div className="divide-y divide-neutral-200 border border-neutral-200 dark:divide-zinc-800 dark:border-zinc-700 bg-neutral-50/50 dark:bg-zinc-900 text-xs font-mono">
           {surfaces.map((s) => (
-            <div
-              key={s.path}
-              className="flex items-center justify-between px-3 py-1.5"
-            >
+            <div key={s.path} className="flex items-center justify-between px-3 py-1.5">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`h-1.5 w-1.5 rounded-full shrink-0 ${
@@ -196,9 +193,7 @@ export function NetworkAccessStrip(): React.ReactElement {
               : 'Loopback only'}
         </span>
       </div>
-      <span className="text-xs text-neutral-500 dark:text-zinc-400">
-        Manage in Mesh
-      </span>
+      <span className="text-xs text-neutral-500 dark:text-zinc-400">Manage in Mesh</span>
     </div>
   );
 }
