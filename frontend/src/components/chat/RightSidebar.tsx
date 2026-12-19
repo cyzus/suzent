@@ -18,7 +18,7 @@ import { collectChatArtifacts } from '../../lib/chatArtifacts';
 import type { Message, Goal, Task } from '../../types/api';
 import type { KanbanData } from '../../hooks/useGoalTasks';
 import type { CanvasState } from '../../hooks/useCanvas';
-import { useWebHistory } from '../../hooks/useWebHistory';
+import { hasWebHistoryInMessages, useWebHistory } from '../../hooks/useWebHistory';
 import {
   DESKTOP_BREAKPOINT_PX,
   MIN_RIGHT_SIDEBAR_WIDTH_PX,
@@ -604,14 +604,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const artifacts = useMemo(() => collectChatArtifacts(messages), [messages]);
   const hasArtifacts = Boolean(currentChatId) && artifacts.length > 0;
   const hasWebActivity =
-    webHistory.length > 0 ||
-    (!shouldBuildWebHistory &&
-      messages.some(
-        (message) =>
-          message.role === 'assistant' &&
-          typeof message.content === 'string' &&
-          (message.content.includes('web_search') || message.content.includes('webpage_fetch'))
-      ));
+    webHistory.length > 0 || (!shouldBuildWebHistory && hasWebHistoryInMessages(messages));
   // Goal/tasks load async on chat switch; only treat them as content once the
   // fetched data is stamped for the chat we're viewing (see canvas scoping above).
   const goalMatchesChat = goalChatId === undefined || goalChatId === currentChatId;
