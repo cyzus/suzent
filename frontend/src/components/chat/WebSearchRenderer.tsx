@@ -65,12 +65,21 @@ export function parseSearchResults(output: string): {
       if (!parsedOutput.success) {
         return { source: 'Web Search', results: [], isSuccess: false };
       }
-      // Parse the inner JSON payload
+      // Parse the inner JSON payload, falling back to structured metadata.results
       try {
         data = JSON.parse(parsedOutput.message);
       } catch {
-        // Inner message is not JSON, might be raw text
-        data = { results: [] };
+        data =
+          parsedOutput.metadata && typeof parsedOutput.metadata === 'object'
+            ? parsedOutput.metadata
+            : { results: [] };
+      }
+      if (
+        (!data || !Array.isArray(data.results) || data.results.length === 0) &&
+        parsedOutput.metadata &&
+        Array.isArray(parsedOutput.metadata.results)
+      ) {
+        data = parsedOutput.metadata;
       }
     }
 

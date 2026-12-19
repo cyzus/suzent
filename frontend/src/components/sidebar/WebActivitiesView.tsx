@@ -91,7 +91,7 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
           key={activeLog.id}
           markdown={activeLog.output}
           title={activeLog.title}
-          url={parsedArgs.url}
+          url={activeLog.url || parsedArgs.url}
           visible={visible && !isTimelineOpen}
         />
       );
@@ -173,79 +173,54 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
         </div>
       )}
 
-      {/* Calm History Timeline Sheet */}
+      {/* Calm History Sheet */}
       {isTimelineOpen && hasHistory && (
         <div className="scrollbar-thin absolute top-9 right-0 left-0 z-20 max-h-[65%] origin-top overflow-y-auto border-b border-neutral-200 bg-white shadow-lg animate-fade-in dark:border-zinc-700 dark:bg-zinc-900">
           <div className="divide-y divide-neutral-100 dark:divide-zinc-800/80">
-            {!isBrowserActiveView && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveViewId('browser_active');
-                  setIsTimelineOpen(false);
-                }}
-                className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-neutral-50 dark:text-zinc-200 dark:hover:bg-zinc-800/70"
-              >
-                <GlobeAltIcon
-                  className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
-                  aria-hidden="true"
-                />
-                <span>{t('webActivities.returnToBrowser')}</span>
-              </button>
-            )}
-            <div className="px-4 py-3">
-              <div className="relative ml-1.5 space-y-2 border-l border-neutral-200 pl-4 dark:border-zinc-700">
-                {history.map((item) => {
-                  const isActive = activeViewId === item.id;
-                  const TypeIcon = item.type === 'search' ? MagnifyingGlassIcon : DocumentTextIcon;
-                  return (
-                    <button
-                      type="button"
-                      key={item.id}
-                      onClick={() => {
-                        setActiveViewId(item.id);
-                        setIsTimelineOpen(false);
-                      }}
-                      className={`group relative flex w-full flex-col gap-1 px-2.5 py-2 text-left transition-colors focus:outline-hidden ${
-                        isActive
-                          ? 'bg-neutral-100 dark:bg-zinc-800'
-                          : 'hover:bg-neutral-50 dark:hover:bg-zinc-800/60'
-                      }`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`absolute top-3 -left-[20.5px] h-2 w-2 border transition-colors ${
-                          isActive
-                            ? 'border-zinc-900 bg-zinc-900 dark:border-zinc-100 dark:bg-zinc-100'
-                            : 'border-neutral-300 bg-white group-hover:border-zinc-500 dark:border-zinc-600 dark:bg-zinc-900 dark:group-hover:border-zinc-400'
-                        }`}
-                      />
-                      <span
-                        className={`truncate text-xs leading-snug ${
-                          isActive
-                            ? 'font-semibold text-zinc-900 dark:text-white'
-                            : 'font-medium text-neutral-700 group-hover:text-zinc-900 dark:text-zinc-300 dark:group-hover:text-white'
-                        }`}
-                      >
-                        {item.title}
-                      </span>
-                      <div className="flex items-center gap-2 text-[10.5px] text-neutral-500 dark:text-zinc-400">
-                        <span className="inline-flex items-center gap-1 border border-neutral-200 bg-white px-1.5 py-0.5 text-[10px] font-medium capitalize text-neutral-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
-                          <TypeIcon className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                          {item.type}
-                        </span>
-                        <span className="font-mono tabular-nums text-neutral-400 dark:text-zinc-500">
-                          {new Date(item.timestamp).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {[...history].reverse().map((item) => {
+              const isActive = activeViewId === item.id;
+              const TypeIcon = item.type === 'search' ? MagnifyingGlassIcon : DocumentTextIcon;
+              return (
+                <button
+                  type="button"
+                  key={item.id}
+                  onClick={() => {
+                    setActiveViewId(item.id);
+                    setIsTimelineOpen(false);
+                  }}
+                  title={item.title}
+                  className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors focus:outline-hidden ${
+                    isActive
+                      ? 'bg-neutral-100 dark:bg-zinc-800'
+                      : 'hover:bg-neutral-50 dark:hover:bg-zinc-800/60'
+                  }`}
+                >
+                  <TypeIcon
+                    className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                      isActive
+                        ? 'text-zinc-900 dark:text-zinc-100'
+                        : 'text-neutral-400 group-hover:text-neutral-600 dark:text-zinc-500 dark:group-hover:text-zinc-300'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`min-w-0 flex-1 truncate font-sans text-xs leading-snug ${
+                      isActive
+                        ? 'font-semibold text-zinc-900 dark:text-white'
+                        : 'font-normal text-neutral-700 group-hover:text-zinc-900 dark:text-zinc-300 dark:group-hover:text-white'
+                    }`}
+                  >
+                    {item.title}
+                  </span>
+                  <span className="shrink-0 font-sans text-[10.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                    {new Date(item.timestamp).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
