@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Align background task list, shell command detail view, sub-agent status badges, and agent avatars to Suzent's calm Neo-Brutalist style with monochrome icons, hairline dividers, cleaned descriptions, and CJK-safe sans-serif labels.
 - Align image and video previews with the calm Neo-Brutalist design system, adding a unified custom video player, zoomable file image stage, and macOS-safe lightbox controls.
 - Unify Suzent desktop UI into a calm Neo-Brutalist style across tokens, primitives, chat, sidebars, browser, memory, and settings; prevent ask_question forms from entering the Canvas sidebar; fix duplicate sub-agent user rows with image attachments.
+- Restore web search and webpage fetch history in the Browser sidebar for AG-UI and Code Mode messages, remove the duplicate Return to browser button and invert history order to newest-first, and polish citation popovers and message footer icons to Suzent's calm Neo-Brutalist style.
 - Refresh the phone apps' look: rounded chats, composer and buttons, a calmer chat list with last-message previews and progress rings, smoother navigation, and agent cards and questions that match the desktop.
 - Replace dangling vertical thread spines in RegentQueue with clean horizontal hairline dividers, crisp idle status squares, CJK-safe sans-serif headings/timestamps, and monochrome toolbar controls.
 - Sub-chats a reply started now appear in a framed list under it, each with its agent, task, status and a way in.
