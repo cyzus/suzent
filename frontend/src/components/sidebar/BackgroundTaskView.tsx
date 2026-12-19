@@ -118,7 +118,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
       )}
 
       {task && (
-        <div className="flex flex-col flex-1 min-h-0">
+        <div className="flex flex-1 flex-col min-h-0 overflow-y-auto scrollbar-thin">
           <section className="shrink-0 space-y-2.5 border-b border-neutral-200 px-3.5 py-3 dark:border-zinc-800">
             <h2 className="font-sans text-[13px] font-semibold leading-snug text-zinc-900 dark:text-zinc-100 wrap-anywhere">
               {task.description}
@@ -177,11 +177,11 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
             )}
           </section>
 
-          <section className="flex flex-1 flex-col min-h-0">
-            <h3 className="shrink-0 border-b border-neutral-100 bg-neutral-50/70 px-3.5 py-2 font-sans text-[11px] font-medium text-neutral-500 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
+          <section className="flex flex-1 flex-col min-h-[160px]">
+            <h3 className="sticky top-0 z-10 shrink-0 border-b border-neutral-100 bg-neutral-50/95 px-3.5 py-2 font-sans text-[11px] font-medium text-neutral-500 backdrop-blur-xs dark:border-zinc-800 dark:bg-zinc-900/95 dark:text-zinc-400">
               {t('backgroundTasks.output')}
             </h3>
-            <pre className="flex-1 overflow-auto bg-neutral-50/30 px-3.5 py-3 font-mono text-[11px] leading-relaxed text-zinc-700 dark:bg-zinc-950/40 dark:text-zinc-300 whitespace-pre-wrap wrap-anywhere scrollbar-thin">
+            <pre className="flex-1 overflow-x-auto bg-neutral-50/30 px-3.5 py-3 font-mono text-[11px] leading-relaxed text-zinc-700 dark:bg-zinc-950/40 dark:text-zinc-300 whitespace-pre-wrap wrap-anywhere scrollbar-thin">
               {task.result_summary || t('backgroundTasks.noOutput')}
             </pre>
           </section>
