@@ -1,5 +1,10 @@
 package com.suzent.mobile
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * Whether an activity rail is open.
  *
@@ -64,4 +69,43 @@ fun activityToneToken(tone: ActivityTone): String = when (tone) {
     ActivityTone.Streaming -> "text"
     ActivityTone.Waiting -> "warning"
     ActivityTone.Failed -> "danger"
+}
+
+/**
+ * Holds a finished live turn until the transcript that replaces it has been laid out, then names the saved reply
+ * that should fold its work away (foldIndex >= 0: the newest assistant reply). Plain fields, read during composition: the hold must start in the same frame the
+ * live parts clear, before any effect could run.
+ */
+class LiveHandoff {
+    private var held: List<MessagePart> = emptyList()
+    private var messagesWhileLive: Any? = null
+    var holding by mutableStateOf(false)
+        private set
+    var foldIndex by mutableIntStateOf(-1)
+
+    /** The parts to show as the live turn: the stream's own, or the finished turn while its transcript is prepared. */
+    @Suppress("UNUSED_PARAMETER")
+    fun parts(live: List<MessagePart>, messages: List<ChatMessage>, preparedSource: Any?, tick: Int): List<MessagePart> {
+        if (live.isNotEmpty()) {
+            held = live; messagesWhileLive = messages
+            if (holding) holding = false
+            return live
+        }
+        if (held.isEmpty()) return live
+        // Nothing new to lay out, or the layout of the new transcript is in: hand over.
+        if (messages === messagesWhileLive || preparedSource === messages) {
+            release(fold = messages !== messagesWhileLive)
+            return live
+        }
+        if (!holding) holding = true
+        return held
+    }
+
+    fun giveUp() { release(fold = false) }
+
+    private fun release(fold: Boolean) {
+        held = emptyList(); messagesWhileLive = null
+        if (holding) holding = false
+        if (fold) foldIndex = 0
+    }
 }

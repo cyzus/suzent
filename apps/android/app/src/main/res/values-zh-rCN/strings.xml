@@ -591,4 +591,5 @@
     <string name="paste_invitation_short">粘贴邀请</string>
     <string name="demo_short">离线演示</string>
     <string name="privacy_short">隐私</string>
+    <string name="trigger_stack">%1$d 条提醒</string>
 </resources>

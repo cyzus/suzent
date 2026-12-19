@@ -114,9 +114,13 @@ val LocalRailScope = staticCompositionLocalOf { "" }
 
 @Composable
 fun ActivityTurn(parts: List<MessagePart>, live: Boolean = false, regent: Boolean = false, compact: Boolean = false,
-                 workedSeconds: Int? = null, citationSources: List<CitationSource> = emptyList(), onBubbleLongPress: ((Offset) -> Unit)? = null) {
-    var expanded by remember { mutableStateOf(false) }
-    LaunchedEffect(live) { if (!live) expanded = false }
+                 workedSeconds: Int? = null, citationSources: List<CitationSource> = emptyList(), onBubbleLongPress: ((Offset) -> Unit)? = null,
+                 foldOnAppear: Boolean = false) {
+    // A reply that just finished streaming arrives open, as the live turn looked, and then folds its work away.
+    var expanded by remember { mutableStateOf(foldOnAppear && ValueAnimator.areAnimatorsEnabled()) }
+    var wasLive by remember { mutableStateOf(live) }
+    LaunchedEffect(live) { if (wasLive && !live) expanded = false; wasLive = live }
+    LaunchedEffect(Unit) { if (expanded && !live) { withFrameNanos { }; withFrameNanos { }; expanded = false } }
     val start = activityFinalStart(parts)
     // Regent's bubbles and surfaces stay visible when the work above them folds away.
     val work = parts.take(start).filterNot { it.regentBubble || it.type == "a2ui" || it.type == "incoming-message" }
@@ -124,12 +128,21 @@ fun ActivityTurn(parts: List<MessagePart>, live: Boolean = false, regent: Boolea
     val pending = work.any { it.state == "approval-requested" && it.output.isEmpty() }
     val placement = botPlacement(parts, live, !compact, regent)
     val showDisclosure = !live && work.isNotEmpty()
+    // Work that is one run of steps with no words between them opens straight into its steps.
+    val sheet = LocalRailSheet.current
+    val scope = LocalRailScope.current
+    val singleRail = remember(work) { activityChunks(work).singleOrNull()?.takeIf { it.first().type !in setOf("text", "a2ui", "incoming-message") } }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BotStatusReveal(placement == BotPlacement.Assembly) { AssemblyBadge(thinking = true) }
         if (showDisclosure) {
             val visible = expanded || pending
             val label = stringResource(if (visible) R.string.reminder_expanded else R.string.reminder_collapsed)
-            SuzentTextButton(onClick = { expanded = !expanded }, modifier = Modifier.semantics { stateDescription = label }, contentPadding = PaddingValues(0.dp)) {
+            SuzentTextButton(onClick = {
+                if (sheet != null && singleRail != null && !pending) {
+                    val chunkKey = railChunkKey(singleRail, 0)
+                    sheet.open(RailSheetTarget(if (scope.isNotEmpty()) "$scope:$chunkKey" else chunkKey, singleRail, false, true))
+                } else expanded = !expanded
+            }, modifier = Modifier.semantics { stateDescription = label }, contentPadding = PaddingValues(0.dp)) {
                 Text(if (workedSeconds != null) stringResource(R.string.activity_worked_for, activityDuration(workedSeconds)) else stringResource(R.string.activity_label),
                     fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ActivityChevron(visible)
