@@ -162,10 +162,15 @@ export function EmbeddedWebPage({ url, visible }: EmbeddedWebPageProps): React.R
   return (
     <div ref={containerRef} className="w-full h-full bg-white dark:bg-zinc-900">
       {error && (
-        <p role="alert" className="p-4 text-sm text-red-700 dark:text-red-300">
-          {t('webActivities.embedError')}
-          <span className="block mt-2 text-xs wrap-break-word">{error}</span>
-        </p>
+        <div
+          role="alert"
+          className="m-4 border border-brutal-red/30 bg-red-50/70 p-3 text-xs text-brutal-red dark:bg-red-950/20"
+        >
+          <p className="font-medium">{t('webActivities.embedError')}</p>
+          <span className="mt-1.5 block font-mono text-[11px] opacity-80 wrap-break-word">
+            {error}
+          </span>
+        </div>
       )}
     </div>
   );

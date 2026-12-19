@@ -27,19 +27,19 @@ function PluginOffer({
   const { t } = useI18n();
   const item = pluginItem(plugin, t);
   return (
-    <div className="flex items-center gap-4 px-3 py-4">
+    <div className="flex items-center gap-3 px-3 py-3">
       <button
         type="button"
         onClick={() => onOpen(item)}
-        className="flex min-w-0 flex-1 items-center gap-4 text-left focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-yellow"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left focus:outline-hidden focus-visible:ring-1 focus-visible:ring-neutral-400"
       >
         <CatalogIcon item={item} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-bold text-brutal-black dark:text-white">
+          <span className="block truncate font-sans text-sm font-medium text-neutral-900 dark:text-zinc-100">
             {plugin.name}
           </span>
           {plugin.description && (
-            <span className="mt-0.5 block truncate text-xs text-neutral-600 dark:text-neutral-300">
+            <span className="mt-0.5 block truncate font-sans text-xs text-neutral-500 dark:text-zinc-400">
               {plugin.description}
             </span>
           )}
@@ -84,7 +84,7 @@ export function BrowsePlugins({
 
   if (sections.length === 0) {
     return (
-      <p className="py-16 text-center font-mono text-sm text-neutral-500 dark:text-neutral-400">
+      <p className="py-16 text-center font-sans text-xs text-neutral-500 dark:text-zinc-400">
         {needle ? t('pluginsView.noMatches') : t('pluginsView.browse.noPlugins')}
       </p>
     );
@@ -94,12 +94,14 @@ export function BrowsePlugins({
     <div className="space-y-8">
       {sections.map((section) => (
         <section key={section.id} aria-label={section.title}>
-          <div className="flex items-baseline gap-3 border-b border-neutral-200 pb-2 dark:border-zinc-700">
-            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-brutal-black dark:text-white">
+          <div className="flex items-baseline gap-3 border-b border-neutral-200 pb-2 dark:border-zinc-800">
+            <h3 className="font-sans text-xs font-semibold text-neutral-800 dark:text-zinc-100">
               {section.title}
-              <span className="ml-1.5 font-normal text-neutral-400">{section.plugins.length}</span>
+              <span className="ml-1.5 font-mono text-[11px] font-normal tabular-nums text-neutral-400">
+                {section.plugins.length}
+              </span>
             </h3>
-            <p className="min-w-0 truncate font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+            <p className="min-w-0 truncate font-sans text-xs text-neutral-500 dark:text-zinc-400">
               {section.hint}
             </p>
           </div>

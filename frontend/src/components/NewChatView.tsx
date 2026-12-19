@@ -189,7 +189,7 @@ const ProjectPicker: React.FC<{
         ref={menuRef}
         role="dialog"
         aria-label={t('newChat.creatingIn')}
-        className="fixed z-9999 flex flex-col bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay"
+        className="fixed z-9999 flex flex-col bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 shadow-lg"
         style={{
           // A drop-up menu hangs from its bottom edge so a short list stays
           // tucked against the trigger instead of floating above it.
@@ -209,7 +209,7 @@ const ProjectPicker: React.FC<{
                 setOpen(false);
               }}
               data-current={p.id === currentProjectId || undefined}
-              className={`w-full text-left px-3 py-2 text-xs font-bold hover:bg-neutral-100 dark:hover:bg-zinc-700 flex items-center justify-between gap-2 ${p.id === currentProjectId ? 'bg-brutal-yellow text-brutal-black' : 'dark:text-white'}`}
+              className={`w-full text-left px-3 py-2 text-xs hover:bg-neutral-50 dark:hover:bg-zinc-700/60 flex items-center justify-between gap-2 transition-colors ${p.id === currentProjectId ? 'bg-neutral-100 font-semibold text-neutral-900 dark:bg-zinc-700 dark:text-white' : 'font-medium text-neutral-700 dark:text-neutral-200'}`}
             >
               <span className="truncate">{p.name}</span>
               {p.id === currentProjectId && (
@@ -218,7 +218,7 @@ const ProjectPicker: React.FC<{
             </button>
           ))}
         </div>
-        <div className="shrink-0 border-t-2 border-brutal-black">
+        <div className="shrink-0 border-t border-neutral-200 dark:border-zinc-700">
           {creating ? (
             <form onSubmit={handleCreate} className="flex items-center gap-1 p-2">
               <input
@@ -231,11 +231,11 @@ const ProjectPicker: React.FC<{
                   if (e.key === 'Escape') setCreating(false);
                 }}
                 placeholder={t('chatList.newProjectPlaceholder')}
-                className="flex-1 min-w-0 px-2 py-1 text-xs font-bold bg-white dark:bg-zinc-700 dark:text-white border-2 border-brutal-black focus:outline-hidden"
+                className="flex-1 min-w-0 px-2 py-1 text-xs font-medium bg-white dark:bg-zinc-900 dark:text-white border border-neutral-300 dark:border-zinc-600 focus:border-neutral-500 focus:outline-hidden"
               />
               <button
                 type="submit"
-                className="px-2 py-1 text-[10px] font-extrabold uppercase border-2 border-brutal-black bg-brutal-yellow hover:brightness-95 text-brutal-black shrink-0"
+                className="px-2 py-1 text-[11px] font-semibold border border-neutral-900 bg-neutral-900 hover:bg-neutral-800 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900 shrink-0"
               >
                 ✓
               </button>
@@ -244,7 +244,7 @@ const ProjectPicker: React.FC<{
             <button
               type="button"
               onClick={() => setCreating(true)}
-              className="w-full text-left px-3 py-2 text-xs font-extrabold uppercase tracking-wider hover:bg-brutal-yellow hover:text-brutal-black dark:text-white"
+              className="w-full text-left px-3 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-zinc-700 dark:hover:text-white transition-colors"
             >
               + {t('chatList.newProject')}
             </button>
@@ -262,27 +262,27 @@ const ProjectPicker: React.FC<{
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="inline-flex max-w-full items-center gap-2 px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider border-2 border-brutal-black bg-white dark:bg-zinc-800 dark:text-white hover:bg-brutal-yellow"
+        className="inline-flex max-w-full items-center gap-2 px-3 py-1.5 text-xs font-medium border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-800 dark:text-neutral-100 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 transition-colors"
       >
         <svg
-          className="w-3 h-3"
+          className="w-3 h-3 text-neutral-500 dark:text-neutral-400"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path strokeLinecap="round" strokeLinejoin="round" d="M3 7l9-4 9 4M3 7v10l9 4 9-4V7" />
         </svg>
         <span className="shrink-0 opacity-60">{t('newChat.creatingIn')}</span>
-        <span className="min-w-0 truncate" title={current.name}>
+        <span className="min-w-0 truncate font-semibold" title={current.name}>
           {current.name}
         </span>
         <svg
-          className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`w-3 h-3 text-neutral-400 transition-transform ${open ? 'rotate-180' : ''}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2.5}
         >
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
@@ -294,10 +294,10 @@ const ProjectPicker: React.FC<{
           aria-checked={worktreeEnabled}
           onClick={onToggleWorktree}
           title={t('newChat.worktreeToggleHint')}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold tracking-wide border-2 transition-colors ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border transition-colors ${
             worktreeEnabled
-              ? 'border-brutal-black bg-brutal-black text-white dark:border-neutral-300 dark:bg-neutral-200 dark:text-brutal-black'
-              : 'border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-500 dark:text-neutral-400 hover:border-brutal-black hover:text-brutal-black dark:hover:border-neutral-400 dark:hover:text-white'
+              ? 'border-neutral-900 bg-neutral-900 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
+              : 'border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-600 dark:text-neutral-400 hover:border-neutral-400 hover:bg-neutral-50 hover:text-neutral-900 dark:hover:border-zinc-500 dark:hover:text-white'
           }`}
         >
           <svg
@@ -417,7 +417,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
   const agentName = formatAcpAgentName(agentId);
 
   return (
-    <div className="mt-4 w-full text-left border-2 border-brutal-black dark:border-zinc-700 bg-white dark:bg-zinc-800/90">
+    <div className="mt-4 w-full text-left border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800/90">
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-900/60">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-brutal-black dark:text-neutral-100">
@@ -450,13 +450,13 @@ const ExternalSessionDiscoveryTray: React.FC<{
               }
             }}
             placeholder={t('newChat.acp.manualPlaceholder')}
-            className="flex-1 min-w-0 px-2 py-1 text-xs font-mono border border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white focus:outline-hidden"
+            className="flex-1 min-w-0 px-2 py-1 text-xs font-mono border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-900 dark:text-white focus:border-neutral-500 focus:outline-hidden"
           />
           <button
             type="button"
             disabled={!manualId.trim() || Boolean(adoptingId)}
             onClick={() => void handleAdopt(manualId)}
-            className="px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider border border-brutal-black bg-brutal-yellow text-brutal-black disabled:opacity-50"
+            className="px-2.5 py-1 text-[11px] font-semibold border border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900 disabled:opacity-50"
           >
             {adoptingId === manualId.trim()
               ? t('newChat.acp.adopting')
@@ -490,7 +490,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
                 setInUse(null);
                 void onAdopted(inUse.chatId);
               }}
-              className="shrink-0 border-2 border-brutal-black dark:border-zinc-500 px-2 py-0.5 font-bold uppercase text-[11px] hover:bg-neutral-100 dark:hover:bg-zinc-700"
+              className="shrink-0 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-2 py-0.5 font-medium text-[11px] hover:border-neutral-400 hover:bg-neutral-50 dark:hover:bg-zinc-700"
             >
               {t('newChat.acp.openExisting')}
             </button>
@@ -529,7 +529,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
                       item.cwd
                     )
                   }
-                  className="shrink-0 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider border border-brutal-black dark:border-zinc-500 bg-white dark:bg-zinc-800 text-brutal-black dark:text-neutral-100 hover:bg-brutal-yellow dark:hover:bg-zinc-700 disabled:opacity-50 transition-colors"
+                  className="shrink-0 px-2.5 py-1 text-[11px] font-medium border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-800 dark:text-neutral-100 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 disabled:opacity-50 transition-colors"
                 >
                   {busy ? t('newChat.acp.adopting') : t('newChat.acp.adoptAction')}
                 </button>

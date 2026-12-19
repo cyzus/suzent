@@ -166,9 +166,9 @@ export function AccountFooter({
       {open && (
         <div
           role="menu"
-          className="absolute bottom-full left-2 right-2 mb-1 border-2 border-brutal-black bg-white text-brutal-black shadow-brutal-overlay dark:bg-zinc-800 dark:text-white"
+          className="absolute bottom-full left-2 right-2 mb-1 border border-neutral-300 bg-white text-zinc-900 shadow-lg dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
         >
-          <div className="px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-neutral-400">
+          <div className="border-b border-neutral-100 px-3 py-1.5 text-[11px] font-medium text-neutral-500 dark:border-zinc-800 dark:text-zinc-400">
             {t('account.computers')}
           </div>
           {all.map((computer) => {
@@ -183,14 +183,14 @@ export function AccountFooter({
                 aria-checked={selected}
                 disabled={disabled || switching !== null}
                 onClick={() => void pick(computer)}
-                className={`flex w-full items-center gap-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-40 ${
+                className={`flex w-full items-center gap-2 px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                   selected
-                    ? 'bg-brutal-yellow text-brutal-black'
-                    : 'hover:bg-neutral-100 dark:hover:bg-zinc-700'
+                    ? 'bg-neutral-100 text-zinc-900 dark:bg-zinc-800 dark:text-white'
+                    : 'hover:bg-neutral-50 dark:hover:bg-zinc-800/60'
                 }`}
               >
                 <span className={`h-1.5 w-1.5 shrink-0 ${routeDot(computer)}`} aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-xs font-bold">{computer.name}</span>
+                <span className="min-w-0 flex-1 truncate text-xs font-medium">{computer.name}</span>
                 {switching !== null && switching === computer.id ? (
                   <span className="text-[10px] opacity-60">{t('account.connecting')}</span>
                 ) : !computer.online ? (
@@ -198,7 +198,7 @@ export function AccountFooter({
                 ) : computer.route === 'relay' ? (
                   <span className="text-[10px] opacity-60">{t('account.viaRelay')}</span>
                 ) : null}
-                {selected && <CheckIcon className="h-4 w-4 shrink-0 stroke-[2.5]" />}
+                {selected && <CheckIcon className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />}
               </button>
             );
           })}

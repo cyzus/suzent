@@ -655,7 +655,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       fallbackLabel: 'Files',
       hasContent: true,
       hasActivity: !!fileToPreview,
-      activityClass: 'bg-brutal-yellow',
+      activityClass: 'bg-zinc-900 dark:bg-zinc-100',
       pinned: true,
     },
     {
@@ -674,7 +674,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       fallbackLabel: 'Web',
       hasContent: Boolean(currentChatId),
       hasActivity: isBrowserStreamActive || hasWebActivity,
-      activityClass: 'bg-brutal-green',
+      activityClass: 'bg-emerald-600/80 dark:bg-emerald-400/80',
       pinned: true,
     },
     {
@@ -686,7 +686,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       hasActivity: chatTasks.some(
         (task) => task.status !== 'completed' && task.status !== 'cancelled'
       ),
-      activityClass: 'bg-brutal-yellow',
+      activityClass: 'bg-zinc-900 dark:bg-zinc-100',
       pinned: false,
     },
     {
@@ -695,8 +695,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       labelKey: 'sidebar.tabs.canvas',
       fallbackLabel: 'Canvas',
       hasContent: hasCanvasContent,
-      hasActivity: hasCanvasContent,
-      activityClass: 'bg-brutal-yellow',
+      hasActivity: false,
       pinned: hasCanvasContent,
     },
     {
@@ -944,6 +943,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     ...backgroundTasks.filter((task) => !isSubAgentActive(task.status)),
   ].slice(0, 3);
   const dirtyRepoCount = gitRepositories.filter((repo) => !repo.clean).length;
+  const hasDedicatedGitSection = gitRepositories.length > 0 || gitPullRequests.length > 0;
   const overviewContent: Partial<
     Record<
       TabId,
@@ -958,6 +958,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           repositories={gitRepositories}
           pullRequests={gitPullRequests}
           onOpenFiles={() => setActiveTab('files')}
+          showGitRow={!hasDedicatedGitSection}
         />
       ),
     },
@@ -1005,7 +1006,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           ),
         },
     agents: {
-      collapsible: false,
+      collapsible: runningAgentCount === 0,
       summary: runningAgentCount
         ? t('sidebar.overview.running', { count: runningAgentCount })
         : backgroundTasks.length > 0
@@ -1028,7 +1029,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               }`}
             />
           )}
-          renderLabel={(task) => task.description}
+          renderLabel={(task) => task.description.replace(/\*\*/g, '')}
           onSelect={(task) => onSelectSubAgent?.(task.task_id, task.chat_id)}
         />
       ),
@@ -1044,7 +1045,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       ),
     },
     loadedContext: {
-      collapsible: false,
+      collapsible: true,
       fullView: hasLoadedContextFiles,
       summary: loadedContextCount > 0 ? loadedContextCount : undefined,
       body: (
@@ -1059,13 +1060,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       collapsible: false,
       fullView: false,
       summary:
-        gitRepositories.length === 0 ? undefined : dirtyRepoCount > 0 ? (
-          <span className="text-amber-700 dark:text-amber-300">
-            {t('status.gitDirtyCount', { count: String(dirtyRepoCount) })}
-          </span>
-        ) : (
-          <span className="text-emerald-700 dark:text-emerald-400">{t('status.gitAllClean')}</span>
-        ),
+        gitRepositories.length > 1 ? (
+          dirtyRepoCount > 0 ? (
+            <span className="font-sans text-amber-700 dark:text-amber-300">
+              {t('status.gitDirtyCount', { count: String(dirtyRepoCount) })}
+            </span>
+          ) : (
+            <span className="font-sans text-emerald-700 dark:text-emerald-400">
+              {t('status.gitAllClean')}
+            </span>
+          )
+        ) : undefined,
       body: <GitStatusSection repositories={gitRepositories} pullRequests={gitPullRequests} />,
     },
   };
@@ -1083,16 +1088,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     if (!tab || !tab.hasContent || isTabLocked(tab.id)) return [];
     const label =
       tab.id === 'git'
-        ? t(gitRepositories.length === 1 ? 'status.gitHeaderOne' : 'status.gitHeaderMany', {
-            count: String(gitRepositories.length),
-          })
+        ? gitRepositories.length > 1
+          ? `Git (${gitRepositories.length})`
+          : 'Git'
         : t(tab.labelKey) || tab.fallbackLabel;
     return [
       {
         id: tab.id,
         icon: tab.icon,
         label,
-        activityClass: tab.hasActivity ? tab.activityClass : undefined,
+        activityClass:
+          tab.id === 'git' ? undefined : tab.hasActivity ? tab.activityClass : undefined,
         body: null,
         ...overviewContent[tab.id],
       },
@@ -1238,8 +1244,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     setCoverWidth(null);
     onClose();
   };
-  // Match the 3px brutalist structural divider used by the app header and left sidebar across every tab.
-  const sidebarLeftBorder = 'border-l-3 border-brutal-black';
+  // Match the 1px hairline shell divider used by the app header and left sidebar across every tab.
+  const sidebarLeftBorder = 'border-l border-neutral-200 dark:border-zinc-800';
   const desktopWidth = effectiveOpen && !isNewChatOverlayHidden ? desktopOpenWidth : 0;
 
   // ── Report width via ResizeObserver ────────────────────────────────
@@ -1412,7 +1418,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       </div>
                     </>
                   ) : (
-                    <div className="flex items-center justify-center h-full text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-400">
+                    <div className="flex items-center justify-center h-full text-xs font-medium text-neutral-400 dark:text-zinc-500">
                       {t('backgroundTasks.empty')}
                     </div>
                   )}
@@ -1526,7 +1532,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       </div>
                     </>
                   ) : (
-                    <div className="flex items-center justify-center h-full text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-400">
+                    <div className="flex items-center justify-center h-full text-xs font-medium text-neutral-400 dark:text-zinc-500">
                       {t('backgroundTasks.empty')}
                     </div>
                   )}
@@ -1589,10 +1595,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               ? { right: `${Math.max(12, desktopWidth + 10)}px` }
               : undefined
           }
-          className="scrollbar-thin fixed right-3 top-[50px] z-30 flex max-h-[min(500px,calc(100vh-76px))] w-[292px] max-w-[calc(100vw-24px)] flex-col overflow-y-auto border-2 border-brutal-black bg-white p-2.5 shadow-brutal-overlay dark:border-zinc-600 dark:bg-zinc-900"
+          className="scrollbar-thin fixed right-3 top-[50px] z-30 flex max-h-[min(500px,calc(100vh-76px))] w-[292px] max-w-[calc(100vw-24px)] flex-col overflow-y-auto border border-neutral-300 bg-white p-2.5 shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
         >
           {/* Compact Environment & Session flat rows */}
-          <div className="mb-1 px-1 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-neutral-400 dark:text-zinc-500">
+          <div className="mb-1 px-1 text-[11px] font-semibold text-neutral-500 dark:text-zinc-400">
             {t('sidebar.tabs.environment')}
           </div>
           <div className="space-y-0.5">
@@ -1677,7 +1683,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
           {/* Compact Context usage breakdown */}
           <div className="mb-1 flex items-center justify-between px-1">
-            <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
+            <span className="text-[11px] font-semibold text-neutral-500 dark:text-zinc-400">
               {t('sidebar.tabs.context')}
             </span>
           </div>
@@ -1733,7 +1739,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <Icon className="h-4 w-4" />
                     {tab.hasActivity && !isActive && (
                       <span
-                        className={`absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full ${tab.activityClass ?? 'bg-brutal-yellow'}`}
+                        className={`absolute top-1 right-1 h-1.5 w-1.5 rounded-full ${tab.activityClass ?? 'bg-zinc-900 dark:bg-zinc-100'}`}
                       />
                     )}
                   </button>
@@ -1753,7 +1759,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   icon: tab.icon,
                   label: t(tab.labelKey) || tab.fallbackLabel,
                   activityClass: tab.hasActivity
-                    ? (tab.activityClass ?? 'bg-brutal-yellow')
+                    ? (tab.activityClass ?? 'bg-zinc-900 dark:bg-zinc-100')
                     : undefined,
                 }))}
                 label={t('sidebar.morePanels')}

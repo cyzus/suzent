@@ -143,12 +143,12 @@ export const CoreMemoryBlock: React.FC<CoreMemoryBlockProps> = ({
 
   return (
     <section
-      className={`border-3 border-brutal-black bg-white dark:bg-zinc-800 transition-all ${
-        hasUnsavedChanges && isEditing ? 'ring-4 ring-brutal-black' : ''
+      className={`border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 transition-all ${
+        hasUnsavedChanges && isEditing ? 'ring-2 ring-neutral-400 dark:ring-zinc-500' : ''
       }`}
     >
       {/* Header — same rhythm as the section headers around it */}
-      <header className="flex items-start justify-between gap-3 border-b-2 border-brutal-black px-3 py-2">
+      <header className="flex items-start justify-between gap-3 border-b border-neutral-200 px-3 py-2 dark:border-zinc-700">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h3 className="font-brutal text-base uppercase leading-none tracking-tight text-brutal-black dark:text-white">
@@ -237,7 +237,7 @@ export const CoreMemoryBlock: React.FC<CoreMemoryBlockProps> = ({
                   autoResize(e.target);
                 }}
                 onKeyDown={handleKeyDown}
-                className="scrollbar-thin w-full min-h-[150px] resize-y border-2 border-brutal-black bg-white p-3 font-mono text-sm leading-6 text-brutal-black transition-all focus:outline-hidden focus:ring-4 focus:ring-brutal-black dark:bg-zinc-900 dark:text-white"
+                className="scrollbar-thin w-full min-h-[150px] resize-y border border-neutral-300 bg-white p-3 font-mono text-sm leading-6 text-brutal-black transition-colors focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-400"
                 placeholder={t('coreMemory.placeholder', { title: title.toLowerCase() })}
                 autoFocus
                 onFocus={(e) => autoResize(e.target)}
@@ -268,7 +268,7 @@ export const CoreMemoryBlock: React.FC<CoreMemoryBlockProps> = ({
               </div>
             </>
           ) : (
-            <div className="flex flex-col items-center gap-3 border-2 border-dashed border-neutral-400 px-4 py-6 text-center dark:border-zinc-600">
+            <div className="flex flex-col items-center gap-3 border border-dashed border-neutral-300 px-4 py-6 text-center dark:border-zinc-600">
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 {t('coreMemory.noContent')}
               </p>

@@ -46,7 +46,7 @@ export const RecentChanges: React.FC<{ refreshKey?: number }> = ({ refreshKey })
   const hasDetail = changes.revised.length > 0 || changes.confirmed.length > 0;
 
   return (
-    <div className="border-2 border-brutal-black bg-brutal-yellow/30 px-3 py-2 text-xs text-brutal-black dark:bg-zinc-800 dark:text-white">
+    <div className="border border-neutral-200 bg-neutral-100/80 px-3 py-2 text-xs text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-neutral-200">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="font-bold uppercase tracking-wide">{t('memoryView.recent.title')}</span>
         <span>{parts.length > 0 ? parts.join(' · ') : t('memoryView.recent.quiet')}</span>

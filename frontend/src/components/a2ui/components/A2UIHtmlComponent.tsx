@@ -65,7 +65,7 @@ export const A2UIHtmlComponent: React.FC<Props> = ({ component, onAction, framed
       // away from the host origin (no cookies/storage/parent DOM access).
       sandbox="allow-scripts"
       srcDoc={buildHtmlDocument(component.html, fixedHeight === null)}
-      className={`block w-full bg-transparent dark:bg-white ${framed ? 'max-h-[75vh] border-2 border-brutal-black' : `${fixedHeight !== null ? 'max-h-full ' : ''}border-0`}`}
+      className={`block w-full bg-transparent ${framed ? 'max-h-[75vh] border border-neutral-300 dark:border-zinc-700' : `${fixedHeight !== null ? 'max-h-full ' : ''}border-0`}`}
       style={{ height: fixedHeight ?? autoHeight + (framed ? 4 : 0) }}
     />
   );

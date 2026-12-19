@@ -98,7 +98,7 @@ import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
 import { moveQueuedItem } from './chat/moveQueuedItem';
-import { formatQuestionAnswer } from '../lib/questionAnswer';
+import { formatQuestionAnswer, isQuestionSurface } from '../lib/questionAnswer';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { SubAgentChatFooter } from './chat/SubAgentChatFooter';
@@ -1768,6 +1768,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }
         const { chatId: _eventChatId, ...surfaceData } = rawSurface;
         const surface = surfaceData as A2UISurface;
+        if (isQuestionSurface(surface)) {
+          if (surface.deferred && surface.id) canvas.markDeferred(surface.id);
+          return;
+        }
         const targetChatId = sourceChatId || viewedChatId;
         const isFirst = !canvas.hasSurfaces || canvas.surfacesChatId !== targetChatId;
         canvas.setSurface(surface, targetChatId);
@@ -4534,6 +4538,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const { setSurface: setCanvasSurface, setActiveSurface: setActiveCanvasSurface } = canvas;
   const handleOpenSurfaceInCanvas = useCallback(
     (surface: A2UISurface, expanded?: boolean) => {
+      if (isQuestionSurface(surface)) return;
       if (expanded) setCanvasExpandNonce((n) => n + 1);
       setCanvasSurface({ ...surface, target: 'canvas' }, currentChatId);
       setActiveCanvasSurface(surface.id);

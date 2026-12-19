@@ -320,18 +320,21 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
     if (visibleDecision.source === 'full_access') {
       return {
         label: t('toolCallBlock.permissionFullAccess'),
-        className: 'border-violet-500 text-violet-700 dark:text-violet-300',
+        className:
+          'border-violet-300/70 bg-violet-50/80 text-violet-700 dark:border-violet-500/35 dark:bg-violet-500/12 dark:text-violet-300',
       };
     }
     if (permissionResolution) {
       return permissionResolution.behavior === 'allow'
         ? {
             label: t('toolCallBlock.permissionUserAllowed'),
-            className: 'border-green-500 text-green-700 dark:text-green-300',
+            className:
+              'border-emerald-300/70 bg-emerald-50/80 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/12 dark:text-emerald-300',
           }
         : {
             label: t('toolCallBlock.permissionUserDenied'),
-            className: 'border-red-500 text-red-700 dark:text-red-300',
+            className:
+              'border-red-300/70 bg-red-50/80 text-red-700 dark:border-red-500/35 dark:bg-red-500/12 dark:text-red-300',
           };
     }
     if (visibleDecision.behavior === 'ask') {
@@ -341,31 +344,36 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
       if (isPending) return null;
       return {
         label: `${t('toolCallBlock.permissionReviewRequired')} · ${visibleDecision.risk}`,
-        className: 'border-amber-500 text-amber-700 dark:text-amber-300',
+        className:
+          'border-amber-300/70 bg-amber-50/80 text-amber-800 dark:border-amber-500/35 dark:bg-amber-500/12 dark:text-amber-300',
       };
     }
     if (visibleDecision.behavior === 'deny') {
       return {
         label: `${t('toolCallBlock.permissionDenied')} · ${visibleDecision.risk}`,
-        className: 'border-red-500 text-red-700 dark:text-red-300',
+        className:
+          'border-red-300/70 bg-red-50/80 text-red-700 dark:border-red-500/35 dark:bg-red-500/12 dark:text-red-300',
       };
     }
     if (visibleDecision.source === 'auto_classifier') {
       return {
         label: t('toolCallBlock.permissionAutoAllowed'),
-        className: 'border-blue-500 text-blue-700 dark:text-blue-300',
+        className:
+          'border-sky-300/70 bg-sky-50/80 text-sky-700 dark:border-sky-500/35 dark:bg-sky-500/12 dark:text-sky-300',
       };
     }
     if (visibleDecision.source === 'rule') {
       return {
         label: t('toolCallBlock.permissionRuleAllowed'),
-        className: 'border-emerald-500 text-emerald-700 dark:text-emerald-300',
+        className:
+          'border-emerald-300/70 bg-emerald-50/80 text-emerald-700 dark:border-emerald-500/35 dark:bg-emerald-500/12 dark:text-emerald-300',
       };
     }
     if (shouldShowPolicyAllowedBadge(visibleDecision)) {
       return {
         label: t('toolCallBlock.permissionPolicyAllowed'),
-        className: 'border-neutral-500 text-neutral-700 dark:text-neutral-300',
+        className:
+          'border-neutral-300 bg-neutral-100/80 text-neutral-600 dark:border-zinc-600 dark:bg-zinc-800 dark:text-neutral-300',
       };
     }
     return null;
@@ -626,22 +634,22 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
     isPending && inActivityRail
       ? 'tool-call-header-pending'
       : isRunningSurface
-        ? `${runningSurfaceClass(runningKind)} text-brutal-black! dark:text-white! border-2 border-brutal-black! dark:border-white! shadow-none! dark:shadow-none!`
-        : 'border-2 border-transparent',
+        ? `${runningSurfaceClass(runningKind)} text-neutral-900! dark:text-neutral-100! border border-neutral-300! dark:border-zinc-600! bg-neutral-50/80 dark:bg-zinc-800/70 shadow-none! dark:shadow-none!`
+        : 'border border-transparent',
   ].join(' ');
 
   const approveButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-brutal-black text-white dark:bg-white dark:text-brutal-black border-2 border-brutal-black dark:border-white rounded-xs hover:-translate-y-px hover:shadow-brutal-sm active:translate-y-px active:shadow-none transition-all'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-green-50 text-green-700 border-2 border-green-600 rounded-xs hover:bg-green-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-neutral-900 text-white dark:bg-zinc-100 dark:text-zinc-900 border border-neutral-900 dark:border-zinc-200 rounded-xs hover:bg-neutral-800 dark:hover:bg-white transition-colors'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-emerald-50 text-emerald-800 border border-emerald-400/70 rounded-xs hover:bg-emerald-100 transition-colors';
   const rememberSessionButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-xs hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-blue-50 text-blue-700 border-2 border-blue-600 rounded-xs hover:bg-blue-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-white dark:bg-zinc-900 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-zinc-600 rounded-xs hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 transition-colors'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-sky-50 text-sky-800 border border-sky-300/80 rounded-xs hover:bg-sky-100 transition-colors';
   const rememberGlobalButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-xs hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-violet-50 text-violet-700 border-2 border-violet-600 rounded-xs hover:bg-violet-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-white dark:bg-zinc-900 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-zinc-600 rounded-xs hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 transition-colors'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-violet-50 text-violet-800 border border-violet-300/80 rounded-xs hover:bg-violet-100 transition-colors';
   const denyButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 border-2 border-red-700 dark:border-red-300 rounded-xs hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-red-50 text-red-700 border-2 border-red-600 rounded-xs hover:bg-red-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 border border-red-300/80 dark:border-red-500/45 rounded-xs hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-sans font-semibold bg-red-50 text-red-700 border border-red-300/80 rounded-xs hover:bg-red-100 transition-colors';
 
   return (
     <div
@@ -801,7 +809,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                 // cut off mid-word with no way to read it. Let it give ground and
                 // ellipsise instead.
                 title={decisionBadge.label}
-                className={`rounded-xs border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide min-w-0 max-w-[40%] shrink-2 truncate ${decisionBadge.className}`}
+                className={`rounded-xs border px-1.5 py-0.5 font-sans text-[10px] font-medium normal-case tracking-normal min-w-0 max-w-[40%] shrink-2 truncate ${decisionBadge.className}`}
               >
                 {decisionBadge.label}
               </span>

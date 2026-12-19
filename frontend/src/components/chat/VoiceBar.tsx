@@ -122,7 +122,7 @@ export const VoiceBar: React.FC<VoiceBarProps> = ({ voice }) => {
               className={`flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-[2px] border whitespace-nowrap transition-colors ${
                 voice.watchingScreen
                   ? 'border-brutal-black bg-brutal-black px-2 text-[10px] font-bold tracking-wider uppercase text-white dark:border-zinc-600 dark:bg-zinc-700/90 dark:text-zinc-100 dark:hover:bg-zinc-700'
-                  : 'w-6 border-neutral-300 bg-white text-neutral-700 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 dark:hover:text-white'
+                  : 'w-6 border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:text-brutal-black dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 dark:hover:text-white'
               }`}
             >
               {voice.watchingScreen && (
@@ -135,7 +135,7 @@ export const VoiceBar: React.FC<VoiceBarProps> = ({ voice }) => {
           {voice.status === 'speaking' && (
             <button
               type="button"
-              className="flex h-6 shrink-0 items-center rounded-[2px] border border-neutral-300 bg-white px-2 text-[11px] leading-none font-bold whitespace-nowrap uppercase text-brutal-black transition-colors hover:border-brutal-black hover:bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 dark:hover:text-white"
+              className="flex h-6 shrink-0 items-center rounded-[2px] border border-neutral-300 bg-white px-2 text-[11px] leading-none font-bold whitespace-nowrap uppercase text-brutal-black transition-colors hover:border-neutral-400 hover:bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 dark:hover:text-white"
               onClick={voice.interrupt}
             >
               {t('voice.stopSpeaking')}

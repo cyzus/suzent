@@ -6,7 +6,7 @@ import { fetchSharedApiKeys, setApiKeyLocalOnly, type SharedApiKey } from '../..
 import { isDesktop } from '../../lib/desktop';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { onIdentityChanged } from '../identity/identityEvents';
-import { CollapsibleSettingsCard, SettingsListItem } from './SettingsCard';
+import { CollapsibleSettingsCard } from './SettingsCard';
 
 /** Settings → Devices: the API keys this computer shares with the user's others. */
 export function SharedKeysCard(): React.ReactElement | null {
@@ -54,34 +54,33 @@ export function SharedKeysCard(): React.ReactElement | null {
       openLabel={t('identity.sharedKeysManage')}
       closeLabel={t('identity.sharedKeysHide')}
     >
-      <p className="mb-2 text-xs text-neutral-500">{t('identity.sharedKeysDescription')}</p>
-      <div className="space-y-2">
+      <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
         {keys.map((key) => (
-          <SettingsListItem key={key.name}>
-            <div className="flex items-center gap-3 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-bold">{key.provider}</div>
-                <div className="text-[11px] text-neutral-500">
-                  {key.local_only
-                    ? t('identity.sharedKeyLocal')
-                    : key.from_device
-                      ? t('identity.sharedKeyFrom', { name: key.from_device })
-                      : t('identity.sharedKeyHere')}
-                </div>
+          <div key={key.name} className="flex items-center gap-3 px-3.5 py-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold">{key.provider}</div>
+              <div className="text-xs text-neutral-500 dark:text-zinc-400">
+                {key.local_only
+                  ? t('identity.sharedKeyLocal')
+                  : key.from_device
+                    ? t('identity.sharedKeyFrom', { name: key.from_device })
+                    : t('identity.sharedKeyHere')}
               </div>
-              <span className="text-xs">{t('identity.sharedKeyLocalLabel')}</span>
-              <BrutalOnOff
-                size="sm"
-                checked={key.local_only}
-                disabled={busy}
-                aria-label={t('identity.sharedKeyLocalLabel')}
-                onChange={(next) => void toggle(key, next)}
-              />
             </div>
-          </SettingsListItem>
+            <span className="text-xs text-neutral-500 dark:text-zinc-400">
+              {t('identity.sharedKeyLocalLabel')}
+            </span>
+            <BrutalOnOff
+              size="sm"
+              checked={key.local_only}
+              disabled={busy}
+              aria-label={t('identity.sharedKeyLocalLabel')}
+              onChange={(next) => void toggle(key, next)}
+            />
+          </div>
         ))}
       </div>
-      {error && <p className="mt-2 text-xs font-bold text-brutal-red">{error}</p>}
+      {error && <p className="mt-2 text-xs font-medium text-red-700 dark:text-red-300">{error}</p>}
     </CollapsibleSettingsCard>
   );
 }

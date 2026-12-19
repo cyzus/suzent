@@ -115,13 +115,12 @@ export const A2UIRenderer: React.FC<Props> = ({
           </div>
         );
       }
-      // Standalone top-level cards (e.g. ask_question) keep full brutalist weight;
-      // nested sub-cards use a clean header strip instead of stacked solid black bars.
-      const frameCls =
-        'border-2 border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-900';
+      // Standalone top-level cards (e.g. ask_question) and nested sub-cards use
+      // calm 1px architectural framing with sharp corners and a neutral header strip.
+      const frameCls = 'border border-neutral-300 dark:border-zinc-700 bg-white dark:bg-zinc-900';
       const headerCls = isTop
-        ? 'bg-brutal-black text-white px-3 py-2 text-sm font-bold leading-snug'
-        : 'border-b-2 border-brutal-black dark:border-zinc-600 bg-neutral-50 dark:bg-zinc-800 text-brutal-black dark:text-neutral-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wide leading-snug';
+        ? 'border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/80 text-brutal-black dark:text-neutral-100 px-3 py-2 text-xs font-bold tracking-wide leading-snug'
+        : 'border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/80 text-neutral-700 dark:text-neutral-200 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide leading-snug';
       return (
         <div className={frameCls}>
           {component.title && <div className={headerCls}>{component.title}</div>}

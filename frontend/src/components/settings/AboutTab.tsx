@@ -1,4 +1,5 @@
 import { BrutalButton } from '../BrutalButton';
+import { BrutalOnOff } from '../BrutalOnOff';
 import { openUrl } from '../../lib/desktop';
 import React, { useCallback, useEffect, useState } from 'react';
 
@@ -271,50 +272,50 @@ export function AboutTab(): React.ReactElement {
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('settings.about.title')} />
-      <div>
-        <BrutalButton
-          surface="flat"
-          size="sm"
-          onClick={() => {
-            window.location.hash = '#/setup';
-          }}
-        >
-          {t('onboarding.restart')}
-        </BrutalButton>
-      </div>
+      <SettingsHeader
+        title={t('settings.about.title')}
+        actions={
+          <BrutalButton
+            surface="flat"
+            size="xs"
+            onClick={() => {
+              window.location.hash = '#/setup';
+            }}
+          >
+            {t('onboarding.restart')}
+          </BrutalButton>
+        }
+      />
 
       <SettingsCard className="overflow-hidden">
-        <div className="flex flex-col items-center text-center py-4">
-          <SuzentLogo className="w-20 h-20" interactive />
-          <h2 className="mt-5 text-3xl font-black uppercase tracking-tight">Suzent</h2>
-          <p className="mt-2 max-w-xl text-sm text-neutral-600 dark:text-neutral-400">
+        <div className="flex flex-col items-center text-center py-2">
+          <SuzentLogo className="w-16 h-16" interactive />
+          <h2 className="mt-3 text-2xl font-bold tracking-tight">Suzent</h2>
+          <p className="mt-1.5 max-w-xl text-xs text-neutral-500 dark:text-neutral-400">
             {t('settings.about.description')}
           </p>
         </div>
 
-        <div className="mt-6 border-t-3 border-brutal-black pt-6">
+        <div className="mt-6 border-t border-neutral-200 pt-6 dark:border-zinc-700">
           <div
-            className={`flex flex-col gap-4 border-2 border-brutal-black p-4 sm:flex-row sm:items-center sm:justify-between ${
-              updateTone === 'green'
-                ? 'bg-emerald-50 dark:bg-emerald-950/30'
-                : updateTone === 'blue'
-                  ? 'bg-sky-50 dark:bg-sky-950/30'
-                  : updateTone === 'red'
-                    ? 'bg-red-50 dark:bg-red-950/30'
-                    : 'bg-neutral-50 dark:bg-zinc-900'
+            className={`flex flex-col gap-4 border p-4 sm:flex-row sm:items-center sm:justify-between ${
+              updateTone === 'red'
+                ? 'border-red-200/80 bg-red-50/60 dark:border-red-500/30 dark:bg-red-950/20'
+                : 'border-neutral-200 bg-neutral-50/70 dark:border-zinc-700 dark:bg-zinc-800/40'
             }`}
           >
             <div className="flex min-w-0 items-start gap-3">
               <UpdateStatusIcon tone={updateTone} />
               <div className="min-w-0">
-                <h3 className="font-black uppercase leading-tight">{updateTitle}</h3>
+                <h3 className="text-sm font-semibold leading-tight text-neutral-900 dark:text-white">
+                  {updateTitle}
+                </h3>
                 {storeManaged ? (
                   <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
                     {t('updates.storeManagedDescription')}
                   </p>
                 ) : updateError ? (
-                  <p className="mt-1 text-sm text-brutal-red">{updateError}</p>
+                  <p className="mt-1 text-sm text-red-700 dark:text-red-300">{updateError}</p>
                 ) : (
                   lastCheckedLabel && (
                     <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -325,12 +326,12 @@ export function AboutTab(): React.ReactElement {
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-2">
               {storeManaged ? (
                 <button
                   type="button"
                   onClick={() => void openExternal(STORE_PAGE_URL)}
-                  className="border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors shadow-brutal-sm brutal-btn"
+                  className="border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-800 shadow-none transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
                 >
                   {t('updates.openStore')}
                 </button>
@@ -339,9 +340,7 @@ export function AboutTab(): React.ReactElement {
                   type="button"
                   onClick={() => void refreshUpdateStatus(true)}
                   disabled={checkingUpdate || startingUpdate}
-                  className={`border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors disabled:cursor-wait disabled:opacity-50 ${
-                    updateStatus?.update_available ? '' : 'shadow-brutal-sm brutal-btn'
-                  }`}
+                  className="border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-800 shadow-none transition-colors hover:border-neutral-400 hover:bg-neutral-50 disabled:cursor-wait disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
                 >
                   {checkingUpdate ? t('updates.checking') : t('updates.check')}
                 </button>
@@ -350,7 +349,7 @@ export function AboutTab(): React.ReactElement {
               <button
                 type="button"
                 onClick={() => void openExternal(releaseNotesUrl(productVersion))}
-                className="border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors"
+                className="border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-medium text-neutral-800 shadow-none transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
               >
                 {t('settings.about.releaseNotes')}
               </button>
@@ -360,7 +359,7 @@ export function AboutTab(): React.ReactElement {
                   type="button"
                   onClick={() => void handleUpdate()}
                   disabled={startingUpdate}
-                  className="border-2 border-brutal-black bg-brutal-blue px-4 py-2 text-sm font-black uppercase text-white shadow-brutal-sm brutal-btn disabled:cursor-wait disabled:opacity-50"
+                  className="border border-zinc-900 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-none transition-colors hover:bg-zinc-800 disabled:cursor-wait disabled:opacity-50 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
                 >
                   {startingUpdate ? t('updates.starting') : t('updates.updateNow')}
                 </button>
@@ -369,24 +368,26 @@ export function AboutTab(): React.ReactElement {
           </div>
 
           {!storeManaged && autoUpdate !== null && (
-            <label className="mt-5 flex cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                checked={autoUpdate}
-                onChange={(e) => void handleAutoUpdateChange(e.target.checked)}
-                className="mt-0.5 h-5 w-5 border-2 border-brutal-black accent-brutal-black"
-              />
-              <span>
-                <span className="block text-xs font-bold uppercase">{t('updates.autoUpdate')}</span>
-                <span className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400">
+            <div className="mt-4 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-neutral-900 dark:text-white">
+                  {t('updates.autoUpdate')}
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                   {t('updates.autoUpdateDescription')}
-                </span>
-              </span>
-            </label>
+                </p>
+              </div>
+              <BrutalOnOff
+                size="sm"
+                checked={autoUpdate}
+                onChange={(enabled) => void handleAutoUpdateChange(enabled)}
+                aria-label={t('updates.autoUpdate')}
+              />
+            </div>
           )}
         </div>
 
-        <dl className="mt-6 border-t-3 border-brutal-black pt-2">
+        <dl className="mt-6 border-t border-neutral-200 pt-2 dark:border-zinc-700">
           <AboutDetailRow label={t('settings.about.version')} value={productVersion} />
           <AboutDetailRow label={t('settings.about.thisDevice')} value={deviceVersion} />
           <AboutDetailRow
@@ -401,7 +402,7 @@ export function AboutTab(): React.ReactElement {
                 <button
                   type="button"
                   onClick={() => void openExternal(commitUrl(fullCommit))}
-                  className="font-mono text-sm font-bold text-brutal-blue underline-offset-2 hover:underline"
+                  className="font-mono text-sm font-medium text-neutral-800 underline decoration-neutral-400 underline-offset-2 hover:text-neutral-950 dark:text-zinc-200 dark:decoration-zinc-500 dark:hover:text-white"
                 >
                   {commit}
                 </button>
@@ -430,15 +431,15 @@ function UpdateStatusIcon({
 }): React.ReactElement {
   const className =
     tone === 'green'
-      ? 'bg-brutal-green text-brutal-black'
+      ? 'text-emerald-600 dark:text-emerald-400'
       : tone === 'blue'
-        ? 'bg-brutal-blue text-white'
+        ? 'text-neutral-700 dark:text-zinc-300'
         : tone === 'red'
-          ? 'bg-brutal-red text-white'
-          : 'bg-neutral-200 text-brutal-black dark:bg-zinc-700 dark:text-white';
+          ? 'text-red-600 dark:text-red-400'
+          : 'text-neutral-600 dark:text-zinc-300';
   return (
     <div
-      className={`flex h-10 w-10 shrink-0 items-center justify-center border-2 border-brutal-black ${className}`}
+      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center ${className}`}
       aria-hidden
     >
       {tone === 'green' ? (
@@ -475,15 +476,13 @@ interface AboutDetailRowProps {
 
 export function AboutDetailRow({ label, value, badge }: AboutDetailRowProps): React.ReactElement {
   return (
-    <div className="grid gap-1 border-b-2 border-brutal-black/10 py-3 last:border-b-0 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-start sm:gap-4">
-      <dt className="text-xs font-black uppercase text-neutral-500 dark:text-neutral-400">
-        {label}
-      </dt>
-      <dd className="min-w-0 text-sm font-semibold text-brutal-black dark:text-white">
+    <div className="grid gap-1 border-b border-neutral-200 py-3 last:border-b-0 dark:border-zinc-800 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-start sm:gap-4">
+      <dt className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</dt>
+      <dd className="min-w-0 text-sm font-medium text-neutral-900 dark:text-white">
         <div className="flex flex-wrap items-center gap-2">
           <span>{value}</span>
           {badge && (
-            <span className="inline-block border-2 border-brutal-black bg-neutral-200 px-2 py-0.5 text-[10px] font-black uppercase text-brutal-black dark:bg-zinc-700 dark:text-white">
+            <span className="inline-block border border-neutral-200 bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
               {badge}
             </span>
           )}

@@ -2936,7 +2936,7 @@ def _extract_attachment_files(text: str) -> list:
     files = []
     for m in _ATTACHMENT_PATTERN.finditer(text):
         vpath = m.group(1).strip()
-        name = PurePosixPath(vpath).name
+        name = PurePosixPath(vpath.replace("\\", "/")).name
         files.append(
             {
                 "id": vpath,
@@ -3642,6 +3642,26 @@ def trigger_rows_for_snapshot(
     return [row]
 
 
+def _presave_row_matches_tail(row: dict, tail: list[dict]) -> bool:
+    """Match a pre-saved row against the transcript tail.
+
+    ``prewrite_prompt`` writes the user's message with extra fields such as
+    ``files``, ``metadata``, or ``client_message_id`` before ``process_turn``
+    runs. Raw dict equality misses that row and appends a second copy without
+    attachments, so user rows match on role + trimmed content.
+    """
+    if row in tail:
+        return True
+    if row.get("role") == "user":
+        content = (row.get("content") or "").strip()
+        return any(
+            existing_row.get("role") == "user"
+            and (existing_row.get("content") or "").strip() == content
+            for existing_row in tail
+        )
+    return False
+
+
 def _presave_turn_rows(
     chat_id: str, visible_prompt: str, trigger_rows: list[dict]
 ) -> None:
@@ -3655,7 +3675,7 @@ def _presave_turn_rows(
     """
     rows: list[dict] = []
     if visible_prompt and visible_prompt.strip():
-        rows.append({"role": "user", "content": visible_prompt})
+        rows.append({"role": "user", "content": visible_prompt.strip()})
     rows.extend(trigger_rows)
     if not rows:
         return
@@ -3666,7 +3686,8 @@ def _presave_turn_rows(
             return
         existing = list(chat.messages or [])
         # Only the tail: a resumed child may legitimately repeat an earlier prompt.
-        added = [row for row in rows if row not in existing[-len(rows) :]]
+        tail = existing[-len(rows) :]
+        added = [row for row in rows if not _presave_row_matches_tail(row, tail)]
         if added:
             db.update_chat(chat_id, messages=existing + added)
     except Exception as e:

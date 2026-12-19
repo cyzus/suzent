@@ -10,7 +10,7 @@ import {
 } from '../../lib/api';
 import { verifyUser } from '../../lib/desktop';
 import { confirmSensitive } from '../identity/identityEvents';
-import { Badge, SettingsListAction, SettingsListItem } from './SettingsCard';
+import { Badge, SettingsListAction } from './SettingsCard';
 
 // enoxian asks every 15 seconds while it waits, so a request shows up soon.
 const POLL_MS = 5000;
@@ -96,38 +96,53 @@ export function LocalAttestRows({
   if (rows.length === 0) return null;
   return (
     <div className="mt-3 space-y-2">
-      {rows.map(({ asker, kind }) => (
-        <SettingsListItem key={asker.device_key}>
-          <div className="flex w-full flex-wrap items-center gap-3 px-3 py-2.5">
-            <LinkIcon className="h-5 w-5 shrink-0 stroke-2" />
+      <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+        {rows.map(({ asker, kind }) => (
+          <div
+            key={asker.device_key}
+            className="flex w-full flex-wrap items-center gap-3 px-4 py-3"
+          >
+            <LinkIcon className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold">{t('identity.localAttestTitle')}</span>
-                <span className="font-mono text-[11px] text-neutral-500">{asker.fingerprint}</span>
+                <span className="truncate text-sm font-semibold text-neutral-900 dark:text-white">
+                  {t('identity.localAttestTitle')}
+                </span>
                 {kind === 'pending' && (
-                  <Badge tone="blue">{t('identity.localAttestWaiting')}</Badge>
+                  <Badge tone="neutral">{t('identity.localAttestWaiting')}</Badge>
                 )}
               </div>
-              <div className="text-[11px] text-neutral-500">
+              <div className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
+                <span className="font-mono">{asker.fingerprint}</span> ·{' '}
                 {t(TEXT[kind], { label: asker.label })}
               </div>
             </div>
-            {kind !== 'approved' && (
-              <SettingsListAction tone="blue" disabled={busy} onClick={() => onDecide(asker, true)}>
-                {t('identity.localAttestAllow')}
-              </SettingsListAction>
-            )}
-            {kind !== 'denied' && (
-              <SettingsListAction tone="red" disabled={busy} onClick={() => onDecide(asker, false)}>
-                {kind === 'approved'
-                  ? t('identity.localAttestWithdraw')
-                  : t('identity.localAttestDeny')}
-              </SettingsListAction>
-            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {kind !== 'approved' && (
+                <SettingsListAction
+                  tone="blue"
+                  disabled={busy}
+                  onClick={() => onDecide(asker, true)}
+                >
+                  {t('identity.localAttestAllow')}
+                </SettingsListAction>
+              )}
+              {kind !== 'denied' && (
+                <SettingsListAction
+                  tone="red"
+                  disabled={busy}
+                  onClick={() => onDecide(asker, false)}
+                >
+                  {kind === 'approved'
+                    ? t('identity.localAttestWithdraw')
+                    : t('identity.localAttestDeny')}
+                </SettingsListAction>
+              )}
+            </div>
           </div>
-        </SettingsListItem>
-      ))}
-      {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+        ))}
+      </div>
+      {error && <p className="text-xs font-medium text-brutal-red">{error}</p>}
     </div>
   );
 }

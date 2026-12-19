@@ -93,7 +93,7 @@ function InvokeForm({
           {fields.map(([name, type]) => (
             <input
               key={`${command}:${name}`}
-              className="min-w-0 border-2 border-brutal-black bg-white px-3 py-2 text-sm dark:bg-zinc-900"
+              className="min-w-0 border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400"
               placeholder={`${name} (${type})`}
               value={values[`${command}:${name}`] ?? ''}
               disabled={busy}
@@ -117,10 +117,10 @@ function InvokeForm({
 
       {outcome && (
         <pre
-          className={`text-[11px] overflow-x-auto border-2 p-2 ${
+          className={`text-[11px] overflow-x-auto border p-2 ${
             outcome.ok
-              ? 'border-brutal-green bg-green-50 dark:bg-green-900/20'
-              : 'border-brutal-red bg-red-50 dark:bg-red-900/20'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/30 dark:text-emerald-200'
+              : 'border-red-300 bg-red-50 text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200'
           }`}
         >
           {outcome.text}

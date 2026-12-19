@@ -1,12 +1,13 @@
 import { useI18n } from '../../i18n';
 import React, { useCallback, useEffect, useState } from 'react';
+import { TrashIcon } from '@heroicons/react/24/outline';
 import {
   createHostToken,
   fetchApprovedDevices,
   revokeDevice,
   type ApprovedDevice,
 } from '../../lib/api';
-import { BrutalButton } from '../BrutalButton';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { CopyButton } from './CopyButton';
 import { SettingsCard, SectionCardHeader, SettingsListAction } from './SettingsCard';
 import { relativeTime } from '../../lib/chatUtils';
@@ -70,10 +71,11 @@ export function HostTokenCard(): React.ReactElement {
   return (
     <SettingsCard>
       <SectionCardHeader
+        className={tokens.length > 0 || minted || error ? 'mb-3' : 'mb-0!'}
         iconTone="black"
         icon={
           <svg
-            className="w-6 h-6"
+            className="w-5 h-5"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -87,23 +89,23 @@ export function HostTokenCard(): React.ReactElement {
           </svg>
         }
         title="Host tokens"
-        description="Full-access credentials for remote administration. Treat these like root passwords."
+        description="Full-access credentials for remote administration."
         actions={
-          <BrutalButton disabled={busy === 'mint'} onClick={mint}>
+          <BrutalButton size="xs" surface="flat" disabled={busy === 'mint'} onClick={mint}>
             Create token
           </BrutalButton>
         }
       />
 
       {error && (
-        <div className="border-2 border-brutal-red bg-red-50 dark:bg-red-900/20 text-brutal-red px-3 py-2 text-xs font-mono mb-3">
+        <div className="border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 text-red-800 dark:text-red-200 px-3 py-2 text-xs font-mono mb-3">
           {error}
         </div>
       )}
 
       {minted && (
-        <div className="border-2 border-brutal-red px-3 py-2 space-y-1 mb-3">
-          <div className="text-[11px] font-bold uppercase text-brutal-red">
+        <div className="border border-red-300 bg-red-50/50 dark:border-red-500/40 dark:bg-red-950/20 px-3 py-2 space-y-1 mb-3">
+          <div className="text-xs font-medium text-red-700 dark:text-red-300">
             Copy now — shown once
           </div>
           <div className="flex items-center gap-2">
@@ -114,45 +116,45 @@ export function HostTokenCard(): React.ReactElement {
         </div>
       )}
 
-      {tokens.length > 0 ? (
-        <div className="space-y-2">
-          {tokens.map((t) => (
+      {tokens.length > 0 && (
+        <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+          {tokens.map((tok) => (
             <div
-              key={t.device_id}
-              className="flex items-center justify-between gap-3 px-3 py-2 border-2 border-brutal-black/15 dark:border-white/10"
+              key={tok.device_id}
+              className="flex items-center justify-between gap-3 px-3.5 py-2.5"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className={`w-2.5 h-2.5 border border-brutal-black shrink-0 ${
-                    t.connected ? 'bg-brutal-green' : 'bg-neutral-300 dark:bg-zinc-600'
+                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                    tok.connected
+                      ? 'bg-emerald-500/80 dark:bg-emerald-400/80'
+                      : 'bg-neutral-300 dark:bg-zinc-600'
                   }`}
                 />
-                <span className="font-bold text-sm truncate">{t.display_name}</span>
-                {t.token_hint && (
+                <span className="font-semibold text-sm truncate">{tok.display_name}</span>
+                {tok.token_hint && (
                   <code className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                    {t.token_hint}
+                    {tok.token_hint}
                   </code>
                 )}
-                {t.approved_at && (
-                  <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                    {relativeTime(t.approved_at)}
+                {tok.approved_at && (
+                  <span className="text-[11px] text-neutral-400 dark:text-zinc-500">
+                    {relativeTime(tok.approved_at)}
                   </span>
                 )}
               </div>
-              <SettingsListAction
-                tone="red"
-                disabled={busy === t.device_id}
-                onClick={() => revoke(t.device_id)}
+              <BrutalIconButton
+                variant="default"
+                disabled={busy === tok.device_id}
+                onClick={() => revoke(tok.device_id)}
+                label={t('common.remove')}
+                className="hover:border-red-300! hover:bg-red-50! hover:text-red-600! dark:hover:border-red-500/40! dark:hover:bg-red-950/30! dark:hover:text-red-400!"
               >
-                Revoke
-              </SettingsListAction>
+                <TrashIcon className="h-4 w-4 stroke-[1.75]" aria-hidden="true" />
+              </BrutalIconButton>
             </div>
           ))}
         </div>
-      ) : (
-        <p className="text-xs text-neutral-500 dark:text-neutral-400">
-          {t('settings.concise.noHostTokens')}
-        </p>
       )}
     </SettingsCard>
   );
