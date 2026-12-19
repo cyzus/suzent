@@ -75,6 +75,49 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('hover prefetch deadlines', () => {
+  function stalledPrefetch() {
+    vi.useFakeTimers();
+    stubMemoryStorage();
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const store = captureStore();
+    store.prefetchChat('slow');
+    return { store, fetchMock, signal: fetchMock.mock.calls[0][1].signal! };
+  }
+
+  it('expires a stalled hover even without a click', async () => {
+    const { signal } = stalledPrefetch();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('allows a foreground request to take over after a short grace period', async () => {
+    const { store, fetchMock, signal } = stalledPrefetch();
+    fetchMock.mockResolvedValueOnce(Response.json({ id: 'slow', messages: [], config: {} }));
+    const opened = store.loadChat('slow');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(signal.aborted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await opened;
+  });
+
+  it('does not restart a stale load after switching chats', async () => {
+    const { store, fetchMock } = stalledPrefetch();
+    const stale = store.loadChat('slow');
+    fetchMock.mockResolvedValueOnce(Response.json({ id: 'next', messages: [], config: {} }));
+    await store.loadChat('next');
+    await vi.advanceTimersByTimeAsync(250);
+    await stale;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('fork pre-seeding and snapshot helpers', () => {
   it('slices messages up to raw_message_end_index on fork and reuses all when unspecified', () => {
     const msgs: Message[] = [
