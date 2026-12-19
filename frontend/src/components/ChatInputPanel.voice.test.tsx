@@ -65,6 +65,7 @@ const makeVoice = (
   transcripts: [],
   working: false,
   watchingScreen: false,
+  muted: false,
   desktopAction: null,
   liveCaptions: null,
   errorKey: null,
@@ -75,6 +76,7 @@ const makeVoice = (
   start: () => {},
   stop: () => {},
   interrupt: () => {},
+  toggleMute: () => {},
   toggleScreenWatch: () => {},
   ...extra,
 });

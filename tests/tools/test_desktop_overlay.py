@@ -588,3 +588,120 @@ async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overl
         ["scroll down 3"], app="Browser", observe_after=False
     )
     assert not other_app_scroll.startswith("stuck:")
+
+
+@pytest.mark.asyncio
+async def test_overlay_voice_mute_hangup_sync_and_luma_grid_downsampling() -> None:
+    from suzent.tools.desktop_overlay import (
+        LUMA_GRID_CELLS,
+        downsample_luma_grid,
+        handle_overlay_control,
+    )
+    from suzent.voice.realtime import VoiceBridge
+
+    # 1. 96x60 luma buffer downsamples accurately to 12x8 (96 cells): left dark (18), right bright (242)
+    rows = []
+    for _y in range(60):
+        rows.append(bytes([18] * 48 + [242] * 48))
+    raw_thumb = b"".join(rows)
+    grid = downsample_luma_grid(raw_thumb)
+    assert grid is not None and len(grid) == LUMA_GRID_CELLS
+    assert grid[0] == 18
+    assert grid[11] == 242
+
+    ev = build_overlay_event("status", phase="listening", muted=True, luma_grid=grid)
+    assert ev["muted"] is True
+    assert ev["lumaGrid"] == grid
+
+    # 1b. Small non-maximized window at (0, 0) must NOT overwrite full-screen luma grid
+    from suzent.desktop.elements import CaptureRegion, DesktopFrame
+
+    fake_ws_luma = SimpleNamespace(
+        send_json=AsyncMock(), send_bytes=AsyncMock(), close=AsyncMock()
+    )
+    vb_luma = VoiceBridge(
+        fake_ws_luma,
+        "c-luma-bounds",
+        persist=lambda _e: None,
+        desktop_enabled=lambda: True,
+    )
+    vb_luma.desktop.driver._screen_size_cache = (2880.0, 1800.0, 2.0)
+    small_frame = DesktopFrame(
+        seq=1,
+        jpeg=b"x",
+        region=CaptureRegion(0.0, 0.0, 640.0, 480.0, 640, 480, 2.0),
+        captured_at=1.0,
+        thumb_luma=raw_thumb,
+        window_id=101,
+    )
+    assert vb_luma._update_luma_grid(small_frame) is False
+    assert vb_luma._latest_luma_grid is None
+
+    full_frame = DesktopFrame(
+        seq=2,
+        jpeg=b"x",
+        region=CaptureRegion(0.0, 0.0, 2880.0, 1800.0, 1280, 800, 2.0),
+        captured_at=2.0,
+        thumb_luma=raw_thumb,
+        window_id=None,
+    )
+    assert vb_luma._update_luma_grid(full_frame) is True
+    assert vb_luma._latest_luma_grid == grid
+
+    # 2. VoiceBridge bidirectional mute & hangup control from overlay
+    sent_ws: list[dict] = []
+
+    async def _rec_json(msg: dict) -> None:
+        sent_ws.append(msg)
+
+    fake_ws = SimpleNamespace(
+        send_json=_rec_json, send_bytes=AsyncMock(), close=AsyncMock()
+    )
+    vb = VoiceBridge(
+        fake_ws,
+        "c-mute-hangup",
+        persist=lambda _e: None,
+        desktop_enabled=lambda: True,
+    )
+
+    out_mute = await handle_overlay_control({"action": "toggle_mute"})
+    assert out_mute["ok"] is True
+    assert vb._mic_muted is True
+    assert sent_ws[-1] == {
+        "type": "voice_control",
+        "action": "set_muted",
+        "muted": True,
+    }
+
+    # While muted, incoming PCM chunks are scrubbed to digital silence (0x00) rather than
+    # dropped so server-side VAD still receives trailing silence to finalize any utterance.
+    forwarded_pcm: list[bytes] = []
+    rx_queue = [
+        {"type": "websocket.receive", "bytes": b"\x12\x34\x56\x78"},
+        {"type": "websocket.disconnect"},
+    ]
+
+    async def _fake_rx() -> dict:
+        return rx_queue.pop(0)
+
+    fake_ws.receive = _fake_rx
+    fake_rt_sess = SimpleNamespace(
+        send_audio=AsyncMock(side_effect=lambda b: forwarded_pcm.append(b))
+    )
+    await vb._mic_loop(fake_rt_sess)
+    assert forwarded_pcm == [b"\x00\x00\x00\x00"]
+    vb._stopping.clear()
+
+    out_unmute = await handle_overlay_control({"action": "toggle_mute"})
+    assert out_unmute["ok"] is True
+    assert vb._mic_muted is False
+    assert sent_ws[-1] == {
+        "type": "voice_control",
+        "action": "set_muted",
+        "muted": False,
+    }
+
+    out_hangup = await handle_overlay_control({"action": "hangup"})
+    assert out_hangup["ok"] is True
+    assert vb._stopping.is_set() is True
+    assert sent_ws[-1] == {"type": "voice_control", "action": "hangup"}
