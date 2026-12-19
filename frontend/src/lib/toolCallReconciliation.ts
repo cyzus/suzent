@@ -38,7 +38,7 @@ export function mergeLiveToolContinuation(
   liveParts: AGUIPart[]
 ): { messages: Message[]; parts: AGUIPart[] } {
   const unchanged = { messages, parts: liveParts };
-  if (liveParts.length === 0 || hasTriggerPart(liveParts)) return unchanged;
+  if (liveParts.length === 0) return unchanged;
 
   const liveTools = new Map<string, number>();
   liveParts.forEach((part, i) => {
@@ -50,6 +50,7 @@ export function mergeLiveToolContinuation(
     const message = messages[index];
     if (
       message.role === 'user' ||
+      message.role === 'canvas_action' ||
       message.role === 'system_triggered' ||
       (message.role === 'assistant' && !message._streaming_draft)
     )
@@ -70,8 +71,10 @@ export function mergeLiveToolContinuation(
     // In a multi-approval turn, cached history can lag by an approval step while
     // `getChatPermissionState` or the resumed stream already carries a newer tool
     // call (or resumed reasoning/prose). Keep the unfinished tool turn as one
-    // bubble instead of splitting into a stale "waiting" bubble above `liveTurn`.
+    // bubble instead of splitting into a stale "waiting" bubble above `liveTurn`,
+    // while leaving trigger-initiated turns separate.
     if (
+      !hasTriggerPart(liveParts) &&
       hasToolContinuation(target) &&
       (hasUnsettledToolPart(stored) || hasApprovalContinuationPart(liveParts))
     ) {
