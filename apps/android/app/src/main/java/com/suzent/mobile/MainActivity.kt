@@ -1,5 +1,12 @@
 package com.suzent.mobile
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.LocalIndication
 import android.Manifest
 import android.animation.ValueAnimator
 import android.content.Intent
@@ -28,6 +35,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
@@ -53,6 +61,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -249,34 +258,80 @@ private fun MobileScreen(model: MobileModel) {
 }
 
 /**
- * List → detail push for compact windows. The back gesture scrubs the detail off to the right with
- * the list revealed underneath; releasing commits, cancelling springs back.
+ * List → detail for compact windows. Opening fades the chat in over the still list while it drifts a short way in from
+ * the right. Closing fades through instead, so the two screens never show through each other: the chat drifts right and
+ * dims into the background, then the list comes up out of it. Only opacity, position and a flat overlay change, so no
+ * frame redraws the chat's text. The back gesture carries the chat right with the finger; releasing commits,
+ * cancelling springs back.
  */
 @Composable
 private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable () -> Unit, detail: @Composable () -> Unit) {
     val motion = remember { ValueAnimator.areAnimatorsEnabled() }
     // 0: detail in front; 1: list in front.
     val reveal = remember { Animatable(if (showHome) 1f else 0f) }
+    // How far the back gesture has carried the chat, as a fraction of the width.
+    val drag = remember { Animatable(0f) }
+    // Closing (by the back gesture or a tap) fades through; opening crossfades.
+    var closing by remember { mutableStateOf(showHome) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(showHome) {
         val target = if (showHome) 1f else 0f
-        if (motion) reveal.animateTo(target, tween(280, easing = FastOutSlowInEasing)) else reveal.snapTo(target)
+        closing = showHome
+        if (!motion) { reveal.snapTo(target); drag.snapTo(0f); return@LaunchedEffect }
+        if (!showHome) {
+            drag.snapTo(0f)
+            // Opening builds the chat over a slow frame or two; the fade waits for two steady frames (at most a third
+            // of a second) so that stall does not swallow its start.
+            var last = androidx.compose.runtime.withFrameNanos { it }
+            val start = last
+            var steady = 0
+            while (steady < 2 && last - start < 330_000_000L) {
+                val now = androidx.compose.runtime.withFrameNanos { it }
+                steady = if (now - last < 24_000_000L) steady + 1 else 0
+                last = now
+            }
+            reveal.animateTo(0f, tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(.2f, 0f, 0f, 1f)))
+        } else {
+            reveal.animateTo(1f, tween(((1f - reveal.value) * 300).toInt().coerceAtLeast(120), easing = LinearEasing))
+            drag.snapTo(0f)
+        }
     }
     PredictiveBackHandler(enabled = !showHome) { progress ->
         try {
-            progress.collect { event -> if (motion) reveal.snapTo(event.progress) }
+            progress.collect { event -> if (motion) drag.snapTo(event.progress * .18f) }
             back()
         } catch (cancelled: CancellationException) {
-            scope.launch { reveal.animateTo(0f, tween(180)) }
+            scope.launch { drag.animateTo(0f, tween(180)) }
             throw cancelled
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val width = constraints.maxWidth.toFloat()
+        val rise = with(LocalDensity.current) { 28.dp.toPx() }
+        val background = MaterialTheme.colorScheme.background
         val homeVisible by remember(showHome) { derivedStateOf { showHome || reveal.value > 0f } }
         val detailVisible by remember(showHome) { derivedStateOf { !showHome || reveal.value < 1f } }
-        if (homeVisible) Box(Modifier.fillMaxSize().graphicsLayer { translationX = -(1f - reveal.value) * width * .25f }) { home() }
-        if (detailVisible) Box(Modifier.fillMaxSize().graphicsLayer { translationX = reveal.value * width }) { detail() }
+        // When closing, the chat owns the first half and the list the second, each eased within its half. The list
+        // stays composed underneath the opaque chat so it is not built mid-animation.
+        if (homeVisible) Box(Modifier.fillMaxSize().drawWithContent {
+            drawContent()
+            if (closing) drawRect(background.copy(alpha = 1f - LinearOutSlowInEasing.transform(((reveal.value - .5f) * 2f).coerceIn(0f, 1f))))
+        }) { home() }
+        if (detailVisible) Box(Modifier.fillMaxSize().graphicsLayer {
+            val carried = drag.value * width
+            if (closing) {
+                translationX = carried + FastOutLinearInEasing.transform((reveal.value * 2f).coerceIn(0f, 1f)) * rise * 1.4f
+                alpha = if (reveal.value < .5f) 1f else 0f
+            } else {
+                alpha = 1f - reveal.value
+                translationX = reveal.value * rise
+            }
+            // Fading each draw instead of an offscreen copy of the whole chat keeps the fade nearly free.
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        }.background(background).drawWithContent {
+            drawContent()
+            if (closing) drawRect(background.copy(alpha = FastOutLinearInEasing.transform((reveal.value * 2f).coerceIn(0f, 1f))))
+        }) { detail() }
     }
 }
 
@@ -291,22 +346,37 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
         selected != null && selected.id.isNotEmpty()
     var infoOpen by rememberSaveable { mutableStateOf(false) }
+    var tasksOpen by rememberSaveable { mutableStateOf(false) }
     val wide = back == null
+    val backToRegent = returnToRegent && model.connected && !showSettings && model.selected?.let { !it.isRegent && it.id.isNotEmpty() } == true
+    androidx.activity.compose.BackHandler(enabled = backToRegent) { onReturnToRegent() }
     // A row in Regent's work queue opens that chat in place of Regent's while preserving one-tap return.
     val openQueued: (String, String) -> Unit = { id, title ->
         infoOpen = false
         onOpenFromRegent(id, title)
     }
     if (infoOpen && infoAvailable && !wide && selected != null) ModalBottomSheet(onDismissRequest = { infoOpen = false },
-        shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface) {
+        shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface) {
         ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth(), openQueued)
     }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
+        // Inside a chat the bar is chrome, not content: tight and ruled by a hairline so the messages get the room.
+        val inChat = back != null && model.connected && !showSettings && model.selected?.id?.isNotEmpty() == true
         Column(Modifier.statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (model.connected && back != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = if (inChat) 4.dp else 12.dp, vertical = if (inChat) 0.dp else 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                // Opened from Regent: the one back button leads to Regent, and says so with its mark.
+                if (backToRegent) {
+                    SuzentIconButton(onClick = onReturnToRegent, label = stringResource(R.string.back_to_regent)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(22.dp))
+                            RegentMark(size = 16.dp)
+                        }
+                    }
+                } else if (model.connected && back != null) {
                     SuzentIconButton(onClick = back, label = stringResource(R.string.back_to_chats)) {
-                        Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(24.dp))
                     }
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -321,26 +391,40 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                             hasBlockingWait = chat.regent?.hasBlockingWait == true,
                         )
                         else Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            chat.projectName?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+                            Text(chat.title, fontSize = 15.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            chat.projectName?.let { Text(it, fontSize = 11.5.sp, lineHeight = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     } else if (!model.connected && model.canReconnect) {
                         Text("SUZENT", modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else SuzentWordmark()
                 }
+                val regentChat = model.selected?.takeIf { it.isRegent && it.id.isNotEmpty() && !showSettings }
                 if (infoAvailable) SuzentIconButton(onClick = { infoOpen = !infoOpen }, label = stringResource(R.string.chat_info),
                     modifier = Modifier.semantics { this.selected = infoOpen }) {
-                    PanelToggleIcon(infoOpen, bottom = !wide, Modifier.size(22.dp))
+                    PanelToggleIcon(infoOpen, bottom = !wide, Modifier.size(26.dp))
                 }
-                if (model.connected) SuzentIconButton(onClick = newChat, label = stringResource(R.string.new_chat),
+                // Regent is one standing conversation: its chat trades the new-chat button for its tasks.
+                if (regentChat != null && model.supportsBoard) {
+                    val waiting = regentChat.regent?.waiting ?: 0
+                    SuzentIconButton(onClick = { infoOpen = false; tasksOpen = true },
+                        label = if (waiting > 0) stringResource(R.string.regent_tasks_waiting, waiting) else stringResource(R.string.regent_tasks)) {
+                        Box {
+                            Icon(painterResource(R.drawable.ic_tool_clipboard_document_list), contentDescription = null, modifier = Modifier.size(25.dp))
+                            if (waiting > 0) SuzentCountBadge(waiting, Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-5).dp),
+                                minSize = 15.dp, ring = MaterialTheme.colorScheme.background)
+                        }
+                    }
+                }
+                if (model.connected && regentChat == null) SuzentIconButton(onClick = newChat, label = stringResource(R.string.new_chat),
                     enabled = !model.busy && model.device?.permissions?.createChats == true) {
-                    Icon(painterResource(R.drawable.ic_new_chat), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(painterResource(R.drawable.ic_new_chat), contentDescription = null, modifier = Modifier.size(24.dp))
                 }
             }
-            if (model.connected || !model.canReconnect) HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
+            if (inChat) HorizontalDivider(thickness = 1.dp, color = suzentHairline)
+            else if (model.connected) HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
@@ -366,6 +450,13 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
             }
         }
     }
+    // Over the chat rather than in its place, so coming back finds the conversation where it was left.
+    androidx.compose.animation.AnimatedVisibility(tasksOpen && model.selected?.isRegent == true,
+        enter = androidx.compose.animation.fadeIn(tween(200)) + androidx.compose.animation.slideInHorizontally(tween(260)) { it / 8 },
+        exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutHorizontally(tween(200)) { it / 8 }) {
+        RegentBoardPage(model, close = { tasksOpen = false }, open = { id, title -> tasksOpen = false; openQueued(id, title) })
+    }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -374,6 +465,8 @@ private fun ReconnectView(model: MobileModel, repair: () -> Unit) {
     var helpOpen by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    val startPairing = { model.cancelReconnect(); model.error = null; model.beginPairing(repairActive = false); scanner = true }
     if (scanner) PairingScanner(model) { scanner = false }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp).padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
@@ -401,33 +494,23 @@ private fun ReconnectView(model: MobileModel, repair: () -> Unit) {
             }
         }
         Spacer(Modifier.weight(1f))
-        val others = model.desktops.desktops.filter { it.id != model.desktops.activeId }
-        if (others.isNotEmpty()) {
-            DesktopListLabel(stringResource(R.string.other_desktops), Modifier.fillMaxWidth().padding(bottom = PresentationTokens.spaceSmall.dp))
-            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-                others.forEach { desktop ->
-                    key(desktop.id) {
-                        // Tappable while the default desktop is still being tried: the switch abandons that attempt.
-                        DesktopCard(desktop, active = false, checking = model.checkingDesktop == desktop.id,
-                            enabled = model.reconnecting || !model.busy, onClick = { model.switchDesktop(desktop.id) },
-                            onClickLabel = stringResource(R.string.switch_to_desktop, desktop.name))
-                    }
-                }
-            }
-        }
+        val canSwitch = model.desktops.desktops.size > 1
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            SuzentTextButton(onClick = { model.cancelReconnect(); model.error = null; model.beginPairing(repairActive = false); scanner = true },
+            // Switching and pairing share one picker, so the connecting screen keeps to the one desktop it is trying.
+            SuzentTextButton(onClick = { if (canSwitch) picking = true else startPairing() },
                 enabled = model.reconnecting || !model.busy) {
-                Text(stringResource(R.string.pair_another_desktop), fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(if (canSwitch) R.string.switch_desktop else R.string.pair_another_desktop),
+                    fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SuzentTextButton(onClick = { helpOpen = true }) {
                 Text(stringResource(R.string.connection_help), fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
-    if (helpOpen) ModalBottomSheet(onDismissRequest = { helpOpen = false }, shape = suzentSheetShape(),
+    if (picking) DesktopPickerSheet(model, dismiss = { picking = false },
+        pair = { picking = false; startPairing() })
+    if (helpOpen) ModalBottomSheet(onDismissRequest = { helpOpen = false }, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() },
         containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(bottom = PresentationTokens.spacePage.dp)) {
             Text(stringResource(R.string.connection_help), Modifier.padding(horizontal = 16.dp),
@@ -441,6 +524,46 @@ private fun ReconnectView(model: MobileModel, repair: () -> Unit) {
         }
     }
     if (forgetting) ForgetConnectionDialog(model) { forgetting = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DesktopPickerSheet(model: MobileModel, dismiss: () -> Unit, pair: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val hairline = suzentHairline
+    ModalBottomSheet(onDismissRequest = dismiss, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+            Text(stringResource(R.string.switch_desktop), Modifier.padding(bottom = 8.dp).semantics { heading() },
+                fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                model.desktops.desktops.forEachIndexed { index, desktop ->
+                    key(desktop.id) {
+                        val active = desktop.id == model.desktops.activeId
+                        val checking = model.checkingDesktop == desktop.id
+                        // Picking one abandons the attempt in progress, so rows stay tappable while it runs.
+                        DesktopCard(desktop, active = active, checking = checking,
+                            enabled = !active && (model.reconnecting || !model.busy),
+                            onClick = { dismiss(); model.switchDesktop(desktop.id) },
+                            onClickLabel = if (active) null else stringResource(R.string.switch_to_desktop, desktop.name),
+                            framed = false,
+                            modifier = Modifier.drawBehind {
+                                if (index > 0) drawLine(hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1f)
+                            },
+                            trailing = if (active && !checking) {
+                                { Text(stringResource(R.string.desktop_current_tag), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = muted) }
+                            } else null)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .drawBehind { drawLine(hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1f) }
+                .clickable(role = Role.Button, onClick = pair), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_attach), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(end = 12.dp).size(18.dp))
+                Text(stringResource(R.string.pair_another_desktop), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }
 
 @Composable
@@ -490,7 +613,7 @@ private fun SearchPage(model: MobileModel, open: (Chat) -> Unit, close: () -> Un
                         Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.clear_search), modifier = Modifier.size(18.dp))
                     }
                 }),
-                singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp),
+                singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -599,16 +722,13 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     Column(Modifier.fillMaxHeight().statusBarsPadding().imePadding()) {
         // The wordmark fills the row to stay centred, so the settings button is layered over its end.
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
-            // Left-aligned beside the phone's search and new icons so it never crowds them.
+            // Left-aligned beside the phone's search icon so it never crowds it.
             SuzentWordmark(leading = openSearch != null)
             if (!tabs) IconButton(onClick = settings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings), modifier = Modifier.size(24.dp)) }
             // Phones search on their own page, so results never share the screen with the home list.
             if (openSearch != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = openSearch) {
                     Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.search_chats), modifier = Modifier.size(24.dp))
-                }
-                IconButton(onClick = { create(null) }, enabled = !model.busy && model.device?.permissions?.createChats == true) {
-                    Icon(painterResource(R.drawable.ic_new_chat), contentDescription = stringResource(R.string.new_chat), modifier = Modifier.size(24.dp))
                 }
             }
         }
@@ -622,7 +742,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
         if (openSearch == null) Button(onClick = { create(null) },
             enabled = !model.busy && model.device?.permissions?.createChats == true,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control),
             colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black),
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().heightIn(min = 48.dp)) {
             Icon(painterResource(R.drawable.ic_new_chat), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -631,7 +751,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
         if (openSearch == null) OutlinedTextField(value = search, onValueChange = { search = it },
             placeholder = { Text(stringResource(R.string.search_chats)) },
-            singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp),
+            singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
                 focusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .04f),
@@ -642,7 +762,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
             refreshing = true
             scope.launch { try { model.refresh().join() } finally { refreshing = false } }
         }) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = if (phone) 88.dp else 12.dp)) {
             if (phone) {
                 item(key = "regent") {
                     Column {
@@ -666,8 +786,9 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 // Pinned chats are the user's own picks, so they stay on top, marked by their pin. Then what waits
                 // on you and what is running, in the desktop Regent board's order. Resolved chats fold away at the end.
                 if (pinnedRows.isNotEmpty()) {
-                    items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
-                        SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
+                    itemsIndexed(pinnedRows, key = { _, it -> "pinned:${it.chat.id}" }) { index, it ->
+                        SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded,
+                            ) { toggleAgents(it.chat.id, it.isExpanded) }
                     }
                     item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
                 }
@@ -690,11 +811,14 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     item(key = "board-running-heading") { ChatListHeading(stringResource(R.string.board_running), boardRunning.size) }
                     items(boardRunning, key = { "board-running:${it.chatId}" }) { row -> BoardEntry(row, model, open, hideSelection, canManage) }
                 }
-                if (recentRows.isNotEmpty() && (pinnedRows.isNotEmpty() || boardIds.isNotEmpty())) {
+                // One unbroken run, as in a messaging app; a heading only parts it from the board above.
+                if (recentRows.isNotEmpty() && (boardWaiting.isNotEmpty() || boardRunning.isNotEmpty())) {
                     item(key = "recent-heading") { ChatListHeading(stringResource(R.string.other_chats)) }
                 }
                 items(recentRows, key = { "recent:${it.chat.id}" }) {
-                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
+                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) {
+                        toggleAgents(it.chat.id, it.isExpanded)
+                    }
                 }
                 item(key = "recent-more") { ChatPageFooter(model, ChatPageQuery()) }
                 if (boardResolved.isNotEmpty()) {
@@ -722,24 +846,31 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 item(key = "project:${project.id}") {
                     val projectInteraction = remember { MutableInteractionSource() }
                     val projectPressed by projectInteraction.collectIsPressedAsState()
+                    val hairline = suzentHairline
+                    val first = project.id == visibleProjects.firstOrNull()?.id
                     Row(Modifier.fillMaxWidth()
-                        .background(if (projectPressed) MaterialTheme.colorScheme.onSurface.copy(alpha = PressedAlpha) else Color.Transparent)
-                        .clickable(interactionSource = projectInteraction, indication = null,
+                        .drawBehind { if (!first) drawLine(hairline, Offset(20.dp.toPx(), 0f), Offset(size.width - 20.dp.toPx(), 0f), strokeWidth = 1f) }
+                        .clickable(interactionSource = projectInteraction, indication = LocalIndication.current,
                             role = Role.Button) { expandedProject = if (projectOpen) null else project.id }
-                        .heightIn(min = 44.dp)
-                        .padding(horizontal = 12.dp),
+                        .heightIn(min = 48.dp)
+                        // ChatRowEdge: the project's name and count line up with its chats' titles and times.
+                        .padding(horizontal = ChatRowEdge),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_chat_folder), null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(project.name, fontWeight = if (!isOpen && project.unread) FontWeight.ExtraBold else FontWeight.Medium,
-                            fontSize = PresentationTokens.typeCaption.sp, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                        if (!isOpen && projectStatus != null) Box(Modifier.padding(end = 8.dp)) { ChatStatusMark(projectStatus.kind) }
-                        Text("${project.chatCount ?: projectRows.size}", fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        SuzentChevron(isOpen, Modifier.padding(start = 12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            // A group label like the day headings, so a project never reads as one more chat; unread lifts it to ink.
+                            val labelColor = if (!isOpen && project.unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            Text(project.name, fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false), color = labelColor)
+                            SuzentChevron(isOpen, Modifier.padding(start = 4.dp), size = 12.dp, tint = labelColor)
+                        }
+                        if (projectStatus != null) Box(Modifier.padding(end = 8.dp)) { ChatStatusMark(projectStatus.kind) }
+                        Text("${project.chatCount ?: projectRows.size}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (isOpen) items(projectRows, key = { "project:${project.id}:${it.chat.id}" }) {
-                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
+                if (isOpen) itemsIndexed(projectRows, key = { _, it -> "project:${project.id}:${it.chat.id}" }) { index, it ->
+                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded,
+                        showProject = false) { toggleAgents(it.chat.id, it.isExpanded) }
                 }
                 if (isOpen) item(key = "project-more:${project.id}") { ChatPageFooter(model, ChatPageQuery("project", project.id)) }
             }
@@ -782,6 +913,14 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     }
                 }
             }
+        }
+        // New chat sits where the thumb rests on a phone; the tablet keeps its full-width button above the list.
+        if (phone && model.device?.permissions?.createChats == true) FloatingActionButton(
+            onClick = { if (!model.busy) create(null) },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card),
+            containerColor = suzentYellow(), contentColor = Color.Black,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)) {
+            Icon(painterResource(R.drawable.ic_new_chat), contentDescription = stringResource(R.string.new_chat), modifier = Modifier.size(24.dp))
         }
         }
         if (!tabs) Spacer(Modifier.navigationBarsPadding())
@@ -843,9 +982,11 @@ private fun SidebarEntry(
     open: (Chat) -> Unit,
     expanded: Boolean,
     isSearching: Boolean = false,
+    divider: Boolean = false,
+    showProject: Boolean = true,
     toggle: () -> Unit,
 ) {
-    SidebarChat(entry, selected, model, open, expanded, isSearching, toggle)
+    SidebarChat(entry, selected, model, open, expanded, isSearching, divider, showProject, toggle)
 }
 
 @Composable
@@ -856,6 +997,7 @@ private fun SidebarFoldControl(
     toggle: () -> Unit,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     expandedColor: Color = MaterialTheme.colorScheme.onSurface,
+    compact: Boolean = false,
 ) {
     val label = stringResource(
         if (hasForkDescendant) {
@@ -865,15 +1007,15 @@ private fun SidebarFoldControl(
         },
         childCount,
     )
-    val countText = stringResource(if (hasForkDescendant) R.string.nested_count else R.string.subagent_count, childCount)
+    // Beside a title only the number fits; the full wording stays in the accessibility label.
+    val countText = if (compact) childCount.toString()
+        else stringResource(if (hasForkDescendant) R.string.nested_count else R.string.subagent_count, childCount)
     val tint = if (expanded) expandedColor else color
-    // Inline in the reserved meta slot: compact chip with turn-arrow, tabular count, and chevron.
+    // Turn-arrow, tabular count and chevron; the press area reaches past the glyphs so a thumb finds it.
     Row(Modifier.heightIn(min = 20.dp)
-        .background(if (expanded) suzentSelection else Color.Transparent,
-            androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusBadge.dp))
-        .padding(horizontal = 5.dp, vertical = 2.dp)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
             role = Role.Button, onClick = toggle)
+        .padding(horizontal = if (compact) 6.dp else 0.dp, vertical = 2.dp)
         .semantics(mergeDescendants = true) { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         Icon(painterResource(R.drawable.ic_arrow_turn), contentDescription = null,
@@ -891,7 +1033,7 @@ private fun ScheduledTaskRow(task: ScheduledTask, model: MobileModel, selected: 
                              childCount: Int, hasForkDescendant: Boolean, expanded: Boolean, toggle: () -> Unit, open: () -> Unit) {
     val selection = suzentSelection
     Row(Modifier.fillMaxWidth().background(if (selected) selection else Color.Transparent,
-        androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp))
+        androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
         .padding(horizontal = 8.dp)
         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
             enabled = !model.busy && task.chatId != null, onClick = open)
@@ -908,7 +1050,7 @@ private fun ScheduledTaskRow(task: ScheduledTask, model: MobileModel, selected: 
             }
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (task.running) Box(Modifier.size(8.dp).background(suzentLink))
+                if (task.running) Box(Modifier.size(8.dp).background(suzentLink, androidx.compose.foundation.shape.CircleShape))
                 Text(status, fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -936,6 +1078,8 @@ private fun SidebarChat(
     open: (Chat) -> Unit,
     expanded: Boolean,
     isSearching: Boolean = false,
+    divider: Boolean = false,
+    showProject: Boolean = true,
     toggle: () -> Unit,
 ) {
     val chat = entry.chat
@@ -956,9 +1100,10 @@ private fun SidebarChat(
     var title by remember { mutableStateOf("") }
     val interaction = remember(chat.id) { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val foreground = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurface
-    val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
-    val connectorColor = if (pressed) Color.Black.copy(alpha = 0.35f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    val foreground = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val connectorColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    val hairline = suzentHairline
     val selection = suzentSelection
     val view = LocalView.current
     val canManage = model.device?.permissions?.manageChats == true
@@ -988,6 +1133,12 @@ private fun SidebarChat(
         }) {
     val continuesTree = expanded || (nested && (!entry.isLastSibling || entry.ancestorHasNext.any { it }))
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+        .drawBehind {
+            if (divider) {
+                val inset = 20.dp.toPx()
+                drawLine(hairline, Offset(inset, 0f), Offset(size.width - inset, 0f), strokeWidth = 1f)
+            }
+        }
         .padding(
             start = 8.dp,
             end = 8.dp,
@@ -996,15 +1147,20 @@ private fun SidebarChat(
         )) {
     Row(Modifier.fillMaxWidth().background(
         // While its menu is open the row stays tinted, so it is clear which chat the actions are for.
-        if (pressed) suzentYellow() else if (menu) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else if (selected) selection else Color.Transparent,
-        androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp))
+        if (menu) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else if (selected) selection else Color.Transparent,
+        androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
         .drawBehind {
+            if (expanded && childCount > 0 && !isSearching) {
+                val stemX = (12 + visualDepth * 16 + 6).dp.toPx()
+                val stemTop = if (nested) size.height / 2f + 9.dp.toPx() else size.height - 10.dp.toPx()
+                drawLine(connectorColor, Offset(stemX, stemTop), Offset(stemX, size.height), strokeWidth = 1.dp.toPx())
+            }
             if (visualDepth > 0) {
                 val strokePx = 1.dp.toPx()
                 val baseLeading = 12.dp.toPx()
-                val step = 14.dp.toPx()
+                val step = 16.dp.toPx()
                 val guideOffset = 6.dp.toPx()
-                val armLength = 8.dp.toPx()
+                val armLength = 6.dp.toPx()
                 val guideCount = maxOf(0, visualDepth - 1)
                 for (level in 0 until guideCount) {
                     if (level < entry.ancestorHasNext.size && entry.ancestorHasNext[level]) {
@@ -1027,7 +1183,7 @@ private fun SidebarChat(
             menuAnchor = it
             pressAt = android.os.SystemClock.uptimeMillis()
         }
-        .combinedClickable(interactionSource = interaction, indication = null, enabled = !model.busy,
+        .combinedClickable(interactionSource = interaction, indication = LocalIndication.current, enabled = !model.busy,
             onLongClickLabel = stringResource(R.string.conversation_actions),
             onLongClick = {
                 // TalkBack has no finger. A press older than the long-press window anchors to the row.
@@ -1036,28 +1192,18 @@ private fun SidebarChat(
                 moving = false
                 menu = true
             }, onClick = { open(chat) })
-        .heightIn(min = if (isSubagentChild) 46.dp else if (nested) 50.dp else 60.dp)
+        .heightIn(min = if (nested) 42.dp else 58.dp)
         .padding(
-            start = (12 + visualDepth * 14).dp,
+            start = (12 + visualDepth * 16).dp,
             end = 12.dp,
-            top = if (isSubagentChild) 9.dp else if (nested) 10.dp else 13.dp,
-            bottom = if (isSubagentChild) 9.dp else if (nested) 10.dp else 13.dp,
+            top = if (nested) 8.dp else 12.dp,
+            bottom = if (nested) 8.dp else 12.dp,
         ),
         verticalAlignment = Alignment.CenterVertically) {
-        if (!nested) {
-            // The shared leading column: pin or fork branch icon, blank otherwise, so root titles line up with board rows.
-            Box(Modifier.width(ChatRowLeadWidth), contentAlignment = Alignment.Center) {
-                if (chat.pinned) Icon(painterResource(R.drawable.ic_chat_pin), stringResource(R.string.pinned_chats),
-                    modifier = Modifier.size(13.dp), tint = muted)
-                else if (chat.isFork) Icon(painterResource(R.drawable.ic_event_branch), contentDescription = null,
-                    modifier = Modifier.size(13.dp), tint = muted)
-            }
-            Spacer(Modifier.width(ChatRowLeadSpacing))
-        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (nested && chat.isFork) {
+                if (chat.isFork) {
                     Icon(painterResource(R.drawable.ic_event_branch), contentDescription = null,
                         modifier = Modifier.size(13.dp), tint = muted)
                 }
@@ -1074,20 +1220,26 @@ private fun SidebarChat(
                             .border(
                                 1.dp,
                                 muted.copy(alpha = 0.45f),
-                                androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusBadge.dp),
+                                androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge),
                             )
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                     )
                 }
-                Text(chat.title, color = if (isSubagentChild && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-                    fontSize = if (isSubagentChild) 15.sp else 16.5.sp, lineHeight = if (isSubagentChild) 20.sp else 22.sp,
-                    fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(chat.title, color = if (isSubagentChild && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
+                        fontSize = if (isSubagentChild) 14.5.sp else if (nested) 15.sp else 16.5.sp, lineHeight = if (nested) 20.sp else 22.sp,
+                        fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (chat.pinned && !nested) Icon(painterResource(R.drawable.ic_chat_pin), stringResource(R.string.pinned_chats),
+                        modifier = Modifier.size(12.dp), tint = muted)
+                    // On the title line, so a chat with children is no taller than one without.
+                    if (showFoldControl) SidebarFoldControl(childCount, entry.hasForkDescendant, expanded, toggle, muted, foreground, compact = true)
+                }
                 // Desktop parity: active/rolled-up status mark replaces the age stamp.
                 if (effectiveStatus != null) {
                     Box(Modifier.padding(start = 4.dp)) { ChatStatusMark(effectiveStatus.kind) }
                 } else chat.updatedAt?.let {
-                    Text(relativeStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    Text(chatStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                         color = muted, modifier = Modifier.padding(start = 4.dp))
                 }
             }
@@ -1099,20 +1251,27 @@ private fun SidebarChat(
                     )
                 } else null
                 chat.isSubagent -> resolvedParentTitle?.let { stringResource(R.string.subagent_of, it) } ?: stringResource(R.string.subagent)
-                chat.isFork -> {
-                    val branchLabel = resolvedParentTitle?.let { stringResource(R.string.branched_from, it) }
-                    listOfNotNull(chat.projectName?.takeIf { it.isNotBlank() }, branchLabel).joinToString(" · ").ifEmpty { null }
-                }
+                chat.isFork -> resolvedParentTitle?.let { stringResource(R.string.branched_from, it) }
                 chat.isScheduled -> stringResource(R.string.scheduled_task)
-                else -> chat.projectName
+                else -> null
             }
-            if (meta != null || showFoldControl) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (meta != null) Text(meta, fontSize = 13.sp, lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium, color = muted,
+            // The project goes with a folder, as on the board rows; a branch keeps its own label beside it.
+            val project = chat.projectName?.takeIf { showProject && it.isNotBlank() && !nested && !chat.isSubagent && !chat.isScheduled }
+            // The latest message under the title, as in a messaging app; sub-chats inside a tree stay one line.
+            val preview = if (nested) null else chatListPreview(chat.lastMessage)
+            if (preview != null) Text(preview, fontSize = 14.5.sp, lineHeight = 20.sp, color = muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (meta != null || project != null) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                project?.let {
+                    Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(painterResource(R.drawable.ic_chat_folder), null, Modifier.size(12.dp), tint = muted)
+                        Text(it, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (meta != null) Text(meta, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (meta != null && showFoldControl) Text(" · ", fontSize = 13.sp,
-                    lineHeight = 18.sp, color = muted)
-                if (showFoldControl) SidebarFoldControl(childCount, entry.hasForkDescendant, expanded, toggle, muted, foreground)
             }
         }
     }
@@ -1200,8 +1359,7 @@ private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
 @Composable
 private fun DesktopStateLine(connected: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(7.dp).background(if (connected) Color(PresentationTokens.green) else MaterialTheme.colorScheme.outlineVariant)
-            .border(1.dp, Color.Black))
+        Box(Modifier.size(7.dp).background(if (connected) Color(PresentationTokens.green) else MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape))
         Text(stringResource(if (connected) R.string.desktop_state_connected else R.string.desktop_state_offline),
             fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
@@ -1662,20 +1820,6 @@ private fun ColumnScope.Conversation(
     val lastUserLocal = remember(chat.messages) { chat.messages.indexOfLast { it.role == "user" } }
     val lastUser = if (lastUserLocal >= 0) chat.messageOffset + lastUserLocal else -1
     val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
-    if (returnToRegent && !chat.isRegent) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(role = Role.Button, onClick = onReturnToRegent)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.onSurface)
-            Text(stringResource(R.string.back_to_regent), fontSize = PresentationTokens.typeLabel.sp,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        }
-        HorizontalDivider(thickness = 1.dp, color = suzentLine)
-    }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
         alpha = if (loadingHistory) 1f else historyAlpha.value
     }.pointerInput(Unit) {
@@ -1738,14 +1882,17 @@ private fun ColumnScope.Conversation(
     if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().maxHeightFraction(.5f)
         .padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
     SuzentErrorHost(model)
-    // A light frame, so the conversation above stays the focus; the send button keeps its own colour.
-    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    // A light pill, so the conversation above stays the focus; the round send button sits concentric in its end.
+    // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
+    // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
+    val inset = if (chat.id.isEmpty()) 10.dp else 4.dp
+    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp + inset)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
     // Each part that comes and goes animates its own height; sizing the whole panel as well chased the
     // keyboard frame by frame and stuttered.
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, composerShape)
         .border(1.dp, suzentLine, composerShape)
-        .padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        .padding(inset), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         QueuedMessages(model)
         AnimatedVisibility(model.voice.active, enter = expandVertically(composerMotion()) + fadeIn(), exit = shrinkVertically(composerMotion()) + fadeOut()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1779,13 +1926,14 @@ private fun ColumnScope.Conversation(
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
             decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
         Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
         }
         // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.
         Row(Modifier.fillMaxWidth().keyboardReveal().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
+            // Inset so the label clears the pill's rounded corner.
+            Box(Modifier.weight(1f).padding(start = 6.dp)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
                     enabled = !model.busy && !model.streaming && (chat.model != null || chat.models.isNotEmpty()) && model.device?.permissions?.send == true) {
                     Text(model.selectedModel ?: chat.model ?: chat.acpAgent ?: stringResource(R.string.desktop_model),
@@ -1801,7 +1949,7 @@ private fun ColumnScope.Conversation(
         }
     }
     // One persistent action stays at the animated panel's bottom edge in both layouts.
-    Box(Modifier.align(Alignment.BottomEnd).padding(horizontal = 10.dp, vertical = 4.dp)) {
+    Box(Modifier.align(Alignment.BottomEnd).padding(inset)) {
         SendAction(model, chat, startVoice)
     }
     }
@@ -1851,7 +1999,7 @@ private fun HistoryLoadingIndicator() {
         }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(0.72f, 0.94f, 0.48f).forEach { fraction ->
                 Box(Modifier.fillMaxWidth(fraction).height(12.dp).background(suzentLine,
-                    androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusBadge.dp)))
+                    androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)))
             }
         }
     }
@@ -1948,10 +2096,10 @@ private fun ComposerButton(action: ComposerAction, model: MobileModel, chat: Cha
         val tint = when (action) {
             ComposerAction.REDIRECT -> Color.Black
             ComposerAction.QUEUE -> MaterialTheme.colorScheme.onSurface
-            else -> Color.White
+            else -> MaterialTheme.colorScheme.onPrimary
         }
-        // Rounded like the composer frame around it; only the pale queue button needs a line to stand out.
-        val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+        // Round, concentric with the pill around it; only the pale queue button needs a line to stand out.
+        val shape = androidx.compose.foundation.shape.CircleShape
         Box(Modifier.size(36.dp).background(fill, shape)
             .then(if (action == ComposerAction.QUEUE) Modifier.border(1.dp, suzentLine, shape) else Modifier), contentAlignment = Alignment.Center) {
             if (loading || action == ComposerAction.CONNECTING) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
@@ -1973,9 +2121,13 @@ private fun StartPage(model: MobileModel, chat: Chat, keyboardVisible: Boolean) 
     var hour by remember { mutableIntStateOf(java.time.LocalTime.now().hour) }
     LaunchedEffect(Unit) { while (true) { hour = java.time.LocalTime.now().hour; kotlinx.coroutines.delay(60000) } }
     val greeting = when { hour < 5 -> R.string.greeting_night; hour < 12 -> R.string.greeting_morning; hour < 17 -> R.string.greeting_build; hour < 21 -> R.string.greeting_evening; else -> R.string.greeting_bed }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (keyboardVisible) 12.dp else 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        GreetingCube(engaged = keyboardVisible, modifier = Modifier.size(if (keyboardVisible) 90.dp else 160.dp))
+    // One size whether or not the keyboard is up: engaging lifts the cube and brings in its orbits, as on desktop.
+    // With the keyboard up only the gaps tighten, leaving room above for the orbits.
+    val gap by animateDpAsState(if (keyboardVisible) 10.dp else 20.dp, tween(300), label = "startGap")
+    val top by animateDpAsState(if (keyboardVisible) 20.dp else 32.dp, tween(300), label = "startTop")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = top, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
+        GreetingCube(engaged = keyboardVisible, modifier = Modifier.size(160.dp))
         Text(stringResource(greeting).uppercase(java.util.Locale.getDefault()), fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Box {

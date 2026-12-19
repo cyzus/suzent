@@ -315,7 +315,7 @@ struct ToolActivityBlock: View {
                         .background { RunningSurface(kind: overlaySurface) }
                         .overlay {
                             if surface != nil {
-                                RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
+                                RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
                                     .strokeBorder(Color.suzentText, lineWidth: 2)
                             }
                         }

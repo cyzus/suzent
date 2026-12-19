@@ -274,6 +274,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private var voiceChatId: String? = null
     val voiceSupported: Boolean get() = (client as? BackendClient)?.supportsVoice == true
     val overviewSupported: Boolean get() = client?.supportsChatOverview == true
+    val supportsBoard: Boolean get() = client?.supportsChatStates == true
 
     /** The plan and context panel reads on demand; null while unavailable. */
     suspend fun overview(chatId: String): ChatOverview? {

@@ -309,6 +309,11 @@ def chat_summaries(
             and grant.permissions.permits_chat(parent)
             else None,
             **(
+                {"lastMessage": last_message}
+                if (last_message := navigation.get(chat_id, {}).get("lastMessage"))
+                else {}
+            ),
+            **(
                 {
                     "runtime": "acp",
                     **(

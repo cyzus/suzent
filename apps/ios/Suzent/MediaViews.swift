@@ -73,7 +73,10 @@ private struct VisualMediaCard: View {
                         Image(systemName: "play.fill").foregroundStyle(.white).font(.system(size: 18))
                             .frame(width: 40, height: 40).background(Color.black.opacity(0.65), in: Circle())
                     } else if preview == nil { Image(systemName: "photo").foregroundStyle(Color.suzentMuted) }
-                }.overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1)).contentShape(Rectangle())
+                }
+                .clipShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
             }
         }.buttonStyle(.plain).accessibilityLabel(Text(item.name))
             .task(id: item.id) {
@@ -179,8 +182,8 @@ private struct FileRow: View {
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color.suzentText).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(width: 40, height: 40)
-                    .background(Color.suzentFileCover(item.fileExtension), in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBadge, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusBadge, style: .continuous).stroke(Color.suzentOutline, lineWidth: 1))
+                    .background(Color.suzentFileCover(item.fileExtension), in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous).stroke(Color.suzentOutline, lineWidth: 1))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name).suzentFont(PresentationTokens.typeChat, weight: .semibold)
@@ -211,8 +214,8 @@ private struct FileRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
+        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
             .stroke(Color.suzentOutline, lineWidth: 1.5))
     }
 
@@ -240,7 +243,8 @@ private struct MediaTile: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity)
-            .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .task(id: item.id) {
                 if item.kind == "image" { await load() }
                 else if item.kind == "video", let file = await loader.load(item) {

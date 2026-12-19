@@ -42,8 +42,7 @@ internal fun DesktopListLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun DesktopStatusLine(origin: String, connected: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(7.dp).background(if (connected) Color(PresentationTokens.green) else MaterialTheme.colorScheme.outlineVariant)
-            .border(1.dp, Color.Black))
+        Box(Modifier.size(7.dp).background(if (connected) Color(PresentationTokens.green) else MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape))
         Text(if (connected) stringResource(R.string.desktop_connected, origin) else origin,
             fontSize = PresentationTokens.typeLabel.sp, fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -58,15 +57,15 @@ internal fun DesktopStatusLine(origin: String, connected: Boolean) {
 @Composable
 internal fun DesktopCard(desktop: SavedDesktop, active: Boolean, checking: Boolean, enabled: Boolean,
                          onClick: () -> Unit, modifier: Modifier = Modifier, onClickLabel: String? = null,
-                         connected: Boolean = false, origin: String? = null, trailing: (@Composable () -> Unit)? = null) {
+                         connected: Boolean = false, origin: String? = null, framed: Boolean = true,
+                         trailing: (@Composable () -> Unit)? = null) {
     val ink = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier.fillMaxWidth().heightIn(min = 68.dp)
-        .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        .then(if (framed) Modifier.background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card)) else Modifier)
         .semantics { selected = active }
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
-        .padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 12.dp),
+        .padding(horizontal = if (framed) PresentationTokens.spaceMedium.dp else 0.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(desktop.name, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, color = ink,
@@ -79,7 +78,7 @@ internal fun DesktopCard(desktop: SavedDesktop, active: Boolean, checking: Boole
             trailing != null -> trailing()
             checking -> CircularProgressIndicator(Modifier.size(18.dp), color = ink, strokeWidth = 2.dp)
             active -> Text(stringResource(R.string.desktop_current_tag).uppercase(),
-                Modifier.background(suzentYellow()).border(1.5.dp, Color.Black).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.background(suzentYellow(), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)).padding(horizontal = 6.dp, vertical = 2.dp),
                 fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = Color.Black)
             else -> Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
         }

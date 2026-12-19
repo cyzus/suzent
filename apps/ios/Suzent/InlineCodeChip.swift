@@ -38,8 +38,9 @@ private struct InlineCodeLine: View {
                         .foregroundStyle(Color.suzentInlineCodeText)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
-                        .background(Color.suzentInlineCodeBackground)
-                        .overlay(Rectangle().stroke(Color.suzentInlineCodeBorder, lineWidth: 1))
+                        // Rounded like the rest of the phone app's chips; the desktop keeps square corners.
+                        .background(Color.suzentInlineCodeBackground, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Color.suzentInlineCodeBorder, lineWidth: 1))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

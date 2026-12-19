@@ -67,6 +67,8 @@ public struct Chat: Decodable, Identifiable, Sendable {
     public var unreadCount: Int?
     /// When the chat last changed; older desktops omit it.
     public var updatedAt: String?
+    /// The desktop's plain-text summary of the latest message, for the list.
+    public var lastMessage: String?
     public var runtime: String?
     public var acpAgentName: String?
     /// The conversation this one was branched from, when this phone may open it.

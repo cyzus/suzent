@@ -45,7 +45,12 @@ class TestChatOperations:
         updated_at = navigation[shared].pop("updatedAt")
         assert datetime.fromisoformat(updated_at).utcoffset() is not None
         assert navigation == {
-            shared: {"platform": "subagent", "parentChatId": "parent", "unreadCount": 0}
+            shared: {
+                "platform": "subagent",
+                "parentChatId": "parent",
+                "unreadCount": 0,
+                "lastMessage": "Large transcript",
+            }
         }
         forked = db.create_chat(
             "Branch",

@@ -37,7 +37,7 @@ struct QueuedMessagesView: View {
                         }.buttonStyle(.plain).accessibilityLabel("Cancel this message")
                     }
                     .padding(.leading, 10)
-                    .overlay(Rectangle().stroke(Color.suzentRowDivider, lineWidth: PresentationTokens.borderWidth))
+                    .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).stroke(Color.suzentRowDivider, lineWidth: 1))
                 }
             }
         }

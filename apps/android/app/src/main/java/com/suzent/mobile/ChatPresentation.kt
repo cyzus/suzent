@@ -75,6 +75,16 @@ fun parseTrigger(text: String): ParsedTrigger {
     return ParsedTrigger(TriggerKind.Other, source, lines.drop(1).joinToString("\n").trim(), "other:$source")
 }
 
+/** Regent's last message as one readable line: a relayed agent message reads as its sender and first line, never its raw header. */
+fun regentPreview(text: String): String {
+    val trigger = parseTrigger(text)
+    return when (trigger.kind) {
+        TriggerKind.Agent -> listOf(trigger.source, triggerPreview(trigger.body)).filter(String::isNotEmpty).joinToString(" · ")
+        TriggerKind.Scheduled, TriggerKind.Goal -> triggerPreview(trigger.body).ifEmpty { trigger.source }
+        else -> triggerPreview(text.replace(inboxMarker, "").trim())
+    }
+}
+
 /** The body's first line as plain text. Headings often repeat the sender, so prose wins over them. */
 fun triggerPreview(body: String): String {
     val lines = body.split('\n').map(String::trim).filter { it.isNotEmpty() && !Regex("""^[-*_=#\s]+$""").matches(it) }
@@ -489,3 +499,38 @@ fun botPlacement(parts: List<MessagePart>, live: Boolean, latest: Boolean, regen
     if (pending || live && content.lastOrNull()?.type in listOf("tool", "reasoning")) return BotPlacement.Rail
     return BotPlacement.Footer
 }
+
+private val listPreviewLead = Regex("""^(#{1,6}|[-*+>]|\d+[.)])\s+""")
+private val listPreviewMarks = Regex("""\*\*|__|`""")
+private val listPreviewLink = Regex("""\[([^\]]*)\]\([^)]*\)""")
+
+/**
+ * One quiet line of a chat's latest message for the list: Markdown marks flattened away, headings and table rows
+ * dropped when body text follows them, and each line closed as a sentence so lines do not run together.
+ */
+fun chatListPreview(text: String?): String? {
+    val lines = text?.lines().orEmpty().mapNotNull { raw ->
+        var trimmed = raw.trim()
+        // A table row reads as a heading would: kept only when nothing else is said, and its pipes dropped.
+        if (trimmed.startsWith("|")) {
+            val cells = trimmed.split("|").map(String::trim).filter { cell -> cell.isNotEmpty() && cell.any { it !in "-: " } }
+            if (cells.isEmpty()) return@mapNotNull null
+            trimmed = "# " + cells.joinToString(", ")
+        }
+        val line = trimmed.replaceFirst(listPreviewLead, "").replace(listPreviewMarks, "").replace(listPreviewLink, "$1").trim()
+        if (line.isEmpty()) null else line to trimmed.startsWith("#")
+    }
+    val body = if (lines.any { !it.second }) lines.filter { !it.second } else lines
+    if (body.isEmpty()) return null
+    val result = StringBuilder()
+    body.forEachIndexed { index, (line, _) ->
+        result.lastOrNull()?.let { if (!it.isWide()) result.append(' ') }
+        result.append(line)
+        val last = line.last()
+        if (index < body.lastIndex && last !in ".!?:;,。！？：；，…") result.append(if (last.isWide()) '。' else '.')
+    }
+    return result.toString()
+}
+
+/** CJK and full-width text, which runs on without spaces. */
+private fun Char.isWide(): Boolean = code >= 0x2E80

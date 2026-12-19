@@ -31,7 +31,7 @@ private struct SurfaceFixtures: Decodable {
     #expect(fixtures.surface.component.flattened.map(\.typeName) == fixtures.component_types)
     #expect(!fixtures.surface.isDeferred)
     guard case .card(_, let children) = fixtures.surface.component, case .table(_, let rows) = children[4],
-          case .form(let fields, let submit, let action) = children[6] else { Issue.record("unexpected tree"); return }
+          case .form(let fields, let submit, let action, _) = children[6] else { Issue.record("unexpected tree"); return }
     #expect(rows[0]["time"]?.displayText == fixtures.cell_text["19:00"])
     #expect(rows[0]["seats"]?.displayText == fixtures.cell_text["2"])
     #expect(rows[1]["seats"]?.displayText == fixtures.cell_text["null"])
@@ -85,5 +85,14 @@ private struct SurfaceFixtures: Decodable {
     #expect(fragment.hasPrefix("<!DOCTYPE html>\n<meta name=\"viewport\""))
     #expect(fragment.contains("body.scrollHeight") && fragment.contains("messageHandlers.surface") && fragment.contains("a2ui:action"))
     let own = surfaceHTMLDocument("<!doctype html><meta name='viewport' content='width=400'><p>Hi</p>")
-    #expect(own.hasPrefix("<!doctype html><meta name='viewport'"))
+    #expect(own.hasPrefix("<!doctype html><style>:where(body)"))
+    #expect(!own.contains("width=device-width"))
+    let bare = surfaceHTMLDocument("<!DOCTYPE html><p>Hi</p>")
+    #expect(bare.hasPrefix("<!DOCTYPE html><meta name=\"viewport\""))
+    #expect(fragment.range(of: ":where(body)")!.lowerBound < fragment.range(of: "<p>Hi</p>")!.lowerBound)
+    #expect(fragment.contains(":where(button)"))
+    // A page that styles itself keeps its own controls: phone defaults would round only the corners it filled in.
+    let styled = surfaceHTMLDocument("<style>button{border:1px solid}</style><button>Go</button>")
+    #expect(styled.contains(":where(body)") && !styled.contains(":where(button)"))
+    #expect(!surfaceHTMLDocument("<link rel=\"stylesheet\" href=\"a.css\"><p>Hi</p>").contains(":where(button)"))
 }

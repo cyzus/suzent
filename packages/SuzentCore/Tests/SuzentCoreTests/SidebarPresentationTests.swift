@@ -185,3 +185,15 @@ import Testing
     )
     #expect(fallbackProjectStatus == .running)
 }
+
+@Test func listPreviewFlattensMarkdownToOneLine() {
+    #expect(chatListPreview("## Your plan\n\n- Book the **hotel**\n- See [Belém](https://x.y)") == "Book the hotel. See Belém")
+    #expect(chatListPreview("**Done**\nMoved 14 receipts.") == "Done. Moved 14 receipts.")
+    #expect(chatListPreview("## 只有标题") == "只有标题")
+    #expect(chatListPreview("| Project | Change |\n| --- | :---: |\n| Site | New |\n\nTwo need you.") == "Two need you.")
+    #expect(chatListPreview("| Project | Change |\n| --- | --- |\n| Site | New |") == "Project, Change. Site, New")
+    #expect(chatListPreview("已完成\n移动了文件") == "已完成。移动了文件")
+    #expect(chatListPreview("Run `ls` first") == "Run ls first")
+    #expect(chatListPreview("  \n ") == nil)
+    #expect(chatListPreview(nil) == nil)
+}

@@ -39,6 +39,8 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
     val projectId: String? = null, val projectName: String? = null, val model: String? = null, val models: List<String> = emptyList(), val pinned: Boolean = false, val platform: String? = null, val parentChatId: String? = null, val regent: RegentStatus? = null, val unread: Int = 0,
     /** When the chat last changed; older desktops omit it. */
     val updatedAt: String? = null,
+    /** The desktop's plain-text summary of the latest message, for the list. */
+    val lastMessage: String? = null,
     /** The external agent an ACP chat runs on; null for Suzent's own runtime. */
     val acpAgent: String? = null,
     /** The conversation this one was branched from, when this phone may open it. */
@@ -97,6 +99,7 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                 },
                 platform = json.opt("platform") as? String, parentChatId = json.opt("parentChatId") as? String,
                 updatedAt = json.opt("updatedAt") as? String,
+                lastMessage = (json.opt("lastMessage") as? String)?.takeIf(String::isNotBlank),
                 pinned = json.optBoolean("pinned"), unread = json.optInt("unreadCount"), model = json.opt("model") as? String, models = json.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                 acpAgent = (json.opt("acpAgentName") as? String)?.takeIf { json.optString("runtime") == "acp" && it.isNotBlank() },
                 forkedFromId = (json.opt("forkedFromChatId") as? String)?.takeIf(String::isNotBlank),

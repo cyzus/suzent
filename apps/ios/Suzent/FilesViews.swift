@@ -15,25 +15,38 @@ struct FilesTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Files").suzentFont(18, weight: .bold).frame(maxWidth: .infinity, minHeight: 60)
-                .accessibilityAddTraits(.isHeader)
-            Rectangle().fill(Color.suzentLine).frame(height: 1)
+            // Left-aligned like the Chats and Inbox tabs.
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Files").suzentFont(24, weight: .bold).accessibilityAddTraits(.isHeader)
+                if let desktop = model.activeDesktop, !model.isDemo {
+                    Text(desktop.name).suzentFont(11).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
             if !model.desktopFiles.isEmpty {
-                SuzentSegmentedTabs(options: DesktopFileFilter.allCases, selection: $filter) { title($0) }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                Rectangle().fill(Color.suzentLine).frame(height: 1)
+                SuzentTextTabs(options: DesktopFileFilter.allCases, selection: $filter) { title($0) }
+                    .padding(.horizontal, 8)
             }
             ScrollView {
                 if shown.isEmpty {
                     empty.frame(maxWidth: .infinity).padding(.top, 80)
                 } else {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        ForEach(shown) { file in
-                            FileCard(file: file, model: model) {
-                                if file.isImage { viewingImage = file } else { previewing = file }
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        // Each day shows its pictures as thumbnails first, then its documents as rows.
+                        ForEach(fileDayGroups(shown)) { group in
+                            Text(fileDayHeading(group.day)).suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                                .padding(.leading, 4).padding(.top, 16).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
+                            if !group.images.isEmpty {
+                                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 0) {
+                                    ForEach(group.images) { file in
+                                        ImageTile(file: file, model: model) { viewingImage = file }
+                                    }
+                                }
+                            }
+                            ForEach(Array(group.documents.enumerated()), id: \.element.id) { index, file in
+                                DocumentRow(file: file, divider: index > 0) { previewing = file }
                             }
                         }
-                    }.padding(16)
+                    }.padding(.horizontal, 16).padding(.bottom, 24)
                 }
             }
             .refreshable { await model.refreshDesktopFiles() }
@@ -87,7 +100,67 @@ private func fileDetail(_ file: DesktopFile) -> String {
     Int64(file.size).formatted(.byteCount(style: .file))
 }
 
-private struct FileCard: View {
+private func fileMeta(_ file: DesktopFile) -> String {
+    [fileDetail(file), file.chatTitle].compactMap { $0 }.joined(separator: " · ")
+}
+
+/// A day's files, pictures split from documents so each lays out its own way.
+private struct FileDayGroup: Identifiable {
+    let day: Date
+    var images: [DesktopFile] = []
+    var documents: [DesktopFile] = []
+    var id: Date { day }
+}
+
+private func fileDayGroups(_ files: [DesktopFile], calendar: Calendar = .current) -> [FileDayGroup] {
+    var groups: [FileDayGroup] = []
+    var index: [Date: Int] = [:]
+    for file in files {
+        let day = calendar.startOfDay(for: file.modified)
+        let at = index[day] ?? {
+            groups.append(FileDayGroup(day: day))
+            index[day] = groups.count - 1
+            return groups.count - 1
+        }()
+        if file.isImage { groups[at].images.append(file) } else { groups[at].documents.append(file) }
+    }
+    return groups
+}
+
+private func fileDayHeading(_ day: Date, calendar: Calendar = .current) -> String {
+    if calendar.isDateInToday(day) { return String(localized: "Today") }
+    if calendar.isDateInYesterday(day) { return String(localized: "Yesterday") }
+    let date = calendar.isDate(day, equalTo: .now, toGranularity: .year)
+        ? day.formatted(.dateTime.month(.abbreviated).day())
+        : day.formatted(.dateTime.year().month(.abbreviated).day())
+    return "\(date) · \(day.formatted(.dateTime.weekday(.abbreviated)))"
+}
+
+/// A type's cover colour as ink: the pale cover itself on dark, deepened to stay readable on light.
+private func fileTypeTint(_ ext: String) -> Color {
+    let cover = (PresentationTokens.fileCovers[ext] ?? PresentationTokens.fileCovers["default"]!).light
+    return Color(uiColor: UIColor { traits in
+        let scale: CGFloat = traits.userInterfaceStyle == .dark ? 1 : 0.45
+        return UIColor(red: CGFloat((cover >> 16) & 255) / 255 * scale, green: CGFloat((cover >> 8) & 255) / 255 * scale,
+                       blue: CGFloat(cover & 255) / 255 * scale, alpha: 1)
+    })
+}
+
+private func documentSymbol(_ ext: String) -> String {
+    switch ext {
+    case "pdf": "doc.richtext"
+    case "csv", "xls", "xlsx", "tsv": "tablecells"
+    case "md", "txt", "rtf", "doc", "docx": "doc.text"
+    case "zip", "gz", "tar", "7z": "doc.zipper"
+    case "mp3", "wav", "m4a", "aac", "ogg", "flac", "opus": "waveform"
+    case "mp4", "mov", "m4v", "webm": "film"
+    case "html", "json", "py", "js", "ts", "swift", "css", "svg": "chevron.left.forwardslash.chevron.right"
+    default: "doc"
+    }
+}
+
+/// One picture: its thumbnail in a hairline frame, then its name and the chat that made it.
+private struct ImageTile: View {
     let file: DesktopFile
     let model: MobileModel
     let open: () -> Void
@@ -95,94 +168,104 @@ private struct FileCard: View {
     @State private var failed = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
-                cover.frame(height: 116).frame(maxWidth: .infinity).clipped()
-                Rectangle().fill(Color.suzentOutline).frame(height: 2)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(file.name).suzentFont(PresentationTokens.typeCaption, weight: .semibold)
-                        .lineLimit(1).truncationMode(.middle)
-                    Text(fileDetail(file)).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
-                        .foregroundStyle(Color.suzentMuted).lineLimit(1)
-                    Label {
-                        Text(file.chatTitle ?? String(localized: "Project library")).lineLimit(1)
-                    } icon: {
-                        Image(systemName: file.chatId == nil ? "folder" : "bubble.left")
-                    }
-                    .labelStyle(.titleAndIcon)
-                    .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Color.suzentSurface.aspectRatio(1.2, contentMode: .fit)
+                    .overlay { cover }
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(Color.suzentHairline, lineWidth: 1))
+                Text(file.name).suzentFont(PresentationTokens.typeCaption, weight: .medium)
+                    .lineLimit(1).truncationMode(.middle).padding(.top, 6)
+                Text(fileMeta(file)).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                    .foregroundStyle(Color.suzentMuted).lineLimit(1)
             }
-            .background(Color.suzentSurface)
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 2))
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(file.name))
-        .accessibilityValue(Text(verbatim: "\(fileDetail(file)), \(file.chatTitle ?? String(localized: "Project library"))"))
+        .accessibilityValue(Text(verbatim: fileMeta(file)))
         .accessibilityAddTraits(.isButton)
         .task(id: file.id) {
-            guard file.isImage, thumbnail == nil else { return }
+            guard thumbnail == nil else { return }
             let loaded = await model.desktopThumbnail(file, maxSide: 480)
             guard !Task.isCancelled else { return }
-            thumbnail = loaded
-            failed = loaded == nil
+            withAnimation(.easeInOut(duration: 0.22)) {
+                thumbnail = loaded
+                failed = loaded == nil
+            }
         }
     }
 
     @ViewBuilder private var cover: some View {
-        if file.isImage {
-            ZStack {
-                Color.suzentBackground
-                if let thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill()
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                } else if failed {
-                    Image(systemName: "photo").foregroundStyle(Color.suzentMuted)
-                } else {
-                    ProgressView()
-                }
-            }
+        if let thumbnail {
+            Image(uiImage: thumbnail).resizable().scaledToFill()
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .transition(.opacity)
+        } else if failed {
+            Image(systemName: "photo").font(.system(size: 24, weight: .light)).foregroundStyle(Color.suzentMuted)
+                .transition(.opacity)
         } else {
-            DocumentStamp(file: file, size: 54)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.suzentBackground)
+            SuzentShimmer(shape: Rectangle()).transition(.opacity)
         }
     }
 }
 
-/// The colored extension badge documents carry in chat, larger.
+/// One document: a line icon in its type's colour, its name, then type, size and the chat that made it.
+private struct DocumentRow: View {
+    let file: DesktopFile
+    let divider: Bool
+    let open: () -> Void
+
+    var body: some View {
+        let ext = String(file.media.fileExtension.prefix(4))
+        let tint = fileTypeTint(ext)
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: documentSymbol(file.media.fileExtension)).font(.system(size: 19, weight: .light))
+                    .foregroundStyle(tint).frame(width: 22, height: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.name).suzentFont(15, weight: .medium).foregroundStyle(Color.suzentText)
+                        .lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 0) {
+                        if !ext.isEmpty {
+                            Text(verbatim: "\(ext.uppercased()) · ").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
+                                .foregroundStyle(tint)
+                        }
+                        Text(fileMeta(file)).suzentFont(PresentationTokens.typeLabel).monospacedDigit()
+                            .foregroundStyle(Color.suzentMuted)
+                    }.lineLimit(1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, 4).padding(.vertical, 11)
+            .overlay(alignment: .top) {
+                if divider { Rectangle().fill(Color.suzentHairline).frame(height: 1).padding(.leading, 38) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(file.name))
+        .accessibilityValue(Text(verbatim: fileMeta(file)))
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A document's type on its cover colour, as the preview sheet's header.
 private struct DocumentStamp: View {
     let file: DesktopFile
     let size: CGFloat
 
     var body: some View {
         let ext = file.media.fileExtension
-        VStack(spacing: 4) {
-            Image(systemName: symbol(ext)).font(.system(size: size * 0.38, weight: .semibold))
-            Text(verbatim: ".\(ext)".uppercased())
-                .font(.system(size: size * 0.2, weight: .bold, design: .monospaced))
-                .lineLimit(1).minimumScaleFactor(0.6)
-        }
-        .foregroundStyle(Color.suzentText)
-        .frame(width: size, height: size * 1.2)
-        .background(Color.suzentFileCover(ext))
-        .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 2))
-        .accessibilityHidden(true)
-    }
-
-    private func symbol(_ ext: String) -> String {
-        switch ext {
-        case "pdf": "doc.richtext"
-        case "csv", "xls", "xlsx", "tsv": "tablecells"
-        case "md", "txt", "rtf", "doc", "docx": "doc.text"
-        case "zip", "gz", "tar", "7z": "doc.zipper"
-        case "mp3", "wav", "m4a", "aac", "ogg", "flac", "opus": "waveform"
-        case "mp4", "mov", "m4v", "webm": "film"
-        case "html", "json", "py", "js", "ts", "swift", "css", "svg": "chevron.left.forwardslash.chevron.right"
-        default: "doc"
-        }
+        Image(systemName: documentSymbol(ext)).font(.system(size: size * 0.42, weight: .light))
+            .foregroundStyle(Color.suzentText)
+            .frame(width: size, height: size)
+            .background(Color.suzentFileCover(ext), in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 
@@ -213,8 +296,9 @@ private struct PreviewActions: View {
             .suzentFont(PresentationTokens.typeCaption, weight: .semibold)
             .foregroundStyle(dark ? Color.white : Color.suzentText)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .overlay(Rectangle().strokeBorder(dark ? Color.white : Color.suzentOutline, lineWidth: 2))
-            .contentShape(Rectangle())
+            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
+                .strokeBorder(dark ? Color.white : Color.suzentOutline, lineWidth: 1.5))
+            .contentShape(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
     }
 }
 
@@ -280,7 +364,7 @@ private struct DocumentPreviewSheet: View {
                         QuickLookPreview(url: url).accessibilityLabel(Text(file.name))
                     } else {
                         VStack(spacing: 14) {
-                            DocumentStamp(file: file, size: 72)
+                            DocumentStamp(file: file, size: 64)
                             Text(file.name).suzentFont(PresentationTokens.typeChat, weight: .semibold)
                                 .multilineTextAlignment(.center).lineLimit(3)
                             if failed {

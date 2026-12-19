@@ -29,7 +29,7 @@ fun QueuedMessages(model: MobileModel) {
             }
         }
         items.forEach { item ->
-            Row(Modifier.fillMaxWidth().border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
                 .padding(start = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (item.text.isNotEmpty()) Text(item.text, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)

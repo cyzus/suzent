@@ -1,5 +1,6 @@
 package com.suzent.mobile
 
+import androidx.compose.ui.draw.clip
 import android.animation.ValueAnimator
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
@@ -62,8 +63,8 @@ fun AssemblyBadge(thinking: Boolean, parts: List<MessagePart> = emptyList(), str
             val offset = PresentationTokens.shadowOffsetOverlay.dp.toPx()
             // Full-size rect offset into the reserved padding; without `size` it stayed inside the face and was painted over.
             drawRect(shadowColor, topLeft = Offset(offset, offset), size = size)
-        }.size(minOf(320.dp, maxWidth - 3.dp), 108.dp).background(MaterialTheme.colorScheme.surface)
-            .border(PresentationTokens.borderWidth.dp, outline).clipToBounds()
+        }.size(minOf(320.dp, maxWidth - 3.dp), 108.dp).background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media))
+            .border(PresentationTokens.borderWidth.dp, outline, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media))
             .semantics { contentDescription = "Suzent" }) {
             Canvas(Modifier.fillMaxSize().padding(2.dp)) {
                 val marks = AssemblyScene.frame(seconds.doubleValue, reduced, dark)

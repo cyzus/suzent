@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import SuzentCore
 
-/// An agent-rendered surface inside a reply: a card set apart by a lighter fill instead of a border, like a rich message.
+/// An agent-rendered surface inside a reply: a card on its own fill with a hairline frame, like a rich message.
 struct SurfaceView: View {
     let surface: A2UISurface
     /// Buttons and forms work; false while they cannot be acted on (no permission, a reply is running, answered).
@@ -15,10 +15,12 @@ struct SurfaceView: View {
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            SurfaceComponentView(component: surface.component, interactive: interactive, root: true, act: act)
+            SurfaceComponentView(component: surface.component, interactive: interactive, root: true,
+                                 titled: surface.title?.isEmpty == false, act: act)
         }
         .padding(14)
-        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
     }
 }
 
@@ -27,6 +29,8 @@ struct SurfaceComponentView: View {
     let interactive: Bool
     /// The surface's own frame already outlines a top-level card.
     var root = false
+    /// The surface already shows a title, so a top-level card's own title reads as its subtitle.
+    var titled = false
     let act: (String, [String: JSONValue]) async -> Bool
 
     var body: some View {
@@ -41,10 +45,12 @@ struct SurfaceComponentView: View {
                 payload["button_label"] = .string(label)
                 Task { _ = await act(action, payload) }
             }
-            .buttonStyle(SurfaceButtonStyle(prominent: (variant == nil || variant == "primary") && variant != "danger", destructive: variant == "danger"))
+            .buttonStyle(SurfaceButtonStyle(prominent: variant == nil || variant == "primary", destructive: variant == "danger"))
             .disabled(disabled || !interactive)
         case let .table(columns, rows): SurfaceTable(columns: columns, rows: rows)
-        case let .form(fields, submitLabel, action):
+        case let .form(fields, submitLabel, action, paged) where paged && !fields.isEmpty:
+            SurfaceQuestion(fields: fields, submitLabel: submitLabel, interactive: interactive) { await act(action, $0) }
+        case let .form(fields, submitLabel, action, _):
             SurfaceForm(fields: fields, submitLabel: submitLabel, interactive: interactive) { await act(action, $0) }
         case let .list(items, ordered):
             VStack(alignment: .leading, spacing: 6) {
@@ -60,14 +66,24 @@ struct SurfaceComponentView: View {
         case let .html(html, height): SurfaceHTML(html: html, fixedHeight: height, interactive: interactive, act: act)
         case let .card(title, items):
             VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
-                if let title, !title.isEmpty { Text(title).suzentFont(PresentationTokens.typeControl, weight: .bold) }
+                if let title, !title.isEmpty {
+                    if root && titled { Text(title).font(.subheadline).foregroundStyle(Color.suzentMuted) }
+                    else { Text(title).suzentFont(PresentationTokens.typeControl, weight: .bold) }
+                }
                 children(items)
             }
             .padding(root ? 0 : PresentationTokens.spaceMedium).frame(maxWidth: .infinity, alignment: .leading)
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(root ? Color.clear : Color.suzentLine, lineWidth: 1))
+        case let .columns(items, _) where items.count == 2 && items.allSatisfy({ if case .button = $0 { true } else { false } }):
+            // Two actions share a row, the main one last, where the thumb lands.
+            HStack(spacing: 8) {
+                ForEach(Array(items.sorted { !primary($0) && primary($1) }.enumerated()), id: \.offset) { _, child in
+                    SurfaceComponentView(component: child, interactive: interactive, act: act)
+                }
+            }
         case let .columns(items, _) where items.allSatisfy({ if case .button = $0 { true } else { false } }):
-            // A row of actions stacks on a phone: full-width, main action first, within the thumb's reach.
-            VStack(spacing: 4) {
+            // More actions stack on a phone: full-width, main action first, within the thumb's reach.
+            VStack(spacing: 8) {
                 ForEach(Array(items.sorted { primary($0) && !primary($1) }.enumerated()), id: \.offset) { _, child in
                     SurfaceComponentView(component: child, interactive: interactive, act: act)
                 }
@@ -104,7 +120,7 @@ private struct SurfaceText: View {
     var body: some View {
         switch variant {
         case "heading": Text(content).suzentFont(PresentationTokens.typeSection, weight: .bold)
-        case "subheading": Text(content).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+        case "subheading": Text(content).font(.subheadline).foregroundStyle(Color.suzentMuted)
         case "caption": Text(content).font(.caption).foregroundStyle(Color.suzentMuted)
         case "code":
             ScrollView(.horizontal) {
@@ -120,17 +136,21 @@ private struct SurfaceBadge: View {
     let color: String?
 
     var body: some View {
+        // A soft tint with the same hue's dark ink, so a status reads without shouting over the card.
         let (fill, ink): (Color, Color) = switch color {
-        case "success": (Color(presentation: PresentationTokens.green), .black)
-        case "warning": (Color.suzentYellow, .black)
-        case "error": (Color.suzentDanger, .white)
-        case "info": (Color(presentation: PresentationTokens.blue), .white)
+        case "success": (Self.tone(0xEAF3DE, 0x1F3310), Self.tone(0x3B6D11, 0xA6D46E))
+        case "warning": (Self.tone(0xFAEEDA, 0x3A2A0A), Self.tone(0x854F0B, 0xF2C46D))
+        case "error": (Self.tone(0xFCEBEB, 0x3D1515), Self.tone(0xA32D2D, 0xF09595))
+        case "info": (Self.tone(0xE6F1FB, 0x0E2A45), Self.tone(0x185FA5, 0x85B7EB))
         default: (Color.suzentSelection, Color.suzentText)
         }
-        Text(label).font(.caption.weight(.bold)).padding(.horizontal, 8).padding(.vertical, 3)
-            .background(fill).foregroundStyle(ink)
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1.5))
+        Text(label).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+            .background(fill, in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous)).foregroundStyle(ink)
     }
+}
+
+extension SurfaceBadge {
+    fileprivate static func tone(_ light: UInt32, _ dark: UInt32) -> Color { Color(uiColor: .suzentAdaptive(light: light, dark: dark)) }
 }
 
 private struct SurfaceProgress: View {
@@ -146,7 +166,7 @@ private struct SurfaceProgress: View {
                 Text("\(Int(clamped.rounded()))%").font(.subheadline.monospacedDigit()).foregroundStyle(Color.suzentMuted)
             }
             GeometryReader { proxy in
-                Rectangle().fill(Color(presentation: PresentationTokens.blue)).frame(width: proxy.size.width * clamped / 100)
+                Rectangle().fill(Color.suzentText).frame(width: proxy.size.width * clamped / 100)
             }
             .frame(height: 6).background(Color.suzentSelection).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         }
@@ -173,10 +193,14 @@ private struct SurfaceTable: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 let values = columns.map { row[$0.key]?.displayText ?? "" }
                 Rectangle().fill(Color.suzentRowDivider).frame(height: 1)
+                // The outer cells keep their own width; the main text took all of it and squeezed them out of sight.
                 HStack(spacing: 12) {
-                    Text(values[0]).suzentFont(PresentationTokens.typeLabel, design: .monospaced)
-                    Text(values[1]).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
-                    if values.count > 2 { Text(values[2]).suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted) }
+                    Text(values[0]).suzentFont(PresentationTokens.typeLabel, design: .monospaced).fixedSize()
+                    Text(values[1]).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                    if values.count > 2 {
+                        Text(values[2]).suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted)
+                            .lineLimit(2).frame(maxWidth: 120, alignment: .trailing).fixedSize(horizontal: false, vertical: true)
+                    }
                 }.textSelection(.enabled).padding(.vertical, 8).frame(minHeight: 40)
             }
         }
@@ -284,39 +308,14 @@ private struct SurfaceForm: View {
                 Task { if !(await submit(answer)) { submitted = false } }
             }
             .buttonStyle(SurfaceButtonStyle(prominent: true))
+            .padding(.top, 4)
             .disabled(!interactive || submitted || !complete)
         }
         .disabled(!interactive || submitted)
         .onAppear { if values.isEmpty { values = Dictionary(uniqueKeysWithValues: fields.compactMap { f in f.default.map { (f.name, $0) } }) } }
     }
 
-    /// What the agent receives: each field by name. Typed free text replaces a select's choice and joins a
-    /// multiselect's choices, as on the desktop; number fields are converted only now, so editing keeps "1.".
-    private var payload: [String: JSONValue] {
-        var result = values
-        for field in fields {
-            let typed = (otherText[field.name] ?? "").trimmingCharacters(in: .whitespaces)
-            switch field.kind {
-            case "number":
-                if case .string(let raw) = values[field.name] {
-                    result[field.name] = Double(raw.replacingOccurrences(of: ",", with: ".")).map(JSONValue.number) ?? .string(raw)
-                }
-            case "multiselect" where !typed.isEmpty:
-                result[field.name] = .array(selections(values[field.name]).map(JSONValue.string) + [.string(typed)])
-            case "select" where !typed.isEmpty:
-                result[field.name] = .string(typed)
-            default: break
-            }
-        }
-        for field in fields where result[field.name] == nil {
-            switch field.kind {
-            case "checkbox": result[field.name] = .bool(false)
-            case "multiselect": result[field.name] = .array([])
-            default: result[field.name] = .string("")
-            }
-        }
-        return result
-    }
+    private var payload: [String: JSONValue] { formPayload(fields, values: values, otherText: otherText) }
 
     private var complete: Bool {
         fields.filter { $0.required == true }.allSatisfy { field in
@@ -338,10 +337,7 @@ private struct SurfaceForm: View {
             .modifier(SurfaceFieldStyle())
     }
 
-    private func selections(_ value: JSONValue?) -> [String] {
-        guard case .array(let items) = value else { return [] }
-        return items.map(\.displayText)
-    }
+    private func selections(_ value: JSONValue?) -> [String] { formSelections(value) }
 
     @ViewBuilder private func input(_ field: A2UIFormField) -> some View {
         switch field.kind {
@@ -352,7 +348,7 @@ private struct SurfaceForm: View {
         case "checkbox":
             Toggle(isOn: Binding(get: { values[field.name] == .bool(true) }, set: { values[field.name] = .bool($0) })) {
                 Text(field.label).font(.subheadline.weight(.semibold))
-            }.tint(Color(presentation: PresentationTokens.blue))
+            }.tint(Color.suzentText)
         case "select":
             VStack(alignment: .leading, spacing: 6) {
                 Menu {
@@ -385,25 +381,242 @@ private struct SurfaceForm: View {
     }
 }
 
-/// The main action is the app's own square, hard-shadow button at full width; every other action is quiet centred text.
+/// What the agent receives: each field by name. Typed free text replaces a select's choice and joins a
+/// multiselect's choices, as on the desktop; number fields are converted only now, so editing keeps "1.".
+private func formPayload(_ fields: [A2UIFormField], values: [String: JSONValue], otherText: [String: String]) -> [String: JSONValue] {
+var result = values
+    for field in fields {
+        let typed = (otherText[field.name] ?? "").trimmingCharacters(in: .whitespaces)
+        switch field.kind {
+        case "number":
+            if case .string(let raw) = values[field.name] {
+                result[field.name] = Double(raw.replacingOccurrences(of: ",", with: ".")).map(JSONValue.number) ?? .string(raw)
+            }
+        case "multiselect" where !typed.isEmpty:
+            result[field.name] = .array(formSelections(values[field.name]).map(JSONValue.string) + [.string(typed)])
+        case "select" where !typed.isEmpty:
+            result[field.name] = .string(typed)
+        default: break
+        }
+    }
+    for field in fields where result[field.name] == nil {
+        switch field.kind {
+        case "checkbox": result[field.name] = .bool(false)
+        case "multiselect": result[field.name] = .array([])
+        default: result[field.name] = .string("")
+        }
+    }
+    return result
+}
+
+private func formSelections(_ value: JSONValue?) -> [String] {
+    guard case .array(let items) = value else { return [] }
+    return items.map(\.displayText)
+}
+
+/// ask_question's form, as on the desktop: one question at a time, its choices as rows to tap, with a row
+/// that opens for an answer of the user's own.
+private struct SurfaceQuestion: View {
+    let fields: [A2UIFormField]
+    let submitLabel: String?
+    let interactive: Bool
+    let submit: ([String: JSONValue]) async -> Bool
+    @State private var page = 0
+    @State private var values: [String: JSONValue] = [:]
+    @State private var otherText: [String: String] = [:]
+    @State private var writing: String?
+    @State private var submitted = false
+    @FocusState private var typing: Bool
+
+    private var field: A2UIFormField { fields[min(page, fields.count - 1)] }
+    private var isLast: Bool { page >= fields.count - 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if fields.count > 1 {
+                HStack {
+                    Text("Question \(page + 1) of \(fields.count)").font(.caption).foregroundStyle(Color.suzentMuted)
+                    Spacer()
+                    HStack(spacing: 4) {
+                        ForEach(0..<fields.count, id: \.self) { index in
+                            Capsule().fill(index <= page ? Color.suzentText : Color.suzentLine).frame(width: 16, height: 3)
+                        }
+                    }.accessibilityHidden(true)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(field.label).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                if field.required == true { Text("*").foregroundStyle(Color.suzentDanger).accessibilityHidden(true) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            answers(field).id(field.name)
+            HStack(spacing: 8) {
+                if page > 0 {
+                    Button("Previous") { move(to: page - 1) }.buttonStyle(SurfaceButtonStyle())
+                }
+                Button("Skip") { advance() }.buttonStyle(SurfaceButtonStyle(quiet: true))
+                Button(isLast ? submitLabel ?? String(localized: "Submit") : String(localized: "Next")) { advance() }
+                    .buttonStyle(SurfaceButtonStyle(prominent: true))
+                    .disabled(!answered(field))
+            }
+            .padding(.top, 4)
+        }
+        .disabled(!interactive || submitted)
+        .animation(.easeOut(duration: 0.18), value: page)
+        .onAppear { if values.isEmpty { values = Dictionary(uniqueKeysWithValues: fields.compactMap { f in f.default.map { (f.name, $0) } }) } }
+    }
+
+    private func move(to next: Int) {
+        writing = nil
+        typing = false
+        page = next
+    }
+
+    private func advance() {
+        guard isLast else { return move(to: page + 1) }
+        // Locked while sending so a double tap cannot answer twice; a failed send unlocks it to retry.
+        submitted = true
+        let answer = formPayload(fields, values: values, otherText: otherText)
+        Task { if !(await submit(answer)) { submitted = false } }
+    }
+
+    private func answered(_ field: A2UIFormField) -> Bool {
+        if !(otherText[field.name] ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return true }
+        switch values[field.name] {
+        case .string(let text): return !text.trimmingCharacters(in: .whitespaces).isEmpty
+        case .array(let items): return !items.isEmpty
+        case .none, .null: return false
+        default: return true
+        }
+    }
+
+    @ViewBuilder private func answers(_ field: A2UIFormField) -> some View {
+        switch field.kind {
+        case "select", "multiselect":
+            let multi = field.kind == "multiselect"
+            let chosen: Set<String> = multi ? Set(formSelections(values[field.name])) : Set([values[field.name]?.displayText].compactMap { $0 })
+            VStack(spacing: 2) {
+                ForEach(field.options ?? [], id: \.self) { option in
+                    let on = chosen.contains(option)
+                    Button {
+                        if multi {
+                            var next = chosen
+                            if on { next.remove(option) } else { next.insert(option) }
+                            values[field.name] = .array((field.options ?? []).filter(next.contains).map(JSONValue.string))
+                        } else {
+                            values[field.name] = .string(option)
+                            otherText[field.name] = nil
+                            writing = nil
+                        }
+                    } label: {
+                        OptionRow(label: option, on: on, multi: multi)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+                if field.allowFreeText == true { ownAnswer(field, multi: multi) }
+            }
+        case "checkbox":
+            Toggle(isOn: Binding(get: { values[field.name] == .bool(true) }, set: { values[field.name] = .bool($0) })) {
+                Text(field.label).font(.subheadline)
+            }.tint(Color.suzentText)
+        default:
+            TextField(field.placeholder ?? "", text: Binding(get: { values[field.name]?.displayText ?? "" }, set: { values[field.name] = .string($0) }),
+                      axis: .vertical)
+                .lineLimit(field.kind == "textarea" ? 3...6 : 1...4)
+                .keyboardType(field.kind == "number" ? .decimalPad : .default)
+                .modifier(SurfaceFieldStyle())
+        }
+    }
+
+    @ViewBuilder private func ownAnswer(_ field: A2UIFormField, multi: Bool) -> some View {
+        let text = otherText[field.name] ?? ""
+        if writing == field.name || !text.isEmpty {
+            HStack(spacing: 12) {
+                OptionMark(on: true, multi: multi)
+                TextField(String(localized: "Something else"), text: Binding(get: { otherText[field.name] ?? "" }, set: { otherText[field.name] = $0 }),
+                          axis: .vertical)
+                    .lineLimit(1...4).font(.subheadline).focused($typing)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 11)
+            .background(Color.suzentSelection, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            Button {
+                if !multi { values[field.name] = nil }
+                writing = field.name
+                typing = true
+            } label: {
+                OptionRow(label: String(localized: "Something else…"), on: false, multi: multi, placeholder: true)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct OptionRow: View {
+    let label: String
+    let on: Bool
+    let multi: Bool
+    var placeholder = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            OptionMark(on: on, multi: multi, dashed: placeholder)
+            Text(label).font(.subheadline.weight(on ? .medium : .regular))
+                .foregroundStyle(placeholder ? Color.suzentMuted : Color.suzentText)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .frame(minHeight: 44)
+        .background(on ? Color.suzentSelection : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// A radio for one answer, a check box for several.
+private struct OptionMark: View {
+    let on: Bool
+    let multi: Bool
+    var dashed = false
+
+    var body: some View {
+        let stroke = StrokeStyle(lineWidth: 1.5, dash: dashed ? [2.5, 2.5] : [])
+        Group {
+            if multi {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(on ? Color.suzentText : Color.clear)
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(on ? Color.clear : Color.suzentMuted, style: stroke))
+                    .overlay(Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.suzentBackground).opacity(on ? 1 : 0))
+            } else if on {
+                Circle().strokeBorder(Color.suzentText, lineWidth: 5.5)
+            } else {
+                Circle().stroke(Color.suzentMuted, style: stroke).padding(0.75)
+            }
+        }
+        .frame(width: 18, height: 18)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One dark main action per card; other actions sit on a soft gray fill, and `quiet` ones are plain text.
 private struct SurfaceButtonStyle: ButtonStyle {
     var prominent = false
     var destructive = false
+    var quiet = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        Group {
-            if prominent {
-                SuzentButtonStyle(prominent: true).makeBody(configuration: configuration)
-            } else {
-                configuration.label
-                    .suzentFont(PresentationTokens.typeControl, weight: .semibold)
-                    .foregroundStyle(destructive ? Color.suzentDanger : Color.suzentMuted)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .contentShape(Rectangle())
-                    .opacity(configuration.isPressed ? 0.6 : enabled ? 1 : PresentationTokens.disabledAlpha)
-            }
-        }
+        configuration.label
+            .suzentFont(PresentationTokens.typeControl, weight: .semibold)
+            .lineLimit(1).minimumScaleFactor(0.85)
+            .padding(.horizontal, 12)
+            .foregroundStyle(prominent ? Color.suzentBackground : destructive ? Color.suzentDanger : quiet ? Color.suzentMuted : Color.suzentText)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(prominent ? Color.suzentText : quiet ? Color.clear : Color.suzentSelection,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .opacity(!enabled ? PresentationTokens.disabledAlpha : configuration.isPressed ? 0.75 : 1)
     }
 }
 
@@ -411,8 +624,7 @@ private struct SurfaceFieldStyle: ViewModifier {
     func body(content: Content) -> some View {
         content.font(.subheadline).padding(.horizontal, 10).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+            .background(Color.suzentBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -428,9 +640,8 @@ private struct FlowChips: View {
                 Button { toggle(option) } label: {
                     Text(option).font(.subheadline.weight(on ? .semibold : .regular))
                         .padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(on ? Color.suzentYellow : Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .foregroundStyle(on ? Color.black : Color.suzentText)
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.clear : Color.suzentLine, lineWidth: 1))
+                        .background(on ? Color.suzentText : Color.suzentBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .foregroundStyle(on ? Color.suzentBackground : Color.suzentText)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -477,12 +688,32 @@ private struct SurfaceHTML: View {
     let interactive: Bool
     let act: (String, [String: JSONValue]) async -> Bool
     @State private var measured: CGFloat?
+    @State private var revealed = false
+    /// A page already measured was shown before and is cached, so only a first load gets the placeholder.
+    @State private var firstLoad: Bool
+
+    init(html: String, fixedHeight: Double?, interactive: Bool, act: @escaping (String, [String: JSONValue]) async -> Bool) {
+        self.html = html
+        self.fixedHeight = fixedHeight
+        self.interactive = interactive
+        self.act = act
+        _firstLoad = State(initialValue: SurfacePages.shared.height(html) == nil)
+    }
 
     var body: some View {
+        let waiting = firstLoad && !revealed
         // The agent's height is only a first guess until the page reports its content height; a page seen before
         // starts at the height it last measured, so scrolling back to it does not jump.
-        HTMLWebView(html: html, interactive: interactive, act: act) { measured = $0 }
-            .frame(height: measured ?? SurfacePages.shared.height(html) ?? fixedHeight.map { CGFloat($0) } ?? 120)
+        ZStack {
+            HTMLWebView(html: html, interactive: interactive, act: act) { measured = $0 }
+                .opacity(waiting ? 0 : 1)
+            if waiting { SuzentShimmer().transition(.opacity) }
+        }
+        .frame(height: measured ?? SurfacePages.shared.height(html) ?? fixedHeight.map { CGFloat($0) } ?? 120)
+        .onChange(of: measured != nil) { _, loaded in
+            guard loaded, !revealed else { return }
+            withAnimation(.easeOut(duration: 0.22)) { revealed = true }
+        }
     }
 }
 
