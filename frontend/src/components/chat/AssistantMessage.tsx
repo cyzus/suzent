@@ -21,7 +21,7 @@ import {
 import { ImageWithFallback } from './ImageWithFallback';
 import { ToolCallBlock } from './ToolCallBlock';
 import { toolCallFailed } from './toolSummary';
-import { parseSubAgentArgs, SubAgentCallBlock } from './SubAgentCallBlock';
+import { parseSubAgentArgs, SubAgentCallBlock, SubAgentRailItem } from './SubAgentCallBlock';
 import { parseSubAgentResult } from './subAgentResult';
 import { AcpPermissionPrompt } from './AcpPermissionPrompt';
 import { AcpAgentIcon } from '../AcpAgentIcon';
@@ -439,7 +439,13 @@ const AGUIPartsContent: React.FC<{
                           ? 'queued'
                           : (persisted.status ?? (t.output ? 'completed' : 'running'));
                       return (
-                        <ActivityRailItem key={t.toolCallId || `sa-${ci}-${i}`} state={itemState}>
+                        <SubAgentRailItem
+                          key={t.toolCallId || `sa-${ci}-${i}`}
+                          taskId={taskId}
+                          toolCallId={t.toolCallId}
+                          status={taskState?.status ?? defaultStatus}
+                          callState={itemState}
+                        >
                           <SubAgentCallBlock
                             taskId={taskId}
                             description={args.description}
@@ -454,7 +460,7 @@ const AGUIPartsContent: React.FC<{
                             onOpenSidebar={onOpenSubAgentSidebar}
                             onStop={onStopSubAgent}
                           />
-                        </ActivityRailItem>
+                        </SubAgentRailItem>
                       );
                     }
 

@@ -33,7 +33,7 @@ describe('SubAgentReference', () => {
     const html = renderToStaticMarkup(
       <SubAgentReference parts={[agentCall('c1', 'Read the notes', 'sub_a')]} onOpen={() => {}} />
     );
-    expect(html).toContain('subAgents.referenceOne');
+    expect(html).toContain('subAgents.referenceOneHeader');
     expect(html).toContain('Read the notes');
   });
 
@@ -45,6 +45,47 @@ describe('SubAgentReference', () => {
       />
     );
     expect(html).toContain('subAgents.referenceMany:{&quot;count&quot;:2}');
+  });
+
+  it('marks a running sub-chat the way the chat list does, and a settled one not at all', () => {
+    const running = renderToStaticMarkup(
+      <SubAgentReference parts={[agentCall('call-live', 'Two')]} onOpen={() => {}} />
+    );
+    expect(running).toContain('bg-brutal-blue');
+    expect(running).toContain('subAgents.status.running');
+
+    const done = renderToStaticMarkup(
+      <SubAgentReference parts={[agentCall('c1', 'One', 'sub_a')]} onOpen={() => {}} />
+    );
+    expect(done).not.toContain('bg-brutal-blue');
+    expect(done).toContain('subAgents.status.completed');
+  });
+
+  it('lists up to three sub-chats open and folds the rest behind a count', () => {
+    const three = renderToStaticMarkup(
+      <SubAgentReference
+        parts={[
+          agentCall('c1', 'One', 'sub_a'),
+          agentCall('c2', 'Two', 'sub_b'),
+          agentCall('c3', 'Three', 'sub_c'),
+        ]}
+        onOpen={() => {}}
+      />
+    );
+    expect(three).toContain('Three');
+    expect(three).not.toContain('subAgents.referenceMore');
+
+    const five = renderToStaticMarkup(
+      <SubAgentReference
+        parts={['One', 'Two', 'Three', 'Four', 'Five'].map((name, i) =>
+          agentCall(`c${i}`, name, `sub_${i}`)
+        )}
+        onOpen={() => {}}
+      />
+    );
+    expect(five).toContain('Three');
+    expect(five).not.toContain('Four');
+    expect(five).toContain('subAgents.referenceMore:{&quot;count&quot;:2}');
   });
 
   it('renders nothing without agent calls or a way to open them', () => {
