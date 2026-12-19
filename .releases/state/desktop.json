@@ -61,6 +61,7 @@
     ".releases/changes/background-task-elapsed.json",
     ".releases/changes/background-task-return.json",
     ".releases/changes/background-task-wakeups.json",
+    ".releases/changes/background-tasks-calm-polish.json",
     ".releases/changes/batch-background-task-wakeups.json",
     ".releases/changes/beginner-setup-wizard.json",
     ".releases/changes/borderless-canvas.json",
