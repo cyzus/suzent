@@ -190,7 +190,7 @@ private fun SurfaceProgress(progress: A2UIComponent.Progress) {
             Text(percent, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(suzentSelection)) {
-            if (clamped > 0) Box(Modifier.weight(clamped.toFloat()).fillMaxHeight().background(Color(PresentationTokens.blue)))
+            if (clamped > 0) Box(Modifier.weight(clamped.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.onSurface))
             if (clamped < 100) Box(Modifier.weight((100 - clamped).toFloat()).fillMaxHeight())
         }
     }
@@ -352,7 +352,7 @@ private fun SurfaceInput(value: String, onValueChange: (String) -> Unit, placeho
     androidx.compose.foundation.text.BasicTextField(value, onValueChange, enabled = enabled, singleLine = !multiline,
         minLines = if (multiline) 3 else 1, maxLines = if (multiline) 6 else 1, keyboardOptions = keyboard,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
         modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background, fieldShape).heightIn(min = 44.dp)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         decorationBox = { input -> Box { if (value.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium); input() } })
@@ -475,7 +475,7 @@ private fun SurfaceQuestion(form: A2UIComponent.Form, interactive: Boolean, subm
                                 OptionMark(on = true, multi = multi)
                                 androidx.compose.foundation.text.BasicTextField(typed, { otherText[field.name] = it }, enabled = enabled, maxLines = 4,
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
                                     modifier = Modifier.weight(1f).focusRequester(focus),
                                     decorationBox = { input -> Box { if (typed.isEmpty()) Text(stringResource(R.string.surface_own_answer),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium); input() } })

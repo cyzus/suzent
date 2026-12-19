@@ -16,10 +16,10 @@ struct SuzentSoftButtonStyle: ButtonStyle {
         configuration.label
             .suzentFont(16, weight: .semibold)
             .multilineTextAlignment(.center)
-            .foregroundStyle(content ?? (prominent ? Color.white : Color.suzentText))
+            .foregroundStyle(content ?? (prominent ? Color.suzentBackground : Color.suzentText))
             .padding(.horizontal, 20).padding(.vertical, 12)
             .frame(maxWidth: expands ? .infinity : nil, minHeight: 52)
-            .background(container ?? (prominent ? Color(presentation: PresentationTokens.blue) : Color.suzentSelection),
+            .background(container ?? (prominent ? Color.suzentText : Color.suzentSelection),
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .opacity(!enabled ? PresentationTokens.disabledAlpha : configuration.isPressed ? 0.82 : 1)
@@ -54,27 +54,27 @@ struct PairingView: View {
     private var welcome: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                // Only what pairing needs: who this is, where to pair on the desktop, and the scan.
+                VStack(spacing: 0) {
                     Spacer(minLength: PresentationTokens.spaceLarge)
-                    GreetingCube(engaged: false).frame(width: 112, height: 112).offset(x: -8)
+                    StartupCube().frame(width: 168, height: 168)
                     Text("Your Suzent, together.").suzentFont(28, weight: .bold).accessibilityAddTraits(.isHeader)
-                        .padding(.top, PresentationTokens.spaceMedium)
-                    Text("Connect to your desktop. Continue conversations wherever you are.")
-                        .suzentFont(15.5).lineSpacing(4).foregroundStyle(Color.suzentMuted).padding(.top, 8)
-                    PairingSteps().padding(.top, 36)
+                        .multilineTextAlignment(.center).padding(.top, PresentationTokens.spaceLarge)
+                    Text("Pair from your desktop: Settings → Devices")
+                        .suzentFont(15).foregroundStyle(Color.suzentMuted).multilineTextAlignment(.center).padding(.top, 10)
                     Spacer(minLength: PresentationTokens.spaceLarge)
                     Button("Scan desktop QR code") { scanner = true }
                         .buttonStyle(SuzentSoftButtonStyle(prominent: true))
-                    Button("Paste an invitation instead") { pasting = true }
-                        .suzentFont(15, weight: .medium).foregroundStyle(Color.suzentText).buttonStyle(.borderless)
-                        .frame(maxWidth: .infinity, minHeight: PresentationTokens.controlHeight).padding(.top, 6)
                     HStack(spacing: PresentationTokens.spaceSmall) {
-                        Button("Try offline demo") { Task { await model.startDemo() } }.buttonStyle(.borderless)
+                        Button("Paste invitation") { pasting = true }.buttonStyle(.borderless)
                         Text(verbatim: "·").accessibilityHidden(true)
-                        Link("Privacy policy", destination: suzentPrivacyPolicyURL)
+                        Button("Demo") { Task { await model.startDemo() } }.buttonStyle(.borderless)
+                            .accessibilityLabel("Try offline demo")
+                        Text(verbatim: "·").accessibilityHidden(true)
+                        Link("Privacy", destination: suzentPrivacyPolicyURL).accessibilityLabel("Privacy policy")
                     }
                     .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
-                    .frame(maxWidth: .infinity, minHeight: PresentationTokens.controlHeight).padding(.top, 4)
+                    .frame(maxWidth: .infinity, minHeight: PresentationTokens.controlHeight).padding(.top, 8)
                 }
                 .padding(.horizontal, 20).padding(.bottom, PresentationTokens.spaceSmall)
                 .frame(maxWidth: 480).frame(maxWidth: .infinity, minHeight: proxy.size.height)
@@ -141,29 +141,72 @@ struct PairingView: View {
     }
 }
 
-/// The three things to do on the desktop, as numbered rows split by hairlines.
-private struct PairingSteps: View {
-    private let steps: [LocalizedStringKey] = [
-        "On your desktop, open Settings → Devices → Mobile access",
-        "Choose Pair a phone to show a QR code",
-        "Scan it with this phone, then choose Allow on the desktop",
-    ]
+/// The desktop's startup mark: a dark cube turning in 3D inside two counter-rotating orbits.
+struct StartupCube: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var started = Date()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Three steps").suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
-                .accessibilityAddTraits(.isHeader).padding(.bottom, 4)
-            ForEach(steps.indices, id: \.self) { index in
-                HStack(alignment: .center, spacing: 0) {
-                    Text(verbatim: "\(index + 1)").suzentFont(15, weight: .bold).foregroundStyle(Color.suzentMuted).frame(width: 28, alignment: .leading)
-                    Text(steps[index]).suzentFont(15.5).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { timeline in
+            Canvas { context, size in
+                let t = reduceMotion ? 0 : timeline.date.timeIntervalSince(started)
+                // Leave room for the orbit dot, which rides on the outer ring.
+                let unit = (min(size.width, size.height) - 10) / 160
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let orbitTurn = t / 12 * 2 * .pi
+                let outer = Path(ellipseIn: CGRect(x: center.x - 80 * unit, y: center.y - 80 * unit, width: 160 * unit, height: 160 * unit))
+                context.stroke(outer, with: .color(Color.suzentLine), lineWidth: 1)
+                var dashed = context
+                dashed.translateBy(x: center.x, y: center.y)
+                dashed.rotate(by: .radians(-t / 18 * 2 * .pi))
+                dashed.stroke(Path(ellipseIn: CGRect(x: -62 * unit, y: -62 * unit, width: 124 * unit, height: 124 * unit)),
+                              with: .color(Color.suzentMuted.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                // A little smaller than desktop's, so no corner ever reaches the outer orbit and its dot.
+                for face in StartupCubeFaces.faces(seconds: t, half: 34 * unit, perspective: 520 * unit) {
+                    var path = Path()
+                    path.addLines(face.points.map { CGPoint(x: center.x + $0.x, y: center.y + $0.y) })
+                    path.closeSubpath()
+                    context.fill(path, with: .color(Color(white: 0.047).opacity(0.96 * face.opacity)))
+                    context.stroke(path, with: .color(.white.opacity(0.22 * face.opacity)), lineWidth: 1)
                 }
-                .padding(.vertical, 12).frame(minHeight: 52)
-                .overlay(alignment: .top) { if index > 0 { Rectangle().fill(Color.suzentHairline).frame(height: 1) } }
-                .accessibilityElement(children: .combine)
+                let dot = CGPoint(x: center.x + cos(orbitTurn) * 80 * unit, y: center.y + sin(orbitTurn) * 80 * unit)
+                context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Color.suzentText))
             }
         }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Projects the desktop's `suzentCoreTurn` keyframes (CSS 3D, perspective 520px) to 2D faces, far side first.
+enum StartupCubeFaces {
+    struct Face { let points: [CGPoint]; let opacity: Double }
+
+    private static let corners: [[Double]] = [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]]
+    private static let sides: [(indices: [Int], opacity: Double)] = [
+        ([0, 1, 2, 3], 1), ([5, 4, 7, 6], 0.72), ([1, 5, 6, 2], 0.86), ([4, 0, 3, 7], 0.58), ([4, 5, 1, 0], 0.92), ([3, 2, 6, 7], 0.5),
+    ]
+    private static let ease = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.45, y: 0), endControlPoint: UnitPoint(x: 0.25, y: 1))
+
+    static func faces(seconds: Double, half: Double, perspective: Double) -> [Face] {
+        let phase = seconds.truncatingRemainder(dividingBy: 7) / 3.5
+        let second = phase >= 1
+        let k = ease.value(at: second ? phase - 1 : phase)
+        let pitch = (second ? -12 + (-20 + 12) * k : -20 + (-12 + 20) * k) * .pi / 180
+        let yaw = (second ? 212 + 180 * k : 32 + 180 * k) * .pi / 180
+        let turned = corners.map { c -> [Double] in
+            let x = c[0] * cos(yaw) + c[2] * sin(yaw), z = -c[0] * sin(yaw) + c[2] * cos(yaw), y = c[1]
+            return [x * half, (y * cos(pitch) - z * sin(pitch)) * half, (y * sin(pitch) + z * cos(pitch)) * half]
+        }
+        return sides
+            .map { side in (side, side.indices.reduce(0) { $0 + turned[$1][2] }) }
+            .sorted { $0.1 < $1.1 }
+            .map { side, _ in
+                Face(points: side.indices.map { i in
+                    let scale = perspective / (perspective - turned[i][2])
+                    return CGPoint(x: turned[i][0] * scale, y: turned[i][1] * scale)
+                }, opacity: side.opacity)
+            }
     }
 }
 

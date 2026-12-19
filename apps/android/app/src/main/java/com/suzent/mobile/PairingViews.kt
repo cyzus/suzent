@@ -21,6 +21,21 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.semantics.contentDescription
 
 const val PRIVACY_POLICY_URL = "https://suzent.com/mobile-privacy"
 
@@ -38,28 +53,31 @@ private fun PairingWelcome(model: MobileModel, scan: () -> Unit) {
     var paste by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // Only what pairing needs: who this is, where to pair on the desktop, and the scan.
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-            .padding(horizontal = 4.dp).padding(bottom = PresentationTokens.spaceSmall.dp)) {
-            Spacer(Modifier.weight(0.6f).heightIn(min = PresentationTokens.spaceLarge.dp))
-            GreetingCube(engaged = false, modifier = Modifier.size(112.dp).offset(x = (-8).dp))
-            Text(stringResource(R.string.pairing_heading), Modifier.padding(top = PresentationTokens.spaceMedium.dp).semantics { heading() },
-                fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.pairing_intro), Modifier.padding(top = 8.dp),
-                color = muted, fontSize = 15.5.sp, lineHeight = 22.sp)
-            PairingSteps(Modifier.padding(top = 36.dp))
+            .padding(horizontal = 4.dp).padding(bottom = PresentationTokens.spaceSmall.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f).heightIn(min = PresentationTokens.spaceLarge.dp))
+            StartupCube(Modifier.size(168.dp))
+            Text(stringResource(R.string.pairing_heading), Modifier.padding(top = PresentationTokens.spaceLarge.dp).semantics { heading() },
+                fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.pairing_hint), Modifier.padding(top = 10.dp),
+                color = muted, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.weight(1f).heightIn(min = PresentationTokens.spaceLarge.dp))
             SuzentSoftAction(stringResource(R.string.scan_desktop), scan, Modifier.fillMaxWidth(), prominent = true)
-            SuzentTextButton(onClick = { paste = true }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp)) {
-                Text(stringResource(R.string.paste_invitation), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
             val uriHandler = LocalUriHandler.current
-            Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SuzentTextButton(onClick = model::startDemo) {
-                    Text(stringResource(R.string.demo_enter), color = muted, fontSize = PresentationTokens.typeCaption.sp)
+            val demoLabel = stringResource(R.string.demo_enter)
+            val privacyLabel = stringResource(R.string.privacy_policy)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SuzentTextButton(onClick = { paste = true }) {
+                    Text(stringResource(R.string.paste_invitation_short), color = muted, fontSize = PresentationTokens.typeCaption.sp)
                 }
                 Text("·", color = muted, modifier = Modifier.clearAndSetSemantics {})
-                SuzentTextButton(onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }) {
-                    Text(stringResource(R.string.privacy_policy), color = muted, fontSize = PresentationTokens.typeCaption.sp)
+                SuzentTextButton(onClick = model::startDemo, modifier = Modifier.semantics { contentDescription = demoLabel }) {
+                    Text(stringResource(R.string.demo_short), color = muted, fontSize = PresentationTokens.typeCaption.sp)
+                }
+                Text("·", color = muted, modifier = Modifier.clearAndSetSemantics {})
+                SuzentTextButton(onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) }, modifier = Modifier.semantics { contentDescription = privacyLabel }) {
+                    Text(stringResource(R.string.privacy_short), color = muted, fontSize = PresentationTokens.typeCaption.sp)
                 }
             }
         }
@@ -76,25 +94,69 @@ private fun PairingWelcome(model: MobileModel, scan: () -> Unit) {
     }
 }
 
+/** The desktop's startup mark: a dark cube turning in 3D inside two counter-rotating orbits. */
 @Composable
-private fun PairingSteps(modifier: Modifier = Modifier) {
+private fun StartupCube(modifier: Modifier = Modifier) {
+    val reduced = !android.animation.ValueAnimator.areAnimatorsEnabled()
+    var seconds by remember { mutableDoubleStateOf(0.0) }
+    LaunchedEffect(reduced) {
+        if (reduced) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { seconds = (it - start) / 1_000_000_000.0 }
+    }
+    val line = suzentLine
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val hairline = suzentHairline
-    val steps = listOf(R.string.pairing_step_open, R.string.pairing_step_generate, R.string.pairing_step_scan)
-    Column(modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.pairing_steps_heading), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = muted,
-            modifier = Modifier.padding(bottom = 4.dp).semantics { heading() })
-        steps.forEachIndexed { index, step ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                .drawBehind { if (index > 0) drawLine(hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1f) }
-                .padding(vertical = 12.dp).semantics(mergeDescendants = true) {},
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("${index + 1}", Modifier.width(28.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = muted)
-                Text(stringResource(step), fontSize = 15.5.sp, lineHeight = 22.sp)
-            }
+    val ink = MaterialTheme.colorScheme.onSurface
+    val ease = remember { CubicBezierEasing(.45f, 0f, .25f, 1f) }
+    Canvas(modifier.clearAndSetSemantics {}) {
+        val t = seconds
+        // Leave room for the orbit dot, which rides on the outer ring.
+        val unit = (size.minDimension - 10.dp.toPx()) / 160f
+        val c = center
+        drawCircle(line, radius = 80 * unit, center = c, style = Stroke(1.dp.toPx()))
+        rotate((-t / 18 * 360).toFloat(), c) {
+            drawCircle(muted.copy(alpha = .45f), radius = 62 * unit, center = c,
+                style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))))
         }
+        val phase = (t % 7) / 3.5
+        val second = phase >= 1
+        val k = ease.transform((if (second) phase - 1 else phase).toFloat()).toDouble()
+        val pitch = Math.toRadians(if (second) -12 + (-8) * k else -20 + 8 * k)
+        val yaw = Math.toRadians(if (second) 212 + 180 * k else 32 + 180 * k)
+        // A little smaller than desktop's, so no corner ever reaches the outer orbit and its dot.
+        val half = 34.0 * unit
+        val perspective = 520.0 * unit
+        val turned = STARTUP_CORNERS.map { (x0, y0, z0) ->
+            val x = x0 * cos(yaw) + z0 * sin(yaw)
+            val z = -x0 * sin(yaw) + z0 * cos(yaw)
+            doubleArrayOf(x * half, (y0 * cos(pitch) - z * sin(pitch)) * half, (y0 * sin(pitch) + z * cos(pitch)) * half)
+        }
+        STARTUP_SIDES.sortedBy { (indices, _) -> indices.sumOf { turned[it][2] } }.forEach { (indices, opacity) ->
+            val path = Path().apply {
+                indices.forEachIndexed { n, i ->
+                    val scale = perspective / (perspective - turned[i][2])
+                    val x = (c.x + turned[i][0] * scale).toFloat()
+                    val y = (c.y + turned[i][1] * scale).toFloat()
+                    if (n == 0) moveTo(x, y) else lineTo(x, y)
+                }
+                close()
+            }
+            drawPath(path, Color(0xFF0C0C0C).copy(alpha = .96f * opacity))
+            drawPath(path, Color.White.copy(alpha = .22f * opacity), style = Stroke(1.dp.toPx()))
+        }
+        val turn = t / 12 * 2 * PI
+        drawCircle(ink, radius = 4.dp.toPx(), center = Offset(c.x + (cos(turn) * 80 * unit).toFloat(), c.y + (sin(turn) * 80 * unit).toFloat()))
     }
 }
+
+private val STARTUP_CORNERS = listOf(
+    Triple(-1.0, -1.0, 1.0), Triple(1.0, -1.0, 1.0), Triple(1.0, 1.0, 1.0), Triple(-1.0, 1.0, 1.0),
+    Triple(-1.0, -1.0, -1.0), Triple(1.0, -1.0, -1.0), Triple(1.0, 1.0, -1.0), Triple(-1.0, 1.0, -1.0),
+)
+private val STARTUP_SIDES = listOf(
+    listOf(0, 1, 2, 3) to 1f, listOf(5, 4, 7, 6) to .72f, listOf(1, 5, 6, 2) to .86f,
+    listOf(4, 0, 3, 7) to .58f, listOf(4, 5, 1, 0) to .92f, listOf(3, 2, 6, 7) to .5f,
+)
 
 @Composable
 private fun PairingProgressView(model: MobileModel) {

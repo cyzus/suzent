@@ -121,7 +121,8 @@ fun suzentYellow(): Color = suzentYellow(isSystemInDarkTheme())
 @Composable
 fun SuzentTheme(content: @Composable () -> Unit) {
     val colors = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Color(PresentationTokens.blue), onPrimary = Color.White,
+        // Ink, like desktop's buttons and send: blue is kept for links.
+        primary = Color(PresentationTokens.text_dark), onPrimary = Color(PresentationTokens.canvas_dark),
         secondaryContainer = suzentYellow(), onSecondaryContainer = Color.Black,
         surface = Color(PresentationTokens.card_dark), background = Color(PresentationTokens.canvas_dark),
         surfaceVariant = Color(PresentationTokens.card_dark),
@@ -134,7 +135,7 @@ fun SuzentTheme(content: @Composable () -> Unit) {
         onSurfaceVariant = Color(PresentationTokens.muted_dark),
         error = Color(PresentationTokens.danger_dark), onError = Color.Black
     ) else lightColorScheme(
-        primary = Color(PresentationTokens.blue), onPrimary = Color.White,
+        primary = Color.Black, onPrimary = Color(PresentationTokens.canvas_light),
         secondaryContainer = suzentYellow(), onSecondaryContainer = Color.Black,
         surface = Color(PresentationTokens.card_light), background = Color(PresentationTokens.canvas_light),
         surfaceVariant = Color(PresentationTokens.canvas_light), surfaceTint = Color.Transparent,
@@ -1317,7 +1318,7 @@ fun SuzentAction(label: String, onClick: () -> Unit, prominent: Boolean = false,
     val pressed by interaction.collectIsPressedAsState()
     val plate = RoundedCornerShape(MobileRadius.control)
     val fill = when {
-        prominent -> Color(PresentationTokens.blue)
+        prominent -> MaterialTheme.colorScheme.primary
         quiet -> Color.Transparent
         else -> suzentSelection
     }
@@ -1328,7 +1329,7 @@ fun SuzentAction(label: String, onClick: () -> Unit, prominent: Boolean = false,
         .heightIn(min = if (compact) PresentationTokens.controlHeight.dp else 48.dp)
         .padding(horizontal = (if (compact) PresentationTokens.spaceMedium else PresentationTokens.spacePage).dp, vertical = PresentationTokens.spaceSmall.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        val foreground = if (destructive) MaterialTheme.colorScheme.error else if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
+        val foreground = if (destructive) MaterialTheme.colorScheme.error else if (prominent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
         if (leadingIcon != null) Icon(painterResource(leadingIcon), contentDescription = null, tint = foreground,
             modifier = Modifier.padding(end = 6.dp).size(18.dp))
         Text(label, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, color = foreground)
@@ -1395,7 +1396,7 @@ fun SuzentTextInput(value: String, onValueChange: (String) -> Unit, placeholder:
     androidx.compose.foundation.text.BasicTextField(value, onValueChange, singleLine = !multiline,
         minLines = if (multiline) 3 else 1, maxLines = if (multiline) 6 else 1, interactionSource = interaction,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
         modifier = modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(MobileRadius.control))
             .border(if (focused) 1.5.dp else 1.dp, if (focused) suzentLink else suzentLine,
@@ -1642,8 +1643,8 @@ fun SuzentSoftAction(label: String, onClick: () -> Unit, modifier: Modifier = Mo
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(14.dp)
-    val fill = container ?: if (prominent) Color(PresentationTokens.blue) else suzentSelection
-    val ink = content ?: if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
+    val fill = container ?: if (prominent) MaterialTheme.colorScheme.primary else suzentSelection
+    val ink = content ?: if (prominent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Box(modifier.heightIn(min = 52.dp).alpha(if (!enabled) DisabledAlpha else if (pressed) 0.82f else 1f)
         .background(fill, shape).clip(shape)
         .clickable(interactionSource = interaction, indication = null, enabled = enabled,

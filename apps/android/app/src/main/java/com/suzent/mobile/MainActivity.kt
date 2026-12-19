@@ -348,6 +348,8 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     var tasksOpen by rememberSaveable { mutableStateOf(false) }
     val wide = back == null
+    val backToRegent = returnToRegent && model.connected && !showSettings && model.selected?.let { !it.isRegent && it.id.isNotEmpty() } == true
+    androidx.activity.compose.BackHandler(enabled = backToRegent) { onReturnToRegent() }
     // A row in Regent's work queue opens that chat in place of Regent's while preserving one-tap return.
     val openQueued: (String, String) -> Unit = { id, title ->
         infoOpen = false
@@ -364,7 +366,15 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
         Column(Modifier.statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = if (inChat) 4.dp else 12.dp, vertical = if (inChat) 0.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (model.connected && back != null) {
+                // Opened from Regent: the one back button leads to Regent, and says so with its mark.
+                if (backToRegent) {
+                    SuzentIconButton(onClick = onReturnToRegent, label = stringResource(R.string.back_to_regent)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(22.dp))
+                            RegentMark(size = 16.dp)
+                        }
+                    }
+                } else if (model.connected && back != null) {
                     SuzentIconButton(onClick = back, label = stringResource(R.string.back_to_chats)) {
                         Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(24.dp))
                     }
@@ -414,7 +424,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 }
             }
             if (inChat) HorizontalDivider(thickness = 1.dp, color = suzentHairline)
-            else if (model.connected || !model.canReconnect) HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
+            else if (model.connected) HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
@@ -1810,20 +1820,6 @@ private fun ColumnScope.Conversation(
     val lastUserLocal = remember(chat.messages) { chat.messages.indexOfLast { it.role == "user" } }
     val lastUser = if (lastUserLocal >= 0) chat.messageOffset + lastUserLocal else -1
     val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
-    if (returnToRegent && !chat.isRegent) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(role = Role.Button, onClick = onReturnToRegent)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.onSurface)
-            Text(stringResource(R.string.back_to_regent), fontSize = PresentationTokens.typeLabel.sp,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        }
-        HorizontalDivider(thickness = 1.dp, color = suzentLine)
-    }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
         alpha = if (loadingHistory) 1f else historyAlpha.value
     }.pointerInput(Unit) {
@@ -1930,7 +1926,7 @@ private fun ColumnScope.Conversation(
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
             decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
         Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
         }
@@ -2100,7 +2096,7 @@ private fun ComposerButton(action: ComposerAction, model: MobileModel, chat: Cha
         val tint = when (action) {
             ComposerAction.REDIRECT -> Color.Black
             ComposerAction.QUEUE -> MaterialTheme.colorScheme.onSurface
-            else -> Color.White
+            else -> MaterialTheme.colorScheme.onPrimary
         }
         // Round, concentric with the pill around it; only the pale queue button needs a line to stand out.
         val shape = androidx.compose.foundation.shape.CircleShape

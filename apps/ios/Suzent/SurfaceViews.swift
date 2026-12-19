@@ -166,7 +166,7 @@ private struct SurfaceProgress: View {
                 Text("\(Int(clamped.rounded()))%").font(.subheadline.monospacedDigit()).foregroundStyle(Color.suzentMuted)
             }
             GeometryReader { proxy in
-                Rectangle().fill(Color(presentation: PresentationTokens.blue)).frame(width: proxy.size.width * clamped / 100)
+                Rectangle().fill(Color.suzentText).frame(width: proxy.size.width * clamped / 100)
             }
             .frame(height: 6).background(Color.suzentSelection).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         }
@@ -348,7 +348,7 @@ private struct SurfaceForm: View {
         case "checkbox":
             Toggle(isOn: Binding(get: { values[field.name] == .bool(true) }, set: { values[field.name] = .bool($0) })) {
                 Text(field.label).font(.subheadline.weight(.semibold))
-            }.tint(Color(presentation: PresentationTokens.blue))
+            }.tint(Color.suzentText)
         case "select":
             VStack(alignment: .leading, spacing: 6) {
                 Menu {
@@ -519,7 +519,7 @@ private struct SurfaceQuestion: View {
         case "checkbox":
             Toggle(isOn: Binding(get: { values[field.name] == .bool(true) }, set: { values[field.name] = .bool($0) })) {
                 Text(field.label).font(.subheadline)
-            }.tint(Color(presentation: PresentationTokens.blue))
+            }.tint(Color.suzentText)
         default:
             TextField(field.placeholder ?? "", text: Binding(get: { values[field.name]?.displayText ?? "" }, set: { values[field.name] = .string($0) }),
                       axis: .vertical)

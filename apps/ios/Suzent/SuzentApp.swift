@@ -341,8 +341,8 @@ private struct ChatSidebarRow: View {
             .contextMenu { if enabled { menuItems } }
             .directionalSwipe(enabled: swipeable,
                 leading: SuzentSwipeAction(title: pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin",
-                    tint: pinned ? Color.suzentMuted : Color(presentation: PresentationTokens.blue),
-                    ink: pinned ? Color.suzentText : .white) {
+                    tint: pinned ? Color.suzentMuted : Color.suzentText,
+                    ink: pinned ? Color.suzentText : Color.suzentBackground) {
                     swipedPin += 1
                     manage(pinned ? "unpin" : "pin", nil)
                 },
@@ -597,7 +597,9 @@ struct ContentView: View {
         .onChange(of: path) { _, path in
             if path.isEmpty { composing = false; attachmentsExpanded = false }
             if !path.contains(.search) { searchText = "" }
-            if path.last != .conversation { showInfo = false }
+            if path.last != .conversation { showInfo = false; showTasks = false }
+            // Leaving the chat ends the trip from Regent, as on Android: a later chat should not offer the way back.
+            if !path.contains(.conversation) { returnToRegent = false }
         }
         .onChange(of: model.activeDesktopId) { _, _ in
             search = ""; searchText = ""; expandedProject = nil; expandedAgents = []; collapsedAgents = []
@@ -678,6 +680,7 @@ struct ContentView: View {
 
     private func newConversation() {
         composing = false
+        returnToRegent = false
         Task {
             await model.createChat()
             if model.selected != nil { showConversation() }
@@ -743,7 +746,6 @@ struct ContentView: View {
                         Button("Cancel", role: .cancel) { }
                     } message: { Text("Check that Suzent is running on your desktop and both devices are online.") }
             } else {
-                Rectangle().fill(Color.suzentOutline).frame(height: PresentationTokens.borderWidth)
                 PairingView(model: model)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.suzentBackground)
@@ -791,7 +793,19 @@ struct ContentView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
+        .navigationBarBackButtonHidden(backToRegent)
         .toolbar {
+            // Opened from Regent: the one back button leads to Regent, and says so with its mark.
+            if backToRegent {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: returnBackToRegent) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                            RegentMark(size: 17)
+                        }
+                    }.accessibilityLabel("Back to Regent")
+                }
+            }
             if wide && sidebarVisibility == .detailOnly {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { sidebarVisibility = .all } } label: {
@@ -810,9 +824,12 @@ struct ContentView: View {
                 if let regent = model.selected, regent.isRegent, !regent.id.isEmpty, model.boardSupported { ToolbarItem(placement: .topBarTrailing) {
                     let waiting = regent.regent?.waiting ?? 0
                     Button { showInfo = false; showTasks = true } label: {
-                        Image(systemName: "list.clipboard").font(.system(size: 20, weight: .medium))
+                        // Same box as the panel icon beside it, so the two glyphs read at one size; the badge rides
+                        // its corner, still inside the bar's glass capsule.
+                        Image(systemName: "list.clipboard").font(.system(size: 16, weight: .medium))
+                            .frame(width: 27, height: 27)
                             .overlay(alignment: .topTrailing) {
-                                if waiting > 0 { SuzentCountBadge(count: waiting, minSize: 15, ring: Color.suzentBackground).offset(x: 9, y: -6) }
+                                if waiting > 0 { SuzentCountBadge(count: waiting, minSize: 15, ring: Color.suzentBackground).offset(x: 7, y: -3) }
                             }
                     }
                     .accessibilityLabel(waiting > 0 ? Text("Tasks, \(waiting) waiting on you") : Text("Tasks"))
@@ -1234,6 +1251,10 @@ struct ContentView: View {
         Task { await model.open(target) }
     }
 
+    private var backToRegent: Bool {
+        returnToRegent && !showSettings && model.selected.map { !$0.isRegent && !$0.id.isEmpty } == true
+    }
+
     private func returnBackToRegent() {
         returnToRegent = false
         guard let regent = model.chats.first(where: { $0.isRegent }) else { return }
@@ -1637,21 +1658,6 @@ struct ContentView: View {
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
-            if returnToRegent && !chat.isRegent {
-                Button(action: returnBackToRegent) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.left").font(.system(size: 12, weight: .bold))
-                        Text("Back to Regent").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(Color.suzentText)
-                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                    .background(Color.suzentSurface)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentLine).frame(height: 1) }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
             FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
                                    startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
                                    prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,
@@ -1971,9 +1977,9 @@ struct ContentView: View {
         case .stop, .hangUp: Color(presentation: PresentationTokens.danger)
         case .redirect: Color(presentation: PresentationTokens.yellow)
         case .queue: Color.suzentSurface
-        default: Color(presentation: PresentationTokens.blue)
+        default: Color.suzentText
         }
-        let tint: Color = action == .redirect ? .black : action == .queue ? Color.suzentText : .white
+        let tint: Color = action == .redirect ? .black : action == .queue ? Color.suzentText : Color.suzentBackground
         return Button {
             switch action {
             case .voice: composing = false; model.startVoice()

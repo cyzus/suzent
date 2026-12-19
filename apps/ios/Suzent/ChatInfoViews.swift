@@ -564,7 +564,7 @@ private struct ContextSection: View {
                             .frame(width: proxy.size.width * filled * Double(category.tokens) / Double(categoryTotal))
                     }
                 } else {
-                    Rectangle().fill(Color(presentation: PresentationTokens.blue)).frame(width: proxy.size.width * filled)
+                    Rectangle().fill(Color.suzentText).frame(width: proxy.size.width * filled)
                 }
                 Spacer(minLength: 0)
             }

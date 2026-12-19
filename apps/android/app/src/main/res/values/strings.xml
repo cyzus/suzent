@@ -41,13 +41,8 @@
     <string name="unsupported_activity">Additional activity</string>
     <string name="activity_on_desktop">View this activity on desktop.</string>
     <string name="pairing_heading">Your Suzent, together.</string>
-    <string name="pairing_intro">Connect to your desktop. Continue conversations wherever you are.</string>
     <string name="pairing_steps">On desktop, open Settings → Devices → Mobile access, then choose Pair a phone.</string>
     <string name="pairing_where">On desktop: Settings → Devices → Mobile access</string>
-    <string name="pairing_steps_heading">Three steps</string>
-    <string name="pairing_step_open">On your desktop, open Settings → Devices → Mobile access</string>
-    <string name="pairing_step_generate">Choose Pair a phone to show a QR code</string>
-    <string name="pairing_step_scan">Scan it with this phone, then choose Allow on the desktop</string>
     <string name="scan_desktop">Scan desktop QR code</string>
     <string name="paste_invitation">Paste an invitation instead</string>
     <string name="pairing_invitation">Pairing invitation</string>
@@ -595,4 +590,8 @@
     <string name="regent_open_inbox">Open inbox</string>
     <string name="regent_tasks">Tasks</string>
     <string name="regent_tasks_waiting">Tasks, %1$d waiting on you</string>
+    <string name="pairing_hint">Pair from your desktop: Settings → Devices</string>
+    <string name="paste_invitation_short">Paste invitation</string>
+    <string name="demo_short">Demo</string>
+    <string name="privacy_short">Privacy</string>
 </resources>

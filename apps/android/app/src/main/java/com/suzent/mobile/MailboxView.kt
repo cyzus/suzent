@@ -252,10 +252,10 @@ private fun InboxRow(model: MobileModel, thread: MailboxThread, open: (String) -
     val ink = MaterialTheme.colorScheme.background
     Box {
         SuzentSwipeRow(enableLeading = canToggleRead && !model.mailboxBusy, enableTrailing = true,
-            leadingColor = Color(PresentationTokens.blue), trailingColor = MaterialTheme.colorScheme.onSurface,
+            leadingColor = MaterialTheme.colorScheme.onSurface, trailingColor = MaterialTheme.colorScheme.onSurface,
             onLeading = { view.suzentHaptic(SuzentHaptic.Confirm); toggleRead() },
             onTrailing = { view.suzentHaptic(SuzentHaptic.Confirm); archive() },
-            leading = { SwipeLabel(readLabel, if (unread) R.drawable.ic_mail_open else R.drawable.ic_mail, Color.White) },
+            leading = { SwipeLabel(readLabel, if (unread) R.drawable.ic_mail_open else R.drawable.ic_mail, ink) },
             trailing = { SwipeLabel(archiveLabel, R.drawable.ic_archive, ink) }) {
             Box(Modifier.background(MaterialTheme.colorScheme.background)
                 .recordPressInWindow { menuAnchor = it }

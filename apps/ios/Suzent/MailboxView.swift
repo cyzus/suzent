@@ -206,7 +206,7 @@ struct MailboxView<TaskContent: View>: View {
 
     private func readToggle(_ thread: MailboxThread) -> SuzentSwipeAction? {
         if thread.isUnread {
-            return SuzentSwipeAction(title: "Mark read", systemImage: "envelope.open", tint: Color(presentation: PresentationTokens.blue)) {
+            return SuzentSwipeAction(title: "Mark read", systemImage: "envelope.open", tint: Color.suzentText, ink: Color.suzentBackground) {
                 Task { await model.readMailbox(thread.unreadIds) }
             }
         }

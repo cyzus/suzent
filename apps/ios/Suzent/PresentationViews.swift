@@ -674,8 +674,8 @@ struct SuzentButtonStyle: ButtonStyle {
             .padding(.horizontal, compact ? PresentationTokens.spaceMedium : PresentationTokens.spacePage)
             .padding(.vertical, PresentationTokens.spaceSmall)
             .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? PresentationTokens.controlHeight : 48)
-            .foregroundStyle(destructive ? Color.suzentDanger : prominent ? .white : Color.suzentText)
-            .background(prominent ? Color(presentation: PresentationTokens.blue) : quiet ? Color.clear : Color.suzentSelection,
+            .foregroundStyle(destructive ? Color.suzentDanger : prominent ? Color.suzentBackground : Color.suzentText)
+            .background(prominent ? Color.suzentText : quiet ? Color.clear : Color.suzentSelection,
                         in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
             .opacity(!enabled ? PresentationTokens.disabledAlpha : configuration.isPressed ? 0.82 : 1)
@@ -1400,9 +1400,9 @@ private struct ApprovalCard: View {
                 Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (allow ? String(localized: "Allow once") : String(localized: "Reject")))
                     .lineLimit(2)
             }.suzentFont(PresentationTokens.typeControl, weight: .semibold)
-                .foregroundStyle(allow ? Color.white : Color.suzentText)
+                .foregroundStyle(allow ? Color.suzentBackground : Color.suzentText)
                 .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 40)
-                .background(allow ? Color(presentation: PresentationTokens.blue) : Color.suzentSurface,
+                .background(allow ? Color.suzentText : Color.suzentSurface,
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(allow ? Color.clear : Color.suzentLine, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1825,7 +1825,7 @@ struct StreamingPulse: View {
             let phase = timeline.date.timeIntervalSinceReferenceDate * 4
             HStack(spacing: 3) {
                 ForEach(0..<3) { index in
-                    Rectangle().fill(Color(presentation: PresentationTokens.blue))
+                    Rectangle().fill(Color.suzentText)
                         .frame(width: 4, height: 4)
                         .opacity(reduceMotion ? 0.7 : 0.3 + 0.7 * (sin(phase - Double(index) * 0.8) + 1) / 2)
                 }

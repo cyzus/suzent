@@ -534,7 +534,7 @@ private fun ContextSection(context: ChatOverview.Context) {
                 if (total > 0) context.categories.forEachIndexed { index, category ->
                     val share = filled * category.tokens / total
                     if (share > 0f) Box(Modifier.weight(share).fillMaxHeight().background(swatch(index)))
-                } else if (filled > 0f) Box(Modifier.weight(filled).fillMaxHeight().background(Color(PresentationTokens.blue)))
+                } else if (filled > 0f) Box(Modifier.weight(filled).fillMaxHeight().background(MaterialTheme.colorScheme.onSurface))
                 if (filled < 1f) Box(Modifier.weight(1f - filled).fillMaxHeight())
             }
         }
