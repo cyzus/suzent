@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
 import { isDesktop, openExternal, openUrl } from '../../lib/desktop';
 import { ImageWithFallback } from './ImageWithFallback';
 import { createPortal } from 'react-dom';
@@ -377,24 +378,30 @@ const SourceCardRow: React.FC<{ source: CitationSource }> = ({ source: s }) => {
         e.stopPropagation();
         void openSource(s.url);
       }}
-      className="flex items-start gap-2 p-2 rounded-[2px] hover:bg-neutral-100 dark:hover:bg-zinc-700/70 no-underline group/srow max-w-full overflow-hidden"
+      className="flex items-start gap-2 px-2.5 py-2 hover:bg-neutral-50 dark:hover:bg-zinc-800/70 no-underline group/srow max-w-full overflow-hidden transition-colors"
     >
-      <Favicon src={s.favicon} type={s.type} url={s.url} className="w-4 h-4 mt-0.5" />
-      <span className="min-w-0 flex flex-col leading-tight">
-        <span className="text-[12px] font-bold text-brutal-black dark:text-neutral-100 line-clamp-2 wrap-break-word group-hover/srow:underline">
+      <Favicon src={s.favicon} type={s.type} url={s.url} className="w-3.5 h-3.5 mt-0.5" />
+      <span className="min-w-0 flex-1 flex flex-col leading-tight">
+        <span className="font-sans text-xs font-medium text-zinc-900 dark:text-zinc-100 line-clamp-2 wrap-break-word group-hover/srow:underline">
           {sourceLabel(s)}
         </span>
         {domain && (
-          <span className="mt-0.5 text-[10px] font-medium text-neutral-500 dark:text-neutral-400 truncate">
+          <span className="mt-0.5 font-mono text-[10.5px] text-neutral-400 dark:text-zinc-500 truncate">
             {domain}
           </span>
         )}
         {s.snippet && (
-          <span className="mt-1 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-2 wrap-break-word">
+          <span className="mt-1 font-sans text-[11px] text-neutral-500 dark:text-zinc-400 line-clamp-2 wrap-break-word">
             {s.snippet}
           </span>
         )}
       </span>
+      {s.url && (
+        <ArrowTopRightOnSquareIcon
+          className="h-3 w-3 mt-0.5 shrink-0 text-neutral-400 opacity-0 group-hover/srow:opacity-100 transition-opacity dark:text-zinc-500"
+          aria-hidden="true"
+        />
+      )}
     </a>
   );
 };
@@ -496,7 +503,7 @@ export const CitationBadge: React.FC<{ sourceIds: string[] }> = ({ sourceIds }) 
       ? createPortal(
           <InformationPopover
             ref={cardRef}
-            className="fixed min-w-0"
+            className="fixed min-w-0 p-0 divide-y divide-neutral-100 dark:divide-zinc-800/80"
             style={{
               ...(cardStyle ?? { left: -9999, top: -9999, width: 360 }),
               zIndex: 9999,
@@ -523,10 +530,10 @@ export const CitationBadge: React.FC<{ sourceIds: string[] }> = ({ sourceIds }) 
         type="button"
         onClick={() => primary.url && void openSource(primary.url)}
         className="inline-flex items-center gap-1 max-w-[180px] h-[18px] pl-1 pr-1.5
-          align-[-0.2em] rounded-full border border-neutral-300 dark:border-zinc-600
-          bg-neutral-50 dark:bg-zinc-800 text-neutral-700 dark:text-neutral-200
-          hover:border-neutral-400 dark:hover:border-white hover:bg-brutal-yellow/40 dark:hover:bg-zinc-700
-          transition-colors cursor-pointer no-underline"
+          align-[-0.2em] rounded-full border border-neutral-200 dark:border-zinc-700
+          bg-neutral-50 dark:bg-zinc-800 text-neutral-700 dark:text-zinc-200
+          hover:border-neutral-400 dark:hover:border-zinc-500 hover:bg-neutral-100 dark:hover:bg-zinc-700
+          transition-colors cursor-pointer no-underline font-sans"
         title={[...sources.map(sourceName), ...unresolvedIds].join(', ')}
       >
         {/* Stacked favicons for multi-source, single otherwise */}
@@ -653,7 +660,7 @@ export const SourcesPanel: React.FC<{ sources: CitationSource[] }> = ({ sources 
       const spaceAbove = rect.top - bounds.top - margin;
       const spaceBelow = bounds.bottom - rect.bottom - margin;
       const placeBelow = spaceBelow > spaceAbove;
-      const maxHeight = Math.max(120, (placeBelow ? spaceBelow : spaceAbove) - gap);
+      const maxHeight = Math.min(340, Math.max(120, (placeBelow ? spaceBelow : spaceAbove) - gap));
 
       // Measure the panel's natural height so we can pin its top edge ourselves
       // (no translateY), which lets us hard-clamp it inside the bounds — otherwise
@@ -683,12 +690,21 @@ export const SourcesPanel: React.FC<{ sources: CitationSource[] }> = ({ sources 
 
   if (sources.length === 0) return null;
 
+  const countLabel = t(sources.length === 1 ? 'citations.sourceCount' : 'citations.sourcesCount', {
+    count: sources.length,
+  });
+
   return (
     <span ref={ref} className="relative inline-flex shrink-0 max-w-full">
       <button
+        type="button"
+        aria-expanded={expanded}
         onClick={() => setExpanded((e) => !e)}
-        className="flex max-w-full flex-wrap items-center gap-1.5 whitespace-nowrap text-[10px] font-mono font-bold uppercase tracking-tight
-          text-neutral-400 hover:text-brutal-black dark:hover:text-white transition-colors"
+        className={`flex max-w-full flex-wrap items-center gap-1.5 whitespace-nowrap px-1.5 py-0.5 font-sans text-[11px] font-medium tabular-nums transition-colors ${
+          expanded
+            ? 'bg-neutral-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+            : 'text-neutral-500 hover:bg-neutral-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+        }`}
       >
         <span className="flex shrink-0 items-center">
           {sources.slice(0, 4).map((s, i) => (
@@ -701,17 +717,15 @@ export const SourcesPanel: React.FC<{ sources: CitationSource[] }> = ({ sources 
             />
           ))}
           {sources.length > 4 && (
-            <span className="text-[9px] text-neutral-400 ml-1">+{sources.length - 4}</span>
+            <span className="ml-1 font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+              +{sources.length - 4}
+            </span>
           )}
         </span>
-        <span>
-          {t(sources.length === 1 ? 'citations.sourceCount' : 'citations.sourcesCount', {
-            count: sources.length,
-          })}
-        </span>
+        <span>{countLabel}</span>
         <DisclosureChevron
           expanded={expanded}
-          className="w-3 h-3 transition-transform duration-200"
+          className="w-3 h-3 transition-transform duration-150"
         />
       </button>
 
@@ -720,44 +734,58 @@ export const SourcesPanel: React.FC<{ sources: CitationSource[] }> = ({ sources 
         createPortal(
           <div
             ref={panelRef}
-            className="fixed z-9999 flex flex-col gap-0.5
-            bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-500
-            rounded-[3px] p-1.5 overflow-y-auto"
-            style={panelStyle ?? { left: -9999, top: -9999, width: 360 }}
+            className="fixed z-9999 flex flex-col overflow-hidden border border-neutral-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+            style={panelStyle ?? { left: -9999, top: -9999, width: 380 }}
           >
-            {sources.map((s, i) => {
-              const domain = domainOf(s.url);
-              return (
-                <a
-                  key={s.id}
-                  href={s.url || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    if (!s.url) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    void openSource(s.url);
-                  }}
-                  className="flex items-start gap-2 p-2 rounded-[2px] hover:bg-neutral-100 dark:hover:bg-zinc-700/70 group no-underline"
-                >
-                  <span className="font-mono font-bold text-neutral-400 text-[11px] w-4 shrink-0 mt-0.5 text-right">
-                    {i + 1}
-                  </span>
-                  <Favicon src={s.favicon} type={s.type} url={s.url} className="w-4 h-4 mt-0.5" />
-                  <span className="min-w-0 flex flex-col leading-tight">
-                    <span className="text-[12px] font-semibold text-brutal-black dark:text-neutral-100 line-clamp-1 group-hover:underline">
-                      {sourceLabel(s)}
+            <div className="shrink-0 flex items-center justify-between border-b border-neutral-200 bg-neutral-50/90 px-3 py-1.5 font-sans text-[11px] font-medium tabular-nums text-neutral-500 dark:border-zinc-800 dark:bg-zinc-900/95 dark:text-zinc-400">
+              <span>{countLabel}</span>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin divide-y divide-neutral-100 dark:divide-zinc-800/80">
+              {sources.map((s, i) => {
+                const domain = domainOf(s.url);
+                return (
+                  <a
+                    key={s.id}
+                    href={s.url || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      if (!s.url) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void openSource(s.url);
+                    }}
+                    className="flex items-start gap-2.5 px-3 py-2 hover:bg-neutral-50 dark:hover:bg-zinc-800/70 group no-underline transition-colors"
+                  >
+                    <span className="font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500 w-4 shrink-0 pt-0.5 text-right">
+                      {i + 1}
                     </span>
-                    {domain && (
-                      <span className="text-[10px] text-neutral-500 dark:text-neutral-400 truncate">
-                        {domain}
+                    <Favicon
+                      src={s.favicon}
+                      type={s.type}
+                      url={s.url}
+                      className="w-3.5 h-3.5 mt-0.5"
+                    />
+                    <span className="min-w-0 flex-1 flex flex-col leading-tight">
+                      <span className="font-sans text-xs font-medium text-zinc-900 dark:text-zinc-100 line-clamp-1 group-hover:underline">
+                        {sourceLabel(s)}
                       </span>
+                      {domain && (
+                        <span className="mt-0.5 font-mono text-[10.5px] text-neutral-400 dark:text-zinc-500 truncate">
+                          {domain}
+                        </span>
+                      )}
+                    </span>
+                    {s.url && (
+                      <ArrowTopRightOnSquareIcon
+                        className="h-3 w-3 mt-0.5 shrink-0 text-neutral-400 opacity-0 group-hover:opacity-100 transition-opacity dark:text-zinc-500"
+                        aria-hidden="true"
+                      />
                     )}
-                  </span>
-                </a>
-              );
-            })}
+                  </a>
+                );
+              })}
+            </div>
           </div>,
           document.body
         )}
