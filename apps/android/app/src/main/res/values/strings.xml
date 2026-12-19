@@ -594,4 +594,5 @@
     <string name="paste_invitation_short">Paste invitation</string>
     <string name="demo_short">Demo</string>
     <string name="privacy_short">Privacy</string>
+    <string name="trigger_stack">%1$d reminders</string>
 </resources>

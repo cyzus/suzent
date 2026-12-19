@@ -94,6 +94,12 @@ fun triggerPreview(body: String): String {
         .replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1").trim()
 }
 
+/** A lone trigger whose whole body is one short plain line: shown in full on its row, with nothing to open. */
+fun triggerFitsInline(entries: List<TriggerEntry>): Boolean {
+    val body = entries.singleOrNull()?.trigger?.body?.trim() ?: return false
+    return '\n' !in body && body.length <= 120 && triggerPreview(body) == body
+}
+
 /** Mirrors is_quiet_reply in suzent/core/heartbeat.py: the token a background turn answers with when it has nothing to report. */
 fun isQuietReply(text: String): Boolean {
     val trimmed = text.trim()
