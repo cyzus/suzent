@@ -112,6 +112,8 @@ const DESKTOP_INITIAL_MESSAGE_LIMIT = 60;
 // A load the backend never answers would keep the chat behind its loading
 // screen for good; past this it counts as failed and the chat offers a retry.
 const CHAT_LOAD_TIMEOUT_MS = 20_000;
+const PREFETCH_TIMEOUT_MS = 5_000;
+const PREFETCH_CLICK_GRACE_MS = 250;
 // A config request the backend never answers would otherwise end the retries.
 const CONFIG_ATTEMPT_TIMEOUT_MS = 10_000;
 const DESKTOP_OLDER_MESSAGE_LIMIT = 60;
@@ -2359,8 +2361,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         return;
       }
 
-      // If hover prefetch for this exact chat is already in flight, wait for it
-      // instead of aborting and restarting the same request.
+      // Give a nearly complete hover request a chance without holding up navigation.
       if (
         !background &&
         !validatedResponse &&
@@ -2370,7 +2371,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         prefetchControllerRef.current?.chatId === chatId &&
         !prefetchControllerRef.current.controller.signal.aborted
       ) {
-        await prefetchControllerRef.current.promise;
+        const prefetch = prefetchControllerRef.current;
+        const grace = abortAfter(prefetch.controller, PREFETCH_CLICK_GRACE_MS);
+        try {
+          await prefetch.promise;
+        } finally {
+          grace.clear();
+        }
+        if (currentChatIdRef.current !== chatId) return;
         if (
           key in messagesByChatRef.current &&
           key in configByChatRef.current &&
@@ -2522,7 +2530,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
               { rollbackExpected: rollbackExpectedBeforeSet, serverTotal }
             );
 
-            startTransition(() => {
+            // Stream cleanup runs as a normal update. Deferring its replacement
+            // would allow React to paint a frame with neither reply.
+            const applySnapshot = (): void => {
               setPaginationByChat((prev) => ({
                 ...prev,
                 [key]: {
@@ -2710,7 +2720,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
                 }
                 return acceptSnapshot();
               });
-            });
+            };
+            if (options?.trusted) applySnapshot();
+            else startTransition(applySnapshot);
             if (!background) setShouldResetNext(false);
           } else {
             console.error('Failed to load chat:', res.status, res.statusText);
@@ -2879,6 +2891,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     }
 
     const controller = new AbortController();
+    const deadline = abortAfter(controller, PREFETCH_TIMEOUT_MS);
     const promise = (async () => {
       try {
         const res = await fetch(
@@ -2985,6 +2998,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       } catch {
         // Prefetch is best-effort; ignore abort/network errors silently.
       } finally {
+        deadline.clear();
         if (prefetchControllerRef.current?.controller === controller) {
           prefetchControllerRef.current = null;
         }
