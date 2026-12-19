@@ -853,23 +853,30 @@ const ProviderFavicon: React.FC<{ model: string }> = ({ model }) => {
 
   const logoUrl = normalizeProviderLogoUrl(visual.logoUrl);
   const initials = getProviderInitials(visual.label);
+  const isBundledRaster =
+    !!logoUrl && (visual.id === 'litellm_proxy' || /\.png(?:$|\?)|^data:image\/png/i.test(logoUrl));
 
   return (
     <span
-      className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden border border-neutral-200 dark:border-neutral-700"
-      style={{ backgroundColor: `#${visual.color}` }}
+      className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-100/80 text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
       aria-hidden="true"
     >
       {logoUrl ? (
         <ImageWithFallback
           src={logoUrl}
-          imgClassName="h-2 w-2 object-contain"
-          fallbackClassName="text-[5px] font-black leading-none text-white"
+          imgClassName={`h-2.5 w-2.5 object-contain ${
+            isBundledRaster
+              ? 'grayscale opacity-80 dark:opacity-90'
+              : 'brightness-0 opacity-75 dark:brightness-100 dark:opacity-85'
+          }`}
+          fallbackClassName="text-[5px] font-bold leading-none text-neutral-600 dark:text-zinc-300"
           fallback={initials}
           loading="eager"
         />
       ) : (
-        <span className="text-[5px] font-black leading-none text-white">{initials}</span>
+        <span className="text-[5px] font-bold leading-none text-neutral-600 dark:text-zinc-300">
+          {initials}
+        </span>
       )}
     </span>
   );
@@ -1299,7 +1306,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
         <time
           dateTime={message.timestamp}
           title={message.timestamp}
-          className="ml-auto shrink-0 whitespace-nowrap font-mono text-neutral-400 select-none"
+          className="ml-auto shrink-0 whitespace-nowrap font-sans tabular-nums text-neutral-400 select-none"
         >
           {formatMessageTime(message.timestamp)}
         </time>
