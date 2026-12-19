@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Unify Suzent desktop UI into a calm Neo-Brutalist style across tokens, primitives, chat, sidebars, browser, memory, and settings; prevent ask_question forms from entering the Canvas sidebar; fix duplicate sub-agent user rows with image attachments.
+- Replace dangling vertical thread spines in RegentQueue with clean horizontal hairline dividers, crisp idle status squares, CJK-safe sans-serif headings/timestamps, and monochrome toolbar controls.
 - Sub-chats a reply started now appear in a framed list under it, each with its agent, task, status and a way in.
 - Sub-chat status under a reply now uses the same marks as the chat list, and a delegated task no longer shows a finished tick while its sub-agent is still running or has stopped.
 - User image attachments with wide or tall aspect ratios are no longer covered by overlaid captions or arrows; multi-image controls now sit in a footer below a framed image stage.
