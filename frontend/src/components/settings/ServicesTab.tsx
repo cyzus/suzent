@@ -17,10 +17,7 @@ export function ServicesTab({
   const { t } = useI18n();
   return (
     <SettingsPage>
-      <SettingsHeader
-        title={t('settings.services.title')}
-        subtitle={t('settings.services.subtitle')}
-      />
+      <SettingsHeader title={t('settings.services.title')} />
       <PluginsTab scope="services" embedded onPluginsChanged={onPluginsChanged} />
       <McpTab {...props} embedded />
     </SettingsPage>

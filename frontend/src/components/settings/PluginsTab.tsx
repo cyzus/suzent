@@ -687,7 +687,6 @@ export function PluginsTab({
           {error}
         </p>
       )}
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">{t(`${prefix}.helpCode`)}</p>
 
       {loading && plugins.length === 0 ? (
         <div role="status" aria-label={t('common.loading')}>

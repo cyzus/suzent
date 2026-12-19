@@ -502,7 +502,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('identity.title')} subtitle={t('identity.subtitle')} />
+      <SettingsHeader title={t('identity.title')} />
 
       <div className="space-y-2">
         <IdentityStarChart
@@ -512,7 +512,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
           onOpenDevices={onOpenDevices}
           justCreated={justCreated}
         />
-        {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+        {error && <p className="text-xs font-medium text-red-700 dark:text-red-300">{error}</p>}
       </div>
 
       {state.rejoin && (
@@ -542,38 +542,41 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       {isDesktop() && (
         <SettingsCard>
           <SectionCardHeader
+            className="mb-0!"
             icon={<ArrowRightStartOnRectangleIcon className="h-5 w-5 stroke-2" />}
             title={t('identity.leaveTitle')}
             description={t('identity.leaveDescription')}
-          />
-          <BrutalButton
-            size="sm"
-            surface="flat"
-            variant="danger"
-            onClick={() =>
-              void act(async () => {
-                const others = identity.devices.filter((d) => !d.this_device);
-                const warning =
-                  others.length === 0
-                    ? t('identity.leaveOnly')
-                    : others.some((d) => d.can_link)
-                      ? t('identity.leaveOthers')
-                      : t('identity.leaveLastLinker');
-                // The warning matters even when the OS can verify the user.
-                if (!window.confirm(warning)) return;
-                if ((await verifyUser(t('identity.leaveReason'))) === 'denied') return;
-                const received = await fetchSharedApiKeys()
-                  .then((status) => status.received)
-                  .catch(() => 0);
-                const forget =
-                  received > 0 &&
-                  window.confirm(t('identity.leaveForgetKeys', { count: received }));
-                return leaveIdentity(forget);
-              })
+            actions={
+              <BrutalButton
+                size="sm"
+                surface="flat"
+                variant="danger"
+                onClick={() =>
+                  void act(async () => {
+                    const others = identity.devices.filter((d) => !d.this_device);
+                    const warning =
+                      others.length === 0
+                        ? t('identity.leaveOnly')
+                        : others.some((d) => d.can_link)
+                          ? t('identity.leaveOthers')
+                          : t('identity.leaveLastLinker');
+                    // The warning matters even when the OS can verify the user.
+                    if (!window.confirm(warning)) return;
+                    if ((await verifyUser(t('identity.leaveReason'))) === 'denied') return;
+                    const received = await fetchSharedApiKeys()
+                      .then((status) => status.received)
+                      .catch(() => 0);
+                    const forget =
+                      received > 0 &&
+                      window.confirm(t('identity.leaveForgetKeys', { count: received }));
+                    return leaveIdentity(forget);
+                  })
+                }
+              >
+                {t('identity.leaveButton')}
+              </BrutalButton>
             }
-          >
-            {t('identity.leaveButton')}
-          </BrutalButton>
+          />
         </SettingsCard>
       )}
     </SettingsPage>

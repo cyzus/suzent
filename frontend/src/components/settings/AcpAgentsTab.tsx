@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowPathIcon,
+  ArrowTopRightOnSquareIcon,
+  CheckIcon,
+  CommandLineIcon,
+  KeyIcon,
+  MagnifyingGlassIcon,
+} from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { fetchAcpAgents, installAcpAgentAdapter, probeAcpAgent } from '../../lib/api';
 import type { AcpProbeResult } from '../../lib/api';
 import type { AcpAgentDescriptor } from '../../types/api';
 import { BrutalSelect } from '../BrutalSelect';
 import { RefreshButton } from '../RefreshButton';
-import { BrutalButton, BrutalLink } from '../BrutalButton';
-import {
-  SectionCardHeader,
-  SettingsCard,
-  Badge,
-  SettingsPage,
-} from './SettingsCard';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
 import { SettingsHeader } from './SettingsHeader';
 import { AcpAgentIcon } from '../AcpAgentIcon';
 import { AcpConnections } from './AcpConnections';
@@ -23,29 +26,7 @@ import { invalidateAcpAgents } from '../../hooks/useAcpAgents';
 import { ListSkeleton } from '../PageLoading';
 
 // ---------------------------------------------------------------------------
-// Auth status badge
-// ---------------------------------------------------------------------------
-
-function AuthBadge({ status, t }: { status?: string; t: (k: string) => string }) {
-  if (!status || status === 'unknown') {
-    return null;
-  }
-  if (status === 'ok') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-zinc-300">
-        <span
-          aria-hidden="true"
-          className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
-        />
-        {t('settings.acp.authOk')}
-      </span>
-    );
-  }
-  return <Badge tone="red">{t('settings.acp.authMissing')}</Badge>;
-}
-
-// ---------------------------------------------------------------------------
-// Tab component — clean, single-layer cards without session noise
+// Tab component — clean, single-layer rows with lightweight inline actions
 // ---------------------------------------------------------------------------
 
 type ProbeState =
@@ -233,30 +214,43 @@ export function AcpAgentsTab(): React.ReactElement {
         ? probe.data.authMethods.filter((method) => ['agent', 'terminal'].includes(method.type))
         : [];
     const ready = isReady(agent);
+    const probing = probe?.status === 'probing';
     const signedIn =
       ready &&
       !busy &&
       (probe ? probe.status === 'ok' && probe.data.status === 'ready' : agent.auth_status === 'ok');
+    const needsAuth =
+      ready &&
+      !signedIn &&
+      !probing &&
+      (probe?.status === 'ok'
+        ? probe.data.status === 'auth_required'
+        : !!agent.auth_status && agent.auth_status !== 'ok' && agent.auth_status !== 'unknown');
     const adapter = agent.adapter_package;
     const customInstall = agent.install_command?.join(' ');
+    const loginCmd = agent.login_command?.join(' ');
+    const loginCopied = copiedId === `login-${agent.id}`;
+
+    const ghostIconClass =
+      'h-7! w-7! p-0! text-neutral-400 hover:text-neutral-900 dark:text-zinc-500 dark:hover:text-white';
 
     return (
-      <div key={agent.id} className="px-4 py-3.5 space-y-2.5">
-        {/* Header Row: Icon + Name + Description + Status */}
-        <div className="flex items-start gap-3">
-          <div
-            className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center ${
-              ready
-                ? 'text-neutral-900 dark:text-zinc-100'
-                : 'text-neutral-400 dark:text-zinc-500'
-            }`}
-            title={agent.executable_path || adapter || agent.id}
-          >
-            <AcpAgentIcon id={agent.id} />
-          </div>
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex items-start justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap">
+      <div key={agent.id} className="px-4 py-3 space-y-2">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          {/* Identity: icon + name + description */}
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <div
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center ${
+                ready
+                  ? 'text-neutral-900 dark:text-zinc-100'
+                  : 'text-neutral-400 dark:text-zinc-500'
+              }`}
+              title={agent.executable_path || adapter || agent.id}
+            >
+              <AcpAgentIcon id={agent.id} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span
                   className="text-sm font-semibold text-neutral-900 dark:text-white wrap-break-word"
                   title={agent.executable_path || adapter || agent.id}
@@ -268,83 +262,69 @@ export function AcpAgentsTab(): React.ReactElement {
                     {t('settings.acp.custom')}
                   </span>
                 )}
-                {agent.usage_summary && <Badge>{agent.usage_summary}</Badge>}
+                {agent.usage_summary && (
+                  <span className="bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-500 dark:bg-zinc-800 dark:text-zinc-400">
+                    {agent.usage_summary}
+                  </span>
+                )}
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {ready && !signedIn && agent.auth_status && !probe && (
-                  <AuthBadge status={agent.auth_status} t={t} />
-                )}
-                {probe && !signedIn && (
-                  <>
-                    {probe.status === 'probing' ? (
-                      <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                        {t('settings.acp.probing')}
-                      </span>
-                    ) : probe.status === 'ok' ? (
-                      <Badge tone={probe.data.status === 'auth_required' ? 'amber' : 'green'}>
-                        {t(
-                          probe.data.status === 'auth_required'
-                            ? 'settings.acp.authMissing'
-                            : 'settings.acp.probeOk'
-                        )}
-                      </Badge>
-                    ) : (
-                      <Badge tone="red" title={hoverText(probe.message)}>
-                        {t('settings.acp.probeFailed')}
-                      </Badge>
-                    )}
-                  </>
-                )}
-                {ready ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-zinc-400">
+              {agent.description && (
+                <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                  {agent.description}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Right: single status indicator + lightweight inline controls */}
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-8 sm:justify-end sm:pl-0">
+            {ready ? (
+              <>
+                {probing ? (
+                  <span className="mr-1 text-xs text-neutral-400 dark:text-zinc-500">
+                    {t('settings.acp.probing')}
+                  </span>
+                ) : signedIn ? (
+                  <span className="mr-1 inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-zinc-400">
                     <span
                       aria-hidden="true"
                       className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
                     />
-                    {signedIn ? t('settings.acp.authOk') : t('settings.acp.ready')}
+                    {t('settings.acp.authOk')}
+                  </span>
+                ) : needsAuth ? (
+                  <span className="mr-1 inline-flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/80"
+                    />
+                    {t('settings.acp.authMissing')}
+                  </span>
+                ) : probe?.status === 'error' ? (
+                  <span
+                    title={hoverText(probe.message)}
+                    className="mr-1 inline-flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500/80"
+                    />
+                    {t('settings.acp.probeFailed')}
                   </span>
                 ) : (
-                  <span className="text-xs text-neutral-400 dark:text-zinc-500">
-                    {t('settings.acp.notInstalled')}
+                  <span className="mr-1 inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-zinc-400">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+                    />
+                    {t('settings.acp.ready')}
                   </span>
                 )}
-              </div>
-            </div>
 
-            {agent.description && (
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                {agent.description}
-              </p>
-            )}
-          </div>
-        </div>
-
-          {/* Custom install command chip only when a non-adapter custom command is specified */}
-          {!ready && !adapter && customInstall && (
-            <CommandChip
-              command={customInstall}
-              copied={copiedId === `install-${agent.id}`}
-              onCopy={() => handleCopy(`install-${agent.id}`, customInstall)}
-              t={t}
-            />
-          )}
-
-          {/* Action Toolbar */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {ready ? (
-              <>
-                <BrutalButton
-                  size="sm"
-                  surface="flat"
-                  onClick={() => void handleProbe(agent)}
-                  disabled={probe?.status === 'probing' || busy}
-                >
-                  {probe?.status === 'probing'
-                    ? t('settings.acp.probing')
-                    : t('settings.acp.probe')}
-                </BrutalButton>
                 {!signedIn && authMethods.length > 1 && (
                   <BrutalSelect
+                    size="sm"
+                    menuSize="compact"
                     disabled={busy}
                     value={methods[agent.id] || ''}
                     onChange={(value) => setMethods((prev) => ({ ...prev, [agent.id]: value }))}
@@ -355,106 +335,192 @@ export function AcpAgentsTab(): React.ReactElement {
                         label: method.name,
                       })),
                     ]}
-                    className="max-w-full"
-                    buttonClassName="text-xs"
+                    className="w-32"
                   />
                 )}
-                <BrutalButton
-                  size="sm"
-                  variant={signedIn ? 'default' : 'primary'}
-                  disabled={busy || probe?.status === 'probing'}
-                  onClick={() => void handleAuthenticate(agent.id, methods[agent.id] || undefined)}
-                >
-                  {busy
-                    ? t('settings.acp.loggingIn')
-                    : t(signedIn ? 'settings.acp.signInAgain' : 'settings.acp.login')}
-                </BrutalButton>
+
+                {!signedIn && (
+                  <BrutalButton
+                    size="xs"
+                    surface="flat"
+                    variant={needsAuth ? 'primary' : 'default'}
+                    disabled={busy || probing}
+                    onClick={() =>
+                      void handleAuthenticate(agent.id, methods[agent.id] || undefined)
+                    }
+                    className="h-7"
+                  >
+                    {busy ? t('settings.acp.loggingIn') : t('settings.acp.login')}
+                  </BrutalButton>
+                )}
+
                 {isLoginActive(login) && (
                   <BrutalButton
-                    size="sm"
+                    size="xs"
                     surface="flat"
+                    variant="ghost"
                     onClick={() => void handleCancelLogin(agent.id)}
+                    className="h-7 text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
                   >
                     {t('common.cancel')}
                   </BrutalButton>
                 )}
-                {agent.login_command && (
-                  <BrutalButton
-                    size="sm"
-                    surface="flat"
-                    onClick={() => handleCopy(`login-${agent.id}`, agent.login_command!.join(' '))}
+
+                <div className="flex items-center gap-0.5">
+                  <BrutalIconButton
+                    label={probing ? t('settings.acp.probing') : t('settings.acp.probe')}
+                    disabled={probing || busy}
+                    onClick={() => void handleProbe(agent)}
+                    className={ghostIconClass}
                   >
-                    {copiedId === `login-${agent.id}`
-                      ? t('settings.acp.copied')
-                      : t('settings.acp.copyLogin')}
-                  </BrutalButton>
-                )}
+                    <ArrowPathIcon
+                      className={`h-3.5 w-3.5 ${probing ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </BrutalIconButton>
+
+                  {signedIn && (
+                    <BrutalIconButton
+                      label={t('settings.acp.signInAgain')}
+                      disabled={busy || probing}
+                      onClick={() =>
+                        void handleAuthenticate(agent.id, methods[agent.id] || undefined)
+                      }
+                      className={ghostIconClass}
+                    >
+                      <KeyIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </BrutalIconButton>
+                  )}
+
+                  {loginCmd && (
+                    <BrutalIconButton
+                      label={loginCopied ? t('settings.acp.copied') : t('settings.acp.copyLogin')}
+                      title={
+                        loginCopied
+                          ? t('settings.acp.copied')
+                          : `${t('settings.acp.copyLogin')}: ${loginCmd}`
+                      }
+                      onClick={() => handleCopy(`login-${agent.id}`, loginCmd)}
+                      className={ghostIconClass}
+                    >
+                      {loginCopied ? (
+                        <CheckIcon
+                          className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <CommandLineIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </BrutalIconButton>
+                  )}
+
+                  {agent.docs_url && (
+                    <a
+                      href={agent.docs_url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      title={t('settings.acp.docs')}
+                      aria-label={t('settings.acp.docs')}
+                      className="inline-flex h-7 w-7 items-center justify-center text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-white"
+                    >
+                      <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
               </>
             ) : (
               <>
                 {adapter && (
                   <BrutalButton
-                    size="sm"
-                    variant="primary"
+                    size="xs"
+                    surface="flat"
+                    variant="default"
                     disabled={isInstalling}
                     onClick={() => void handleInstallAdapter(agent)}
+                    className="h-7"
                   >
                     {isInstalling
                       ? t('settings.acp.installingAdapter')
                       : t('settings.acp.installAdapter')}
                   </BrutalButton>
                 )}
-                {agent.docs_url && (
-                  <ExternalAction
-                    href={agent.docs_url}
-                    label={t('settings.acp.installGuide')}
-                    primary={!adapter}
-                  />
-                )}
+                {agent.docs_url &&
+                  (adapter ? (
+                    <a
+                      href={agent.docs_url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      title={t('settings.acp.installGuide')}
+                      aria-label={t('settings.acp.installGuide')}
+                      className="inline-flex h-7 w-7 items-center justify-center text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-white"
+                    >
+                      <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  ) : (
+                    <a
+                      href={agent.docs_url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="inline-flex h-7 items-center gap-1 px-2 text-xs font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+                    >
+                      {t('settings.acp.installGuide')}
+                      <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  ))}
               </>
             )}
-            {ready && agent.docs_url && (
-              <ExternalAction href={agent.docs_url} label={t('settings.acp.docs')} />
-            )}
           </div>
+        </div>
 
-          {/* Login / Probe / Install status & error feedback */}
-          {login && !signedIn && login.status !== 'idle' && login.status !== 'ready' && (
-            <p
-              role={login.status === 'failed' ? 'alert' : 'status'}
-              className={`border p-2.5 text-xs ${
-                login.status === 'failed'
-                  ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200'
-                  : 'border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-100'
-              }`}
-            >
-              {t(`settings.acp.loginStates.${login.status}`)}
-              {login.error && <> {t(`settings.acp.loginErrors.${login.error}`)}</>}
-            </p>
-          )}
-          {probe?.status === 'error' && (
-            <p role="alert" className="text-xs text-red-600 dark:text-red-400 wrap-break-word">
-              {probe.message}
-            </p>
-          )}
-          {installErr && (
-            <p role="alert" className="text-xs text-red-600 dark:text-red-400 wrap-break-word">
-              {installErr}
-            </p>
-          )}
+        {/* Custom install command chip only when a non-adapter custom command is specified */}
+        {!ready && !adapter && customInstall && (
+          <div className="pl-8">
+            <CommandChip
+              command={customInstall}
+              copied={copiedId === `install-${agent.id}`}
+              onCopy={() => handleCopy(`install-${agent.id}`, customInstall)}
+              t={t}
+            />
+          </div>
+        )}
+
+        {/* Login / Probe / Install status & error feedback */}
+        {login && !signedIn && login.status !== 'idle' && login.status !== 'ready' && (
+          <p
+            role={login.status === 'failed' ? 'alert' : 'status'}
+            className={`border p-2.5 text-xs ${
+              login.status === 'failed'
+                ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200'
+                : 'border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-100'
+            }`}
+          >
+            {t(`settings.acp.loginStates.${login.status}`)}
+            {login.error && <> {t(`settings.acp.loginErrors.${login.error}`)}</>}
+          </p>
+        )}
+        {probe?.status === 'error' && (
+          <p role="alert" className="text-xs text-red-600 dark:text-red-400 wrap-break-word">
+            {probe.message}
+          </p>
+        )}
+        {installErr && (
+          <p role="alert" className="text-xs text-red-600 dark:text-red-400 wrap-break-word">
+            {installErr}
+          </p>
+        )}
       </div>
     );
   };
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('settings.acp.title')} subtitle={t('settings.acp.subtitle')} />
+      <SettingsHeader title={t('settings.acp.title')} />
 
       {/* Outbound: External ACP Coding Agents */}
       <SettingsCard className="space-y-4">
         <SectionCardHeader
+          className="mb-0!"
           title={t('settings.acp.registeredTitle')}
-          description={t('settings.acp.registeredDesc')}
           actions={
             <RefreshButton
               variant="default"
@@ -466,13 +532,17 @@ export function AcpAgentsTab(): React.ReactElement {
         />
 
         {agents.length > 3 && (
-          <div>
+          <div className="relative">
+            <MagnifyingGlassIcon
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 dark:text-zinc-500"
+              aria-hidden="true"
+            />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('settings.acp.searchPlaceholder')}
-              className="w-full px-3 py-2 text-xs font-medium border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
+              className="w-full py-2 pl-9 pr-3 text-xs font-medium border border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
             />
           </div>
         )}
@@ -491,11 +561,11 @@ export function AcpAgentsTab(): React.ReactElement {
             <ListSkeleton rows={3} />
           </div>
         ) : agents.length === 0 ? (
-          <div className="text-center py-8 text-neutral-600 dark:text-neutral-300 font-bold uppercase">
+          <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
             {t('settings.acp.noAgents')}
           </div>
         ) : filteredAgents.length === 0 ? (
-          <div className="text-center py-6 text-neutral-500 dark:text-neutral-400 text-xs font-bold uppercase">
+          <div className="py-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
             {t('settings.acp.noMatchingAgents')}
           </div>
         ) : (
@@ -538,43 +608,6 @@ export function AcpAgentsTab(): React.ReactElement {
 // Setup helpers
 // ---------------------------------------------------------------------------
 
-function ExternalAction({
-  href,
-  label,
-  primary = false,
-}: {
-  href: string;
-  label: string;
-  primary?: boolean;
-}): React.ReactElement {
-  const content = (
-    <>
-      {label}
-      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={2.5}
-          d="M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 01-1 1H6a1 1 0 01-1-1V8a1 1 0 011-1h4"
-        />
-      </svg>
-    </>
-  );
-
-  return (
-    <BrutalLink
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      variant={primary ? 'primary' : 'default'}
-      surface="flat"
-      size="sm"
-    >
-      {content}
-    </BrutalLink>
-  );
-}
-
 /** A terminal-looking command with the copy button attached to it. */
 function CommandChip({
   command,
@@ -596,10 +629,10 @@ function CommandChip({
       <button
         type="button"
         onClick={onCopy}
-        className={`shrink-0 border-l border-neutral-300 dark:border-zinc-600 px-2.5 text-[10px] font-bold uppercase transition-colors ${
+        className={`shrink-0 border-l border-neutral-300 dark:border-zinc-600 px-2.5 text-xs font-medium transition-colors ${
           copied
-            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300'
-            : 'text-neutral-700 dark:text-white hover:bg-neutral-50 dark:hover:bg-zinc-700'
+            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+            : 'text-neutral-600 dark:text-zinc-200 hover:bg-neutral-50 dark:hover:bg-zinc-700'
         }`}
       >
         {copied ? t('settings.acp.copied') : t('settings.acp.copyCommand')}

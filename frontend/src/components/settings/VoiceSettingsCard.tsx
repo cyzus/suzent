@@ -711,7 +711,6 @@ export function VoiceSettingsCard({
           <SectionCardHeader
             className="mb-4"
             title={t('voice.settings.title')}
-            description={t('voice.settings.description')}
             icon={<MicrophoneIcon className="h-5 w-5" aria-hidden="true" />}
             actions={renderPreviewButton('realtime', realtimePreviewDisabled)}
           />

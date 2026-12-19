@@ -904,7 +904,7 @@ const ProviderCatalog = React.forwardRef<HTMLElement, ProviderCatalogProps>(
           if (members.length === 0) return null;
           return (
             <div key={group} className="space-y-2">
-              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+              <h4 className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
                 {t(`settings.providers.catalog.groups.${group}`)}
               </h4>
               <div className={UNIFIED_PROVIDER_LIST_CLASS}>{members.map(renderProvider)}</div>
@@ -1576,9 +1576,6 @@ export function ProvidersTab({
           />
         </summary>
         <div className="space-y-3 border-t border-neutral-200 bg-neutral-50/40 px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-950/30">
-          <p className="text-[11px] text-neutral-500 dark:text-zinc-400">
-            {t('settings.providers.enabledSummaryHint')}
-          </p>
           {enabledCount === 0 && (
             <p className="text-xs text-neutral-500 dark:text-zinc-400">
               {t('settings.providers.enabledEmpty')}

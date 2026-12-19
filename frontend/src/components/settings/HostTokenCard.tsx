@@ -71,10 +71,11 @@ export function HostTokenCard(): React.ReactElement {
   return (
     <SettingsCard>
       <SectionCardHeader
+        className={tokens.length > 0 || minted || error ? 'mb-3' : 'mb-0!'}
         iconTone="black"
         icon={
           <svg
-            className="w-6 h-6"
+            className="w-5 h-5"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -88,9 +89,9 @@ export function HostTokenCard(): React.ReactElement {
           </svg>
         }
         title="Host tokens"
-        description="Full-access credentials for remote administration. Treat these like root passwords."
+        description="Full-access credentials for remote administration."
         actions={
-          <BrutalButton disabled={busy === 'mint'} onClick={mint}>
+          <BrutalButton size="xs" surface="flat" disabled={busy === 'mint'} onClick={mint}>
             Create token
           </BrutalButton>
         }
@@ -104,7 +105,7 @@ export function HostTokenCard(): React.ReactElement {
 
       {minted && (
         <div className="border border-red-300 bg-red-50/50 dark:border-red-500/40 dark:bg-red-950/20 px-3 py-2 space-y-1 mb-3">
-          <div className="text-[11px] font-bold uppercase text-brutal-red">
+          <div className="text-xs font-medium text-red-700 dark:text-red-300">
             Copy now — shown once
           </div>
           <div className="flex items-center gap-2">
@@ -115,7 +116,7 @@ export function HostTokenCard(): React.ReactElement {
         </div>
       )}
 
-      {tokens.length > 0 ? (
+      {tokens.length > 0 && (
         <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
           {tokens.map((tok) => (
             <div
@@ -154,10 +155,6 @@ export function HostTokenCard(): React.ReactElement {
             </div>
           ))}
         </div>
-      ) : (
-        <p className="text-xs text-neutral-500 dark:text-neutral-400">
-          {t('settings.concise.noHostTokens')}
-        </p>
       )}
     </SettingsCard>
   );

@@ -160,11 +160,12 @@ export function VaultRemoteSection({ cloudProvider }: Props): React.ReactElement
     run(() => call<SyncResponse>('/memory/notebook/remote', { url: url.trim() }));
 
   if (!status?.available) return null;
+  if (!status.connected && cloudProvider && !status.usedOldSync && !notice) return null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 border-t border-neutral-200 pt-4 dark:border-zinc-800">
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">
+        <h4 className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
           {t('settings.data.notebook.remote.title')}
         </h4>
         {status.connected && (
@@ -309,7 +310,7 @@ export function ConnectedRemote({
   const copies = status.conflictCopies ?? [];
   const tooLarge = status.tooLarge ?? [];
 
-  let dot = 'bg-emerald-500';
+  let dot = 'bg-emerald-500/80 dark:bg-emerald-400/80';
   let line = status.lastSyncAt
     ? t('settings.data.notebook.remote.syncedAt', {
         time: new Date(status.lastSyncAt).toLocaleString(),
@@ -319,10 +320,10 @@ export function ConnectedRemote({
     dot = 'bg-neutral-500 dark:bg-zinc-400';
     line = t('settings.data.notebook.remote.syncing');
   } else if (blocked.length > 0) {
-    dot = 'bg-amber-400';
+    dot = 'bg-amber-500';
     line = t('settings.data.notebook.remote.blocked');
   } else if (status.lastError) {
-    dot = 'bg-brutal-red';
+    dot = 'bg-red-500';
     line = t('settings.data.notebook.remote.error');
   }
 
@@ -331,12 +332,9 @@ export function ConnectedRemote({
       <div className="break-all border border-neutral-200 bg-neutral-50 px-3 py-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950">
         {status.url}
       </div>
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span
-          aria-hidden="true"
-          className={`h-3 w-3 shrink-0 border border-neutral-400/60 dark:border-zinc-600 ${dot}`}
-        />
-        <span className="font-bold">{line}</span>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+        <span className="font-medium text-neutral-800 dark:text-zinc-200">{line}</span>
         {(status.ahead ?? 0) > 0 && (
           <span className="text-xs text-neutral-600 dark:text-neutral-400">
             {t('settings.data.notebook.remote.ahead', { count: String(status.ahead) })}

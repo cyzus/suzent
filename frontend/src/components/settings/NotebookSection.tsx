@@ -366,28 +366,37 @@ function NotebookStatusLine({
   onChoose: () => void;
 }): React.ReactElement {
   const { t } = useI18n();
-  let dot = 'bg-emerald-500';
+  let dot = 'bg-emerald-500/80 dark:bg-emerald-400/80';
+  let alert = false;
   let text =
     status.devices.length > 1
       ? t('settings.data.notebook.statusOkShared', { count: String(status.devices.length) })
       : t('settings.data.notebook.statusOk');
   if (!status.exists) {
-    dot = 'bg-brutal-red';
+    dot = 'bg-red-500';
+    alert = true;
     text = t('settings.data.notebook.statusMissing');
   } else if (status.conflicts > 0) {
-    dot = 'bg-amber-400';
+    dot = 'bg-amber-500';
+    alert = true;
     text = t('settings.data.notebook.statusConflicts', { count: String(status.conflicts) });
   } else if (status.onlineOnly > 0) {
     dot = 'bg-neutral-500 dark:bg-zinc-400';
+    alert = true;
     text = t('settings.data.notebook.statusOnlineOnly', { count: String(status.onlineOnly) });
   }
   return (
-    <div className="flex flex-wrap items-center gap-3 text-sm">
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
       <span
-        aria-hidden="true"
-        className={`h-3 w-3 shrink-0 border border-neutral-400/60 dark:border-zinc-600 ${dot}`}
-      />
-      <span className="font-bold">{text}</span>
+        className={
+          alert
+            ? 'font-medium text-neutral-900 dark:text-white'
+            : 'text-neutral-600 dark:text-zinc-400'
+        }
+      >
+        {text}
+      </span>
       {!status.exists && (
         <BrutalButton type="button" size="xs" surface="flat" onClick={onChoose}>
           {t('settings.data.notebook.chooseAgain')}
@@ -410,20 +419,22 @@ function DeviceList({ devices }: { devices: NotebookDevice[] }): React.ReactElem
   };
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">
+      <h4 className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
         {t('settings.data.notebook.devicesTitle')}
       </h4>
-      <ul className="space-y-2">
+      <ul className="divide-y divide-neutral-200 border border-neutral-200 dark:divide-zinc-800 dark:border-zinc-700">
         {devices.map((device) => (
           <li
             key={device.name}
-            className="flex flex-wrap items-center gap-2 border border-neutral-200 px-3 py-2 text-sm dark:border-zinc-700"
+            className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
           >
-            <span className="font-mono font-bold">{device.name}</span>
+            <span className="font-mono font-medium text-neutral-900 dark:text-white">
+              {device.name}
+            </span>
             {device.thisDevice && (
               <Badge tone="green">{t('settings.data.notebook.thisDevice')}</Badge>
             )}
-            <span className="ml-auto text-xs text-neutral-600 dark:text-neutral-400">
+            <span className="ml-auto text-xs text-neutral-500 dark:text-zinc-400">
               {when(device)}
             </span>
           </li>

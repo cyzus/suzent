@@ -310,7 +310,6 @@ export function McpTab({
     <SettingsCard className="space-y-4">
       <SectionCardHeader
         title={embedded ? t('settings.mcp.title') : t('settings.mcp.configuredServersTitle')}
-        description={embedded ? t('settings.mcp.subtitle') : undefined}
         className="mb-0!"
         actions={
           <>

@@ -627,10 +627,7 @@ export function ModelRolesTab({
 
   return (
     <SettingsPage>
-      <SettingsHeader
-        title={t('settings.roles.title')}
-        subtitle={t('settings.roles.compactIntro')}
-      />
+      <SettingsHeader title={t('settings.roles.title')} />
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={`roles-${group.key}`}>
           <h3
@@ -671,8 +668,8 @@ export function ModelRolesTab({
           </h3>
           <label className="flex cursor-pointer items-center justify-between gap-4 border border-neutral-200 bg-white px-4 py-3 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white">
             <span className="min-w-0">
-              <span className="block text-sm font-bold">{t('settings.roles.codeMode')}</span>
-              <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">
+              <span className="block text-sm font-semibold">{t('settings.roles.codeMode')}</span>
+              <span className="mt-0.5 block text-xs text-neutral-500 dark:text-neutral-400">
                 {t('settings.roles.codeModeDesc')}
               </span>
             </span>

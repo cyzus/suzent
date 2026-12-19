@@ -6,6 +6,7 @@ import {
   LinkIcon,
   PencilIcon,
   PlayIcon,
+  PlusIcon,
   TrashIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -41,7 +42,6 @@ import {
 } from './ScheduleBuilder';
 import { SettingsHeader } from './SettingsHeader';
 import {
-  CollapsibleSettingsCard,
   SettingsCard,
   SectionCardHeader,
   SettingsPage,
@@ -389,59 +389,49 @@ export function AutomationTab({
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('settings.automation.title')} />
-
-      {/* Compact status strip: this is a summary, not a full settings section. */}
-      <div className="flex items-center gap-3 border border-neutral-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white">
-        <div
-          className={`flex h-6 w-6 shrink-0 items-center justify-center ${
-            status?.scheduler_running
-              ? 'text-emerald-600 dark:text-emerald-400'
-              : 'text-neutral-400 dark:text-zinc-500'
-          }`}
-        >
-          <svg
-            className="h-5 w-5"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            strokeWidth={2}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-            />
-          </svg>
-        </div>
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
-            {t('settings.automation.schedulerStatusTitle')}
-          </h3>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            <span
-              className={
-                status?.scheduler_running
-                  ? 'font-medium text-emerald-700 dark:text-emerald-400'
-                  : 'font-medium text-red-700 dark:text-red-400'
-              }
-            >
-              {status?.scheduler_running
-                ? t('settings.automation.running')
-                : t('settings.automation.stopped')}
+      <SettingsHeader
+        title={t('settings.automation.title')}
+        actions={
+          status && (
+            <span className="inline-flex items-center gap-2 text-xs text-neutral-500 dark:text-zinc-400">
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${
+                  status.scheduler_running
+                    ? 'bg-emerald-500/80 dark:bg-emerald-400/80'
+                    : 'bg-red-500'
+                }`}
+              />
+              <span
+                className={
+                  status.scheduler_running
+                    ? 'font-medium text-neutral-700 dark:text-zinc-200'
+                    : 'font-medium text-red-700 dark:text-red-400'
+                }
+              >
+                {status.scheduler_running
+                  ? t('settings.automation.running')
+                  : t('settings.automation.stopped')}
+              </span>
+              <span className="tabular-nums">
+                ·{' '}
+                {t('settings.automation.activeOfTotal', {
+                  active: String(status.active_jobs),
+                  total: String(status.total_jobs),
+                })}
+              </span>
             </span>
-            {status &&
-              ` · ${t('settings.automation.activeOfTotal', { active: String(status.active_jobs), total: String(status.total_jobs) })}`}
-          </p>
-        </div>
-      </div>
+          )
+        }
+      />
 
       <SettingsCard>
         <SectionCardHeader
+          className={resumeError ? 'mb-3' : 'mb-0!'}
           iconTone="blue"
           icon={
             <svg
-              className="w-6 h-6"
+              className="w-5 h-5"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -465,7 +455,7 @@ export function AutomationTab({
           }
         />
         {resumeError && (
-          <p className="text-xs font-bold text-red-700 dark:text-red-400">{resumeError}</p>
+          <p className="text-xs font-medium text-red-700 dark:text-red-400">{resumeError}</p>
         )}
       </SettingsCard>
 
@@ -473,10 +463,11 @@ export function AutomationTab({
       {tools.length > 0 && (
         <SettingsCard>
           <SectionCardHeader
+            className={useCustomHeartbeatTools ? 'mb-3' : 'mb-0!'}
             iconTone="green"
             icon={
               <svg
-                className="w-6 h-6"
+                className="w-5 h-5"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -491,144 +482,54 @@ export function AutomationTab({
             }
             title={t('settings.automation.heartbeatToolsTitle')}
             description={t('settings.automation.heartbeatToolsDesc')}
-          />
-
-          <div className="space-y-3">
-            <BrutalSegmentedTabs<'all' | 'custom'>
-              value={useCustomHeartbeatTools ? 'custom' : 'all'}
-              onChange={(mode) => {
-                if (mode === 'all') {
-                  setUseCustomHeartbeatTools(false);
-                  setHeartbeatAllowedTools([]);
-                  saveHeartbeatGlobalConfig({ allowed_tools: [] });
-                } else {
-                  setUseCustomHeartbeatTools(true);
-                }
-              }}
-              tabs={[
-                { id: 'all', label: t('settings.social.allTools') },
-                { id: 'custom', label: t('settings.social.custom') },
-              ]}
-            />
-            {useCustomHeartbeatTools && (
-              <BrutalMultiSelect
-                variant="list"
-                value={heartbeatAllowedTools}
-                onChange={(newTools) => {
-                  setHeartbeatAllowedTools(newTools);
-                  saveHeartbeatGlobalConfig({ allowed_tools: newTools });
+            actions={
+              <BrutalSegmentedTabs<'all' | 'custom'>
+                value={useCustomHeartbeatTools ? 'custom' : 'all'}
+                onChange={(mode) => {
+                  if (mode === 'all') {
+                    setUseCustomHeartbeatTools(false);
+                    setHeartbeatAllowedTools([]);
+                    saveHeartbeatGlobalConfig({ allowed_tools: [] });
+                  } else {
+                    setUseCustomHeartbeatTools(true);
+                  }
                 }}
-                options={tools.map((t) => ({
-                  value: t,
-                  label: t
-                    .replace(/Tool$/, '')
-                    .replace(/([a-z])([A-Z])/g, '$1 $2')
-                    .toUpperCase(),
-                }))}
-                emptyMessage={t('settings.automation.noToolsSelected')}
+                tabs={[
+                  { id: 'all', label: t('settings.social.allTools') },
+                  { id: 'custom', label: t('settings.social.custom') },
+                ]}
               />
-            )}
-          </div>
+            }
+          />
+          {useCustomHeartbeatTools && (
+            <BrutalMultiSelect
+              variant="list"
+              value={heartbeatAllowedTools}
+              onChange={(newTools) => {
+                setHeartbeatAllowedTools(newTools);
+                saveHeartbeatGlobalConfig({ allowed_tools: newTools });
+              }}
+              options={tools.map((t) => ({
+                value: t,
+                label: t
+                  .replace(/Tool$/, '')
+                  .replace(/([a-z])([A-Z])/g, '$1 $2')
+                  .toUpperCase(),
+              }))}
+              emptyMessage={t('settings.automation.noToolsSelected')}
+            />
+          )}
         </SettingsCard>
       )}
 
-      {/* Add Job Form */}
-      <CollapsibleSettingsCard
-        open={showCreateForm}
-        onOpenChange={setShowCreateForm}
-        openLabel={t('common.add')}
-        closeLabel={t('common.close')}
-        iconTone="blue"
-        icon={
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 6v6m0 0v6m0-6h6m-6 0H6"
-            />
-          </svg>
-        }
-        title={t('settings.automation.addNewJobTitle')}
-        description={t('settings.automation.addNewJobDesc')}
-      >
-        <div className="space-y-4">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t('settings.automation.jobNamePlaceholder')}
-            className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
-          />
-
-          <ScheduleBuilder value={schedule} onChange={setSchedule} />
-
-          {bindingControls(
-            boundChatId,
-            quietWhenNothingToReport,
-            setBoundChatId,
-            setQuietWhenNothingToReport
-          )}
-          <p className="text-[11px] text-neutral-500 dark:text-neutral-400 -mt-2">
-            {t('settings.automation.runsInHint')}
-          </p>
-
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder={t('settings.automation.promptPlaceholder')}
-            rows={3}
-            className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
-          />
-
-          <div className="flex flex-wrap gap-4 items-center">
-            <BrutalSelect
-              value={deliveryMode}
-              onChange={(val) => setDeliveryMode(val as 'announce' | 'none')}
-              options={[
-                { value: 'announce', label: t('settings.automation.announce') },
-                { value: 'none', label: t('settings.automation.silent') },
-              ]}
-              label={t('settings.automation.delivery')}
-              className="w-36"
-            />
-
-            <BrutalSelect
-              value={modelOverride}
-              onChange={setModelOverride}
-              options={modelOptions}
-              label={t('settings.automation.model')}
-              className="w-48"
-            />
-
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={(e) => setIsActive(e.target.checked)}
-                className="w-5 h-5 border border-neutral-300 accent-neutral-900 dark:border-zinc-600 dark:accent-zinc-200"
-              />
-              <span className="font-bold text-xs uppercase">{t('settings.automation.active')}</span>
-            </label>
-          </div>
-
-          <BrutalButton
-            variant="primary"
-            onClick={handleCreate}
-            disabled={loading || !canCreate}
-            className="px-4 py-2"
-          >
-            {loading ? t('settings.automation.creating') : t('settings.automation.addJob')}
-          </BrutalButton>
-        </div>
-      </CollapsibleSettingsCard>
-
-      {/* Job List */}
-      <SettingsCard>
+      {/* Job List + inline Add Job form */}
+      <SettingsCard className="space-y-4">
         <SectionCardHeader
+          className="mb-0!"
           iconTone="black"
           icon={
             <svg
-              className="w-6 h-6"
+              className="w-5 h-5"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -642,7 +543,89 @@ export function AutomationTab({
             </svg>
           }
           title={t('settings.automation.scheduledJobsTitle')}
+          actions={
+            <BrutalButton
+              type="button"
+              variant="default"
+              surface="flat"
+              size="xs"
+              isActive={showCreateForm}
+              aria-expanded={showCreateForm}
+              onClick={() => setShowCreateForm((v) => !v)}
+            >
+              <PlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              {showCreateForm ? t('common.close') : t('common.add')}
+            </BrutalButton>
+          }
         />
+
+        {showCreateForm && (
+          <div className="space-y-4 border border-neutral-200 bg-neutral-50/70 p-4 dark:border-zinc-700 dark:bg-zinc-800/40">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t('settings.automation.jobNamePlaceholder')}
+              className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+            />
+
+            <ScheduleBuilder value={schedule} onChange={setSchedule} />
+
+            {bindingControls(
+              boundChatId,
+              quietWhenNothingToReport,
+              setBoundChatId,
+              setQuietWhenNothingToReport
+            )}
+
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={t('settings.automation.promptPlaceholder')}
+              rows={3}
+              className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
+            />
+
+            <div className="flex flex-wrap gap-4 items-center">
+              <BrutalSelect
+                value={deliveryMode}
+                onChange={(val) => setDeliveryMode(val as 'announce' | 'none')}
+                options={[
+                  { value: 'announce', label: t('settings.automation.announce') },
+                  { value: 'none', label: t('settings.automation.silent') },
+                ]}
+                label={t('settings.automation.delivery')}
+                className="w-36"
+              />
+
+              <BrutalSelect
+                value={modelOverride}
+                onChange={setModelOverride}
+                options={modelOptions}
+                label={t('settings.automation.model')}
+                className="w-48"
+              />
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={(e) => setIsActive(e.target.checked)}
+                  className="w-4 h-4 border border-neutral-300 accent-neutral-900 dark:border-zinc-600 dark:accent-zinc-200"
+                />
+                <span className="font-medium text-xs">{t('settings.automation.active')}</span>
+              </label>
+            </div>
+
+            <BrutalButton
+              variant="primary"
+              size="sm"
+              onClick={handleCreate}
+              disabled={loading || !canCreate}
+            >
+              {loading ? t('settings.automation.creating') : t('settings.automation.addJob')}
+            </BrutalButton>
+          </div>
+        )}
 
         {jobs.length === 0 ? (
           <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">

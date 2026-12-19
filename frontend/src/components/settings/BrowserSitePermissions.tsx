@@ -65,13 +65,8 @@ export function BrowserSitePermissions(): React.ReactElement {
         description={t('settings.browser.sites.description')}
       />
       {error && (
-        <p role="alert" className="text-sm font-bold">
+        <p role="alert" className="text-xs font-medium text-red-700 dark:text-red-300">
           {error}
-        </p>
-      )}
-      {rules && rules.length === 0 && (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          {t('settings.browser.sites.empty')}
         </p>
       )}
       {rules && rules.length > 0 && (
@@ -102,7 +97,7 @@ export function BrowserSitePermissions(): React.ReactElement {
         </ul>
       )}
       <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={add}>
-        <label className="min-w-0 flex-1 text-xs font-bold">
+        <label className="min-w-0 flex-1 text-xs font-medium text-neutral-600 dark:text-zinc-400">
           {t('settings.browser.sites.site')}
           <input
             className={`${INPUT_CLASS} mt-1`}

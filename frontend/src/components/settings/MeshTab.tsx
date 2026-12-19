@@ -1,5 +1,6 @@
 import { useI18n } from '../../i18n';
 import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowPathIcon, TrashIcon } from '@heroicons/react/24/outline';
 import {
   addA2AAgent,
   cancelA2AOutboundTask,
@@ -21,7 +22,7 @@ import {
   type A2ATaskState,
   type ControlledPeer,
 } from '../../lib/api';
-import { BrutalButton } from '../BrutalButton';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { SettingsHeader } from './SettingsHeader';
 import {
@@ -224,10 +225,13 @@ export function MeshTab(): React.ReactElement {
       {/* ─── This device's identity ─────────────────────────────── */}
       <SettingsCard>
         <SectionCardHeader
+          className={status?.enabled ? 'mb-3' : 'mb-0!'}
           iconTone="black"
           title="This device"
           description={
-            status ? `${status.name} · ${status.environment}` : 'Loading this device’s agent card…'
+            status
+              ? `${status.name} · ${status.environment} · ${t(status.enabled ? 'settings.concise.meshPublished' : 'settings.concise.meshHidden')}`
+              : undefined
           }
           actions={
             <BrutalOnOff
@@ -241,12 +245,9 @@ export function MeshTab(): React.ReactElement {
             />
           }
         />
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          {t(status?.enabled ? 'settings.concise.meshPublished' : 'settings.concise.meshHidden')}
-        </p>
 
-        {status && (
-          <div className="mt-4 space-y-2">
+        {status?.enabled && (
+          <div className="space-y-2">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <code className="text-xs break-all text-neutral-500 dark:text-neutral-400">
                 {status.card_url}
@@ -348,35 +349,35 @@ export function MeshTab(): React.ReactElement {
           description={t('settings.concise.meshDiscovery')}
         />
 
-        <div className="space-y-3">
-          {peers.map((peer) => (
-            <div
-              key={peer.peer_id}
-              className="flex items-center justify-between gap-3 px-3 py-2 border border-neutral-200 dark:border-zinc-700"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <ReachBadge reach="suzent" />
-                <span className="font-bold text-sm truncate">{peer.name || peer.base_url}</span>
-                <code className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
-                  {peer.base_url}
-                </code>
+        {(peers.length > 0 || agents.length > 0) && (
+          <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
+            {peers.map((peer) => (
+              <div
+                key={peer.peer_id}
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <ReachBadge reach="suzent" />
+                  <span className="font-semibold text-sm truncate">{peer.name || peer.base_url}</span>
+                  <code className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+                    {peer.base_url}
+                  </code>
+                </div>
+                <span className="text-xs text-neutral-500 dark:text-zinc-400 shrink-0">
+                  {peer.mode === 'trigger' ? 'ready' : peer.mode}
+                </span>
               </div>
-              <span className="text-[11px] uppercase font-bold text-neutral-500 dark:text-neutral-400 shrink-0">
-                {peer.mode === 'trigger' ? 'ready' : peer.mode}
-              </span>
-            </div>
-          ))}
+            ))}
 
-          {agents.map((agent) => (
-            <SettingsListItem key={agent.agent_id}>
-              <div className="p-3">
+            {agents.map((agent) => (
+              <div key={agent.agent_id} className="px-3.5 py-3">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <ReachBadge reach="a2a" />
-                      <span className="font-bold text-sm truncate">{agent.name}</span>
+                      <span className="font-semibold text-sm truncate">{agent.name}</span>
                       {agent.has_token && (
-                        <span className="text-[10px] uppercase font-bold text-neutral-500 dark:text-neutral-400">
+                        <span className="text-[11px] text-neutral-500 dark:text-zinc-400">
                           keyed
                         </span>
                       )}
@@ -385,12 +386,12 @@ export function MeshTab(): React.ReactElement {
                       {agent.base_url}
                     </code>
                     {agent.card?.skills?.length ? (
-                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                        Skills: {agent.card.skills.map((s) => s.name).join(', ')}
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                        {agent.card.skills.map((s) => s.name).join(' · ')}
                       </p>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <BrutalOnOff
                       size="sm"
                       checked={agent.enabled}
@@ -409,27 +410,34 @@ export function MeshTab(): React.ReactElement {
                     >
                       Delegate
                     </SettingsListAction>
-                    <SettingsListAction
+                    <BrutalIconButton
+                      variant="ghost"
                       disabled={busy === `refresh-agent:${agent.agent_id}`}
                       onClick={() =>
                         act(`refresh-agent:${agent.agent_id}`, async () => {
                           await refreshA2AAgent(agent.agent_id);
                         })
                       }
+                      label="Refresh"
                     >
-                      Refresh
-                    </SettingsListAction>
-                    <SettingsListAction
-                      tone="red"
+                      <ArrowPathIcon
+                        className={`h-3.5 w-3.5 ${busy === `refresh-agent:${agent.agent_id}` ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </BrutalIconButton>
+                    <BrutalIconButton
+                      variant="ghost"
                       disabled={busy === `remove:${agent.agent_id}`}
                       onClick={() =>
                         act(`remove:${agent.agent_id}`, async () => {
                           await removeA2AAgent(agent.agent_id);
                         })
                       }
+                      label={t('common.remove')}
+                      className="text-neutral-400 hover:bg-red-50! hover:text-red-600! dark:text-zinc-500 dark:hover:bg-red-950/30! dark:hover:text-red-400!"
                     >
-                      Remove
-                    </SettingsListAction>
+                      <TrashIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </BrutalIconButton>
                   </div>
                 </div>
 
@@ -458,23 +466,18 @@ export function MeshTab(): React.ReactElement {
                   </div>
                 )}
               </div>
-            </SettingsListItem>
-          ))}
-
-          {peers.length === 0 && agents.length === 0 && (
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              Nothing in the mesh yet. Pair a Suzent device from the Devices tab, or add an external
-              agent below.
-            </p>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
 
         {/* Add by URL — A2A's only universal discovery path. */}
-        <div className="mt-6 pt-4 border-t border-neutral-200 dark:border-zinc-700">
-          <p className="text-[11px] font-bold uppercase mb-2">Add an external agent</p>
+        <div className="mt-4 pt-4 border-t border-neutral-200 dark:border-zinc-700">
+          <p className="text-xs font-medium text-neutral-500 dark:text-zinc-400 mb-2">
+            Add an external agent
+          </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
-              className="flex-1 px-2 py-1 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
+              className="flex-1 px-2.5 py-1.5 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-xs font-mono focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
               placeholder="https://agent.example.com"
               value={addUrl}
               disabled={busy === 'add'}
@@ -485,14 +488,14 @@ export function MeshTab(): React.ReactElement {
               }}
             />
             <input
-              className="sm:w-56 px-2 py-1 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-sm focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
-              placeholder="Token (if required)"
+              className="sm:w-48 px-2.5 py-1.5 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-xs font-mono focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400"
+              placeholder="Token (optional)"
               value={addToken}
               disabled={busy === 'add'}
               onChange={(e) => setAddToken(e.target.value)}
             />
-            <BrutalButton disabled={busy === 'add' || !addUrl.trim()} onClick={handleAdd}>
-              {busy === 'add' ? 'Fetching card…' : 'Add'}
+            <BrutalButton size="sm" surface="flat" disabled={busy === 'add' || !addUrl.trim()} onClick={handleAdd}>
+              {busy === 'add' ? 'Fetching…' : 'Add'}
             </BrutalButton>
           </div>
         </div>

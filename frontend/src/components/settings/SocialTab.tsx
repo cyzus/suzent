@@ -638,9 +638,10 @@ export function SocialTab({
       {/* Pairing / Handshake card — always shown */}
       <SettingsCard>
         <SectionCardHeader
+          className={handshakeEnabled ? 'mb-3' : 'mb-0!'}
           iconTone="neutral"
           icon={
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -664,21 +665,11 @@ export function SocialTab({
           }
         />
 
-        {!handshakeEnabled && (
-          <div className="border border-dashed border-neutral-300 p-4 text-center dark:border-zinc-700">
-            <p className="text-sm text-neutral-500 dark:text-neutral-400 font-mono">
-              {t('settings.social.pairingDisabled')}
-            </p>
-          </div>
-        )}
-
         {handshakeEnabled &&
           (pairings.length === 0 ? (
-            <div className="border border-dashed border-neutral-300 p-4 text-center dark:border-zinc-700">
-              <p className="text-sm text-neutral-500 dark:text-neutral-400 font-mono">
-                {t('settings.social.noPendingRequests')}
-              </p>
-            </div>
+            <p className="text-xs text-neutral-500 dark:text-zinc-400">
+              {t('settings.social.noPendingRequests')}
+            </p>
           ) : (
             <div className="space-y-3">
               {pairings.map((p) => (

@@ -1,4 +1,5 @@
 import { BrutalButton } from '../BrutalButton';
+import { BrutalOnOff } from '../BrutalOnOff';
 import { openUrl } from '../../lib/desktop';
 import React, { useCallback, useEffect, useState } from 'react';
 
@@ -271,24 +272,26 @@ export function AboutTab(): React.ReactElement {
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('settings.about.title')} />
-      <div>
-        <BrutalButton
-          surface="flat"
-          size="sm"
-          onClick={() => {
-            window.location.hash = '#/setup';
-          }}
-        >
-          {t('onboarding.restart')}
-        </BrutalButton>
-      </div>
+      <SettingsHeader
+        title={t('settings.about.title')}
+        actions={
+          <BrutalButton
+            surface="flat"
+            size="xs"
+            onClick={() => {
+              window.location.hash = '#/setup';
+            }}
+          >
+            {t('onboarding.restart')}
+          </BrutalButton>
+        }
+      />
 
       <SettingsCard className="overflow-hidden">
-        <div className="flex flex-col items-center text-center py-4">
-          <SuzentLogo className="w-20 h-20" interactive />
-          <h2 className="mt-5 text-3xl font-black uppercase tracking-tight">Suzent</h2>
-          <p className="mt-2 max-w-xl text-sm text-neutral-600 dark:text-neutral-400">
+        <div className="flex flex-col items-center text-center py-2">
+          <SuzentLogo className="w-16 h-16" interactive />
+          <h2 className="mt-3 text-2xl font-bold tracking-tight">Suzent</h2>
+          <p className="mt-1.5 max-w-xl text-xs text-neutral-500 dark:text-neutral-400">
             {t('settings.about.description')}
           </p>
         </div>
@@ -365,20 +368,22 @@ export function AboutTab(): React.ReactElement {
           </div>
 
           {!storeManaged && autoUpdate !== null && (
-            <label className="mt-5 flex cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                checked={autoUpdate}
-                onChange={(e) => void handleAutoUpdateChange(e.target.checked)}
-                className="mt-0.5 h-5 w-5 border border-neutral-300 accent-neutral-900 dark:border-zinc-600 dark:accent-zinc-200"
-              />
-              <span>
-                <span className="block text-xs font-bold uppercase">{t('updates.autoUpdate')}</span>
-                <span className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400">
+            <div className="mt-4 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-neutral-900 dark:text-white">
+                  {t('updates.autoUpdate')}
+                </div>
+                <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                   {t('updates.autoUpdateDescription')}
-                </span>
-              </span>
-            </label>
+                </p>
+              </div>
+              <BrutalOnOff
+                size="sm"
+                checked={autoUpdate}
+                onChange={(enabled) => void handleAutoUpdateChange(enabled)}
+                aria-label={t('updates.autoUpdate')}
+              />
+            </div>
           )}
         </div>
 

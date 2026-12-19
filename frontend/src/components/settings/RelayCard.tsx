@@ -102,7 +102,9 @@ export function RelayCard(): React.ReactElement {
         description={t('relay.description')}
         actions={
           <div className="flex items-center gap-2">
-            <Badge tone={BADGE_TONE[state]}>{t(`relay.state_${state}`)}</Badge>
+            {(enabled || state === 'rejected' || state === 'replaced') && (
+              <Badge tone={BADGE_TONE[state]}>{t(`relay.state_${state}`)}</Badge>
+            )}
             <BrutalOnOff
               checked={enabled}
               disabled={busy || (!enabled && !url.trim())}
@@ -121,7 +123,9 @@ export function RelayCard(): React.ReactElement {
         }}
       >
         <label className="block space-y-1">
-          <span className="text-xs font-bold uppercase">{t('relay.url')}</span>
+          <span className="text-xs font-medium text-neutral-600 dark:text-zinc-400">
+            {t('relay.url')}
+          </span>
           <input
             type="url"
             value={url}
@@ -133,7 +137,9 @@ export function RelayCard(): React.ReactElement {
           />
         </label>
         <label className="block space-y-1">
-          <span className="text-xs font-bold uppercase">{t('relay.key')}</span>
+          <span className="text-xs font-medium text-neutral-600 dark:text-zinc-400">
+            {t('relay.key')}
+          </span>
           <input
             type="password"
             value={key}
@@ -181,10 +187,14 @@ export function RelayCard(): React.ReactElement {
         </p>
       )}
       {state === 'rejected' && (
-        <p className="mt-3 text-xs font-bold text-brutal-red">{t('relay.rejectedHint')}</p>
+        <p className="mt-3 text-xs font-medium text-red-700 dark:text-red-300">
+          {t('relay.rejectedHint')}
+        </p>
       )}
       {state === 'replaced' && (
-        <p className="mt-3 text-xs font-bold text-brutal-red">{t('relay.replacedHint')}</p>
+        <p className="mt-3 text-xs font-medium text-red-700 dark:text-red-300">
+          {t('relay.replacedHint')}
+        </p>
       )}
       {state === 'connecting' && status?.detail && (
         <p className="mt-3 text-xs font-mono text-neutral-500 dark:text-neutral-400">
@@ -192,12 +202,11 @@ export function RelayCard(): React.ReactElement {
         </p>
       )}
 
-      <p className="mt-3 text-[11px] text-neutral-600 dark:text-neutral-300">
-        {status?.url ? t('relay.webhooksNote') : t('relay.deployHint')}
-      </p>
-      <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-300">
-        {t('relay.backgroundHint')}
-      </p>
+      {status?.url && (
+        <p className="mt-3 text-xs text-neutral-500 dark:text-zinc-400">
+          {t('relay.webhooksNote')}
+        </p>
+      )}
     </SettingsCard>
   );
 }

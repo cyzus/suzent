@@ -79,7 +79,6 @@ describe('Provider settings overview', () => {
     expect(html).toContain('Search providers');
     expect(html).toContain('1 models enabled');
     expect(html).toContain('1 enabled models · 1 providers');
-    expect(html).toContain('Enabled models are not necessarily connected.');
     expect(html).not.toContain('settings.providers.');
   });
   it('masks stored credentials and shows inline verification', () => {
