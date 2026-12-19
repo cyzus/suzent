@@ -2,6 +2,22 @@
 
 ## [mobile-v0.16.0] - 2026-12-19
 
+<!-- highlights -->
+### Highlights
+
+- **A refreshed look with smoother streaming.** Rounded chats, composers, and buttons, a calmer chat list with last-message previews and progress rings, smoother live reply streaming, single-tap step lists, unified monochrome count badges, and a reorganized Me page with a profile header and grouped Connection/App settings.
+- **Live-streamed Regent and desktop-parity chat trees.** Regent `send_message` bubbles stream live across iOS and Android with borderless prose, attachment support, dispatch links, one-tap return, project filtering, and swipe-to-resolve/cancel wake-ups. Chat lists match desktop sub-agent and fork trees with connectors, depth badges, and recursive status rollup.
+- **Faster Files and Inbox loading.** Cached O(1) artifact lookups, ETag/304 conditional requests, server-side image thumbnails, slimmed mailbox pages with on-demand raw payloads, composite indexes, and lighter background polling make browsing files and notifications noticeably snappier.
+- **Sharper motion and smoother device recovery.** Thinking animation upgrades to a crisp 3-slab snap, switching back to a running chat shows live progress instead of replaying the opener, back-to-back Regent reminders fold into one expandable line, and removed phones can rejoin your identity with a new key.
+
+**中文版：**
+
+- **全新手机端视觉与更顺滑的流式体验。** 圆角对话、输入框与按钮，更清爽的末条消息预览与进度环，更流畅的流式输出与一键展开步骤列表，双端统一的紧凑计数角标，以及带头像头部和 Connection / App 分组的全新 Me 页面。
+- **Regent 实时流式推送与桌面级子会话树。** Regent 的 `send_message` 在 iOS 与 Android 上实时流式吐字，支持无边框排版、附件发送、派单直达、一键返回、项目筛选与滑动解决/取消唤醒；对话列表补齐与桌面一致的子代理与 Fork 树形连接线、深度角标和递归状态汇总。
+- **Files 与收件箱加载提速。** 引入 O(1) 产物缓存查询、ETag/304 条件拉取、服务端按需图片缩略图、收件箱列表瘦身（按需拉取原始正文）与更轻量的后台轮询，浏览文件与通知更轻快。
+- **动效打磨与设备重连优化。** 思考动效升级为更利落的 3-slab snap，切回运行中对话直显实时进度不再重播开场动画，连续 Regent 提醒折叠为单行可展开，被移除的手机也可用新密钥平滑重新加入设备群。
+<!-- /highlights -->
+
 ### Release notes
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
 - Unify Suzent desktop UI into a calm Neo-Brutalist style across tokens, primitives, chat, sidebars, browser, memory, and settings; prevent ask_question forms from entering the Canvas sidebar; fix duplicate sub-agent user rows with image attachments.
