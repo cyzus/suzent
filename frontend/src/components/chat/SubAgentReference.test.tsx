@@ -33,7 +33,7 @@ describe('SubAgentReference', () => {
     const html = renderToStaticMarkup(
       <SubAgentReference parts={[agentCall('c1', 'Read the notes', 'sub_a')]} onOpen={() => {}} />
     );
-    expect(html).toContain('subAgents.referenceOne');
+    expect(html).toContain('subAgents.referenceOneHeader');
     expect(html).toContain('Read the notes');
   });
 
@@ -51,12 +51,14 @@ describe('SubAgentReference', () => {
     const running = renderToStaticMarkup(
       <SubAgentReference parts={[agentCall('call-live', 'Two')]} onOpen={() => {}} />
     );
-    expect(running).toContain('aria-label="chatList.labels.running"');
+    expect(running).toContain('bg-brutal-blue');
+    expect(running).toContain('subAgents.status.running');
 
     const done = renderToStaticMarkup(
       <SubAgentReference parts={[agentCall('c1', 'One', 'sub_a')]} onOpen={() => {}} />
     );
-    expect(done).not.toContain('chatList.labels.running');
+    expect(done).not.toContain('bg-brutal-blue');
+    expect(done).toContain('subAgents.status.completed');
   });
 
   it('lists up to three sub-chats open and folds the rest behind a count', () => {
