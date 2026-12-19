@@ -28,7 +28,11 @@ import { hideStreamingDrafts, isStreamingDraftMessage } from '../lib/streamingDr
 import { collectRunTimings } from '../lib/runTiming';
 import { hasToolContinuation } from '../lib/toolContinuation';
 import { stripDenyApprovalPolicies } from '../lib/approvalPolicy';
-import { pairLastTurnAssistants, shouldKeepLocalAssistantContent } from '../lib/chatSyncGuards';
+import {
+  pairLastTurnAssistants,
+  shouldKeepLocalAssistantContent,
+  shouldKeepLocallyResolvedApproval,
+} from '../lib/chatSyncGuards';
 import { stableList, stableObject } from '../lib/stableUpdate';
 import { markProviderModelsSuperseded } from '../lib/providerModelsRefresh';
 import { useContextUsageStore } from './useContextUsageStore';
@@ -2639,35 +2643,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
                 ) {
                   return keepExisting();
                 }
-                // Guard against replacing locally-resolved content with a stale pending-approval
-                // DB state. This race occurs when loadChat is called immediately after a resume
-                // stream ends but before the backend persists the final resolved state.
-                // Both sides are read at the local store's last assistant turn: scanning the
-                // whole server history matched pending state left by old sessions, and scanning
-                // it against a local assistant from a different turn compared two unrelated
-                // messages — either way a perfectly fresh snapshot was thrown away.
-                const msgHasPendingApproval = (m: Message) => {
-                  if (
-                    typeof m.content === 'string' &&
-                    m.content.includes('data-approval-state="pending"')
-                  )
-                    return true;
-                  if (Array.isArray((m as any).parts)) {
-                    return (m as any).parts.some(
-                      (p: any) => p.type === 'tool' && p.state === 'approval-requested'
-                    );
-                  }
-                  return false;
-                };
+                // Guard against replacing locally-resolved approvals with a stale pending-approval
+                // DB state. Matches by toolCallId so a newer approval pause in the same multi-step
+                // turn is accepted instead of rejected as a regression.
                 const turnAssistants = pairLastTurnAssistants(existing, mappedMessages);
-                const serverHasPendingApproval =
-                  turnAssistants.server != null && msgHasPendingApproval(turnAssistants.server);
-                const localLastAssistantHasNoPending =
-                  turnAssistants.local != null && !msgHasPendingApproval(turnAssistants.local);
                 if (
                   !rollbackExpected &&
-                  serverHasPendingApproval &&
-                  localLastAssistantHasNoPending
+                  shouldKeepLocallyResolvedApproval(existing, mappedMessages)
                 ) {
                   return keepExisting();
                 }

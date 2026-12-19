@@ -89,7 +89,11 @@ interface UseAGUIReturn {
   /** Remove an inline A2UI surface part by surface id (e.g. after ask_question is answered) */
   removeInlineSurface: (surfaceId: string) => void;
   /** Optimistically resolve a tool approval (instantly updates UI before backend responds) */
-  resolveApproval: (approvalId: string, approved: boolean) => void;
+  resolveApproval: (
+    approvalId: string,
+    approved: boolean,
+    opts?: { scope?: 'once' | 'session' | 'global'; actionId?: string }
+  ) => void;
   /** Number of tool approvals still awaiting user decision */
   pendingApprovalCount: number;
   /** Record a user's approval decision; returns true when all pending approvals are decided */
@@ -889,7 +893,11 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
   // Optimistically update a tool part's state when user approves/denies
   // so buttons disappear instantly (no waiting for backend round-trip)
   const resolveApproval = useCallback(
-    (approvalId: string, approved: boolean) => {
+    (
+      approvalId: string,
+      approved: boolean,
+      opts?: { scope?: 'once' | 'session' | 'global'; actionId?: string }
+    ) => {
       publishParts(
         partsRef.current.map((p) =>
           p.type === 'tool' && p.approvalId === approvalId
@@ -897,6 +905,14 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
                 ...p,
                 state: approved ? ('running' as const) : ('error' as const),
                 approvalId: undefined,
+                permissionResolution: p.permissionResolution ?? {
+                  toolCallId: p.toolCallId || approvalId,
+                  toolName: p.toolName || 'unknown',
+                  behavior: approved ? ('allow' as const) : ('deny' as const),
+                  source: 'user' as const,
+                  actionId: opts?.actionId || 'legacy',
+                  scope: opts?.scope || 'once',
+                },
               }
             : p
         ),

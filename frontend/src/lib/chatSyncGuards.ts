@@ -136,3 +136,99 @@ export function shouldKeepLocalAssistantContent(
 
   return false;
 }
+
+const LEGACY_DETAILS_RE = /<details\b([^>]*)>/g;
+
+function extractDetailsAttr(attrs: string, name: string): string | undefined {
+  const match = new RegExp(`\\b${name}="([^"]+)"`).exec(attrs);
+  return match?.[1];
+}
+
+function collectApprovalStates(message: Message): {
+  pendingIds: Set<string>;
+  resolvedIds: Set<string>;
+  hasUnidentifiedPending: boolean;
+} {
+  const pendingIds = new Set<string>();
+  const resolvedIds = new Set<string>();
+  let hasUnidentifiedPending = false;
+
+  if (Array.isArray(message.parts) && message.parts.length > 0) {
+    for (const part of message.parts) {
+      if (part.type !== 'tool') continue;
+      const id = part.toolCallId || part.approvalId;
+      if (part.state === 'approval-requested') {
+        if (id) pendingIds.add(id);
+        else hasUnidentifiedPending = true;
+      } else if (id) {
+        resolvedIds.add(id);
+      }
+    }
+    return { pendingIds, resolvedIds, hasUnidentifiedPending };
+  }
+
+  if (typeof message.content === 'string' && message.content.includes('<details')) {
+    LEGACY_DETAILS_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = LEGACY_DETAILS_RE.exec(message.content)) !== null) {
+      const attrs = match[1];
+      const state = extractDetailsAttr(attrs, 'data-approval-state');
+      const id =
+        extractDetailsAttr(attrs, 'data-tool-call-id') ||
+        extractDetailsAttr(attrs, 'data-approval-id');
+      if (state === 'pending') {
+        if (id) pendingIds.add(id);
+        else hasUnidentifiedPending = true;
+      } else if (id) {
+        resolvedIds.add(id);
+      }
+    }
+  }
+
+  return { pendingIds, resolvedIds, hasUnidentifiedPending };
+}
+
+/**
+ * Guard against replacing locally-resolved approvals with a stale pending DB snapshot.
+ *
+ * Comparing only whether each side has *any* pending approval breaks multi-approval
+ * turns: once the user answers approval #1 locally and the resumed run pauses on a
+ * newer approval #2 in the same turn, the fresh server snapshot has a pending call
+ * while the local cache does not. Matching by `toolCallId` rejects only snapshots
+ * that still ask for an approval the user already answered, and accepts snapshots
+ * carrying a newer pending call.
+ */
+export function shouldKeepLocallyResolvedApproval(
+  localMessages: Message[],
+  serverMessages: Message[]
+): boolean {
+  const { local, server } = pairLastTurnAssistants(localMessages, serverMessages);
+  if (!local || !server) return false;
+
+  const serverState = collectApprovalStates(server);
+  if (serverState.pendingIds.size === 0 && !serverState.hasUnidentifiedPending) {
+    return false;
+  }
+
+  const localState = collectApprovalStates(local);
+
+  if (serverState.pendingIds.size > 0) {
+    // A pending tool call unknown to the local store means the server advanced to
+    // a newer approval pause in the same turn — accept the fresher snapshot.
+    for (const id of serverState.pendingIds) {
+      if (!localState.resolvedIds.has(id) && !localState.pendingIds.has(id)) {
+        return false;
+      }
+    }
+    // Reject only when at least one server-pending call is already resolved locally.
+    for (const id of serverState.pendingIds) {
+      if (localState.resolvedIds.has(id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Legacy unidentified pending markup with no tool/approval IDs.
+  return localState.pendingIds.size === 0 && !localState.hasUnidentifiedPending;
+}
