@@ -98,18 +98,18 @@ function AddMenu({
     <div ref={ref} className="relative">
       <BrutalButton
         size="sm"
-        variant="warning"
+        variant="primary"
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <PlusIcon className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
+        <PlusIcon className="h-4 w-4 stroke-2" aria-hidden="true" />
         {t('pluginsView.add.button')}
       </BrutalButton>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-30 mt-2 w-72 border-2 border-brutal-black bg-white py-1 shadow-brutal-overlay dark:bg-zinc-800"
+          className="absolute right-0 top-full z-30 mt-1.5 w-72 border border-neutral-300 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
         >
           {entries.map(({ id, icon: Icon, label, hint, onClick }) => (
             <button
@@ -120,12 +120,14 @@ function AddMenu({
                 setOpen(false);
                 onClick();
               }}
-              className="flex w-full items-start gap-3 px-3 py-2.5 text-left text-brutal-black hover:bg-brutal-yellow dark:text-white dark:hover:text-brutal-black"
+              className="flex w-full items-start gap-3 px-3 py-2.5 text-left text-neutral-800 transition-colors hover:bg-neutral-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
             >
-              <Icon className="mt-0.5 h-4 w-4 shrink-0 stroke-2" aria-hidden="true" />
+              <Icon className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400" aria-hidden="true" />
               <span className="min-w-0">
-                <span className="block text-xs font-bold">{label}</span>
-                <span className="mt-0.5 block text-[11px] opacity-70">{hint}</span>
+                <span className="block font-sans text-xs font-medium">{label}</span>
+                <span className="mt-0.5 block font-sans text-[11px] text-neutral-500 dark:text-zinc-400">
+                  {hint}
+                </span>
               </span>
             </button>
           ))}
@@ -213,7 +215,7 @@ function BrowsePane({
         <BrutalIconButton label={t('pluginsView.browse.back')} onClick={onBack} className="-ml-1.5">
           <ArrowLeftIcon className="h-5 w-5 stroke-2" />
         </BrutalIconButton>
-        <h2 className="mr-auto font-brutal text-xl uppercase leading-none tracking-tight">
+        <h2 className="mr-auto font-sans text-xl font-semibold leading-tight tracking-tight text-neutral-900 dark:text-white">
           {t('pluginsView.browse.title')}
         </h2>
         <BrutalSegmentedTabs
@@ -224,7 +226,7 @@ function BrowsePane({
             { id: 'skills', label: t('pluginsView.filters.skills') },
             { id: 'connections', label: t('pluginsView.filters.connections') },
           ]}
-          tabClassName="px-3 py-1 font-mono text-xs font-bold uppercase"
+          tabClassName="px-3 py-1 font-sans text-xs font-medium normal-case tracking-normal"
         />
       </div>
 
@@ -244,7 +246,7 @@ function BrowsePane({
             }}
             placeholder={t(SEARCH_PLACEHOLDERS[tab])}
             aria-label={t(SEARCH_PLACEHOLDERS[tab])}
-            className="w-full border-2 border-brutal-black bg-white py-2 pl-8 pr-2 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900"
+            className="w-full border border-neutral-200 bg-white py-1.5 pl-8 pr-2.5 font-sans text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500"
           />
         </div>
         {sources.map((source) => (
@@ -436,16 +438,16 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
         <div className="space-y-6">
           <header className="flex flex-wrap items-end gap-4">
             <div className="mr-auto min-w-0">
-              <h2 className="font-brutal text-2xl uppercase leading-none tracking-tight">
+              <h2 className="font-sans text-xl font-semibold leading-tight tracking-tight text-neutral-900 dark:text-white">
                 {t('pluginsView.title')}
               </h2>
-              <p className="mt-2 font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
+              <p className="mt-1 font-sans text-xs text-neutral-500 dark:text-zinc-400">
                 {t('pluginsView.subtitle')}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <BrutalButton size="sm" surface="flat" onClick={() => setBrowsing(true)}>
-                <Squares2X2Icon className="h-4 w-4 stroke-2" aria-hidden="true" />
+                <Squares2X2Icon className="h-4 w-4" aria-hidden="true" />
                 {t('pluginsView.browse.button')}
               </BrutalButton>
               <AddMenu
@@ -455,7 +457,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
             </div>
           </header>
 
-          <div className="flex items-center gap-3 border-b border-neutral-200 dark:border-zinc-700">
+          <div className="flex items-center gap-3 border-b border-neutral-200 dark:border-zinc-800">
             <nav
               className="-mb-px flex min-w-0 flex-1 gap-5 overflow-x-auto scrollbar-none"
               aria-label={t('pluginsView.title')}
@@ -468,14 +470,16 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
                     type="button"
                     aria-pressed={active}
                     onClick={() => setFilter(id)}
-                    className={`shrink-0 border-b-2 pb-2.5 pt-1 font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
+                    className={`shrink-0 border-b-2 pb-2.5 pt-1 font-sans text-xs font-medium transition-colors ${
                       active
-                        ? 'border-brutal-black text-brutal-black dark:border-white dark:text-white'
-                        : 'border-transparent text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white'
+                        ? 'border-zinc-900 text-neutral-900 dark:border-zinc-100 dark:text-white'
+                        : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white'
                     }`}
                   >
                     {t(labelKey)}
-                    <span className="ml-1.5 font-normal text-neutral-400">{counts[id]}</span>
+                    <span className="ml-1.5 font-mono text-[11px] font-normal tabular-nums text-neutral-400 dark:text-zinc-500">
+                      {counts[id]}
+                    </span>
                   </button>
                 );
               })}
@@ -501,7 +505,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
                     }}
                     placeholder={t('pluginsView.searchPlaceholder')}
                     aria-label={t('pluginsView.searchPlaceholder')}
-                    className="w-40 border-2 border-brutal-black bg-white py-1 pl-7 pr-2 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-52"
+                    className="w-40 border border-neutral-200 bg-white py-1 pl-7 pr-2 font-sans text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500 sm:w-52"
                   />
                 </div>
               ) : (
@@ -522,7 +526,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
           {shownError && (
             <div
               role="alert"
-              className="flex items-start gap-3 border-2 border-brutal-red bg-white p-3 font-mono text-xs text-brutal-red dark:bg-zinc-800"
+              className="flex items-start gap-3 border border-brutal-red/40 bg-red-50/70 p-3 font-sans text-xs text-brutal-red dark:bg-red-950/20"
             >
               <p className="min-w-0 flex-1 whitespace-pre-wrap">{shownError}</p>
               {actionError && (
@@ -541,7 +545,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
             <PageLoading variant="plugins" label={t('pluginsView.loading')} />
           ) : visible.length === 0 ? (
             <div className="py-16 text-center">
-              <p className="font-mono text-sm text-neutral-500 dark:text-neutral-400">
+              <p className="font-sans text-xs text-neutral-500 dark:text-zinc-400">
                 {query.trim() ? t('pluginsView.noMatches') : t(`pluginsView.empty.${filter}`)}
               </p>
               {!query.trim() && (

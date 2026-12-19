@@ -10,15 +10,12 @@ export function CatalogIcon({ item }: { item: CatalogItem }): React.ReactElement
   return (
     <div
       aria-hidden="true"
-      className={`flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black dark:border-zinc-500 ${
-        // Plugin logos are drawn for a light background.
-        image ? 'bg-white' : 'bg-white dark:bg-zinc-800'
-      }`}
+      className="flex h-7 w-7 shrink-0 items-center justify-center"
     >
       {image ? (
         <img src={image} alt="" className="h-5 w-5 object-contain" />
       ) : (
-        <Glyph className="h-[18px] w-[18px] stroke-2 text-brutal-black dark:text-zinc-200" />
+        <Glyph className="h-5 w-5 text-neutral-500 dark:text-zinc-400" />
       )}
     </div>
   );
@@ -53,14 +50,16 @@ export function CatalogRow({
           onOpen();
         }
       }}
-      className="flex cursor-pointer items-center gap-4 px-3 py-4 transition-colors hover:bg-neutral-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brutal-yellow dark:hover:bg-zinc-800"
+      className="flex cursor-pointer items-center gap-3 px-3 py-3 transition-colors hover:bg-neutral-50 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-neutral-400 dark:hover:bg-zinc-800/60"
     >
       <CatalogIcon item={item} />
       <div className={`min-w-0 flex-1 ${item.enabled ? '' : 'opacity-60'}`}>
-        <p className="truncate text-sm font-bold text-brutal-black dark:text-white">{item.name}</p>
-        <p className="mt-1 truncate font-mono text-[10px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <p className="truncate font-sans text-sm font-medium text-neutral-900 dark:text-zinc-100">
+          {item.name}
+        </p>
+        <p className="mt-0.5 truncate font-sans text-xs text-neutral-500 dark:text-zinc-400">
           {item.warning && (
-            <span className="font-bold normal-case tracking-normal text-brutal-red">
+            <span className="font-medium text-brutal-red">
               {item.warning}
               {' · '}
             </span>

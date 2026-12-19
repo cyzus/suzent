@@ -21,8 +21,8 @@ export function AddButton({
   const { t } = useI18n();
   if (added) {
     return (
-      <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-        <CheckIcon className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+      <span className="flex shrink-0 items-center gap-1 font-sans text-xs text-neutral-500 dark:text-zinc-400">
+        <CheckIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
         <span className="sr-only sm:not-sr-only">{t('pluginsView.browse.installed')}</span>
       </span>
     );
@@ -36,7 +36,7 @@ export function AddButton({
       aria-label={t('pluginsView.browse.installNamed', { name })}
       className="shrink-0"
     >
-      <PlusIcon className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+      <PlusIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
       <span className="hidden sm:inline">
         {busy ? t('pluginsView.browse.installing') : t('pluginsView.browse.install')}
       </span>

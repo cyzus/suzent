@@ -31,7 +31,7 @@ function Section({
 }): React.ReactElement {
   return (
     <section className="space-y-2">
-      <h4 className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
+      <h4 className="font-sans text-xs font-medium text-neutral-500 dark:text-zinc-400">
         {label}
       </h4>
       {children}
@@ -270,16 +270,16 @@ export function CatalogDetail({
         className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden border border-neutral-300 bg-white shadow-xl dark:border-zinc-600 dark:bg-zinc-900"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="flex items-center gap-4 border-b border-neutral-200 px-5 py-4 dark:border-zinc-700 dark:bg-zinc-800">
+        <header className="flex items-center gap-3 border-b border-neutral-200 px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
           <CatalogIcon item={item} />
           <div className="min-w-0 flex-1">
             <h3
               id="catalog-detail-title"
-              className="truncate font-brutal text-xl uppercase tracking-tight"
+              className="truncate font-sans text-base font-semibold tracking-tight text-neutral-900 dark:text-white"
             >
               {item.name}
             </h3>
-            <p className="mt-1 truncate font-mono text-[10px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+            <p className="mt-0.5 truncate font-sans text-xs text-neutral-500 dark:text-zinc-400">
               {item.meta.join(' · ')}
             </p>
           </div>
