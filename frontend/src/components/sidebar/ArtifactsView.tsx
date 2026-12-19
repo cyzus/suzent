@@ -12,6 +12,7 @@ import { useChatStore } from '../../hooks/useChatStore';
 import { getSandboxServeUrl } from '../../lib/api';
 import type { ChatArtifact } from '../../lib/chatArtifacts';
 import { ImageViewer } from '../ImageViewer';
+import { VideoPlayer } from '../VideoPlayer';
 import { ArtifactCover } from '../artifacts/ArtifactCard';
 
 export type OpenArtifact = (path: string, name: string) => void;
@@ -143,13 +144,14 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpen 
             {players.map((artifact) => (
               <ArtifactRow key={artifact.path} artifact={artifact} onOpen={onOpen}>
                 {artifact.kind === 'video' ? (
-                  <video
-                    src={serveUrl(artifact)}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="mx-2 mt-1 max-h-60 w-[calc(100%-1rem)] border border-neutral-200 bg-black dark:border-zinc-800"
-                  />
+                  <div className="mx-2 mt-1">
+                    <VideoPlayer
+                      src={serveUrl(artifact)}
+                      title={artifact.name}
+                      variant="card"
+                      compact
+                    />
+                  </div>
                 ) : (
                   <audio
                     src={serveUrl(artifact)}

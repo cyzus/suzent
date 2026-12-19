@@ -12,6 +12,7 @@ vi.mock('../../lib/api', () => ({
   getApiBase: () => 'http://localhost:8000',
   getSandboxParams: (chatId: string, path: string) =>
     new URLSearchParams({ chat_id: chatId, path }).toString(),
+  shownComputer: () => null,
 }));
 vi.mock('../../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('./MarkdownRenderer', () => ({
@@ -46,6 +47,19 @@ describe('media tool previews', () => {
     const html = renderToStaticMarkup(<MediaToolRenderer {...props} output="A cat." />);
     expect(html).toContain('<img ');
     expect(html).toContain('A cat.');
+
+    const videoHtml = renderToStaticMarkup(
+      <MediaToolRenderer
+        toolName="analyze_visual"
+        parsedArgs={{ visual_path: '/workspace/demo.mp4' }}
+        output="A short clip."
+      />
+    );
+    expect(videoHtml).toContain('<video');
+    expect(videoHtml).toContain('demo.mp4');
+    expect(videoHtml).toContain('role="slider"');
+    expect(videoHtml).not.toContain('rounded-xl');
+    expect(videoHtml).toContain('A short clip.');
   });
 
   it('handles failed generation and malformed metadata without rendering broken images', () => {
