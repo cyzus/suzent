@@ -59,13 +59,13 @@ export function useChatImages(sources: string[]) {
 export const ChatMarkdownImage: React.FC<React.ImgHTMLAttributes<HTMLImageElement>> = (props) => {
   const { ref, open } = useChatImages(props.src ? [props.src] : []);
   return (
-    <div ref={ref}>
+    <div ref={ref} className="my-2">
       <button
         type="button"
         onContextMenu={(e) =>
           props.src && showImageMenu(e, { src: props.src, open: open && (() => open(props.src!)) })
         }
-        className="cursor-zoom-in"
+        className="block max-w-full cursor-zoom-in p-0 text-left"
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();

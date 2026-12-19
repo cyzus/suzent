@@ -4739,8 +4739,10 @@
     );
   }
 
-  /* Window controls must stay clickable even inside a draggable header. */
-  html.electron-shell [data-no-drag] {
+  /* Window controls and full-screen overlays must stay clickable even over a draggable header. */
+  html.electron-shell [data-no-drag],
+  html.electron-shell [data-no-drag] :is(button, a, [role='button']) {
+    -webkit-app-region: no-drag;
     app-region: no-drag;
   }
 

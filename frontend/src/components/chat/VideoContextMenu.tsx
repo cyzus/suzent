@@ -9,14 +9,17 @@ export function VideoContextMenu({
   onClose,
   onError,
   onReveal,
+  onFullscreen,
 }: {
   anchor: { x: number; y: number };
   video: HTMLVideoElement;
   onClose: () => void;
   onError: () => void;
   onReveal?: () => Promise<void>;
+  onFullscreen?: () => Promise<void> | void;
 }): React.ReactElement {
   const { t } = useI18n();
+  const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
   const items = [
     ...(onReveal ? [{ label: t('videoPlayer.reveal'), action: onReveal }] : []),
     {
@@ -38,8 +41,13 @@ export function VideoContextMenu({
         video.loop = !video.loop;
       },
     },
-    ...(document.fullscreenEnabled
-      ? [{ label: t('videoPlayer.fullscreen'), action: () => video.requestFullscreen() }]
+    ...(canFullscreen
+      ? [
+          {
+            label: t('videoPlayer.fullscreen'),
+            action: () => (onFullscreen ? onFullscreen() : video.requestFullscreen()),
+          },
+        ]
       : []),
   ];
   return (

@@ -215,7 +215,7 @@ export function UserImageGallery({
       <div ref={gallery.ref} className="flex flex-wrap gap-3 justify-end">
         <div
           onContextMenu={imageMenu}
-          className="inline-flex max-w-sm flex-col overflow-hidden border border-neutral-300 bg-white animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900"
+          className="inline-flex max-w-sm flex-col overflow-hidden border border-neutral-200 bg-white transition-colors hover:border-neutral-400 animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500"
         >
           <div className="flex min-h-[56px] min-w-[96px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60">
             {renderThumb(current)}
@@ -227,7 +227,7 @@ export function UserImageGallery({
 
   return (
     <div ref={gallery.ref} className="flex justify-end">
-      <div className="inline-flex max-w-sm min-w-[220px] flex-col overflow-hidden border border-neutral-300 bg-white animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="inline-flex max-w-sm min-w-[220px] flex-col overflow-hidden border border-neutral-200 bg-white transition-colors hover:border-neutral-400 animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500">
         <div
           onContextMenu={imageMenu}
           className="flex min-h-[72px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60"

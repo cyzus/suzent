@@ -28,7 +28,7 @@ export function RailImageThumbnails({ paths }: { paths: string[] }): React.React
           }
           title={paths[index]}
           onClick={() => (gallery.open ?? setSelected)(src)}
-          className="h-10 w-14 shrink-0 cursor-zoom-in overflow-hidden rounded-xs border border-neutral-200 bg-neutral-100 transition-opacity hover:opacity-80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:border-zinc-700 dark:bg-zinc-900"
+          className="h-10 w-14 shrink-0 cursor-zoom-in overflow-hidden border border-neutral-200 bg-neutral-100 transition-colors hover:border-neutral-400 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500"
         >
           <img
             src={src}
