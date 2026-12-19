@@ -1209,6 +1209,99 @@
       "supports_response_schema": false,
       "supports_reasoning": true,
       "supports_prompt_caching": false
+    },
+    "gemini/gemini-helium": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions",
+        "/v1/completions"
+      ],
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 1048576,
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "gemini/gemini-4-helium": {
+      "mode": "chat"
+    },
+    "gemini/gemini-4-helium-eap": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions",
+        "/v1/completions"
+      ],
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 1048576,
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "gemini/gemini-live-1": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/realtime"
+      ],
+      "max_input_tokens": 131072,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 7.5e-07,
+      "output_cost_per_token": 4.5e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": false,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "gemini/gemini-live-duplex-1": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/realtime"
+      ],
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": false,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "gemini/lyria-4": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 0.0,
+      "output_cost_per_token": 0.0,
+      "supports_vision": false,
+      "supports_function_calling": false,
+      "supports_response_schema": false,
+      "supports_prompt_caching": false
+    },
+    "gemini/gemini-decision-2": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/decisions"
+      ],
+      "max_input_tokens": 262144,
+      "input_cost_per_token": 1e-07,
+      "output_cost_per_token": 0.0,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": false,
+      "supports_response_schema": false,
+      "supports_reasoning": false,
+      "supports_prompt_caching": false
     }
   }
 }
