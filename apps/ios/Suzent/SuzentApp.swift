@@ -412,6 +412,45 @@ private struct TranscriptTaskKey: Equatable {
     let messageCount: Int
     let offset: Int
     let liveTools: Set<String>
+
+    /// The transcript itself, apart from which tools are live.
+    func sameTranscript(_ other: TranscriptTaskKey?) -> Bool {
+        guard let other else { return false }
+        return chatID == other.chatID && version == other.version && messageCount == other.messageCount && offset == other.offset
+    }
+}
+
+/// Holds a finished live turn until the transcript that replaces it has been laid out: clearing it first left a
+/// blank frame, then the reply popped back in. Plain fields read during the body, so the hold starts in the same
+/// frame the live parts clear.
+private final class LiveHandoff {
+    private var held: [MessagePart] = []
+    private var keyWhileLive: TranscriptTaskKey?
+    private(set) var holding = false
+    /// The newest saved reply arrives open and folds its work away, as the live turn did.
+    var foldNewest = false
+
+    func parts(live: [MessagePart], key: TranscriptTaskKey, preparedKey: TranscriptTaskKey?) -> [MessagePart] {
+        if !live.isEmpty {
+            held = live; keyWhileLive = key; holding = false
+            return live
+        }
+        guard !held.isEmpty else { return live }
+        if keyWhileLive?.chatID != key.chatID { release(fold: false); return live }
+        if key.sameTranscript(keyWhileLive) || key.sameTranscript(preparedKey) {
+            release(fold: !key.sameTranscript(keyWhileLive))
+            return live
+        }
+        holding = true
+        return held
+    }
+
+    func giveUp() { release(fold: false) }
+
+    private func release(fold: Bool) {
+        held = []; keyWhileLive = nil; holding = false
+        if fold { foldNewest = true }
+    }
 }
 
 struct ContentView: View {
@@ -422,6 +461,9 @@ struct ContentView: View {
     @State private var preparedChatID = ""
     @State private var preparedOffset = 0
     @State private var preparedRows: [DisplayMessage] = []
+    @State private var preparedKey: TranscriptTaskKey?
+    @State private var handoff = LiveHandoff()
+    @State private var handoffTick = 0
     @State private var prependedAnchorID: String? = nil
     @State private var prependedAnchorVersion = 0
     @State private var positionedOpenedVersion = -1
@@ -1653,13 +1695,17 @@ struct ContentView: View {
             liveTools: liveToolIDs
         )
         let savedMessages = preparedChatID == chat.id ? preparedRows : []
+        _ = handoffTick  // read so the hold's timeouts redraw the conversation
+        let liveParts = handoff.parts(live: model.liveParts, key: taskKey, preparedKey: preparedKey)
+        let holding = handoff.holding
+        let foldNewest = handoff.foldNewest
         let preparingHistory = !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
         let loadingHistory = (model.openingChatID == chat.id && (chat.messages ?? []).isEmpty) || preparingHistory
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
             FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
-                                   startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
+                                   startsAtBottom: !chat.id.isEmpty, live: model.streaming || !liveParts.isEmpty,
                                    prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,
                                    onReachTop: {
                                        if chat.hasOlderMessages && !loadingHistory && !model.loadingOlderMessages {
@@ -1669,7 +1715,7 @@ struct ContentView: View {
                                    dismissKeyboard: { composing = false; attachmentsExpanded = false }) {
                     LazyVStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                         if chat.id.isEmpty { startPage(chat) }
-                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: model.liveParts) : savedMessages
+                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: liveParts) : savedMessages
                         if loadingHistory { HistoryLoadingIndicator() }
                         if chat.hasOlderMessages && !loadingHistory {
                             HStack {
@@ -1706,7 +1752,8 @@ struct ContentView: View {
                                 }.suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).frame(minHeight: 36)
                             }.buttonStyle(.plain)
                         }
-                        let hasLiveMessage = model.streaming || !model.liveParts.isEmpty
+                        let hasLiveMessage = model.streaming || !liveParts.isEmpty
+                        let liveNow = model.streaming || holding
                         let idle = !model.busy && !hasLiveMessage && chat.isRunning != true
                         let lastUserLocal = (chat.messages ?? []).lastIndex { $0.role == "user" }
                         let lastUser = lastUserLocal.map { (chat.messageOffset ?? 0) + $0 }
@@ -1720,22 +1767,24 @@ struct ContentView: View {
                                 canEdit: canReplay && message.role == "user" && message.messageIndex == lastUser,
                                 canFork: !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions.createChats == true,
                                 onAction: { action, text in Task { await model.messageAction(message, action: action, text: text) } },
-                                onOpenChat: chat.isRegent ? { id, title in openFromRegent(chatID: id, title: title) } : nil)
+                                onOpenChat: chat.isRegent ? { id, title in openFromRegent(chatID: id, title: title) } : nil,
+                                foldOnAppear: foldNewest && index == lastAssistantIndex)
                                 .environment(\.railScope, railScope(chatId: chat.id, messageKey: "m\(message.messageIndex)"))
                                 .id("m-\(message.messageIndex)")
                         }
-                        if hasLiveMessage && !(model.attaching && model.liveParts.isEmpty) {
+                        if hasLiveMessage && !(model.attaching && liveParts.isEmpty) {
                             VStack(alignment: .leading, spacing: 10) {
                                 // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
                                 if chat.isRegent {
                                     let isUserTurn = messages.last?.role == "user"
-                                    RegentReplyRow(live: model.streaming, showHeader: true) {
-                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming, suppressQuietPrefix: !isUserTurn), live: model.streaming, regent: true, citationSources: model.liveCitationSources)
+                                    RegentReplyRow(live: liveNow, showHeader: true) {
+                                        ActivityTurn(parts: regentDisplayParts(liveParts, live: liveNow, suppressQuietPrefix: !isUserTurn), live: liveNow, regent: true, citationSources: model.liveCitationSources)
                                     }
                                 } else {
-                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false, citationSources: model.liveCitationSources)
+                                    ActivityTurn(parts: liveParts, live: liveNow, regent: false, citationSources: model.liveCitationSources)
                                 }
                             }
+                            .modifier(SmoothGrowth())
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -1777,6 +1826,18 @@ struct ContentView: View {
                 streamGeneration = step.generation
                 sawStreaming = step.streaming
             }
+            .task(id: holding) {
+                guard holding else { return }
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { return }
+                handoff.giveUp(); handoffTick += 1
+            }
+            .task(id: foldNewest) {
+                guard foldNewest else { return }
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled else { return }
+                handoff.foldNewest = false; handoffTick += 1
+            }
             .task(id: taskKey) {
                 let source = chat.messages ?? []
                 let offset = chat.messageOffset ?? 0
@@ -1789,6 +1850,7 @@ struct ContentView: View {
                     preparedRows = []
                     preparedChatID = id
                     preparedOffset = offset
+                    preparedKey = taskKey
                     if model.openingChatID != id && positionedOpenedVersion != model.openedVersion {
                         positionedOpenedVersion = model.openedVersion
                         tailPositionVersion += 1
@@ -1802,6 +1864,7 @@ struct ContentView: View {
                 preparedRows = rows
                 preparedChatID = id
                 preparedOffset = offset
+                preparedKey = taskKey
                 if previousChatID == id && offset < previousOffset, let anchor = previousFirstID {
                     prependedAnchorID = anchor
                     prependedAnchorVersion += 1

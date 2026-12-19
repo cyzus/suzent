@@ -40,6 +40,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.gestures.scrollBy
@@ -1774,8 +1775,24 @@ private fun ColumnScope.Conversation(
     // animation, because the keyboard changes this area's height each frame.
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
     Column(Modifier.fillMaxSize()) {
-    val messages = remember(savedMessages, chat.isRegent, model.liveParts) { if (chat.isRegent) regentMessages(savedMessages, model.liveParts) else savedMessages }
-    val live = model.streaming && !model.attaching || model.liveParts.isNotEmpty()
+    // A finished turn stays on screen until the saved transcript is laid out: clearing it first left a blank
+    // frame or two, then the reply popped back in. The saved reply then folds its work away from there.
+    val handoff = remember(chat.id) { LiveHandoff() }
+    var handoffTick by remember(chat.id) { mutableIntStateOf(0) }
+    val liveParts = handoff.parts(model.liveParts, chat.messages, activePrepared?.source, handoffTick)
+    val handoffHolding = handoff.holding
+    LaunchedEffect(handoffHolding) {
+        if (!handoffHolding) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        handoff.giveUp(); handoffTick++
+    }
+    LaunchedEffect(handoff.foldIndex) {
+        if (handoff.foldIndex < 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(1200)
+        handoff.foldIndex = -1
+    }
+    val messages = remember(savedMessages, chat.isRegent, liveParts) { if (chat.isRegent) regentMessages(savedMessages, liveParts) else savedMessages }
+    val live = model.streaming && !model.attaching || liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
         (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
         (if (chat.forkedFromId != null) 1 else 0) +
@@ -1815,7 +1832,12 @@ private fun ColumnScope.Conversation(
         }
     }
     // Follow a streaming reply, and the hand-off from the live turn to the saved message, while at the end.
-    LaunchedEffect(model.liveParts, messages.size) { if (following && chat.id.isNotEmpty()) toEnd() }
+    LaunchedEffect(liveParts, messages.size) { if (following && chat.id.isNotEmpty()) toEnd() }
+    // While a reply grows, hold the end every frame: following only when parts arrive jumped a line at a time.
+    LaunchedEffect(live, following, chat.id) {
+        if (!live || !following || chat.id.isEmpty()) return@LaunchedEffect
+        while (true) withFrameNanos { if (scroll.canScrollForward) scroll.dispatchRawDelta(100_000f) }
+    }
     val idle = !model.busy && !model.streaming && !chat.running
     val lastUserLocal = remember(chat.messages) { chat.messages.indexOfLast { it.role == "user" } }
     val lastUser = if (lastUserLocal >= 0) chat.messageOffset + lastUserLocal else -1
@@ -1861,19 +1883,24 @@ private fun ColumnScope.Conversation(
                 canEdit = canReplay && message.role == "user" && message.messageIndex == lastUser,
                 canFork = !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions?.createChats == true,
                 onAction = { action, text -> model.messageAction(message, action, text) },
-                onOpenChat = if (chat.isRegent) onOpenFromRegent else null)
+                onOpenChat = if (chat.isRegent) onOpenFromRegent else null,
+                foldOnAppear = handoff.foldIndex >= 0 && index == lastAssistantIndex)
             }
             }
         }
         if (live) item(key = "live") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Each new line grows the turn over a moment instead of in one frame, so the bot under the text
+            // glides down (and the followed end glides up) rather than dropping a line at a time.
+            Column(Modifier.then(if (android.animation.ValueAnimator.areAnimatorsEnabled())
+                Modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing)) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
                 val isUserTurn = messages.lastOrNull()?.role == "user"
                 val liveTurn = @Composable {
-                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming, suppressQuietPrefix = !isUserTurn) else model.liveParts,
-                        live = model.streaming, regent = chat.isRegent, citationSources = model.liveCitationSources)
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(liveParts, model.streaming || handoffHolding, suppressQuietPrefix = !isUserTurn) else liveParts,
+                        live = model.streaming || handoffHolding, regent = chat.isRegent, citationSources = model.liveCitationSources)
                 }
-                if (chat.isRegent) RegentReplyRow(live = model.streaming, showHeader = true, content = liveTurn) else liveTurn()
+                if (chat.isRegent) RegentReplyRow(live = model.streaming || handoffHolding, showHeader = true, content = liveTurn) else liveTurn()
                 }
             }
         }

@@ -22,6 +22,15 @@ class TriggerRowsTest {
         assertEquals("Daily report", triggerPreview("## Daily report"))
     }
 
+    @Test fun onlyAShortPlainReminderShowsInline() {
+        fun entry(body: String) = TriggerEntry(ParsedTrigger(TriggerKind.Goal, "", body, "goal"), null)
+        assertEquals(true, triggerFitsInline(listOf(entry("Keep going"))))
+        assertEquals(false, triggerFitsInline(listOf(entry("## Report\nAll good"))))
+        assertEquals(false, triggerFitsInline(listOf(entry("See **this**"))))
+        assertEquals(false, triggerFitsInline(listOf(entry("x".repeat(121)))))
+        assertEquals(false, triggerFitsInline(listOf(entry("Keep going"), entry("Keep going"))))
+    }
+
     @Test fun repeatsWithNoReplyMergeIntoOneRow() {
         val cron = """{"role":"system_triggered","content":"**Scheduled Task: Check**\n\nDo it"}"""
         val quiet = """{"role":"assistant","parts":[{"type":"reasoning","text":"thinking"},{"type":"text","text":"HEARTBEAT_OK"}]}"""

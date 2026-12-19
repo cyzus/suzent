@@ -245,6 +245,7 @@ struct MessageView: View {
     var canFork = false
     var onAction: (String, String?) -> Void = { _, _ in }
     var onOpenChat: ((String, String) -> Void)? = nil
+    var foldOnAppear = false
     private var user: Bool { message.role == "user" }
     @Environment(\.colorScheme) private var colorScheme
     @State private var copies = 0
@@ -309,14 +310,15 @@ struct MessageView: View {
                     RegentReplyRow(live: false, showHeader: showRegentHeader) {
                         ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
                                      workedSeconds: message.workedSeconds, citationSources: message.citationSources,
-                                     bubbleMenu: AnyView(menuItems))
+                                     bubbleMenu: AnyView(menuItems), foldOnAppear: foldOnAppear)
                     }
                     if !dispatched.isEmpty, let onOpenChat {
                         DispatchReferenceView(chats: dispatched, onOpenChat: onOpenChat)
                     }
                 } else {
                     ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
-                                 workedSeconds: message.workedSeconds, citationSources: message.citationSources, bubbleMenu: nil)
+                                 workedSeconds: message.workedSeconds, citationSources: message.citationSources, bubbleMenu: nil,
+                                 foldOnAppear: foldOnAppear)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -511,25 +513,32 @@ private func triggerTime(_ raw: String?) -> String? {
 }
 
 /// Each merged trigger's time and body, under a rule like a quote.
-private struct TriggerDetails: View {
+/// A reminder's full text in a sheet: reports run long, and opening them inline pushed the whole chat around.
+private struct TriggerSheet: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-                VStack(alignment: .leading, spacing: 2) {
-                    if entries.count > 1, let time = triggerTime(entry.timestamp) {
-                        Text(time).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(Array(entries.reversed().enumerated()), id: \.offset) { _, entry in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 6) {
+                                Image(systemName: triggerSymbol(entry.trigger.kind)).font(.system(size: 11)).accessibilityHidden(true)
+                                Text(triggerTime(entry.timestamp) ?? triggerSource(entry.trigger)).suzentFont(PresentationTokens.typeMeta)
+                            }.foregroundStyle(Color.suzentMuted)
+                            if !entry.trigger.body.isEmpty {
+                                SuzentMarkdown(text: entry.trigger.body, citationSources: citationSources)
+                            }
+                        }
                     }
-                    if !entry.trigger.body.isEmpty {
-                        SuzentMarkdown(text: entry.trigger.body, citationSources: citationSources, textSize: PresentationTokens.typeLabel)
-                    }
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
-        }.padding(.leading, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) { Rectangle().fill(Color.suzentOutline.opacity(0.4)).frame(width: 2) }
+            .navigationTitle(triggerSource(entries[entries.count - 1].trigger)).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { dismiss() } } }
+        }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
     }
 }
 
@@ -573,33 +582,83 @@ struct IncomingMessageRow: View {
     }
 }
 
+/// Background reminders: one line, or for several in a row, one line naming them that opens into a tight list.
+/// Shown a message apart each, a busy morning of reminders filled the screen with gaps.
 private struct TriggerRowView: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
     @State private var expanded = false
 
+    /// Consecutive repeats of one trigger stay together, so the stack lists each source once.
+    private var groups: [[TriggerEntry]] {
+        entries.reduce(into: [[TriggerEntry]]()) { groups, entry in
+            if groups.last?.last?.trigger.key == entry.trigger.key { groups[groups.count - 1].append(entry) } else { groups.append([entry]) }
+        }
+    }
+
+    var body: some View {
+        let groups = groups
+        if groups.count > 1 {
+            let names = groups.reversed().map { triggerSource($0[$0.count - 1].trigger) }
+            VStack(alignment: .leading, spacing: 0) {
+                Button { withAnimation(.easeInOut(duration: 0.25)) { expanded.toggle() } } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell").font(.system(size: 13)).accessibilityHidden(true)
+                        Text("\(entries.count) reminders").suzentFont(PresentationTokens.typeCaption, weight: .medium)
+                            .foregroundStyle(Color.primary).lineLimit(1).fixedSize()
+                        Text(verbatim: names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: " · "))
+                            .suzentFont(PresentationTokens.typeCaption).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let time = triggerTime(entries.last?.timestamp) { Text(time).suzentFont(PresentationTokens.typeMeta) }
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 11))
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
+                if expanded {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                            TriggerLine(entries: group, citationSources: citationSources, compact: true)
+                        }
+                    }
+                    .padding(.leading, 14)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.suzentLine).frame(width: 1).padding(.leading, 6) }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading).clipped()
+        } else {
+            TriggerLine(entries: entries, citationSources: citationSources)
+        }
+    }
+}
+
+private struct TriggerLine: View {
+    let entries: [TriggerEntry]
+    let citationSources: [CitationSource]
+    var compact = false
+    @State private var open = false
+
     private var last: TriggerEntry { entries[entries.count - 1] }
-    private var hasDetails: Bool { entries.contains { !$0.trigger.body.isEmpty } }
+    private var inline: Bool { triggerFitsInline(entries) }
+    private var hasDetails: Bool { !inline && entries.contains { !$0.trigger.body.isEmpty } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { if hasDetails { expanded.toggle() } } label: {
+            Button { if hasDetails { open = true } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: triggerSymbol(last.trigger.kind)).font(.system(size: 13)).accessibilityHidden(true)
                     Text(triggerSource(last.trigger)).suzentFont(PresentationTokens.typeCaption, weight: .medium)
                         .foregroundStyle(Color.primary).lineLimit(1).frame(maxWidth: 180, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-                    Text(triggerPreview(last.trigger.body)).suzentFont(PresentationTokens.typeCaption).lineLimit(1)
+                    Text(triggerPreview(last.trigger.body)).suzentFont(PresentationTokens.typeCaption).lineLimit(inline ? 2 : 1)
                     Spacer(minLength: 4)
                     if entries.count > 1 {
                         Text(verbatim: "×\(entries.count)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
                     }
                     if let time = triggerTime(last.timestamp) { Text(time).suzentFont(PresentationTokens.typeMeta) }
-                    if hasDetails { Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 11)) }
-                }.frame(minHeight: hasDetails ? 44 : 28).contentShape(Rectangle())
+                    if hasDetails { Image(systemName: "chevron.right").font(.system(size: 11)) }
+                }.frame(minHeight: hasDetails ? (compact ? 36 : 44) : 28).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(!hasDetails)
-                .accessibilityValue(hasDetails ? (expanded ? Text("Expanded") : Text("Collapsed")) : Text(verbatim: ""))
-            if expanded { TriggerDetails(entries: entries, citationSources: citationSources) }
-        }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(isPresented: $open) { TriggerSheet(entries: entries, citationSources: citationSources) }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -607,14 +666,14 @@ private struct TriggerRowView: View {
 private struct TriggerReferenceView: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
-    @State private var expanded = false
+    @State private var open = false
 
     private var last: TriggerEntry { entries[entries.count - 1] }
     private var hasDetails: Bool { entries.contains { !$0.trigger.body.isEmpty } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { if hasDetails { expanded.toggle() } } label: {
+            Button { if hasDetails { open = true } } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.turn.down.right").font(.system(size: 11)).accessibilityHidden(true)
                     Image(systemName: triggerSymbol(last.trigger.kind)).font(.system(size: 11)).accessibilityHidden(true)
@@ -622,12 +681,11 @@ private struct TriggerReferenceView: View {
                     if entries.count > 1 {
                         Text(verbatim: "×\(entries.count)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
                     }
-                    if hasDetails { Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 10)) }
+                    if hasDetails { Image(systemName: "chevron.right").font(.system(size: 10)) }
                 }.frame(minHeight: hasDetails ? 44 : 24).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(!hasDetails)
-                .accessibilityValue(hasDetails ? (expanded ? Text("Expanded") : Text("Collapsed")) : Text(verbatim: ""))
-            if expanded { TriggerDetails(entries: entries, citationSources: citationSources) }
-        }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(isPresented: $open) { TriggerSheet(entries: entries, citationSources: citationSources) }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1228,6 +1286,74 @@ extension EnvironmentValues {
     }
 }
 
+let liveGrowthAnimation = Animation.easeOut(duration: 0.22)
+
+/// Grows a live turn to each new height over a moment instead of in one frame, so what sits under the text
+/// (the bot, the end of the list) glides down rather than dropping a line at a time.
+struct SmoothGrowth: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var height: CGFloat?
+
+    func body(content: Content) -> some View {
+        content.fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured in
+                if height == nil || reduceMotion { height = measured }
+                else { withAnimation(liveGrowthAnimation) { height = measured } }
+            }
+            .frame(height: height, alignment: .top)
+            .clipped()
+    }
+}
+
+/// Streamed text as it should read: arrivals come in bursts, so the shown prefix glides toward the received text
+/// instead, never more than about a quarter second behind it.
+struct PacedText<Content: View>: View {
+    let text: String
+    let live: Bool
+    @ViewBuilder let content: (String) -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown: Int?
+    @State private var latest = Latest()
+
+    private final class Latest { var text = ""; var live = false }
+
+    init(text: String, live: Bool, @ViewBuilder content: @escaping (String) -> Content) {
+        self.text = text
+        self.live = live
+        self.content = content
+        // Opening a chat mid-reply shows what already arrived rather than typing it out again.
+        _shown = State(initialValue: live && text.count < 80 ? 0 : nil)
+    }
+
+    var body: some View {
+        latest.text = text
+        latest.live = live
+        let visible = reduceMotion ? nil : shown
+        return content(visible.map { $0 >= text.count ? text : String(text.prefix($0)) } ?? text)
+            .task(id: shown == nil) {
+                guard !reduceMotion, shown != nil else { return }
+                var carry = 0.0
+                // About 30 updates a second: each one lays the markdown out again.
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(33))
+                    let goal = latest.text.count
+                    let current = min(shown ?? goal, goal)
+                    let backlog = goal - current
+                    if backlog <= 0 {
+                        if !latest.live { shown = nil; return }
+                        continue
+                    }
+                    carry += max(120, Double(backlog) / 0.25) / 30
+                    let step = max(1, Int(carry))
+                    carry -= Double(step)
+                    let next = min(goal, current + step)
+                    if next >= goal && !latest.live { shown = nil; return }
+                    shown = next
+                }
+            }
+    }
+}
+
 struct ActivityContent: View {
     @Environment(\.surfaceHandler) private var surfaceHandler
     let parts: [MessagePart]
@@ -1242,7 +1368,9 @@ struct ActivityContent: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(chunks.enumerated()), id: \.offset) { index, chunk in
                 if chunk.first?.type == "text" {
-                    let markdown = SuzentMarkdown(text: chunk.first?.text ?? "", citationSources: citationSources, selectable: bubbleMenu == nil)
+                    let markdown = PacedText(text: chunk.first?.text ?? "", live: live) { shown in
+                        SuzentMarkdown(text: shown, citationSources: citationSources, selectable: bubbleMenu == nil)
+                    }
                     if regent, let bubbleMenu {
                         markdown.frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -1966,7 +2094,8 @@ struct FollowingChatScrollView<Content: View>: View {
                     }
                     // Scroll only after layout adds height, never for each received token.
                     if heightChanged && live && tracking.following && !tracking.dragging && startsAtBottom {
-                        reader.scrollTo("bottom", anchor: .bottom)
+                        // Glides with the live turn's own growth, so the text slides up rather than jumping a line.
+                        withAnimation(reduceMotion ? nil : liveGrowthAnimation) { reader.scrollTo("bottom", anchor: .bottom) }
                     }
                     if !tracking.following && frame.minY >= -120 {
                         onReachTop?()
