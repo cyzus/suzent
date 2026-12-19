@@ -166,9 +166,8 @@ export class DesktopOverlay {
     this.interactiveHitRect = suppressedInAppVoice ? null : sanitizeClientRect(state.hitRect);
     this.captionCardRect = sanitizeClientRect(state.cardRect);
     this.rendererDragging = !suppressedInAppVoice && state.dragging === true;
-    if (this.rendererDragging && !this.interactiveActive && Date.now() >= this.cuaInjectingUntil) {
-      this.interactiveActive = true;
-      this.window.setIgnoreMouseEvents(false);
+    if (this.window && !this.window.isDestroyed() && this.window.isVisible()) {
+      this.syncPointer(false);
     }
   };
 
@@ -525,8 +524,6 @@ export class DesktopOverlay {
     if (!win.isVisible()) {
       win.setAlwaysOnTop(true, 'screen-saver', 1);
       win.showInactive();
-    } else if (!this.interactiveActive && !this.rendererDragging) {
-      win.setAlwaysOnTop(true, 'screen-saver', 1);
     }
     this.registerEmergencyShortcut();
     this.startDodgeMonitor();
@@ -730,68 +727,70 @@ export class DesktopOverlay {
     };
   }
 
+  private syncPointer(forceSync = false): void {
+    const win = this.window;
+    if (!win || win.isDestroyed() || !win.isVisible() || !this.currentBounds) {
+      this.stopDodgeMonitor();
+      return;
+    }
+    try {
+      const cursor = screen.getCursorScreenPoint();
+      const local = {
+        x: cursor.x - this.currentBounds.x,
+        y: cursor.y - this.currentBounds.y,
+      };
+      const injecting = Date.now() < this.cuaInjectingUntil;
+      const hudInteractiveAllowed =
+        this.isCompanionVisible() || !this.sessionPinned || Date.now() < this.activeCuaUntil;
+      const hitBox = hudInteractiveAllowed
+        ? (this.interactiveHitRect ?? this.fallbackInteractiveRect(this.currentBounds))
+        : null;
+      const overInteractive =
+        hudInteractiveAllowed &&
+        !injecting &&
+        (this.rendererDragging ||
+          (hitBox !== null && pointInExpandedRect(local, hitBox, 14)));
+
+      if (forceSync || overInteractive !== this.interactiveActive) {
+        this.interactiveActive = overInteractive;
+        if (overInteractive) {
+          win.setIgnoreMouseEvents(false);
+        } else {
+          applyClickThrough(win);
+        }
+        if (this.loaded) {
+          win.webContents.send('suzent:overlay-command', {
+            type: 'hover',
+            active: overInteractive,
+          });
+        }
+      }
+
+      // Caption card remains click-through and dodges to 20% opacity when hovered
+      // (unless the user is hovering/interacting with the interactive handle/controls).
+      const overCard =
+        !overInteractive &&
+        this.isCompanionVisible() &&
+        (this.captionCardRect !== null
+          ? pointInExpandedRect(local, this.captionCardRect, 8)
+          : isPointInsideHudRegion(local, this.currentBounds, this.latestHudInset));
+
+      if (forceSync || overCard !== this.cursorDodged) {
+        this.cursorDodged = overCard;
+        if (this.loaded) {
+          win.webContents.send('suzent:overlay-command', { type: 'dodge', active: overCard });
+        }
+      }
+    } catch {
+      // Ignore transient screen query errors during display reconfiguration.
+    }
+  }
+
   private startDodgeMonitor(): void {
-    const syncPointer = (forceSync = false): void => {
-      const win = this.window;
-      if (!win || win.isDestroyed() || !win.isVisible() || !this.currentBounds) {
-        this.stopDodgeMonitor();
-        return;
-      }
-      try {
-        const cursor = screen.getCursorScreenPoint();
-        const local = {
-          x: cursor.x - this.currentBounds.x,
-          y: cursor.y - this.currentBounds.y,
-        };
-        const injecting = Date.now() < this.cuaInjectingUntil;
-        const hudInteractiveAllowed =
-          this.isCompanionVisible() || !this.sessionPinned || Date.now() < this.activeCuaUntil;
-        const hitBox = hudInteractiveAllowed
-          ? (this.interactiveHitRect ?? this.fallbackInteractiveRect(this.currentBounds))
-          : null;
-        const overInteractive =
-          hudInteractiveAllowed &&
-          !injecting &&
-          (this.rendererDragging ||
-            (hitBox !== null && pointInExpandedRect(local, hitBox, 14)));
-
-        if (forceSync || overInteractive !== this.interactiveActive) {
-          this.interactiveActive = overInteractive;
-          if (overInteractive) {
-            win.setIgnoreMouseEvents(false);
-          } else {
-            applyClickThrough(win);
-          }
-          if (this.loaded) {
-            win.webContents.send('suzent:overlay-command', {
-              type: 'hover',
-              active: overInteractive,
-            });
-          }
-        }
-
-        // Caption card remains click-through and dodges to 20% opacity when hovered
-        // (unless the user is hovering/interacting with the interactive handle/controls).
-        const overCard =
-          !overInteractive &&
-          this.isCompanionVisible() &&
-          (this.captionCardRect !== null
-            ? pointInExpandedRect(local, this.captionCardRect, 8)
-            : isPointInsideHudRegion(local, this.currentBounds, this.latestHudInset));
-
-        if (forceSync || overCard !== this.cursorDodged) {
-          this.cursorDodged = overCard;
-          if (this.loaded) {
-            win.webContents.send('suzent:overlay-command', { type: 'dodge', active: overCard });
-          }
-        }
-      } catch {
-        // Ignore transient screen query errors during display reconfiguration.
-      }
-    };
-    syncPointer(true);
+    const isFirstStart = this.dodgeTimer === null;
+    this.syncPointer(isFirstStart);
     if (this.dodgeTimer) return;
-    this.dodgeTimer = setInterval(() => syncPointer(false), 24);
+    this.dodgeTimer = setInterval(() => this.syncPointer(false), 24);
   }
 
   private stopDodgeMonitor(): void {

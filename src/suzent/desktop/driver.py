@@ -19,8 +19,8 @@ import sys
 import time
 import weakref
 import webbrowser
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -46,6 +46,62 @@ logger = get_logger(__name__)
 
 _APP_CATALOG_TTL_SECONDS = 120.0
 _UNINSTALL_WORDS = ("uninstall", "uninst", "卸载", "移除")
+_HELPER_EXE_WORDS = (
+    "crashhandler",
+    "crashreport",
+    "crashsender",
+    "prereq",
+    "vcredist",
+    "dxsetup",
+    "dotnet",
+    "redist",
+    "updater",
+    "easyanticheat",
+    "battleye",
+)
+
+
+def _pick_install_location_exe(display_name: str, install_dir_raw: str) -> str | None:
+    """Resolve the primary application ``.exe`` inside a Registry ``InstallLocation`` folder.
+
+    Steam, GOG, Epic, and many standalone Windows installers set ``DisplayIcon`` to an ``.ico``
+    asset while pointing ``InstallLocation`` at the directory containing ``<App>.exe``.
+    """
+    raw_dir = (install_dir_raw or "").strip().strip('"')
+    if not raw_dir:
+        return None
+    folder = Path(raw_dir)
+    if not folder.is_dir():
+        return None
+    try:
+        candidates = [p for p in folder.glob("*.exe") if p.is_file()]
+    except OSError:
+        return None
+    if not candidates:
+        return None
+
+    disp_norm = _norm_key(display_name)
+    scored: list[tuple[int, str]] = []
+    for exe in candidates:
+        exe_str = str(exe)
+        stem_low = exe.stem.lower()
+        if _is_uninstaller(display_name, exe_str) or any(
+            w in stem_low for w in _HELPER_EXE_WORDS
+        ):
+            continue
+        stem_norm = _norm_key(exe.stem)
+        if disp_norm and stem_norm == disp_norm:
+            rank = 0
+        elif disp_norm and (disp_norm in stem_norm or stem_norm in disp_norm):
+            rank = 10 + abs(len(stem_norm) - len(disp_norm))
+        else:
+            rank = 100 + len(stem_norm)
+        scored.append((rank, exe_str))
+    if not scored:
+        return None
+    scored.sort(key=lambda item: item[0])
+    return scored[0][1]
+
 
 # Process-wide per-event-loop mutex serializing physical OS focus/mouse/keyboard
 # operations across sessions (including focus-changing observations of minimized windows).
@@ -1004,23 +1060,41 @@ def _scan_windows_apps() -> list[InstalledAppSpec]:
                 with winreg.OpenKey(hive, subkey) as parent:
                     count = winreg.QueryInfoKey(parent)[0]
                     for idx in range(min(count, 500)):
+                        disp: Any = ""
+                        icon: Any = ""
+                        install_loc: Any = ""
                         try:
                             child_name = winreg.EnumKey(parent, idx)
                             with winreg.OpenKey(parent, child_name) as child:
                                 disp, _ = winreg.QueryValueEx(child, "DisplayName")
-                                icon, _ = winreg.QueryValueEx(child, "DisplayIcon")
+                                try:
+                                    icon, _ = winreg.QueryValueEx(child, "DisplayIcon")
+                                except OSError:
+                                    icon = ""
+                                try:
+                                    install_loc, _ = winreg.QueryValueEx(
+                                        child, "InstallLocation"
+                                    )
+                                except OSError:
+                                    install_loc = ""
                         except OSError:
                             continue
                         disp_s = str(disp or "").strip()
+                        if not disp_s:
+                            continue
                         icon_s = str(icon or "").strip().strip('"')
                         exe_path = icon_s.split(",", 1)[0].strip().strip('"')
                         if (
-                            not disp_s
-                            or not exe_path.lower().endswith(".exe")
+                            not exe_path.lower().endswith(".exe")
                             or _is_uninstaller(disp_s, exe_path)
                             or not os.path.exists(exe_path)
                         ):
-                            continue
+                            resolved_exe = _pick_install_location_exe(
+                                disp_s, str(install_loc or "")
+                            )
+                            if not resolved_exe:
+                                continue
+                            exe_path = resolved_exe
                         stem = Path(exe_path).stem
                         key = (_norm_key(disp_s), exe_path.lower())
                         if key not in seen:
@@ -1553,6 +1627,107 @@ def _detect_default_browser_hint() -> str | None:
     return None
 
 
+@contextmanager
+def _win32_per_monitor_dpi_context() -> Iterator[None]:
+    """Temporarily promote the calling Python thread to Per-Monitor DPI Aware v2 (-4).
+
+    ``python.exe`` / ``suzent.exe`` threads default to ``DPI_AWARENESS_UNAWARE (0)`` on Windows,
+    whereas ``cua_driver`` coordinates are physical pixels. Without promoting the calling thread,
+    direct ``user32`` calls (``SetCursorPos``, ``GetCursorPos``, ``GetWindowRect``, ``GetSystemMetrics``)
+    are virtualized by ``scale_factor`` (e.g. multiplying a 2880x1800 physical point by 2x to 5760x3600).
+    """
+    if os.name != "nt":
+        yield
+        return
+    set_ctx = None
+    prev_ctx = None
+    try:
+        u32 = ctypes.windll.user32
+        set_ctx = getattr(u32, "SetThreadDpiAwarenessContext", None)
+        if set_ctx is not None:
+            if hasattr(set_ctx, "argtypes"):
+                set_ctx.argtypes = [ctypes.c_void_p]
+                set_ctx.restype = ctypes.c_void_p
+            for dpi_ctx in (
+                -4,
+                -3,
+            ):  # PER_MONITOR_AWARE_V2 (-4), fallback PER_MONITOR_AWARE (-3)
+                res = set_ctx(ctypes.c_void_p(dpi_ctx))
+                val = res if isinstance(res, int) else getattr(res, "value", None)
+                if val:
+                    prev_ctx = int(val)
+                    break
+    except Exception:
+        prev_ctx = None
+    try:
+        yield
+    finally:
+        if set_ctx is not None and prev_ctx:
+            try:
+                set_ctx(ctypes.c_void_p(prev_ctx))
+            except Exception:
+                pass
+
+
+class _Win32Rect(ctypes.Structure):
+    _fields_ = [
+        ("left", ctypes.c_long),
+        ("top", ctypes.c_long),
+        ("right", ctypes.c_long),
+        ("bottom", ctypes.c_long),
+    ]
+
+
+def _get_win32_hwnd_physical_bounds(
+    window_id: int,
+) -> tuple[float, float, float, float] | None:
+    """Return exact physical ``(x, y, width, height)`` of ``window_id`` via DWM extended frame / Per-Monitor DPI v2."""
+    if os.name != "nt" or window_id <= 0:
+        return None
+    try:
+        with _win32_per_monitor_dpi_context():
+            rc = _Win32Rect()
+            dwm = getattr(ctypes.windll, "dwmapi", None)
+            dwm_attr = getattr(dwm, "DwmGetWindowAttribute", None) if dwm else None
+            got_dwm = False
+            if dwm_attr is not None:
+                if hasattr(dwm_attr, "argtypes"):
+                    dwm_attr.argtypes = [
+                        ctypes.c_void_p,
+                        ctypes.c_uint32,
+                        ctypes.c_void_p,
+                        ctypes.c_uint32,
+                    ]
+                    dwm_attr.restype = ctypes.c_long
+                hr = int(
+                    dwm_attr(
+                        ctypes.c_void_p(int(window_id)),
+                        9,  # DWMWA_EXTENDED_FRAME_BOUNDS
+                        ctypes.byref(rc),
+                        ctypes.sizeof(rc),
+                    )
+                )
+                got_dwm = (
+                    hr == 0 and (rc.right - rc.left) > 0 and (rc.bottom - rc.top) > 0
+                )
+            if not got_dwm:
+                get_rect = getattr(ctypes.windll.user32, "GetWindowRect", None)
+                if get_rect is None:
+                    return None
+                if hasattr(get_rect, "argtypes"):
+                    get_rect.argtypes = [ctypes.c_void_p, ctypes.POINTER(_Win32Rect)]
+                    get_rect.restype = ctypes.c_int
+                if not get_rect(ctypes.c_void_p(int(window_id)), ctypes.byref(rc)):
+                    return None
+            w = float(rc.right - rc.left)
+            h = float(rc.bottom - rc.top)
+            if w <= 1.0 or h <= 1.0 or rc.left <= -25000:
+                return None
+            return (float(rc.left), float(rc.top), w, h)
+    except Exception:
+        return None
+
+
 def _os_virtual_screen_rect(
     primary_w: float, primary_h: float, scale: float
 ) -> tuple[float, float, float, float]:
@@ -1560,22 +1735,111 @@ def _os_virtual_screen_rect(
     min_x, min_y, max_x, max_y = 0.0, 0.0, float(primary_w), float(primary_h)
     if os.name == "nt":
         try:
-            u32 = ctypes.windll.user32
-            vx = float(u32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
-            vy = float(u32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
-            vw = float(u32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
-            vh = float(u32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
-            if vw > 0 and vh > 0:
-                # If the process has not yet been switched to Per-Monitor DPI awareness,
-                # GetSystemMetrics reports logical pixels smaller than physical primary_w.
-                mult = float(scale) if (scale > 1.01 and vw < primary_w * 0.9) else 1.0
-                min_x = min(min_x, vx * mult)
-                min_y = min(min_y, vy * mult)
-                max_x = max(max_x, (vx + vw) * mult)
-                max_y = max(max_y, (vy + vh) * mult)
+            with _win32_per_monitor_dpi_context():
+                u32 = ctypes.windll.user32
+                vx = float(u32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
+                vy = float(u32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
+                vw = float(u32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+                vh = float(u32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+                if vw > 0 and vh > 0:
+                    mult = (
+                        float(scale) if (scale > 1.01 and vw < primary_w * 0.9) else 1.0
+                    )
+                    min_x = min(min_x, vx * mult)
+                    min_y = min(min_y, vy * mult)
+                    max_x = max(max_x, (vx + vw) * mult)
+                    max_y = max(max_y, (vy + vh) * mult)
         except Exception:
             pass
     return (min_x, min_y, max_x, max_y)
+
+
+_CHROME_ONLY_ELEMENT_LABELS: frozenset[str] = frozenset(
+    {
+        "",
+        "close",
+        "minimize",
+        "minimise",
+        "maximize",
+        "maximise",
+        "restore",
+        "restoredown",
+        "zoom",
+        "fullscreen",
+        "system",
+        "application",
+        "关闭",
+        "最小化",
+        "最大化",
+        "还原",
+        "向下还原",
+        "系统",
+    }
+)
+
+
+def _elements_have_no_client_controls(
+    elements: dict[int, TrackedElement],
+) -> bool:
+    """Return True when ``elements`` contains 0 client UIA controls (empty or OS window-chrome only)."""
+    enabled = [el for el in elements.values() if el.enabled]
+    if not enabled:
+        return True
+    if len(enabled) > 6:
+        return False
+    for el in enabled:
+        if el.in_web_content:
+            return False
+        compact = re.sub(
+            r"[\s\-_.,:;!?'\"()（）【】\[\]《》「」『』、，。：；！？/\\|]+",
+            "",
+            (el.label or el.value or "").strip().lower(),
+        )
+        if compact not in _CHROME_ONLY_ELEMENT_LABELS:
+            return False
+    return True
+
+
+class _Win32MouseInput(ctypes.Structure):
+    _fields_ = [
+        ("dx", ctypes.c_long),
+        ("dy", ctypes.c_long),
+        ("mouseData", ctypes.c_uint32),
+        ("dwFlags", ctypes.c_uint32),
+        ("time", ctypes.c_uint32),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _Win32InputUnion(ctypes.Union):
+    _fields_ = [("mi", _Win32MouseInput)]
+
+
+class _Win32Input(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_uint32),
+        ("u", _Win32InputUnion),
+    ]
+
+
+def _emit_win32_mouse_packet(
+    user32: Any,
+    flags: int,
+    dx: int = 0,
+    dy: int = 0,
+) -> None:
+    """Dispatch a hardware-level Win32 mouse packet via ``SendInput`` (falling back to ``mouse_event``)."""
+    send_input = getattr(user32, "SendInput", None)
+    if send_input is not None and hasattr(ctypes, "sizeof"):
+        inp = _Win32Input()
+        inp.type = 0  # INPUT_MOUSE
+        inp.u.mi = _Win32MouseInput(int(dx), int(dy), 0, int(flags), 0, 0)
+        sent = send_input(1, ctypes.byref(inp), ctypes.sizeof(_Win32Input))
+        if sent:
+            return
+    mouse_ev = getattr(user32, "mouse_event", None)
+    if mouse_ev is not None:
+        mouse_ev(int(flags), int(dx), int(dy), 0, 0)
 
 
 class _Win32Point(ctypes.Structure):
@@ -1583,22 +1847,24 @@ class _Win32Point(ctypes.Structure):
 
 
 def _get_os_cursor_phys() -> tuple[int, int] | None:
-    """Read the real OS hardware cursor position without touching cua-driver."""
+    """Read the real OS hardware cursor position in physical pixels without touching cua-driver."""
     if os.name == "nt":
         try:
-            pt = _Win32Point()
-            if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
-                return (int(pt.x), int(pt.y))
+            with _win32_per_monitor_dpi_context():
+                pt = _Win32Point()
+                if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                    return (int(pt.x), int(pt.y))
         except Exception:
             pass
     return None
 
 
 def _set_os_cursor_phys(x: int, y: int) -> bool:
-    """Restore the real OS hardware cursor position after a foreground fallback."""
+    """Restore the real OS hardware cursor position in physical pixels after a foreground fallback."""
     if os.name == "nt":
         try:
-            return bool(ctypes.windll.user32.SetCursorPos(int(x), int(y)))
+            with _win32_per_monitor_dpi_context():
+                return bool(ctypes.windll.user32.SetCursorPos(int(x), int(y)))
         except Exception:
             return False
     return False
@@ -2319,7 +2585,13 @@ class CuaDesktopDriver:
         els = getattr(ws, "elements", None) or []
         is_browser = is_browser_app_name(win.app_name)
         has_web_dom = any(getattr(e, "in_web_content", None) is True for e in els)
-        needs_wakeup = len(els) <= 5 or (
+        win_key = (win.pid, win.window_id)
+        cur_scale = self._screen_size_cache[2] if self._screen_size_cache else 1.0
+        known_canvas = win_key in self._zero_uia_windows or (
+            self._owns_driver
+            and _is_win32_hwnd_dpi_virtualized(win.window_id, cur_scale)
+        )
+        needs_wakeup = (not known_canvas and len(els) <= 5) or (
             is_browser and not has_web_dom and not _window_hosts_suzent_active_tab(els)
         )
         if needs_wakeup and win.is_visible_geometry:
@@ -2470,7 +2742,7 @@ class CuaDesktopDriver:
             truncated=truncated,
         )
         win_key = (win.pid, win.window_id)
-        if len(table) == 0:
+        if _elements_have_no_client_controls(elements):
             if win_key not in self._zero_uia_windows:
                 self._zero_uia_windows.add(win_key)
                 self._zero_uia_order.append(win_key)
@@ -2581,25 +2853,68 @@ class CuaDesktopDriver:
             # to per-window PrintWindow co-capture on target_win so frame + table still work!
 
         # Window-scoped co-capture: window screenshot + window accessibility tree in one coordinate frame.
-        ws = await self._fetch_window_state_with_electron_wakeup(
-            target_win, include_screenshot=include_screenshot
+        win_key = (target_win.pid, target_win.window_id)
+        known_dpi_virt = bool(
+            self._owns_driver
+            and scale > 1.05
+            and _is_win32_hwnd_dpi_virtualized(target_win.window_id, scale)
+        )
+        fg_direct_dwm = bool(
+            include_screenshot
+            and self._owns_driver
+            and os.name == "nt"
+            and not target_win.minimized
+            and hasattr(drv, "get_desktop_state")
+            and _is_win32_hwnd_foreground(target_win.window_id)
+            and (known_dpi_virt or win_key in self._zero_uia_windows)
+        )
+        if fg_direct_dwm and win_key in self._zero_uia_windows:
+            from types import SimpleNamespace as _NS
+
+            ws: Any = _NS(
+                snapshot_id=f"snap-{seq}",
+                app_name=target_win.app_name,
+                window_title=target_win.title,
+                window_bounds=None,
+                screenshot_width=None,
+                screenshot_height=None,
+                screenshot_scale=scale,
+                images=[],
+                elements=[],
+                truncated=False,
+            )
+        else:
+            ws = await self._fetch_window_state_with_electron_wakeup(
+                target_win,
+                include_screenshot=include_screenshot and not fg_direct_dwm,
+            )
+        phys_bounds = (
+            _get_win32_hwnd_physical_bounds(target_win.window_id)
+            if (self._owns_driver and os.name == "nt")
+            else None
         )
         wb = getattr(ws, "window_bounds", None)
-        wx = float(getattr(wb, "x", target_win.x) if wb is not None else target_win.x)
-        wy = float(getattr(wb, "y", target_win.y) if wb is not None else target_win.y)
-        ww = float(
-            getattr(wb, "width", target_win.width)
-            if wb is not None
-            else target_win.width
-        )
-        wh = float(
-            getattr(wb, "height", target_win.height)
-            if wb is not None
-            else target_win.height
-        )
+        if phys_bounds is not None:
+            wx, wy, ww, wh = phys_bounds
+        else:
+            wx = float(
+                getattr(wb, "x", target_win.x) if wb is not None else target_win.x
+            )
+            wy = float(
+                getattr(wb, "y", target_win.y) if wb is not None else target_win.y
+            )
+            ww = float(
+                getattr(wb, "width", target_win.width)
+                if wb is not None
+                else target_win.width
+            )
+            wh = float(
+                getattr(wb, "height", target_win.height)
+                if wb is not None
+                else target_win.height
+            )
         iw = int(getattr(ws, "screenshot_width", None) or max(1, round(ww)))
         ih = int(getattr(ws, "screenshot_height", None) or max(1, round(wh)))
-        win_key = (target_win.pid, target_win.window_id)
         prev_space = self._cua_window_spaces.get(win_key)
         eff_ww = max(1.0, ww)
         eff_wh = max(1.0, wh)
@@ -3065,7 +3380,13 @@ class CuaDesktopDriver:
     async def _deliver_win32_canvas_click(
         self, x: int, y: int, button: str, count: int
     ) -> bool:
-        """Deliver a frame-safe physical click with multi-frame hold for 60Hz polled game/canvas loops."""
+        """Deliver a Per-Monitor-DPI-v2 hardware click with multi-frame hover/hold/settle for 60Hz game loops.
+
+        Game engines such as SDL2 / LÖVE (e.g. Balatro ``Controller:update``) raycast ``hovering.target``
+        on the frame *prior* to ``mousepressed`` and verify ``love.mouse.getPosition()`` distance on
+        the frame *following* ``mousereleased``. Promoting the calling thread to Per-Monitor DPI v2
+        prevents Windows from multiplying physical coordinates by ``scale_factor`` on unaware Python threads.
+        """
         if os.name != "nt":
             return False
         flag_map = {
@@ -3077,28 +3398,43 @@ class CuaDesktopDriver:
         clicks = max(1, int(count))
         down_held = False
         user32: Any = None
+        ix, iy = int(x), int(y)
         try:
             user32 = ctypes.windll.user32
-            pos_ok = user32.SetCursorPos(int(x), int(y))
-            if pos_ok is not None and not bool(pos_ok):
-                return False
-            await asyncio.sleep(0.028)
+            with _win32_per_monitor_dpi_context():
+                # 1-px micro-nudge guarantees a non-zero WM_MOUSEMOVE / SDL_MOUSEMOTION delta
+                # so game controllers switch HID focus to mouse mode even if already near (ix, iy).
+                nudge_x = ix - 1 if ix > 2 else ix + 1
+                user32.SetCursorPos(nudge_x, iy)
+                _emit_win32_mouse_packet(user32, 0x0001, -1 if ix > 2 else 1, 0)
+                pos_ok = user32.SetCursorPos(ix, iy)
+                if pos_ok is not None and not bool(pos_ok):
+                    return False
+                _emit_win32_mouse_packet(user32, 0x0001, 1 if ix > 2 else -1, 0)
+            # Wait >=3 frames at 60Hz (~55ms) so the game loop updates hover target before press.
+            await asyncio.sleep(0.055)
             for idx in range(clicks):
                 if idx > 0:
-                    await asyncio.sleep(0.045)
-                user32.mouse_event(down_flag, 0, 0, 0, 0)
-                down_held = True
-                await asyncio.sleep(0.042)
-                user32.mouse_event(up_flag, 0, 0, 0, 0)
-                down_held = False
-            await asyncio.sleep(0.016)
+                    await asyncio.sleep(0.050)
+                with _win32_per_monitor_dpi_context():
+                    user32.SetCursorPos(ix, iy)
+                    _emit_win32_mouse_packet(user32, down_flag)
+                    down_held = True
+                await asyncio.sleep(0.048)
+                with _win32_per_monitor_dpi_context():
+                    _emit_win32_mouse_packet(user32, up_flag)
+                    down_held = False
+            # Keep cursor stationary at (ix, iy) across >=2 post-release frames (~45ms) so
+            # release-position distance checks (e.g. Vector_Dist < MIN_CLICK_DIST) succeed.
+            await asyncio.sleep(0.045)
             return True
         except Exception:
             return False
         finally:
             if down_held and user32 is not None:
                 try:
-                    user32.mouse_event(up_flag, 0, 0, 0, 0)
+                    with _win32_per_monitor_dpi_context():
+                        _emit_win32_mouse_packet(user32, up_flag)
                 except Exception:
                     pass
 
@@ -3203,13 +3539,22 @@ class CuaDesktopDriver:
         if not delivered_in_bg:
             self._last_click_foregrounded = True
             saved_cursor = self._snapshot_real_cursor()
+            delivered_canvas = False
             try:
-                delivered_canvas = False
                 if (
                     os.name == "nt"
                     and self._owns_driver
+                    and not element_token
                     and window_target is not None
-                    and window_target in self._zero_uia_windows
+                    and (
+                        window_target in self._zero_uia_windows
+                        or _is_win32_hwnd_dpi_virtualized(
+                            window_target[1],
+                            self._screen_size_cache[2]
+                            if self._screen_size_cache
+                            else 1.0,
+                        )
+                    )
                 ):
                     if not _is_win32_hwnd_foreground(window_target[1]):
                         await self._focus_window_handle(
@@ -3330,9 +3675,10 @@ class CuaDesktopDriver:
                                     raise RuntimeError(err_txt)
                             res = None
             finally:
-                self._restore_real_cursor(
-                    saved_cursor, target_xy=(clamped_x, clamped_y)
-                )
+                if not delivered_canvas:
+                    self._restore_real_cursor(
+                        saved_cursor, target_xy=(clamped_x, clamped_y)
+                    )
 
         err_txt = _extract_action_error_text(res)
         if err_txt is not None:
