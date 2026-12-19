@@ -786,14 +786,31 @@ class VoiceBridge:
             await self.websocket.send_bytes(chunk)
 
     def _update_luma_grid(self, frame: DesktopFrame | None) -> bool:
-        """Update the coarse 12x8 screen luminance grid from a full/large screen frame."""
+        """Update the coarse 12x8 screen luminance grid from a full-display or maximized screen frame."""
         if frame is None or not getattr(frame, "thumb_luma", None):
             return False
         reg = getattr(frame, "region", None)
-        # Only use full-screen or maximized/near-full-screen captures so local corner
-        # sampling on the overlay maps faithfully to screen coordinates.
-        if reg is not None and (float(reg.x) > 48.0 or float(reg.y) > 48.0):
-            return False
+        if reg is not None:
+            rx = float(getattr(reg, "x", 0.0))
+            ry = float(getattr(reg, "y", 0.0))
+            rw = float(getattr(reg, "width", 0.0))
+            rh = float(getattr(reg, "height", 0.0))
+            if rx > 48.0 or ry > 48.0:
+                return False
+            drv = getattr(self.desktop, "driver", None)
+            scr = getattr(drv, "_screen_size_cache", None)
+            if (
+                isinstance(scr, tuple)
+                and len(scr) >= 2
+                and float(scr[0]) > 0
+                and float(scr[1]) > 0
+            ):
+                if rw < float(scr[0]) * 0.85 or rh < float(scr[1]) * 0.85:
+                    return False
+            elif getattr(frame, "window_id", None) is not None and (
+                rw < 1200.0 or rh < 720.0
+            ):
+                return False
         grid = downsample_luma_grid(frame.thumb_luma)
         if grid is None or grid == self._latest_luma_grid:
             return False

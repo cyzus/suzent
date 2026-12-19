@@ -613,6 +613,41 @@ async def test_overlay_voice_mute_hangup_sync_and_luma_grid_downsampling() -> No
     assert ev["muted"] is True
     assert ev["lumaGrid"] == grid
 
+    # 1b. Small non-maximized window at (0, 0) must NOT overwrite full-screen luma grid
+    from suzent.desktop.elements import CaptureRegion, DesktopFrame
+
+    fake_ws_luma = SimpleNamespace(
+        send_json=AsyncMock(), send_bytes=AsyncMock(), close=AsyncMock()
+    )
+    vb_luma = VoiceBridge(
+        fake_ws_luma,
+        "c-luma-bounds",
+        persist=lambda _e: None,
+        desktop_enabled=lambda: True,
+    )
+    vb_luma.desktop.driver._screen_size_cache = (2880.0, 1800.0, 2.0)
+    small_frame = DesktopFrame(
+        seq=1,
+        jpeg=b"x",
+        region=CaptureRegion(0.0, 0.0, 640.0, 480.0, 640, 480, 2.0),
+        captured_at=1.0,
+        thumb_luma=raw_thumb,
+        window_id=101,
+    )
+    assert vb_luma._update_luma_grid(small_frame) is False
+    assert vb_luma._latest_luma_grid is None
+
+    full_frame = DesktopFrame(
+        seq=2,
+        jpeg=b"x",
+        region=CaptureRegion(0.0, 0.0, 2880.0, 1800.0, 1280, 800, 2.0),
+        captured_at=2.0,
+        thumb_luma=raw_thumb,
+        window_id=None,
+    )
+    assert vb_luma._update_luma_grid(full_frame) is True
+    assert vb_luma._latest_luma_grid == grid
+
     # 2. VoiceBridge bidirectional mute & hangup control from overlay
     sent_ws: list[dict] = []
 
