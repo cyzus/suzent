@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
-from pydantic_ai import RunContext
+from pydantic_ai import BinaryContent, RunContext, ToolReturn
 
 from suzent.core.agent_deps import AgentDeps
 from suzent.desktop import (
@@ -41,6 +41,23 @@ def _resolve_deps_permission_mode(deps: Any) -> PermissionMode:
         except ValueError:
             pass
     return PermissionMode.DEFAULT
+
+
+def _context_supports_vision(ctx: Any) -> bool:
+    if not isinstance(ctx, RunContext):
+        return False
+    deps = getattr(ctx, "deps", None)
+    model_id = getattr(deps, "model_id", None) or getattr(
+        getattr(ctx, "model", None), "model_name", None
+    )
+    if not model_id:
+        return False
+    try:
+        from suzent.core.model_registry import get_model_registry
+
+        return bool(get_model_registry().supports_vision(str(model_id)))
+    except Exception:
+        return False
 
 
 def get_or_create_desktop_session(chat_id: str) -> DesktopSession:
@@ -194,7 +211,7 @@ class DesktopTool(Tool):
                 description="For `observe`: optional file path to save the captured JPEG screenshot."
             ),
         ] = None,
-    ) -> ToolResult:
+    ) -> ToolResult | ToolReturn:
         reason = self.invalid_call_reason(
             {
                 "action": action,
@@ -303,7 +320,7 @@ class DesktopTool(Tool):
                     saved_to = str(out_path)
                     summary = f"Saved screenshot: {saved_to}\n{summary}"
                 Tool.audit_operation("desktop", "observe", "ok")
-                return ToolResult.success_result(
+                res = ToolResult.success_result(
                     summary,
                     metadata={
                         "element_count": len(table) if table else 0,
@@ -311,6 +328,14 @@ class DesktopTool(Tool):
                         "screenshot_path": saved_to,
                     },
                 )
+                if frame is not None and frame.jpeg and _context_supports_vision(ctx):
+                    return ToolReturn(
+                        return_value=res,
+                        content=[
+                            BinaryContent(data=frame.jpeg, media_type="image/jpeg")
+                        ],
+                    )
+                return res
 
             if action == "find":
                 assert target is not None

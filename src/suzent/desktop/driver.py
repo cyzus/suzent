@@ -8,6 +8,7 @@ import ctypes
 import importlib
 import io
 import json
+import math
 import os
 import re
 import shlex
@@ -1384,6 +1385,70 @@ def _is_win32_hwnd_foreground(window_id: int) -> bool:
         return False
 
 
+def _is_win32_hwnd_dpi_virtualized(window_id: int, scale: float) -> bool:
+    """Return True when a Win32 HWND runs under DPI_AWARENESS_UNAWARE (0) on a scaled display."""
+    if os.name != "nt" or window_id <= 0 or scale <= 1.05:
+        return False
+    try:
+        u32 = ctypes.windll.user32
+        get_ctx = u32.GetWindowDpiAwarenessContext
+        get_awareness = u32.GetAwarenessFromDpiAwarenessContext
+        if hasattr(get_ctx, "argtypes"):
+            get_ctx.argtypes = [ctypes.c_void_p]
+            get_ctx.restype = ctypes.c_void_p
+        if hasattr(get_awareness, "argtypes"):
+            get_awareness.argtypes = [ctypes.c_void_p]
+            get_awareness.restype = ctypes.c_int
+        ctx = get_ctx(ctypes.c_void_p(int(window_id)))
+        ctx_val = ctx if isinstance(ctx, int) else getattr(ctx, "value", None)
+        if not ctx_val:
+            return False
+        awareness = int(get_awareness(ctypes.c_void_p(int(ctx_val))))
+        return awareness == 0
+    except Exception:
+        return False
+
+
+def _has_dpi_unscaled_black_padding(thumb: bytes, scale: float) -> bool:
+    """Return True when PrintWindow rendered an unscaled 1/scale top-left quadrant with pure black padding."""
+    if len(thumb) != THUMB_WIDTH * THUMB_HEIGHT or scale <= 1.08:
+        return False
+    qx = min(THUMB_WIDTH - 3, int(math.ceil(THUMB_WIDTH / scale)) + 2)
+    qy = min(THUMB_HEIGHT - 3, int(math.ceil(THUMB_HEIGHT / scale)) + 2)
+    ax_end = qx - 2
+    ay_end = qy - 2
+    if ax_end <= 0 or ay_end <= 0:
+        return False
+    active_max = max(
+        max(thumb[y * THUMB_WIDTH : y * THUMB_WIDTH + ax_end]) for y in range(ay_end)
+    )
+    if active_max < 16:
+        return False
+    right_max = max(
+        max(thumb[y * THUMB_WIDTH + qx : (y + 1) * THUMB_WIDTH])
+        for y in range(THUMB_HEIGHT)
+    )
+    if right_max > 1:
+        return False
+    bottom_max = max(thumb[qy * THUMB_WIDTH :])
+    return bottom_max <= 1
+
+
+def _is_win32_overlay_hwnd(window_id: int) -> bool:
+    """Return True when a Win32 HWND is a click-through or topmost-noactivate tool overlay."""
+    if os.name != "nt" or window_id <= 0:
+        return False
+    try:
+        get_wl = ctypes.windll.user32.GetWindowLongW
+        if hasattr(get_wl, "argtypes"):
+            get_wl.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            get_wl.restype = ctypes.c_long
+        ex = int(get_wl(ctypes.c_void_p(int(window_id)), -20)) & 0xFFFFFFFF
+        return (ex & 0x00080020) == 0x00080020 or (ex & 0x08000088) == 0x08000088
+    except Exception:
+        return False
+
+
 def normalize_key_combo(combo: str) -> list[str]:
     """Normalize a key combo into the exact canonical key tokens delivered to ``cua_driver``.
 
@@ -1588,6 +1653,28 @@ def _is_missing_window_screenshot_context(
     return False
 
 
+def _is_benign_post_click_foreground_warning(
+    res: Any = None, exc: BaseException | None = None
+) -> bool:
+    """Return True when post-click HWND verification transiently reports foreground_unavailable after delivering a click."""
+    parts: list[str] = []
+    if exc is not None:
+        parts.append(str(exc))
+        parts.append(str(getattr(exc, "error_code", "") or ""))
+        parts.append(str(getattr(exc, "message", "") or ""))
+    if res is not None:
+        if isinstance(res, str):
+            parts.append(res)
+        else:
+            err_txt = _extract_action_error_text(res)
+            if err_txt:
+                parts.append(err_txt)
+            parts.append(str(getattr(res, "text", "") or ""))
+            parts.append(str(getattr(res, "error_code", "") or ""))
+    combined = " ".join(p for p in parts if p).lower()
+    return "foreground_unavailable" in combined and "after the click" in combined
+
+
 def _action_needs_foreground_escalation(
     res: Any = None, exc: BaseException | None = None
 ) -> bool:
@@ -1653,6 +1740,8 @@ class CuaDesktopDriver:
         # returned `images=[]` have no per-window screenshot frame inside `cua-driver`, so
         # `ActionTarget.WINDOW` coordinate clicks/drags would throw `screenshot_context_missing`.
         self._cua_window_no_shot_context: set[tuple[int, int]] = set()
+        self._zero_uia_windows: set[tuple[int, int]] = set()
+        self._zero_uia_order: list[tuple[int, int]] = []
         self._cursor_initialized = False
         self._virtual_cursor_pos: tuple[float, float] | None = None
         self._last_click_foregrounded: bool = True
@@ -1754,6 +1843,7 @@ class CuaDesktopDriver:
             cd.ListWindowsInput(pid=None, on_screen_only=not include_minimized)
         )
         own_pid = os.getpid()
+        parent_pid = os.getppid() if hasattr(os, "getppid") else 0
         summaries: list[WindowSummary] = []
         for w in getattr(out, "windows", None) or ():
             app_name = str(getattr(w, "app_name", "") or "").strip()
@@ -1761,14 +1851,26 @@ class CuaDesktopDriver:
                 getattr(w, "title", None) or getattr(w, "window_title", None) or "",
                 max_chars=180,
             )
+            title_low = title.lower()
             app_low = app_name.lower()
+            w_pid = int(getattr(w, "pid", 0) or 0)
+            wid = int(getattr(w, "window_id", 0) or 0)
+            if title_low == "suzent desktop overlay":
+                continue
             if app_low in _IGNORED_OVERLAY_APPS:
                 continue
             if app_low == "explorer.exe" and title in {"Program Manager", ""}:
                 continue
+            if self._owns_driver and _is_win32_overlay_hwnd(wid):
+                continue
             if exclude_suzent and (
-                getattr(w, "pid", 0) == own_pid
-                or (app_low == "electron.exe" and title.lower().startswith("suzent"))
+                w_pid == own_pid
+                or (
+                    parent_pid > 0
+                    and w_pid == parent_pid
+                    and ("suzent" in title_low or "electron" in app_low)
+                )
+                or (app_low == "electron.exe" and title_low.startswith("suzent"))
             ):
                 continue
             b = getattr(w, "bounds", None)
@@ -2354,7 +2456,7 @@ class CuaDesktopDriver:
         truncated = bool(getattr(ws, "truncated", False)) or (
             len(raw_elements) > len(elements) and num >= MAX_TABLE_ELEMENTS
         )
-        return ElementTable(
+        table = ElementTable(
             snapshot_id=snap_id,
             frame_seq=frame_seq,
             pid=win.pid,
@@ -2367,6 +2469,23 @@ class CuaDesktopDriver:
             elements=elements,
             truncated=truncated,
         )
+        win_key = (win.pid, win.window_id)
+        if len(table) == 0:
+            if win_key not in self._zero_uia_windows:
+                self._zero_uia_windows.add(win_key)
+                self._zero_uia_order.append(win_key)
+            while len(self._zero_uia_windows) > 32:
+                oldest = (
+                    self._zero_uia_order.pop(0)
+                    if self._zero_uia_order
+                    else next(iter(self._zero_uia_windows))
+                )
+                self._zero_uia_windows.discard(oldest)
+        else:
+            self._zero_uia_windows.discard(win_key)
+            if win_key in self._zero_uia_order:
+                self._zero_uia_order.remove(win_key)
+        return table
 
     async def observe(
         self,
@@ -2515,12 +2634,66 @@ class CuaDesktopDriver:
             image_height=ih,
             scale_factor=float(getattr(ws, "screenshot_scale", None) or scale),
         )
+        raw_bytes: bytes | None = None
+        thumb: bytes = b""
+        dpi_virtualized = False
         if include_screenshot and imgs:
             raw_bytes = base64.b64decode(imgs[0].data_base64)
             jpeg, iw2, ih2, thumb = await asyncio.to_thread(
                 encode_screenshot_jpeg_and_thumb, raw_bytes
             )
-            if not _is_blank_swapchain_luma(thumb):
+            dpi_virtualized = (region.scale_factor > 1.05) and (
+                (
+                    self._owns_driver
+                    and _is_win32_hwnd_dpi_virtualized(
+                        target_win.window_id, region.scale_factor
+                    )
+                )
+                or _has_dpi_unscaled_black_padding(thumb, region.scale_factor)
+            )
+            if dpi_virtualized:
+                self._cua_window_no_shot_context.add(win_key)
+                can_dwm_crop = (
+                    os.name == "nt"
+                    and _is_win32_hwnd_foreground(target_win.window_id)
+                    and not target_win.minimized
+                    and hasattr(drv, "get_desktop_state")
+                )
+                if not can_dwm_crop and not _is_blank_swapchain_luma(thumb):
+                    jpeg_crop, iw_crop, ih_crop, thumb_crop = await asyncio.to_thread(
+                        encode_screenshot_jpeg_and_thumb,
+                        raw_bytes,
+                        crop_phys_box=(
+                            0.0,
+                            0.0,
+                            eff_ww / region.scale_factor,
+                            eff_wh / region.scale_factor,
+                            eff_ww,
+                            eff_wh,
+                        ),
+                    )
+                    region = CaptureRegion(
+                        x=wx,
+                        y=wy,
+                        width=eff_ww,
+                        height=eff_wh,
+                        image_width=iw_crop,
+                        image_height=ih_crop,
+                        scale_factor=region.scale_factor,
+                    )
+                    frame = DesktopFrame(
+                        seq=seq,
+                        jpeg=jpeg_crop,
+                        region=region,
+                        captured_at=time.monotonic(),
+                        thumb_luma=thumb_crop,
+                        window_pid=target_win.pid,
+                        window_id=target_win.window_id,
+                        app_name=target_win.app_name,
+                        window_title=target_win.title,
+                        capture_id=getattr(ws, "snapshot_id", None),
+                    )
+            elif not _is_blank_swapchain_luma(thumb):
                 region = CaptureRegion(
                     x=wx,
                     y=wy,
@@ -2544,9 +2717,10 @@ class CuaDesktopDriver:
                 )
 
         # OpenGL / DirectX / Vulkan / SDL2 / LOVE2D windows often return `images=[]` or a
-        # zeroed 0x000000 swapchain from Win32 PrintWindow (`get_window_state`). When the
-        # target window currently owns unoccluded foreground focus, fall back to DWM desktop
-        # capture cropped to the window's visible primary-monitor bounds so L3 Vision works.
+        # zeroed 0x000000 swapchain from Win32 PrintWindow (`get_window_state`), or DPI_AWARENESS_UNAWARE
+        # windows draw into only the top-left 1/scale quadrant. When the target window currently owns
+        # unoccluded foreground focus, fall back to DWM desktop capture cropped to the window's visible
+        # primary-monitor bounds so L3 Vision and 0..1000 coordinates match 1:1.
         if (
             include_screenshot
             and frame is None
@@ -2595,6 +2769,47 @@ class CuaDesktopDriver:
                         window_title=target_win.title,
                         capture_id=getattr(ws, "snapshot_id", None),
                     )
+
+        if (
+            include_screenshot
+            and frame is None
+            and dpi_virtualized
+            and raw_bytes is not None
+            and not _is_blank_swapchain_luma(thumb)
+        ):
+            jpeg_crop, iw_crop, ih_crop, thumb_crop = await asyncio.to_thread(
+                encode_screenshot_jpeg_and_thumb,
+                raw_bytes,
+                crop_phys_box=(
+                    0.0,
+                    0.0,
+                    eff_ww / region.scale_factor,
+                    eff_wh / region.scale_factor,
+                    eff_ww,
+                    eff_wh,
+                ),
+            )
+            region = CaptureRegion(
+                x=wx,
+                y=wy,
+                width=eff_ww,
+                height=eff_wh,
+                image_width=iw_crop,
+                image_height=ih_crop,
+                scale_factor=region.scale_factor,
+            )
+            frame = DesktopFrame(
+                seq=seq,
+                jpeg=jpeg_crop,
+                region=region,
+                captured_at=time.monotonic(),
+                thumb_luma=thumb_crop,
+                window_pid=target_win.pid,
+                window_id=target_win.window_id,
+                app_name=target_win.app_name,
+                window_title=target_win.title,
+                capture_id=getattr(ws, "snapshot_id", None),
+            )
 
         table = self._build_element_table(ws, target_win, region, frame_seq=seq)
         store.update(frame=frame, table=table)
@@ -2847,6 +3062,46 @@ class CuaDesktopDriver:
             force_foreground=needs_caret,
         )
 
+    async def _deliver_win32_canvas_click(
+        self, x: int, y: int, button: str, count: int
+    ) -> bool:
+        """Deliver a frame-safe physical click with multi-frame hold for 60Hz polled game/canvas loops."""
+        if os.name != "nt":
+            return False
+        flag_map = {
+            "left": (0x0002, 0x0004),
+            "right": (0x0008, 0x0010),
+            "middle": (0x0020, 0x0040),
+        }
+        down_flag, up_flag = flag_map.get((button or "left").lower(), (0x0002, 0x0004))
+        clicks = max(1, int(count))
+        down_held = False
+        user32: Any = None
+        try:
+            user32 = ctypes.windll.user32
+            pos_ok = user32.SetCursorPos(int(x), int(y))
+            if pos_ok is not None and not bool(pos_ok):
+                return False
+            await asyncio.sleep(0.028)
+            for idx in range(clicks):
+                if idx > 0:
+                    await asyncio.sleep(0.045)
+                user32.mouse_event(down_flag, 0, 0, 0, 0)
+                down_held = True
+                await asyncio.sleep(0.042)
+                user32.mouse_event(up_flag, 0, 0, 0, 0)
+                down_held = False
+            await asyncio.sleep(0.016)
+            return True
+        except Exception:
+            return False
+        finally:
+            if down_held and user32 is not None:
+                try:
+                    user32.mouse_event(up_flag, 0, 0, 0, 0)
+                except Exception:
+                    pass
+
     async def click_phys_point(
         self,
         px: int,
@@ -2949,86 +3204,131 @@ class CuaDesktopDriver:
             self._last_click_foregrounded = True
             saved_cursor = self._snapshot_real_cursor()
             try:
-                can_use_win_coords = (
-                    win_local is not None
-                    and (win_local[0], win_local[1])
-                    not in self._cua_window_no_shot_context
-                )
-                delivered_fg_win = False
-                if can_use_win_coords and win_local is not None:
-                    w_pid, w_id, lx, ly = win_local
-                    if not _is_win32_hwnd_foreground(w_id):
-                        await self._focus_window_handle(w_pid, w_id, restore=True)
-                    try:
-                        win_fg_res = await drv.click(
-                            cd.ClickInput(
-                                target=cd.ActionTarget.WINDOW(
-                                    pid=w_pid, window_id=w_id
-                                ),
-                                position=cd.ClickPosition.COORDINATES(lx, ly),
-                                delivery_mode=fg_mode,
-                                session=self._session_name,
-                                button=btn_enum,
-                                count=count,
-                            )
+                delivered_canvas = False
+                if (
+                    os.name == "nt"
+                    and self._owns_driver
+                    and window_target is not None
+                    and window_target in self._zero_uia_windows
+                ):
+                    if not _is_win32_hwnd_foreground(window_target[1]):
+                        await self._focus_window_handle(
+                            window_target[0], window_target[1], restore=True
                         )
-                        if _is_missing_window_screenshot_context(win_fg_res, None):
-                            self._cua_window_no_shot_context.add((w_pid, w_id))
-                        else:
-                            res = win_fg_res
-                            delivered_fg_win = True
-                    except Exception as fg_exc:
-                        if _is_missing_window_screenshot_context(None, fg_exc):
-                            self._cua_window_no_shot_context.add((w_pid, w_id))
-                        else:
-                            raise
-
-                if not delivered_fg_win:
-                    if on_primary:
-                        if window_target is not None and not _is_win32_hwnd_foreground(
-                            window_target[1]
-                        ):
-                            await self._focus_window_handle(
-                                window_target[0], window_target[1], restore=True
-                            )
-                        res = await drv.click(
-                            cd.ClickInput(
-                                target=cd.ActionTarget.DESKTOP("primary"),
-                                position=cd.ClickPosition.COORDINATES(
-                                    float(clamped_x), float(clamped_y)
-                                ),
-                                delivery_mode=fg_mode,
-                                session=self._session_name,
-                                button=btn_enum,
-                                count=count,
-                            )
-                        )
-                    else:
-                        if window_target is not None and not _is_win32_hwnd_foreground(
-                            window_target[1]
-                        ):
-                            await self._focus_window_handle(
-                                window_target[0], window_target[1], restore=True
-                            )
-                        tool_out = await self._call_tool_json(
-                            "click",
-                            {
-                                "scope": "desktop",
-                                "x": float(clamped_x),
-                                "y": float(clamped_y),
-                                "button": button,
-                                "count": count,
-                                "session": self._session_name,
-                            },
-                        )
-                        if not tool_out["ok"]:
-                            err_txt = tool_out["text"] or "click failed"
-                            if (
-                                "foreground_unavailable" not in err_txt
-                                or "after the click" not in err_txt
-                            ):
-                                raise RuntimeError(err_txt)
+                    if await self._deliver_win32_canvas_click(
+                        clamped_x, clamped_y, button, count
+                    ):
                         res = None
+                        delivered_canvas = True
+
+                if not delivered_canvas:
+                    can_use_win_coords = (
+                        win_local is not None
+                        and (win_local[0], win_local[1])
+                        not in self._cua_window_no_shot_context
+                    )
+                    delivered_fg_win = False
+                    if can_use_win_coords and win_local is not None:
+                        w_pid, w_id, lx, ly = win_local
+                        if not _is_win32_hwnd_foreground(w_id):
+                            await self._focus_window_handle(w_pid, w_id, restore=True)
+                        try:
+                            win_fg_res = await drv.click(
+                                cd.ClickInput(
+                                    target=cd.ActionTarget.WINDOW(
+                                        pid=w_pid, window_id=w_id
+                                    ),
+                                    position=cd.ClickPosition.COORDINATES(lx, ly),
+                                    delivery_mode=fg_mode,
+                                    session=self._session_name,
+                                    button=btn_enum,
+                                    count=count,
+                                )
+                            )
+                            if _is_missing_window_screenshot_context(win_fg_res, None):
+                                self._cua_window_no_shot_context.add((w_pid, w_id))
+                            elif _is_benign_post_click_foreground_warning(
+                                win_fg_res, None
+                            ):
+                                res = None
+                                delivered_fg_win = True
+                            else:
+                                res = win_fg_res
+                                delivered_fg_win = True
+                        except Exception as fg_exc:
+                            if _is_missing_window_screenshot_context(None, fg_exc):
+                                self._cua_window_no_shot_context.add((w_pid, w_id))
+                            elif _is_benign_post_click_foreground_warning(None, fg_exc):
+                                res = None
+                                delivered_fg_win = True
+                            else:
+                                raise
+
+                    if not delivered_fg_win:
+                        if on_primary:
+                            if (
+                                window_target is not None
+                                and not _is_win32_hwnd_foreground(window_target[1])
+                            ):
+                                await self._focus_window_handle(
+                                    window_target[0], window_target[1], restore=True
+                                )
+                            try:
+                                prim_res = await drv.click(
+                                    cd.ClickInput(
+                                        target=cd.ActionTarget.DESKTOP("primary"),
+                                        position=cd.ClickPosition.COORDINATES(
+                                            float(clamped_x), float(clamped_y)
+                                        ),
+                                        delivery_mode=fg_mode,
+                                        session=self._session_name,
+                                        button=btn_enum,
+                                        count=count,
+                                    )
+                                )
+                                res = (
+                                    None
+                                    if _is_benign_post_click_foreground_warning(
+                                        prim_res, None
+                                    )
+                                    else prim_res
+                                )
+                            except Exception as prim_exc:
+                                if _is_benign_post_click_foreground_warning(
+                                    None, prim_exc
+                                ):
+                                    res = None
+                                else:
+                                    raise
+                        else:
+                            if (
+                                window_target is not None
+                                and not _is_win32_hwnd_foreground(window_target[1])
+                            ):
+                                await self._focus_window_handle(
+                                    window_target[0], window_target[1], restore=True
+                                )
+                            tool_out = await self._call_tool_json(
+                                "click",
+                                {
+                                    "scope": "desktop",
+                                    "x": float(clamped_x),
+                                    "y": float(clamped_y),
+                                    "button": button,
+                                    "count": count,
+                                    "session": self._session_name,
+                                },
+                            )
+                            if not tool_out["ok"]:
+                                err_txt = tool_out["text"] or "click failed"
+                                combined_err = (
+                                    f"{tool_out.get('error_code') or ''} {err_txt}"
+                                )
+                                if not _is_benign_post_click_foreground_warning(
+                                    combined_err, None
+                                ):
+                                    raise RuntimeError(err_txt)
+                            res = None
             finally:
                 self._restore_real_cursor(
                     saved_cursor, target_xy=(clamped_x, clamped_y)
@@ -3036,13 +3336,11 @@ class CuaDesktopDriver:
 
         err_txt = _extract_action_error_text(res)
         if err_txt is not None:
-            # Clicking a taskbar button (explorer.exe Shell_TrayWnd) transfers focus to the
-            # launched/switched app window *after* the click; cua-driver's post-click HWND
-            # assertion reports foreground_unavailable even though the click succeeded.
-            if (
-                "foreground_unavailable" not in err_txt
-                or "after the click" not in err_txt
-            ):
+            # Clicking a taskbar button (explorer.exe Shell_TrayWnd) or fullscreen/borderless
+            # canvas transfers or transiently clears Win32 foreground HWND (0x0) *after* the click;
+            # cua-driver's post-click HWND assertion reports foreground_unavailable even though
+            # the click succeeded.
+            if not _is_benign_post_click_foreground_warning(res, None):
                 raise RuntimeError(err_txt)
         verb = (
             "double-clicked"

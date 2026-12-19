@@ -12,6 +12,23 @@ export interface OverlayInteractiveReport {
   dragging: boolean;
 }
 
+export type OverlayControlAction =
+  | 'stop'
+  | 'close'
+  | 'toggle_mute'
+  | 'mute'
+  | 'unmute'
+  | 'hangup';
+
+const VALID_CONTROL_ACTIONS = new Set<string>([
+  'stop',
+  'close',
+  'toggle_mute',
+  'mute',
+  'unmute',
+  'hangup',
+]);
+
 contextBridge.exposeInMainWorld('suzentOverlay', {
   onCommand: (listener: (payload: unknown) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
@@ -25,8 +42,8 @@ contextBridge.exposeInMainWorld('suzentOverlay', {
   notifyIdle: (seq: number): void => {
     ipcRenderer.send('suzent:overlay-idle', seq);
   },
-  sendControl: (action: 'stop' | 'close'): void => {
-    if (action === 'stop' || action === 'close') {
+  sendControl: (action: OverlayControlAction): void => {
+    if (typeof action === 'string' && VALID_CONTROL_ACTIONS.has(action)) {
       ipcRenderer.send('suzent:overlay-control', action);
     }
   },

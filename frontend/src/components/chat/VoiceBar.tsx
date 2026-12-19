@@ -1,5 +1,5 @@
 import React from 'react';
-import { ComputerDesktopIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ComputerDesktopIcon, MicrophoneIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { latestLines, type VoiceSession } from '../../hooks/useVoiceSession';
 import { VoiceCubeStage } from './VoiceCubeStage';
@@ -12,7 +12,13 @@ interface VoiceBarProps {
     Partial<
       Pick<
         VoiceSession,
-        'micLevel' | 'watchingScreen' | 'toggleScreenWatch' | 'desktopAction' | 'workingStep'
+        | 'micLevel'
+        | 'muted'
+        | 'toggleMute'
+        | 'watchingScreen'
+        | 'toggleScreenWatch'
+        | 'desktopAction'
+        | 'workingStep'
       >
     >;
 }
@@ -110,6 +116,31 @@ export const VoiceBar: React.FC<VoiceBarProps> = ({ voice }) => {
         )}
         <div className="min-w-0 flex-1" />
         <div className="flex shrink-0 items-center gap-1.5">
+          {!failed && voice.status !== 'connecting' && voice.toggleMute && (
+            <button
+              type="button"
+              onClick={voice.toggleMute}
+              aria-pressed={!!voice.muted}
+              aria-label={voice.muted ? t('voice.unmuteMic') : t('voice.muteMic')}
+              title={voice.muted ? t('voice.unmuteMic') : t('voice.muteMic')}
+              className={`flex h-6 shrink-0 items-center justify-center gap-1 rounded-[2px] border whitespace-nowrap transition-colors ${
+                voice.muted
+                  ? 'border-brutal-black bg-brutal-black px-2 text-[10px] font-bold tracking-wider uppercase text-white dark:border-zinc-500 dark:bg-zinc-200 dark:text-zinc-900'
+                  : 'w-6 border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:text-brutal-black dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 dark:hover:text-white'
+              }`}
+            >
+              <span className="relative inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                <MicrophoneIcon className="h-3.5 w-3.5" />
+                {voice.muted && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute h-[1.5px] w-4 -rotate-45 bg-current"
+                  />
+                )}
+              </span>
+              {voice.muted && <span>{t('voice.mutedBadge')}</span>}
+            </button>
+          )}
           {!failed && voice.status !== 'connecting' && voice.toggleScreenWatch && (
             <button
               type="button"

@@ -12,10 +12,18 @@ from __future__ import annotations
 import asyncio
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from suzent.tools.browser import desktop as browser_desktop
+
+LUMA_GRID_COLS = 12
+LUMA_GRID_ROWS = 8
+LUMA_GRID_CELLS = LUMA_GRID_COLS * LUMA_GRID_ROWS
+
+OVERLAY_CONTROL_ACTIONS: frozenset[str] = frozenset(
+    {"stop", "close", "mute", "unmute", "toggle_mute", "hangup"}
+)
 
 OverlayKind = Literal[
     "click",
@@ -178,6 +186,52 @@ def _clean_label(value: str | None, max_length: int = 80) -> str | None:
     return cleaned[:max_length]
 
 
+def downsample_luma_grid(
+    thumb_luma: bytes | bytearray | memoryview | None,
+    *,
+    src_width: int = 96,
+    src_height: int = 60,
+    cols: int = LUMA_GRID_COLS,
+    rows: int = LUMA_GRID_ROWS,
+) -> list[int] | None:
+    """Downsample a ``96x60`` grayscale luma buffer into a compact ``12x8`` (96-byte) screen brightness grid."""
+    if not thumb_luma or src_width <= 0 or src_height <= 0 or cols <= 0 or rows <= 0:
+        return None
+    buf = memoryview(thumb_luma)
+    if len(buf) != src_width * src_height:
+        return None
+    grid: list[int] = []
+    for r in range(rows):
+        y0 = (r * src_height) // rows
+        y1 = max(y0 + 1, ((r + 1) * src_height) // rows)
+        for c in range(cols):
+            x0 = (c * src_width) // cols
+            x1 = max(x0 + 1, ((c + 1) * src_width) // cols)
+            total = 0
+            count = 0
+            for y in range(y0, y1):
+                row_off = y * src_width
+                for x in range(x0, x1):
+                    total += buf[row_off + x]
+                    count += 1
+            grid.append(round(total / count) if count else 128)
+    return grid
+
+
+def _sanitize_luma_grid(raw: Sequence[int] | None) -> list[int] | None:
+    if raw is None or isinstance(raw, (str, bytes, bytearray)):
+        return None
+    if len(raw) != LUMA_GRID_CELLS:
+        return None
+    out: list[int] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        val = int(round(item))
+        out.append(max(0, min(255, val)))
+    return out
+
+
 def build_overlay_event(
     kind: OverlayKind,
     *,
@@ -202,6 +256,8 @@ def build_overlay_event(
     watching_screen: bool | None = None,
     watch_tick: bool | None = None,
     working: bool | None = None,
+    muted: bool | None = None,
+    luma_grid: Sequence[int] | None = None,
     speaker: Literal["user", "assistant"] | str | None = None,
     transcript: str | None = None,
     transcript_final: bool | None = None,
@@ -286,6 +342,11 @@ def build_overlay_event(
         event["watchTick"] = True
     if isinstance(working, bool):
         event["working"] = working
+    if isinstance(muted, bool):
+        event["muted"] = muted
+    clean_grid = _sanitize_luma_grid(luma_grid)
+    if clean_grid is not None:
+        event["lumaGrid"] = clean_grid
     if speaker in ("user", "assistant"):
         event["speaker"] = speaker
     if transcript is not None:
@@ -326,6 +387,8 @@ async def emit_desktop_overlay(
     watching_screen: bool | None = None,
     watch_tick: bool | None = None,
     working: bool | None = None,
+    muted: bool | None = None,
+    luma_grid: Sequence[int] | None = None,
     speaker: Literal["user", "assistant"] | str | None = None,
     transcript: str | None = None,
     transcript_final: bool | None = None,
@@ -366,6 +429,8 @@ async def emit_desktop_overlay(
             watching_screen=watching_screen,
             watch_tick=watch_tick,
             working=working,
+            muted=muted,
+            luma_grid=luma_grid,
             speaker=speaker,
             transcript=transcript,
             transcript_final=transcript_final,
@@ -393,21 +458,22 @@ def fire_desktop_overlay(
 
 
 async def handle_overlay_control(params: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Handle user-initiated stop/close commands from the Electron overlay micro-controls."""
+    """Handle user-initiated voice & CUA micro-controls from the Electron overlay."""
     action = str((params or {}).get("action") or "").strip().lower()
-    if action not in {"stop", "close"}:
+    if action not in OVERLAY_CONTROL_ACTIONS:
         return {"ok": False, "error": f"unsupported overlay action: {action}"}
 
     stopped_sessions = 0
     controlled_bridges = 0
-    try:
-        from suzent.desktop.session import abort_all_active_desktop_sessions
+    if action in {"stop", "close", "hangup"}:
+        try:
+            from suzent.desktop.session import abort_all_active_desktop_sessions
 
-        stopped_sessions = abort_all_active_desktop_sessions(
-            reason="Stopped by user from overlay"
-        )
-    except Exception:
-        pass
+            stopped_sessions = abort_all_active_desktop_sessions(
+                reason="Stopped by user from overlay"
+            )
+        except Exception:
+            pass
 
     try:
         from suzent.voice.realtime import control_active_voice_overlays
@@ -416,9 +482,9 @@ async def handle_overlay_control(params: Mapping[str, Any] | None) -> dict[str, 
     except Exception:
         pass
 
-    if action == "close":
+    if action in {"close", "hangup"}:
         await emit_desktop_overlay("clear")
-    elif controlled_bridges == 0:
+    elif action == "stop" and controlled_bridges == 0:
         await emit_desktop_overlay(
             "status",
             phase="idle",

@@ -43,7 +43,11 @@ from suzent.desktop import (
     frame_has_visual_change,
 )
 from suzent.logger import get_logger
-from suzent.tools.desktop_overlay import emit_desktop_overlay, fire_desktop_overlay
+from suzent.tools.desktop_overlay import (
+    downsample_luma_grid,
+    emit_desktop_overlay,
+    fire_desktop_overlay,
+)
 from suzent.voice.handoff import HandoffRouter
 from suzent.voice.settings import VoiceSettings, get_voice_settings
 
@@ -754,6 +758,8 @@ class VoiceBridge:
         self._overlay_step: str | None = None
         self._overlay_shown: bool = False
         self._overlay_dismissed: bool = False
+        self._mic_muted: bool = False
+        self._latest_luma_grid: list[int] | None = None
         self._last_overlay_tr_at: float = 0.0
         self._overlay_heartbeat_interval: float = 20.0
         self.desktop_acted: bool = False
@@ -779,11 +785,44 @@ class VoiceBridge:
         async with self._send_lock:
             await self.websocket.send_bytes(chunk)
 
+    def _update_luma_grid(self, frame: DesktopFrame | None) -> bool:
+        """Update the coarse 12x8 screen luminance grid from a full-display or maximized screen frame."""
+        if frame is None or not getattr(frame, "thumb_luma", None):
+            return False
+        reg = getattr(frame, "region", None)
+        if reg is not None:
+            rx = float(getattr(reg, "x", 0.0))
+            ry = float(getattr(reg, "y", 0.0))
+            rw = float(getattr(reg, "width", 0.0))
+            rh = float(getattr(reg, "height", 0.0))
+            if rx > 48.0 or ry > 48.0:
+                return False
+            drv = getattr(self.desktop, "driver", None)
+            scr = getattr(drv, "_screen_size_cache", None)
+            if (
+                isinstance(scr, tuple)
+                and len(scr) >= 2
+                and float(scr[0]) > 0
+                and float(scr[1]) > 0
+            ):
+                if rw < float(scr[0]) * 0.85 or rh < float(scr[1]) * 0.85:
+                    return False
+            elif getattr(frame, "window_id", None) is not None and (
+                rw < 1200.0 or rh < 720.0
+            ):
+                return False
+        grid = downsample_luma_grid(frame.thumb_luma)
+        if grid is None or grid == self._latest_luma_grid:
+            return False
+        self._latest_luma_grid = grid
+        return True
+
     def _emit_voice_overlay(
         self,
         *,
         phase: str | None = None,
         watch_tick: bool = False,
+        include_luma: bool = False,
         speaker: str | None = None,
         transcript: str | None = None,
         transcript_final: bool | None = None,
@@ -795,8 +834,14 @@ class VoiceBridge:
             or not self._desktop_enabled()
         ):
             return
+        was_shown = self._overlay_shown
         self._overlay_shown = True
         effective_step = step if step is not None else self._overlay_step
+        luma = (
+            self._latest_luma_grid
+            if (watch_tick or include_luma or not was_shown)
+            else None
+        )
         fire_desktop_overlay(
             "status",
             session_active=True,
@@ -804,6 +849,8 @@ class VoiceBridge:
             watching_screen=self._screen_watch_enabled,
             watch_tick=watch_tick,
             working=self._overlay_working,
+            muted=self._mic_muted,
+            luma_grid=luma,
             speaker=speaker,
             transcript=transcript,
             transcript_final=transcript_final,
@@ -940,9 +987,43 @@ class VoiceBridge:
             pass
 
     async def handle_overlay_control(self, action: str) -> None:
-        """Respond to user-clicked Stop or Close micro-controls on the screen overlay."""
+        """Respond to user-clicked Mute, Stop, Hangup, or Close micro-controls on the screen overlay."""
+        if action in {"mute", "unmute", "toggle_mute"}:
+            next_muted = (
+                (not self._mic_muted) if action == "toggle_mute" else (action == "mute")
+            )
+            self._mic_muted = next_muted
+            try:
+                await self._send_json(
+                    {
+                        "type": "voice_control",
+                        "action": "set_muted",
+                        "muted": next_muted,
+                    }
+                )
+            except Exception:
+                pass
+            self._emit_voice_overlay()
+            return
+
         if hasattr(self.desktop, "request_abort"):
             self.desktop.request_abort("Stopped by user from overlay")
+
+        if action == "hangup":
+            try:
+                await self.router.cancel_task()
+            except Exception:
+                pass
+            self._overlay_working = False
+            self._overlay_step = None
+            self._overlay_shown = False
+            try:
+                await self._send_json({"type": "voice_control", "action": "hangup"})
+            except Exception:
+                pass
+            self._stopping.set()
+            return
+
         if action == "stop":
             try:
                 await self.router.cancel_task()
@@ -983,6 +1064,8 @@ class VoiceBridge:
             )
             if isinstance(frame_or_jpeg, DesktopFrame):
                 self._last_sent_frame = frame_or_jpeg
+                if self._update_luma_grid(frame_or_jpeg):
+                    self._emit_voice_overlay(include_luma=True)
             self._last_frame_sent_at = time.monotonic()
         except Exception as exc:
             logger.warning("Voice {} failed to push desktop frame: {}", self._key, exc)
@@ -990,6 +1073,8 @@ class VoiceBridge:
     def _record_sent_frame(self, frame: DesktopFrame) -> None:
         self._last_sent_frame = frame
         self._last_frame_sent_at = time.monotonic()
+        if self._update_luma_grid(frame):
+            self._emit_voice_overlay(include_luma=True)
 
     def _real_session_factory(self) -> SessionFactory:
         settings = get_voice_settings()
@@ -1134,7 +1219,7 @@ class VoiceBridge:
                 self._stopping.set()
                 return
             if data := message.get("bytes"):
-                await session.send_audio(data)
+                await session.send_audio(bytes(len(data)) if self._mic_muted else data)
                 continue
             text = message.get("text")
             if not text or len(text) > _MAX_CONTROL_BYTES:
@@ -1155,6 +1240,11 @@ class VoiceBridge:
                 except (TypeError, ValueError, OverflowError):
                     played_ms = 0
                 await self._interrupt(session, played_ms)
+            elif kind == "mute":
+                next_muted = bool(control.get("muted", False))
+                if next_muted != self._mic_muted:
+                    self._mic_muted = next_muted
+                    self._emit_voice_overlay()
             elif kind == "client_info":
                 logger.info(
                     "Voice {} client: {}", self._key, _client_info(control.get("info"))
@@ -1270,6 +1360,7 @@ class VoiceBridge:
         )
         self._last_sent_frame = frame
         self._last_frame_sent_at = now
+        self._update_luma_grid(frame)
         self._emit_voice_overlay(watch_tick=True)
         return True
 
