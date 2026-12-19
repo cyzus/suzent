@@ -3834,6 +3834,48 @@ async def test_launch_failure_raises_tool_error_with_refusal_code(
 
 
 @pytest.mark.asyncio
+async def test_launch_waits_for_pid_of_app_whose_window_has_another_name() -> None:
+    from suzent.desktop.driver import WindowSummary
+
+    state = {"list_apps_calls": 0, "launched": False}
+
+    class _SlowPidDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def list_windows(self, **_kw):
+            if not state["launched"]:
+                return []
+            return [WindowSummary(77, 501, "Electron", "Workspace", 0, 0, 900, 700)]
+
+        async def bring_to_front(self, win):
+            return win
+
+        async def _call_tool_json(self, name: str, payload: dict[str, object]):
+            if name == "launch_app":
+                state["launched"] = True
+                return {"ok": True, "data": {}, "text": "{}", "error_code": None}
+            state["list_apps_calls"] += 1
+            entry: dict[str, object] = {
+                "name": "Obsidian",
+                "launch_path": "/Applications/Obsidian.app",
+            }
+            if state["list_apps_calls"] >= 3:
+                entry.update(pid=77, running=True)
+            return {
+                "ok": True,
+                "data": {"apps": [entry]},
+                "text": "",
+                "error_code": None,
+            }
+
+    drv = _SlowPidDriver()
+    drv._launch_window_timeout_s = 2.0
+    win = await drv.launch_or_focus("Obsidian")
+    assert win.window_id == 501
+
+
+@pytest.mark.asyncio
 async def test_find_window_falls_back_to_running_app_pid() -> None:
     from suzent.desktop.driver import WindowSummary
 

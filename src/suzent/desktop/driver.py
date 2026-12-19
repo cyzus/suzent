@@ -2072,6 +2072,9 @@ class CuaDesktopDriver:
 
         deadline = time.monotonic() + self._launch_window_timeout_s
         while time.monotonic() < deadline:
+            # The new process may not be in list_apps yet; a cached entry without its
+            # pid would hide a window named differently from the app until the TTL ends.
+            self._app_catalog = None
             win = await self.find_window(app_query, include_minimized=True)
             if win is not None and is_blocked_shell_window(win):
                 raise PermissionError(
