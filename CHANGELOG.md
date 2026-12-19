@@ -5,9 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.33.2] - 2026-12-18
+## [v0.34.0] - 2026-12-19
 
 ### Release notes
+- Unify Suzent desktop UI into a calm Neo-Brutalist style across tokens, primitives, chat, sidebars, browser, memory, and settings; prevent ask_question forms from entering the Canvas sidebar; fix duplicate sub-agent user rows with image attachments.
 - User image attachments with wide or tall aspect ratios are no longer covered by overlaid captions or arrows; multi-image controls now sit in a footer below a framed image stage.
 
 ## [v0.33.1] - 2026-12-18
