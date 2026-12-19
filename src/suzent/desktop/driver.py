@@ -2936,6 +2936,17 @@ class CuaDesktopDriver:
         wb = getattr(ws, "window_bounds", None)
         if phys_bounds is not None:
             wx, wy, ww, wh = phys_bounds
+            target_win = WindowSummary(
+                pid=target_win.pid,
+                window_id=target_win.window_id,
+                app_name=target_win.app_name,
+                title=target_win.title,
+                x=wx,
+                y=wy,
+                width=ww,
+                height=wh,
+                minimized=target_win.minimized,
+            )
         else:
             wx = float(
                 getattr(wb, "x", target_win.x) if wb is not None else target_win.x
@@ -3089,14 +3100,18 @@ class CuaDesktopDriver:
             cx1 = min(screen_w, wx + max(1.0, ww))
             cy1 = min(screen_h, wy + max(1.0, wh))
             if (cx1 - cx0) >= 32.0 and (cy1 - cy0) >= 32.0:
-                ds_fb = await drv.get_desktop_state(
-                    cd.GetDesktopStateInput(
-                        session=self._session_name,
-                        screenshot_out_file=None,
-                        max_image_dimension=None,
+                ds_imgs: list[Any] = []
+                try:
+                    ds_fb = await drv.get_desktop_state(
+                        cd.GetDesktopStateInput(
+                            session=self._session_name,
+                            screenshot_out_file=None,
+                            max_image_dimension=None,
+                        )
                     )
-                )
-                ds_imgs = getattr(ds_fb, "images", None) or []
+                    ds_imgs = getattr(ds_fb, "images", None) or []
+                except Exception:
+                    ds_imgs = []
                 if ds_imgs:
                     ds_raw = base64.b64decode(ds_imgs[0].data_base64)
                     jpeg_fb, iw_fb, ih_fb, thumb_fb = await asyncio.to_thread(

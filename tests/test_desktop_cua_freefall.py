@@ -6230,6 +6230,7 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
     ws_calls = 0
     ws_screenshot_flags: list[bool] = []
     ds_calls = 0
+    ds_should_raise = {"value": False}
     mounted_elements: list[Any] = []
     pw_img = Image.new("RGB", (2880, 1800), (0, 0, 0))
     pw_img.paste(Image.new("RGB", (1440, 900), (35, 110, 210)), (0, 0))
@@ -6288,6 +6289,8 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
         async def get_desktop_state(self, _inp):
             nonlocal ds_calls
             ds_calls += 1
+            if ds_should_raise["value"]:
+                raise RuntimeError("DWM HDC unavailable")
             return SimpleNamespace(images=[SimpleNamespace(data_base64=dwm_b64)])
 
     drv = CuaDesktopDriver(raw_driver=_RawFastGameDriver())
@@ -6359,3 +6362,11 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
         2880.0,
         1800.0,
     )
+
+    # 3D. Primary-monitor fg_direct_dwm window recovers cleanly via PrintWindow when get_desktop_state raises!
+    phys_box["rect"] = (0.0, 0.0, 2880.0, 1800.0)
+    ds_should_raise["value"] = True
+    f_recov, _ = await drv.observe(store, app="Balatro.exe")
+    assert f_recov is not None
+    assert ws_screenshot_flags[-1] is True
+    assert (f_recov.region.width, f_recov.region.height) == (2880.0, 1800.0)
