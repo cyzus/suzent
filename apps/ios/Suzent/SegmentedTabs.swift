@@ -22,7 +22,7 @@ struct SuzentSegmentedTabs<Selection: Hashable>: View {
                         .frame(maxWidth: .infinity, minHeight: 40)
                         .background {
                             if selected {
-                                RoundedRectangle(cornerRadius: max(PresentationTokens.radiusControl - 3, 0), style: .continuous)
+                                RoundedRectangle(cornerRadius: max(MobileRadius.control - 3, 0), style: .continuous)
                                     .fill(Color.suzentTabBlock)
                                     .matchedGeometryEffect(id: "selection", in: slider)
                             }
@@ -32,8 +32,8 @@ struct SuzentSegmentedTabs<Selection: Hashable>: View {
                     .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
             }
         }.padding(3)
-            .background(Color.suzentTabTrack, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
+            .background(Color.suzentTabTrack, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
                 .strokeBorder(Color.suzentOutline, lineWidth: 1))
             .opacity(enabled ? 1 : PresentationTokens.disabledAlpha)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)

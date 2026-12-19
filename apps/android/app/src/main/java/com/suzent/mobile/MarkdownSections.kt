@@ -1,5 +1,6 @@
 package com.suzent.mobile
 
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.Document
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.IndentedCodeBlock
@@ -8,6 +9,8 @@ import org.commonmark.node.Node
 internal sealed interface MarkdownSection {
     data class Prose(val document: Document) : MarkdownSection
     data class Code(val text: String, val language: String) : MarkdownSection
+    /** A table on its own, so it can be laid out without the prose's line spacing, which stretched every row but the last. */
+    data class Table(val document: Document) : MarkdownSection
 }
 
 internal fun markdownSections(document: Node): List<MarkdownSection> {
@@ -25,6 +28,10 @@ internal fun markdownSections(document: Node): List<MarkdownSection> {
                 flush()
                 sections.add(MarkdownSection.Code(current.literal.removeSuffix("\n"),
                     current.info.substringBefore(' ').uppercase(java.util.Locale.ROOT).ifEmpty { "CODE" }))
+            }
+            is TableBlock -> {
+                flush()
+                sections.add(MarkdownSection.Table(Document().apply { appendChild(current) }))
             }
             is IndentedCodeBlock -> {
                 flush()

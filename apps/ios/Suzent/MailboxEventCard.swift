@@ -20,27 +20,24 @@ struct SuzentCountBadge: View {
     }
 }
 
-/// What sent an inbox thread: a kind icon, or the source's initials.
+/// What sent an inbox thread: a bare line icon for its kind, or the source's initials.
 struct MailboxSourceMark: View {
     let item: MailboxItem
-    var size: CGFloat = 32
+    var size: CGFloat = 22
 
     var body: some View {
         let muted = item.status == "unrouted"
         Group {
             if item.source.lowercased() == "github" {
-                Image("GitHub").resizable().renderingMode(.template).frame(width: size * 0.5, height: size * 0.5)
-            } else if let icon { Image(systemName: icon).font(.system(size: size * 0.45, weight: .medium)) }
+                Image("GitHub").resizable().renderingMode(.template).scaledToFit().frame(width: size * 0.8, height: size * 0.8)
+            } else if let icon { Image(systemName: icon).font(.system(size: size * 0.72, weight: .regular)) }
             else {
                 Text(String(item.source.filter { $0.isLetter || $0.isNumber }.prefix(2)).uppercased().ifEmpty("?"))
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
             }
         }
-        .foregroundStyle(muted ? Color.suzentMuted : Color.suzentText)
+        .foregroundStyle(muted ? Color.suzentMuted : Color.suzentText.opacity(0.78))
         .frame(width: size, height: size)
-        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
-            .strokeBorder(Color.suzentLine, lineWidth: 1))
         .accessibilityHidden(true)
     }
 
@@ -103,42 +100,44 @@ struct MailboxThreadRow: View {
     let thread: MailboxThread
     let target: Chat?
 
-    /// Who sent it and when, the title, a two-line preview, then where it went.
+    /// Who sent it and when, the title, a one-line preview, then where it went; unread threads carry a dot at the end.
     var body: some View {
         let latest = thread.latest
         let unread = thread.isUnread
-        HStack(alignment: .top, spacing: 10) {
-            Circle().fill(unread ? Color.suzentYellow : Color.clear)
-                .overlay(Circle().strokeBorder(unread ? Color.suzentOutline : Color.clear, lineWidth: 1))
-                .frame(width: 10, height: 10).padding(.top, 13).accessibilityHidden(true)
-            MailboxSourceMark(item: latest, size: 36)
+        let title = mailboxTitle(latest)
+        HStack(alignment: .top, spacing: 12) {
+            MailboxSourceMark(item: latest).padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(source(latest)).suzentFont(12, weight: .semibold).foregroundStyle(unread ? Color.suzentText : Color.suzentMuted)
                         .lineLimit(1)
                     if thread.items.count > 1 {
-                        Text("\(thread.items.count)").suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted)
+                        Text("\(thread.items.count)").suzentFont(12).monospacedDigit().foregroundStyle(Color.suzentMuted)
                     }
                     Spacer(minLength: 4)
                     if let date = mailboxDate(latest.createdAt) {
-                        Text(mailboxRelativeStamp(date)).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                        Text(mailboxRelativeStamp(date)).suzentFont(12).foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                 }
-                Text(latest.display.title).suzentFont(15, weight: unread ? .bold : .regular).lineSpacing(2)
-                    .foregroundStyle(Color.suzentText).lineLimit(2).multilineTextAlignment(.leading)
+                Text(title).suzentFont(15.5, weight: unread ? .semibold : .regular).lineSpacing(2)
+                    .foregroundStyle(unread ? Color.suzentText : Color.suzentText.opacity(0.78))
+                    .lineLimit(2).multilineTextAlignment(.leading)
                 if let snippet = mailboxSnippet(latest) {
-                    Text(snippet).suzentFont(13).lineSpacing(2).foregroundStyle(Color.suzentMuted).lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                    Text(snippet).suzentFont(13.5).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
-                MailboxStatusMark(status: latest.status, target: target).padding(.top, 3)
+                MailboxStatusMark(status: latest.status, target: target).padding(.top, 2)
             }.frame(maxWidth: .infinity, alignment: .leading)
+            Circle().fill(unread ? Color.suzentYellow : Color.clear)
+                .frame(width: 8, height: 8).padding(.top, 5).accessibilityHidden(true)
         }
-        .padding(.leading, 10).padding(.trailing, 20).padding(.vertical, 12)
+        .padding(.leading, 20).padding(.trailing, 16).padding(.vertical, 12)
         .background(Color.suzentBackground)
         .contentShape(Rectangle())
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentLine).frame(height: 1).padding(.leading, 68) }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.suzentHairline).frame(height: 1).padding(.leading, 54).padding(.trailing, 16)
+        }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(unread ? Text("Unread") + Text(", ") + Text(latest.display.title) : Text(latest.display.title))
+        .accessibilityLabel(unread ? Text("Unread") + Text(", ") + Text(title) : Text(title))
     }
 
     private func source(_ latest: MailboxItem) -> String {
@@ -202,13 +201,13 @@ struct MailboxThreadDetail: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
-                    MailboxSourceMark(item: latest, size: 36)
+                    MailboxSourceMark(item: latest, size: 26)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(latest.display.source).suzentFont(13, weight: .semibold)
                         Text(context(latest, target: target)).suzentFont(12).foregroundStyle(Color.suzentMuted).lineLimit(2)
                     }
                 }
-                Text(latest.display.title).suzentFont(22, weight: .bold).lineSpacing(4).foregroundStyle(Color.suzentText)
+                Text(mailboxTitle(latest)).suzentFont(22, weight: .bold).lineSpacing(4).foregroundStyle(Color.suzentText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 18).textSelection(.enabled)
                 HStack(spacing: 10) {
                     MailboxStatusMark(status: latest.status, target: target)
@@ -305,7 +304,8 @@ struct MailboxCardView: View {
                 WrapLayout(spacing: 6) {
                     if !eventType.isEmpty {
                         Text(eventType).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted)
-                            .padding(.horizontal, 6).padding(.vertical, 2).overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .overlay(RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
                     }
                     ForEach(card.badges, id: \.self) { MailboxBadgeChip(badge: $0) }
                 }
@@ -353,7 +353,8 @@ private struct MailboxBadgeChip: View {
         default: (Color.suzentText.opacity(0.06), .suzentText)
         }
         Text(badge.label).suzentFont(11, weight: .medium, design: badge.mono ? .monospaced : .default).foregroundStyle(ink)
-            .lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2).background(fill)
+            .lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
+            .background(fill, in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
     }
 }
 

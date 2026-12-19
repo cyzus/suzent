@@ -183,6 +183,21 @@ public func parseTrigger(_ text: String) -> ParsedTrigger {
     return ParsedTrigger(kind: .other, source: source, body: stripped(lines.dropFirst().joined(separator: "\n")), key: "other:\(source)")
 }
 
+/// Regent's last message as one readable line: a relayed agent message reads as its sender and first line, never its raw header.
+public func regentPreview(_ text: String) -> String {
+    let trigger = parseTrigger(text)
+    switch trigger.kind {
+    case .agent:
+        return [trigger.source, triggerPreview(trigger.body)].filter { !$0.isEmpty }.joined(separator: " · ")
+    case .scheduled, .goal:
+        let preview = triggerPreview(trigger.body)
+        return preview.isEmpty ? trigger.source : preview
+    default:
+        let cleaned = text.replacingOccurrences(of: #"<!--\s*suzent-agent-inbox:[\s\S]*?-->"#, with: "", options: .regularExpression.union(.caseInsensitive))
+        return triggerPreview(cleaned.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
 /// The body's first line as plain text. Headings often repeat the sender, so prose wins over them.
 public func triggerPreview(_ body: String) -> String {
     let lines = body.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -607,4 +622,43 @@ public func botPlacement(_ parts: [MessagePart], live: Bool, latest: Bool, regen
     let content = parts.filter { !["citation-sources", "incoming-message"].contains($0.type) && !($0.type == "text" && ($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
     if pending || live && ["tool", "reasoning"].contains(content.last?.type ?? "") { return .rail }
     return .footer
+}
+
+/// One quiet line of a chat's latest message for the list: Markdown marks flattened away, headings and table rows
+/// dropped when body text follows them, and each line closed as a sentence so lines do not run together.
+public func chatListPreview(_ text: String?) -> String? {
+    guard let text else { return nil }
+    var lines: [(text: String, heading: Bool)] = []
+    for raw in text.split(whereSeparator: \.isNewline) {
+        var line = raw.trimmingCharacters(in: .whitespaces)
+        // A table row reads as a heading would: kept only when nothing else is said, and its pipes dropped.
+        if line.hasPrefix("|") {
+            let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && $0.contains(where: { !"-: ".contains($0) }) }
+            if cells.isEmpty { continue }
+            line = "# " + cells.joined(separator: ", ")
+        }
+        let heading = line.hasPrefix("#")
+        if let range = line.range(of: #"^(#{1,6}|[-*+>]|\d+[.)])\s+"#, options: .regularExpression) { line.removeSubrange(range) }
+        line = line.replacingOccurrences(of: #"\*\*|__|`"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        if !line.isEmpty { lines.append((line, heading)) }
+    }
+    let body = lines.contains { !$0.heading } ? lines.filter { !$0.heading } : lines
+    guard !body.isEmpty else { return nil }
+    var result = ""
+    for (index, line) in body.enumerated() {
+        if let last = result.last { result += isWide(last) ? "" : " " }
+        result += line.text
+        if index < body.count - 1, let last = line.text.last, !".!?:;,。！？：；，…".contains(last) {
+            result += isWide(last) ? "。" : "."
+        }
+    }
+    return result
+}
+
+/// CJK and full-width text, which runs on without spaces.
+private func isWide(_ character: Character) -> Bool {
+    character.unicodeScalars.first.map { $0.value >= 0x2E80 } == true
 }

@@ -39,7 +39,7 @@ private fun DrawScope.drawNodes(
     root: List<SuzentBotNode>,
 ) {
     for (node in nodes) {
-        val next = matrix * parseSvgTransform(node.attrs["transform"].orEmpty())
+        val next = matrix * parsedTransform(node.attrs["transform"].orEmpty())
         val alpha = (opacity * (node.attrs["opacity"]?.toDoubleOrNull() ?: node.opacity)).coerceIn(0.0, 1.0)
         val clipId = node.attrs["clip-path"]?.let { CLIP.find(it)?.groupValues?.get(1) }
         if (clipId != null) {
@@ -88,9 +88,19 @@ private fun DrawScope.drawNode(
     }
 }
 
+// The robot redraws every frame from mostly the same path and transform strings; parsing them each time cost the main thread more than drawing.
+private val parsedPaths = android.util.LruCache<String, List<SvgCmd>>(256)
+
+private val parsedTransforms = android.util.LruCache<String, BotAffine>(512)
+
+private fun parsedPath(d: String): List<SvgCmd> = parsedPaths.get(d) ?: parseSvgPath(d).also { parsedPaths.put(d, it) }
+
+private fun parsedTransform(value: String): BotAffine =
+    if (value.isEmpty()) BotAffine() else parsedTransforms.get(value) ?: parseSvgTransform(value).also { parsedTransforms.put(value, it) }
+
 private fun appendPath(path: Path, node: SuzentBotNode, matrix: BotAffine) {
     when (node.tag) {
-        "path" -> parseSvgPath(node.attrs["d"].orEmpty()).forEach { path.add(it, matrix) }
+        "path" -> parsedPath(node.attrs["d"].orEmpty()).forEach { path.add(it, matrix) }
         "circle" -> {
             val cx = node.attrs["cx"]?.toDoubleOrNull() ?: 0.0
             val cy = node.attrs["cy"]?.toDoubleOrNull() ?: 0.0

@@ -3,50 +3,80 @@ import SuzentCore
 
 let suzentPrivacyPolicyURL = URL(string: "https://suzent.com/mobile-privacy")!
 
+/// A rounded, borderless, shadowless button for onboarding and connection screens, where the framed
+/// `SuzentButtonStyle` reads as a hard box. Prominent fills with brand blue; otherwise a quiet tint.
+struct SuzentSoftButtonStyle: ButtonStyle {
+    var prominent = false
+    var expands = true
+    var container: Color? = nil
+    var content: Color? = nil
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .suzentFont(16, weight: .semibold)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(content ?? (prominent ? Color.suzentBackground : Color.suzentText))
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .frame(maxWidth: expands ? .infinity : nil, minHeight: 52)
+            .background(container ?? (prominent ? Color.suzentText : Color.suzentSelection),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(!enabled ? PresentationTokens.disabledAlpha : configuration.isPressed ? 0.82 : 1)
+    }
+}
+
+/// A spinner beside a status line.
+struct PairingProgressRow: View {
+    let status: String
+    var tint: Color = Color.suzentMuted
+
+    var body: some View {
+        HStack(spacing: PresentationTokens.spaceMedium) {
+            ProgressView().tint(tint)
+            Text(status).foregroundStyle(tint).fixedSize(horizontal: false, vertical: true)
+        }.accessibilityElement(children: .combine)
+    }
+}
+
 struct PairingView: View {
     @Bindable var model: MobileModel
     @State private var scanner = false
     @State private var pasting = false
-    @ScaledMetric(relativeTo: .title2) private var titleSize = PresentationTokens.typeTitle
-    @ScaledMetric(relativeTo: .body) private var bodySize = PresentationTokens.typeBody
 
     var body: some View {
         Group {
             if !model.awaitingDesktop && model.pairingInvitation == nil && (!model.busy || model.startingDemo) { welcome } else { progress }
         }
-        .font(.system(size: bodySize))
         .fullScreenCover(isPresented: $scanner) { PairingScanner(model: model) }
     }
 
     private var welcome: some View {
         GeometryReader { proxy in
             ScrollView {
+                // Only what pairing needs: who this is, where to pair on the desktop, and the scan.
                 VStack(spacing: 0) {
                     Spacer(minLength: PresentationTokens.spaceLarge)
-                    GreetingCube(engaged: false).frame(width: 168, height: 168)
-                    Text("Your Suzent, together.").font(.system(size: titleSize, weight: .bold))
-                        .padding(.top, PresentationTokens.spaceLarge)
-                    Text("Connect to your desktop. Continue conversations wherever you are.")
-                        .foregroundStyle(Color.suzentMuted).padding(.top, PresentationTokens.spaceSmall)
+                    StartupCube().frame(width: 168, height: 168)
+                    Text("Your Suzent, together.").suzentFont(28, weight: .bold).accessibilityAddTraits(.isHeader)
+                        .multilineTextAlignment(.center).padding(.top, PresentationTokens.spaceLarge)
+                    Text("Pair from your desktop: Settings → Devices")
+                        .suzentFont(15).foregroundStyle(Color.suzentMuted).multilineTextAlignment(.center).padding(.top, 10)
                     Spacer(minLength: PresentationTokens.spaceLarge)
-                    Button("Scan desktop QR code", systemImage: "qrcode.viewfinder") { scanner = true }
-                        .buttonStyle(SuzentButtonStyle(prominent: true))
-                    Text("On desktop: Settings → Devices → Mobile access")
-                        .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
-                        .padding(.top, PresentationTokens.spaceMedium)
+                    Button("Scan desktop QR code") { scanner = true }
+                        .buttonStyle(SuzentSoftButtonStyle(prominent: true))
                     HStack(spacing: PresentationTokens.spaceSmall) {
-                        Button("Paste an invitation instead") { pasting = true }
-                        Text(verbatim: "·").foregroundStyle(Color.suzentMuted).accessibilityHidden(true)
-                        Button("Try offline demo") { Task { await model.startDemo() } }
+                        Button("Paste invitation") { pasting = true }.buttonStyle(.borderless)
+                        Text(verbatim: "·").accessibilityHidden(true)
+                        Button("Demo") { Task { await model.startDemo() } }.buttonStyle(.borderless)
+                            .accessibilityLabel("Try offline demo")
+                        Text(verbatim: "·").accessibilityHidden(true)
+                        Link("Privacy", destination: suzentPrivacyPolicyURL).accessibilityLabel("Privacy policy")
                     }
-                    .suzentFont(PresentationTokens.typeCaption, weight: .medium).buttonStyle(.plain)
-                    .frame(minHeight: PresentationTokens.controlHeight).padding(.top, PresentationTokens.spaceSmall)
-                    Link("Privacy policy", destination: suzentPrivacyPolicyURL)
-                        .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
-                        .frame(minHeight: PresentationTokens.controlHeight)
+                    .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                    .frame(maxWidth: .infinity, minHeight: PresentationTokens.controlHeight).padding(.top, 8)
                 }
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, PresentationTokens.spaceLarge).padding(.bottom, PresentationTokens.spaceSmall)
+                .padding(.horizontal, 20).padding(.bottom, PresentationTokens.spaceSmall)
                 .frame(maxWidth: 480).frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }.scrollBounceBehavior(.basedOnSize)
         }
@@ -55,55 +85,128 @@ struct PairingView: View {
                 Text("Pairing invitation").suzentFont(PresentationTokens.typeSection, weight: .bold)
                 SuzentTextInput(placeholder: "Pairing invitation", text: $model.invitationText, multiline: true)
                 Button("Review invitation") { pasting = false; model.stageInvitation(model.invitationText) }
-                    .buttonStyle(SuzentButtonStyle(prominent: true)).disabled(model.invitationText.isEmpty)
+                    .buttonStyle(SuzentSoftButtonStyle(prominent: true)).disabled(model.invitationText.isEmpty)
                 Spacer(minLength: 0)
             }
             .padding(PresentationTokens.spacePage).padding(.top, PresentationTokens.spaceSmall)
             .presentationDetents([.height(280), .large])
             .presentationDragIndicator(.visible)
-            .presentationCornerRadius(PresentationTokens.radius)
+            .presentationCornerRadius(MobileRadius.sheet)
             .presentationBackground(Color.suzentSurface)
         }
     }
 
     private var progress: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
-                VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                    Text("Your Suzent, together.").font(.system(size: titleSize, weight: .bold))
-                    Text("Connect to your desktop. Continue conversations wherever you are.")
-                }
-                .padding(PresentationTokens.spaceLarge)
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                    .stroke(.black, lineWidth: PresentationTokens.borderWidth))
-
+            VStack(alignment: .leading, spacing: 0) {
+                GreetingCube(engaged: model.busy || model.awaitingDesktop).frame(width: 88, height: 88).offset(x: -6).padding(.top, 32)
                 if model.awaitingDesktop {
-                    ProgressView("Waiting for desktop approval")
-                    Text("Click Allow on your computer to finish connecting.")
-                    Button("Cancel pairing", action: model.cancelPairing).buttonStyle(SuzentButtonStyle())
+                    heading("Waiting for desktop approval")
+                    Text("Click Allow on your computer to finish connecting.").suzentFont(15.5).lineSpacing(4)
+                        .foregroundStyle(Color.suzentMuted).padding(.top, 8)
+                    PairingProgressRow(status: String(localized: "Waiting for desktop approval")).padding(.top, 28)
+                    Button("Cancel pairing", action: model.cancelPairing).buttonStyle(SuzentSoftButtonStyle()).padding(.top, 32)
                 } else if let invitation = model.pairingInvitation {
-                    Text("Connect to this desktop?").font(.title2.bold())
-                    if let preview = model.pairingPreview {
-                        Text(preview.desktopName).font(.title2.bold())
-                        PairingPermissionsView(permissions: preview.permissions)
-                    }
-                    Text(invitation.origin).font(.body.monospaced()).textSelection(.enabled)
+                    Text("Connect to this desktop?").suzentFont(15, weight: .medium).foregroundStyle(Color.suzentMuted).padding(.top, 16)
+                    Text(verbatim: model.pairingPreview?.desktopName ?? invitation.origin).suzentFont(26, weight: .bold)
+                        .accessibilityAddTraits(.isHeader).padding(.top, 4)
+                    Text(verbatim: invitation.origin).suzentFont(13).foregroundStyle(Color.suzentMuted).textSelection(.enabled).padding(.top, 4)
+                    if let preview = model.pairingPreview { PairingPermissionsView(permissions: preview.permissions).padding(.top, 28) }
                     Text(invitation.phoneConfirmation
                          ? String(localized: "Confirm to connect with the permissions shown above. You do not need to approve again on desktop.")
                          : String(localized: "Your desktop will ask you to approve this phone. Node access stays separate."))
-                    if model.busy { ProgressView(model.pairingStatus ?? String(localized: "Finishing connection…")) }
-                    Button(invitation.phoneConfirmation ? String(localized: "Confirm connection") : String(localized: "Request pairing"), action: model.approveDestination)
-                        .buttonStyle(SuzentButtonStyle(prominent: true)).disabled(model.busy)
-                    Button("Cancel", action: model.cancelPairing).disabled(model.busy)
+                        .suzentFont(13.5).lineSpacing(3).foregroundStyle(Color.suzentMuted).padding(.top, 20)
+                    if model.busy {
+                        PairingProgressRow(status: model.pairingStatus ?? String(localized: "Finishing connection…")).padding(.top, 20)
+                    }
+                    Button(invitation.phoneConfirmation ? String(localized: "Confirm connection") : String(localized: "Request pairing"),
+                           action: model.approveDestination)
+                        .buttonStyle(SuzentSoftButtonStyle(prominent: true)).disabled(model.busy).padding(.top, 28)
+                    Button("Cancel pairing", action: model.cancelPairing).disabled(model.busy)
+                        .suzentFont(15, weight: .medium).foregroundStyle(Color.suzentText).buttonStyle(.borderless)
+                        .frame(maxWidth: .infinity, minHeight: PresentationTokens.controlHeight).padding(.top, 6)
                 } else {
-                    ProgressView(model.pairingStatus ?? String(localized: "Checking desktop addresses…"))
-                    Button("Cancel pairing", action: model.cancelPairing).buttonStyle(SuzentButtonStyle())
+                    heading("Your Suzent, together.")
+                    PairingProgressRow(status: model.pairingStatus ?? String(localized: "Checking desktop addresses…")).padding(.top, 20)
+                    Button("Cancel pairing", action: model.cancelPairing).buttonStyle(SuzentSoftButtonStyle()).padding(.top, 32)
                 }
-            }.padding(PresentationTokens.spacePage)
+            }
+            .padding(.horizontal, 20).padding(.bottom, PresentationTokens.spaceLarge)
+            .frame(maxWidth: 480, alignment: .leading).frame(maxWidth: .infinity)
         }
+    }
+
+    private func heading(_ title: LocalizedStringKey) -> some View {
+        Text(title).suzentFont(26, weight: .bold).accessibilityAddTraits(.isHeader).padding(.top, 16)
+    }
+}
+
+/// The desktop's startup mark: a dark cube turning in 3D inside two counter-rotating orbits.
+struct StartupCube: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var started = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { timeline in
+            Canvas { context, size in
+                let t = reduceMotion ? 0 : timeline.date.timeIntervalSince(started)
+                // Leave room for the orbit dot, which rides on the outer ring.
+                let unit = (min(size.width, size.height) - 10) / 160
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let orbitTurn = t / 12 * 2 * .pi
+                let outer = Path(ellipseIn: CGRect(x: center.x - 80 * unit, y: center.y - 80 * unit, width: 160 * unit, height: 160 * unit))
+                context.stroke(outer, with: .color(Color.suzentLine), lineWidth: 1)
+                var dashed = context
+                dashed.translateBy(x: center.x, y: center.y)
+                dashed.rotate(by: .radians(-t / 18 * 2 * .pi))
+                dashed.stroke(Path(ellipseIn: CGRect(x: -62 * unit, y: -62 * unit, width: 124 * unit, height: 124 * unit)),
+                              with: .color(Color.suzentMuted.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                // A little smaller than desktop's, so no corner ever reaches the outer orbit and its dot.
+                for face in StartupCubeFaces.faces(seconds: t, half: 34 * unit, perspective: 520 * unit) {
+                    var path = Path()
+                    path.addLines(face.points.map { CGPoint(x: center.x + $0.x, y: center.y + $0.y) })
+                    path.closeSubpath()
+                    context.fill(path, with: .color(Color(white: 0.047).opacity(0.96 * face.opacity)))
+                    context.stroke(path, with: .color(.white.opacity(0.22 * face.opacity)), lineWidth: 1)
+                }
+                let dot = CGPoint(x: center.x + cos(orbitTurn) * 80 * unit, y: center.y + sin(orbitTurn) * 80 * unit)
+                context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Color.suzentText))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Projects the desktop's `suzentCoreTurn` keyframes (CSS 3D, perspective 520px) to 2D faces, far side first.
+enum StartupCubeFaces {
+    struct Face { let points: [CGPoint]; let opacity: Double }
+
+    private static let corners: [[Double]] = [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]]
+    private static let sides: [(indices: [Int], opacity: Double)] = [
+        ([0, 1, 2, 3], 1), ([5, 4, 7, 6], 0.72), ([1, 5, 6, 2], 0.86), ([4, 0, 3, 7], 0.58), ([4, 5, 1, 0], 0.92), ([3, 2, 6, 7], 0.5),
+    ]
+    private static let ease = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.45, y: 0), endControlPoint: UnitPoint(x: 0.25, y: 1))
+
+    static func faces(seconds: Double, half: Double, perspective: Double) -> [Face] {
+        let phase = seconds.truncatingRemainder(dividingBy: 7) / 3.5
+        let second = phase >= 1
+        let k = ease.value(at: second ? phase - 1 : phase)
+        let pitch = (second ? -12 + (-20 + 12) * k : -20 + (-12 + 20) * k) * .pi / 180
+        let yaw = (second ? 212 + 180 * k : 32 + 180 * k) * .pi / 180
+        let turned = corners.map { c -> [Double] in
+            let x = c[0] * cos(yaw) + c[2] * sin(yaw), z = -c[0] * sin(yaw) + c[2] * cos(yaw), y = c[1]
+            return [x * half, (y * cos(pitch) - z * sin(pitch)) * half, (y * sin(pitch) + z * cos(pitch)) * half]
+        }
+        return sides
+            .map { side in (side, side.indices.reduce(0) { $0 + turned[$1][2] }) }
+            .sorted { $0.1 < $1.1 }
+            .map { side, _ in
+                Face(points: side.indices.map { i in
+                    let scale = perspective / (perspective - turned[i][2])
+                    return CGPoint(x: turned[i][0] * scale, y: turned[i][1] * scale)
+                }, opacity: side.opacity)
+            }
     }
 }
 
@@ -135,28 +238,49 @@ struct ClientPermissionsView: View {
 }
 
 
+
+/// What the desktop will let this phone do, as hairline-split label and value rows.
 struct PairingPermissionsView: View {
     let permissions: ClientPermissions
-    var body: some View {
-        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-            permission("Manage conversations", enabled: permissions.manageChats == true)
-            if permissions.allChats && permissions.createChats && permissions.manageChats == true && permissions.send && permissions.stop && permissions.approveTools == true {
-                Text("Full access").font(.headline)
-                Text("All conversations, messaging, and tool approvals.").font(.subheadline)
-            } else {
-            Text(permissions.allChats ? String(localized: "All conversations")
-                 : String(localized: "Shared conversations: \(permissions.chatIds.count)"))
-            permission("Create conversations", enabled: permissions.createChats)
-            permission("Send messages", enabled: permissions.send)
-            permission("Stop responses", enabled: permissions.stop)
-            permission("Approve tool requests", enabled: permissions.approveTools == true)
-            }
-            if permissions.allChats { Text("Regent can coordinate work across all your projects.").font(.footnote).foregroundStyle(Color.suzentMuted) }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                .stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+
+    private var full: Bool {
+        permissions.allChats && permissions.createChats && permissions.manageChats == true && permissions.send
+            && permissions.stop && permissions.approveTools == true
     }
-    private func permission(_ title: LocalizedStringKey, enabled: Bool) -> some View {
-        HStack { Text(title); Spacer(); Text(enabled ? String(localized: "Allowed") : String(localized: "Not allowed")) }
+
+    private var rows: [(label: Text, value: Text?)] {
+        if full { return [(Text("Full access"), Text("All conversations, messaging, and tool approvals."))] }
+        func allowed(_ on: Bool) -> Text { on ? Text("Allowed") : Text("Not allowed") }
+        return [
+            (permissions.allChats ? Text("All conversations") : Text("Shared conversations: \(permissions.chatIds.count)"), nil),
+            (Text("Manage conversations"), allowed(permissions.manageChats == true)),
+            (Text("Create conversations"), allowed(permissions.createChats)),
+            (Text("Send messages"), allowed(permissions.send)),
+            (Text("Stop responses"), allowed(permissions.stop)),
+            (Text("Approve tool requests"), allowed(permissions.approveTools == true)),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                HStack(spacing: 12) {
+                    row.label.suzentFont(15.5, weight: full && index == 0 ? .semibold : .regular)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let value = row.value {
+                        value.suzentFont(14).foregroundStyle(Color.suzentMuted).multilineTextAlignment(.trailing)
+                    }
+                }
+                .padding(.vertical, 12).frame(minHeight: 48)
+                .overlay(alignment: .top) { Rectangle().fill(Color.suzentHairline).frame(height: 1) }
+                .accessibilityElement(children: .combine)
+            }
+            if permissions.allChats {
+                Text("Regent can coordinate work across all your projects.")
+                    .suzentFont(13.5).lineSpacing(3).foregroundStyle(Color.suzentMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 12)
+                    .overlay(alignment: .top) { Rectangle().fill(Color.suzentHairline).frame(height: 1) }
+            }
+        }
     }
 }

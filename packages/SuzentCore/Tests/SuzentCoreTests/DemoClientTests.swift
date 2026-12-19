@@ -172,12 +172,16 @@ import Testing
     #expect(overview.context.limit == 100_000)
 }
 
-@Test @MainActor func demoTripReplyCarriesASurface() async throws {
+@Test @MainActor func demoTripReplyCarriesASurfaceAndAQuestion() async throws {
     let client = try DemoClient(language: "en")
     let rows = presentMessages(try await client.chat("demo-trip").messages ?? [])
     let reply = try #require(rows.last)
-    #expect(reply.parts.map(\.type) == ["text", "a2ui"])
-    #expect(reply.parts.last?.surface?.id == "demo-fado")
+    #expect(reply.parts.map(\.type) == ["text", "a2ui", "a2ui"])
+    #expect(reply.parts.map { $0.surface?.id } == [nil, "demo-fado", "demo-question"])
+    guard case .form(let fields, _, "submit_question", true) = reply.parts.last?.surface?.component else {
+        Issue.record("the question should be a paged ask_question form"); return
+    }
+    #expect(fields.count == 2 && fields.allSatisfy { $0.allowFreeText == true })
     #expect(activityFinalStart(reply.parts) == 0)
 }
 
@@ -209,4 +213,16 @@ import Testing
     #expect(try await client.chatBoard().first { $0.chatId == "demo-tools" }?.state == .idle)
     let chinese = try DemoClient(language: "zh", streamDuration: 0.01)
     #expect(try await chinese.chatBoard().first?.title == "里斯本周末")
+}
+
+@Test @MainActor func demoListsChatsNewestFirst() async throws {
+    let client = try DemoClient(language: "en", streamDuration: 0.01)
+    let older = try await client.chats().last { $0.updatedAt != nil }!
+    try await client.send("Hello again", chatID: older.id)
+    let listed = try await client.chats()
+    #expect(listed.first?.id == older.id)
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let times = listed.compactMap(\.updatedAt).compactMap { parser.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+    #expect(times == times.sorted(by: >))
 }

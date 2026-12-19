@@ -206,4 +206,15 @@ class ChatPresentationTest {
         assertEquals(listOf("t0_src_1"), buffer.citationSources().map { it.id })
     }
 
+
+    @Test fun listPreviewFlattensMarkdownToOneLine() {
+        assertEquals("Book the hotel. See Belém", chatListPreview("## Your plan\n\n- Book the **hotel**\n- See [Belém](https://x.y)"))
+        assertEquals("Done. Moved 14 receipts.", chatListPreview("**Done**\nMoved 14 receipts."))
+        assertEquals("只有标题", chatListPreview("## 只有标题"))
+        assertEquals("Two need you.", chatListPreview("| Project | Change |\n| --- | :---: |\n| Site | New |\n\nTwo need you."))
+        assertEquals("Project, Change. Site, New", chatListPreview("| Project | Change |\n| --- | --- |\n| Site | New |"))
+        assertEquals("已完成。移动了文件", chatListPreview("已完成\n移动了文件"))
+        assertEquals("Run ls first", chatListPreview("Run `ls` first"))
+        assertEquals(null, chatListPreview("  \n "))
+    }
 }

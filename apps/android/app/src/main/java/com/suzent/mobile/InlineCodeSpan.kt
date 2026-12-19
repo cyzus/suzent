@@ -74,13 +74,15 @@ private class InlineCodeChip(private val codePaint: TextPaint, private val fill:
         val width = getSize(paint, text, start, end, null)
         val upper = y + codePaint.fontMetrics.ascent - borderPx
         val lower = y + codePaint.fontMetrics.descent + borderPx
+        // Rounded like the rest of the phone app's chips; the desktop keeps square corners.
+        val radius = (lower - upper) * .22f
         brush.color = fill
-        canvas.drawRect(x, upper, x + width, lower, brush)
+        canvas.drawRoundRect(x, upper, x + width, lower, radius, radius, brush)
         brush.color = borderColor
         brush.style = Paint.Style.STROKE
         brush.strokeWidth = borderPx
         val inset = borderPx / 2
-        canvas.drawRect(x + inset, upper + inset, x + width - inset, lower - inset, brush)
+        canvas.drawRoundRect(x + inset, upper + inset, x + width - inset, lower - inset, radius - inset, radius - inset, brush)
         brush.style = Paint.Style.FILL
         brush.color = textColor
         canvas.drawText(text, start, end, x + padding, y.toFloat(), brush)
