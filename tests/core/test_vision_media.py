@@ -512,24 +512,39 @@ def test_prune_step_holds_prefix_stable_and_evicts_in_batches() -> None:
 def test_parallel_multi_image_tool_calls_keep_per_call_filenames_live_and_reloaded() -> (
     None
 ):
-    parallel = ModelRequest(
+    # pydantic-ai's actual batched layout: all ToolReturnParts first, then companion UserPromptParts.
+    batched_parallel = ModelRequest(
         parts=[
             ToolReturnPart(
                 tool_name="read_file",
                 content=ToolResult.success_result(
-                    "Loaded chart.png", metadata={"abs_path": "/tmp/chart.png"}
+                    "Loaded chart.png",
+                    metadata={
+                        "abs_path": "/tmp/chart.png",
+                        "analysis_mode": "direct_image",
+                        "media_type": "image/png",
+                    },
                 ),
                 tool_call_id="tc-a",
             ),
-            UserPromptPart(
-                content=[BinaryContent(data=b"IMG-A", media_type="image/png")]
+            ToolReturnPart(
+                tool_name="read_file",
+                content=ToolResult.success_result(
+                    "1\tsome text",
+                    metadata={"abs_path": "/tmp/notes.txt"},
+                ),
+                tool_call_id="tc-text",
             ),
             ToolReturnPart(
                 tool_name="desktop",
                 content=ToolResult.success_result(
-                    "Observed window", metadata={"screenshot_path": "/tmp/window.jpg"}
+                    "Observed window",
+                    metadata={"screenshot_path": "/tmp/window.jpg"},
                 ),
                 tool_call_id="tc-b",
+            ),
+            UserPromptPart(
+                content=[BinaryContent(data=b"IMG-A", media_type="image/png")]
             ),
             UserPromptPart(
                 content=[BinaryContent(data=b"IMG-B", media_type="image/jpeg")]
@@ -539,16 +554,17 @@ def test_parallel_multi_image_tool_calls_keep_per_call_filenames_live_and_reload
     later = _tool_image_request(2, filename="latest.png")
 
     for history in (
-        [parallel, later],
+        [batched_parallel, later],
         ModelMessagesTypeAdapter.validate_json(
-            ModelMessagesTypeAdapter.dump_json([parallel, later])
+            ModelMessagesTypeAdapter.dump_json([batched_parallel, later])
         ),
     ):
         pruned = prune_historical_tool_images(history, keep_recent=1, prune_step=1)
-        p0 = pruned[0].parts[1].content[0]
-        p1 = pruned[0].parts[3].content[0]
+        p0 = pruned[0].parts[3].content[0]
+        p1 = pruned[0].parts[4].content[0]
         assert "read_file" in p0 and "chart.png" in p0 and "image/png" in p0
         assert "desktop" in p1 and "window.jpg" in p1 and "image/jpeg" in p1
+        assert "notes.txt" not in p0 and "notes.txt" not in p1
 
 
 @pytest.mark.asyncio

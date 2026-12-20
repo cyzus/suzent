@@ -215,9 +215,8 @@ def prepare_image_bytes(
             orig_w, orig_h = opened.size
 
             # Fast pass-through for small, already-upright native images.
-            # Validate pixel decode via load() only when needed, or verify() on
-            # a separate open? Actually load() catches truncated/corrupt data
-            # and decompression bombs without re-encoding the bytes.
+            # Calling load() verifies pixel data (catching truncated/corrupt
+            # payloads and decompression bombs) without re-encoding the bytes.
             if (
                 not needs_transpose
                 and native_mime
@@ -594,6 +593,70 @@ def _label_from_tool_return(part: ToolReturnPart) -> tuple[str, str | None]:
     return tool_label, filename
 
 
+def _tool_return_indicates_media(part: ToolReturnPart) -> bool:
+    """True when a ToolReturnPart's metadata indicates it produced an image attachment."""
+    raw = part.content
+    if hasattr(raw, "model_dump"):
+        try:
+            raw = raw.model_dump(mode="json")
+        except Exception:
+            raw = None
+    if isinstance(raw, dict):
+        meta = raw.get("metadata")
+        if isinstance(meta, dict):
+            if meta.get("analysis_mode") == "direct_image":
+                return True
+            if meta.get("screenshot_path") or meta.get("media_type"):
+                return True
+    return False
+
+
+def _companion_labels_for_request(
+    parts: Sequence[Any],
+) -> dict[int, tuple[str, str | None]]:
+    """Map each image-bearing companion UserPromptPart index to its owning ToolReturnPart label.
+
+    Supports both pydantic-ai's batched layout ([TR1, TR2, UP1, UP2]) and
+    interleaved layouts ([TR1, UP1, TR2, UP2]). In batched layouts, media-bearing
+    ToolReturnParts (e.g. direct_image / screenshot_path / media_type) are
+    matched first so a mixed batch (read_file('chart.png') + read_file('notes.txt'))
+    does not misattribute the image to the text file.
+    """
+    tr_indices = [i for i, p in enumerate(parts) if isinstance(p, ToolReturnPart)]
+    up_indices = [
+        i
+        for i, p in enumerate(parts)
+        if isinstance(p, UserPromptPart) and _part_has_image_binary(p)
+    ]
+    if not up_indices:
+        return {}
+
+    # Detect batched layout: all image UserPromptParts appear after all ToolReturnParts.
+    is_batched = bool(tr_indices) and min(up_indices) > max(tr_indices)
+    if is_batched:
+        media_trs = [i for i in tr_indices if _tool_return_indicates_media(parts[i])]
+        ordered_trs = media_trs if len(media_trs) >= len(up_indices) else tr_indices
+        labels: dict[int, tuple[str, str | None]] = {}
+        for pos, up_idx in enumerate(up_indices):
+            if pos < len(ordered_trs):
+                labels[up_idx] = _label_from_tool_return(parts[ordered_trs[pos]])
+            elif ordered_trs:
+                labels[up_idx] = _label_from_tool_return(parts[ordered_trs[-1]])
+            else:
+                labels[up_idx] = ("tool", None)
+        return labels
+
+    # Interleaved layout: pair each image UserPromptPart with its nearest preceding ToolReturnPart.
+    labels = {}
+    last_label: tuple[str, str | None] = ("tool", None)
+    for i, part in enumerate(parts):
+        if isinstance(part, ToolReturnPart):
+            last_label = _label_from_tool_return(part)
+        elif i in up_indices:
+            labels[i] = last_label
+    return labels
+
+
 def _image_placeholder(tool_label: str, filename: str | None, media_type: str) -> str:
     mt = media_type or "image"
     if filename:
@@ -679,23 +742,21 @@ def prune_historical_tool_images(
             out.append(msg)
             continue
 
-        # Track the most recent ToolReturnPart while walking parts in order so
-        # parallel tool calls (ToolReturnPart_1, UserPromptPart_1,
-        # ToolReturnPart_2, UserPromptPart_2, ...) keep per-call attribution.
-        last_label = ("tool", None)
+        companion_labels = _companion_labels_for_request(msg.parts)
         new_parts = []
-        for part in msg.parts:
+        for part_idx, part in enumerate(msg.parts):
             if isinstance(part, ToolReturnPart):
-                last_label = _label_from_tool_return(part)
+                tool_label, filename = _label_from_tool_return(part)
                 new_parts.append(
                     _replace_images_in_part(
-                        part, tool_label=last_label[0], filename=last_label[1]
+                        part, tool_label=tool_label, filename=filename
                     )
                 )
             elif isinstance(part, UserPromptPart):
+                tool_label, filename = companion_labels.get(part_idx, ("tool", None))
                 new_parts.append(
                     _replace_images_in_part(
-                        part, tool_label=last_label[0], filename=last_label[1]
+                        part, tool_label=tool_label, filename=filename
                     )
                 )
             else:
