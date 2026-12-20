@@ -198,7 +198,8 @@ private fun citationSourceIds(text: String): Set<String> = citationPatterns.flat
     pattern.regex.findAll(text).flatMap(::citationIds).toList()
 }.toSet()
 
-fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet(), indexOffset: Int = 0): List<DisplayMessage> {
+/** [hideDrafts] while a live turn is shown: it replays the whole run, so the saved draft of it would show twice. */
+fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet(), indexOffset: Int = 0, hideDrafts: Boolean = false): List<DisplayMessage> {
     val indexedSources = messages.flatMapIndexed { index, message ->
         message.parts.flatMap { part -> part.citationSources.map { index to it } }
     }
@@ -207,6 +208,7 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
     val rows = messages.mapIndexedNotNull { messageIndex, message ->
         val absIndex = indexOffset + messageIndex
         if (PresentationTokens.compactionSummaryMarkers.any { message.content.contains(it) }) return@mapIndexedNotNull null
+        if (hideDrafts && message.streamingDraft && message.role == "assistant") return@mapIndexedNotNull null
         if (message.role == "tool" && (message.toolCallId in representedTools || message.toolCallId in liveToolIds)) return@mapIndexedNotNull null
         val rawParts = when {
             message.role == "tool" -> listOf(MessagePart("tool", toolName = message.name, output = message.content, toolCallId = message.toolCallId))

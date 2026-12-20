@@ -25,7 +25,9 @@ data class ChatMessage(val role: String, val content: String, val parts: List<Me
     val runID: String? = null, val runStartedAt: String? = null, val runFinishedAt: String? = null,
     val runActiveSeconds: Double? = null, val lastActivityAt: String? = null,
     /** Who a prompt came from when someone other than the person typed it here (an ACP client, a chat app). */
-    val sender: String? = null, val channel: String? = null, val context: String? = null)
+    val sender: String? = null, val channel: String? = null, val context: String? = null,
+    /** The reply still streaming, as the desktop last saved it; the live stream shows the same turn. */
+    val streamingDraft: Boolean = false)
 data class RegentStatus(
     val waiting: Int = 0,
     val unread: Int = 0,
@@ -85,7 +87,8 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                         lastActivityAt = item.opt("turn_last_activity_at") as? String,
                         sender = item.optJSONObject("metadata")?.optString("sender")?.takeIf(String::isNotBlank),
                         channel = item.optJSONObject("metadata")?.optString("channel")?.takeIf(String::isNotBlank),
-                        context = item.optJSONObject("metadata")?.optString("context")?.takeIf(String::isNotBlank))
+                        context = item.optJSONObject("metadata")?.optString("context")?.takeIf(String::isNotBlank),
+                        streamingDraft = item.optBoolean("_streaming_draft"))
                 }, projectId = json.opt("projectId") as? String, projectName = json.opt("projectName") as? String,
                 regent = json.optJSONObject("regent")?.let {
                     RegentStatus(

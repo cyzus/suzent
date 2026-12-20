@@ -412,6 +412,7 @@ private struct TranscriptTaskKey: Equatable {
     let messageCount: Int
     let offset: Int
     let liveTools: Set<String>
+    let liveShown: Bool
 
     /// The transcript itself, apart from which tools are live.
     func sameTranscript(_ other: TranscriptTaskKey?) -> Bool {
@@ -1692,7 +1693,8 @@ struct ContentView: View {
             version: model.transcriptVersion,
             messageCount: (chat.messages ?? []).count,
             offset: chat.messageOffset ?? 0,
-            liveTools: liveToolIDs
+            liveTools: liveToolIDs,
+            liveShown: !model.liveParts.isEmpty
         )
         let savedMessages = preparedChatID == chat.id ? preparedRows : []
         _ = handoffTick  // read so the hold's timeouts redraw the conversation
@@ -1843,6 +1845,7 @@ struct ContentView: View {
                 let offset = chat.messageOffset ?? 0
                 let id = chat.id
                 let live = liveToolIDs
+                let hideDrafts = taskKey.liveShown
                 let previousChatID = preparedChatID
                 let previousOffset = preparedOffset
                 let previousFirstID = preparedRows.first.map { "m-\($0.messageIndex)" }
@@ -1858,7 +1861,7 @@ struct ContentView: View {
                     return
                 }
                 let rows = await Task.detached(priority: .userInitiated) {
-                    presentMessages(source, liveToolIds: live, indexOffset: offset)
+                    presentMessages(source, liveToolIds: live, indexOffset: offset, hideDrafts: hideDrafts)
                 }.value
                 guard !Task.isCancelled else { return }
                 preparedRows = rows
