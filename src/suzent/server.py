@@ -113,6 +113,7 @@ from suzent.routes.permission_routes import (
     get_chat_permission_explanations,
     get_chat_permission_state,
     get_permissions,
+    resolve_chat_approvals,
 )
 from suzent.routes.onboarding_routes import (
     role_recommendations,
@@ -1558,6 +1559,11 @@ app = Starlette(
             "/chats/{chat_id}/permission-explanations",
             get_chat_permission_explanations,
             methods=["GET"],
+        ),
+        Route(
+            "/chats/{chat_id}/approvals/resolve",
+            resolve_chat_approvals,
+            methods=["POST"],
         ),
         Route("/chats/{chat_id}/project", move_chat_to_project, methods=["POST"]),
         Route("/chats/{chat_id}", get_chat, methods=["GET"]),

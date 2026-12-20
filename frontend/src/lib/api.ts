@@ -2745,6 +2745,77 @@ export async function resolveAcpPermission(
   }
 }
 
+export type QuickApprovalResolutionStatus = 'resolved' | 'already_resolved' | 'stale';
+
+export interface QuickApprovalResolutionResult {
+  status: QuickApprovalResolutionStatus;
+  approved?: boolean;
+  reason?: string;
+}
+
+/**
+ * Idempotently resolves a suspended chat's pending native tool approvals
+ * (once-scoped). Intended for out-of-window triggers such as native OS
+ * notification action buttons.
+ */
+export async function resolveChatApprovals(
+  chatId: string,
+  approved: boolean,
+  approvals: ReadonlyArray<{ approvalId: string; toolCallId: string }>
+): Promise<QuickApprovalResolutionResult> {
+  const res = await fetch(`${getApiBase()}/chats/${encodeURIComponent(chatId)}/approvals/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      approved,
+      approvals: approvals.map((a) => ({
+        approval_id: a.approvalId,
+        tool_call_id: a.toolCallId,
+      })),
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<QuickApprovalResolutionResult> & {
+    error?: string;
+  };
+  if (res.status === 404 || res.status === 409) {
+    return { status: 'already_resolved', reason: data.reason || data.error };
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to resolve approvals: ${res.status}`);
+  }
+  const status =
+    data.status === 'resolved' || data.status === 'already_resolved' || data.status === 'stale'
+      ? data.status
+      : 'resolved';
+  return { status, approved: data.approved, reason: data.reason };
+}
+
+/**
+ * Idempotently resolves a parked ACP permission request. Returns
+ * `'already_resolved'` silently if the request was already answered or timed out.
+ */
+export async function resolveAcpPermissionIfPending(
+  requestId: string,
+  approved: boolean,
+  optionId?: string
+): Promise<QuickApprovalResolutionStatus> {
+  const res = await fetch(`${getApiBase()}/acp/permissions/${encodeURIComponent(requestId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ approved, option_id: optionId }),
+  });
+  if (res.status === 404) {
+    return 'already_resolved';
+  }
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new Error(
+      (detail as { error?: string }).error || `Failed to resolve permission: ${res.status}`
+    );
+  }
+  return 'resolved';
+}
+
 // ─── A2A (Agent2Agent) ───────────────────────────────────────────────
 // The open half of the mesh: agents reached by URL and the standard protocol,
 // alongside the Suzent-native peers above. See src/suzent/a2a/.

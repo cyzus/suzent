@@ -935,6 +935,12 @@ export const zhCN = {
     replyNeedsApproval: '需要你的批准才能继续',
     replyFailed: '回复失败',
     untitledChat: 'Suzent',
+    allow: '允许',
+    deny: '拒绝',
+    allowAll: '全部允许',
+    denyAll: '全部拒绝',
+    highRiskPrefix: '[高风险] ',
+    multipleApprovals: '{count} 项工具待审核：{summary}',
   },
   projectSettings: {
     name: '名称',

@@ -46,6 +46,12 @@ import { fetchHealth, isSuzentOk, SERVICE_PORT } from './health';
 import { installShim } from './cliShim';
 import { resolveLayout, type Layout } from './layout';
 import { dismissMigrationNotice, readMigrationNotice } from './migrationNotice';
+import {
+  NotificationCenter,
+  parseNotificationActions,
+  parseNotificationId,
+  parseNotificationTarget,
+} from './notifications';
 import { extractJsonPayload, runServiceCli } from './service';
 import { decideSecondInstance } from './secondInstance';
 import { keepShellLog } from './shellLog';
@@ -110,7 +116,7 @@ let relaunching = false;
 let backendStopped = false;
 let promptSeq = 0;
 let promptAcked = 0;
-const notifications = new Set<Notification>();
+let notificationCenter: NotificationCenter | null = null;
 const shortcuts = new Set<string>();
 
 function iconPath(name: string): string {
@@ -265,46 +271,26 @@ async function stopBackend(): Promise<void> {
   await current?.stop();
 }
 
-type NotificationTarget =
-  { chatId: string } | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
-
-function notificationTarget(value: unknown): NotificationTarget | null {
-  if (!value || typeof value !== 'object') return null;
-  const target = value as Record<string, unknown>;
-  if (typeof target.chatId === 'string' && target.chatId) return { chatId: target.chatId };
-  if (target.view === 'mailbox') {
-    const out: NotificationTarget = { view: 'mailbox' };
-    if (
-      typeof target.mailboxItemId === 'number' &&
-      Number.isInteger(target.mailboxItemId) &&
-      target.mailboxItemId > 0
-    ) {
-      out.mailboxItemId = target.mailboxItemId;
-    }
-    if (target.filter === 'notifications') {
-      out.filter = 'notifications';
-    }
-    return out;
+function ensureNotificationCenter(): NotificationCenter {
+  if (!notificationCenter) {
+    notificationCenter = new NotificationCenter({
+      iconPath: iconPath('128x128.png'),
+      isSupported: () => Notification.isSupported(),
+      createNotification: (options) => new Notification(options),
+      registerWindowsActivation:
+        process.platform === 'win32' && typeof Notification.handleActivation === 'function'
+          ? (cb) => Notification.handleActivation(cb)
+          : undefined,
+      onClick: (target) => {
+        reveal();
+        if (target) emit('notification-clicked', target);
+      },
+      onAction: (payload) => {
+        emit('notification-action', payload);
+      },
+    });
   }
-  return null;
-}
-
-function showNotification(title: string, body: string, target: NotificationTarget | null): void {
-  if (!Notification.isSupported()) return;
-  const notification = new Notification({ title, body, icon: iconPath('128x128.png') });
-  // Windows drops click events of notifications that were garbage collected.
-  notifications.add(notification);
-  const forget = (): void => {
-    notifications.delete(notification);
-  };
-  notification.on('click', () => {
-    reveal();
-    if (target) emit('notification-clicked', target);
-    forget();
-  });
-  notification.on('close', forget);
-  notification.on('failed', forget);
-  notification.show();
+  return notificationCenter;
 }
 
 async function serviceStatus(): Promise<string> {
@@ -510,11 +496,17 @@ const commands: Record<string, Handler> = {
   get_migration_notice: () => readMigrationNotice(layout.dataDir),
   dismiss_migration_notice: () => dismissMigrationNotice(layout.dataDir),
   show_notification: (args) =>
-    showNotification(
-      stringArg(args, 'title'),
-      stringArg(args, 'body'),
-      notificationTarget(args.target)
-    ),
+    ensureNotificationCenter().show({
+      id: parseNotificationId(args.id),
+      title: stringArg(args, 'title'),
+      body: stringArg(args, 'body'),
+      target: parseNotificationTarget(args.target),
+      actions: parseNotificationActions(args.actions),
+    }),
+  dismiss_notification: (args) => {
+    const id = parseNotificationId(args.id);
+    if (id) notificationCenter?.dismiss(id);
+  },
   set_tray_language: (args) => tray?.setLanguage(stringArg(args, 'language')),
   ack_close_prompt: (args) => {
     const seq = Number(args.seq);
@@ -866,6 +858,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
+    notificationCenter?.dispose();
+    notificationCenter = null;
     desktopOverlay?.destroy();
     desktopOverlay = null;
     tray?.destroy();
