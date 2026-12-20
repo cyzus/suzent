@@ -515,7 +515,10 @@ private data class MarkdownBinding(
     val sources: List<CitationSource>,
 )
 
-/** A user bubble: plain yellow, matching desktop's clean square/low-radius contract. */
+/** Desktop's user bubble: zinc-800 on the dark page, a quiet gray on the light one; yellow stays for actions. */
+@Composable
+private fun userBubbleFill(): Color = if (isSystemInDarkTheme()) Color(PresentationTokens.card_dark) else Color(0xFFEBEBEB)
+
 // The corner nearest the screen edge stays tighter, so the bubble reads as coming from that side.
 private val userBubbleShape = RoundedCornerShape(topStart = MobileRadius.bubble, topEnd = MobileRadius.bubble,
     bottomEnd = 6.dp, bottomStart = MobileRadius.bubble)
@@ -621,9 +624,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         CanvasActionPill(canvasActionLabel(message.text) ?: "")
     } else if (message.role == "user") Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
         val foreground = MaterialTheme.colorScheme.onSurface
-        // Desktop's user bubble: zinc-800 on the dark page, a quiet gray on the light one; yellow stays for actions.
-        val fill = if (isSystemInDarkTheme()) Color(PresentationTokens.card_dark) else Color(0xFFEBEBEB)
-        val bubble = Modifier.clip(userBubbleShape).background(fill)
+        val bubble = Modifier.clip(userBubbleShape).background(userBubbleFill())
         Column(Modifier.widthIn(max = 320.dp), horizontalAlignment = androidx.compose.ui.Alignment.End,
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
             message.sentBy?.let { sender ->
@@ -774,8 +775,8 @@ private fun IncomingMessageRow(text: String, sources: List<CitationSource>) {
     if (relayed == null) { TriggerRowView(listOf(TriggerEntry(parseTrigger(text), null)), sources); return }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.sent_by, REGENT_NAME), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.widthIn(max = 320.dp).background(suzentYellow().copy(alpha = .85f), RoundedCornerShape(MobileRadius.bubble)).padding(horizontal = 16.dp, vertical = 10.dp)) {
-            SelectionContainer { Text(relayed, color = Color.Black, fontSize = PresentationTokens.typeChat.sp) }
+        Box(Modifier.widthIn(max = 320.dp).clip(userBubbleShape).background(userBubbleFill()).padding(horizontal = 14.dp, vertical = 9.dp)) {
+            SelectionContainer { Text(relayed, color = MaterialTheme.colorScheme.onSurface, fontSize = PresentationTokens.typeChat.sp, lineHeight = 21.sp) }
         }
     }
 }

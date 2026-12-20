@@ -572,9 +572,9 @@ struct IncomingMessageRow: View {
         if let relayed = regentRequestText(text) {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(String(format: String(localized: "Sent by %@"), regentName)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                Text(relayed).suzentFont(PresentationTokens.typeChat).foregroundStyle(Color.black)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Color.suzentYellow.opacity(0.85), in: RoundedRectangle(cornerRadius: MobileRadius.bubble, style: .continuous))
+                Text(relayed).suzentFont(PresentationTokens.typeChat).lineSpacing(3).foregroundStyle(Color.suzentText)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Color.suzentUserBubble, in: userBubbleShape)
             }.frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             TriggerRowView(entries: [TriggerEntry(trigger: parseTrigger(text), timestamp: nil)], citationSources: citationSources)
