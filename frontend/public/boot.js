@@ -21,13 +21,15 @@
 
   try {
     var rawApp = localStorage.getItem('suzent-appearance-preferences');
-    var app = rawApp ? JSON.parse(rawApp) : {};
+    var parsedApp = rawApp ? JSON.parse(rawApp) : {};
+    var app = parsedApp && typeof parsedApp === 'object' ? parsedApp : {};
+    var hasOwn = Object.prototype.hasOwnProperty;
     var uiStacks = {
       system: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
       sans: 'Inter, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", sans-serif',
       mono: 'Consolas, "JetBrains Mono", "Fira Code", "SFMono-Regular", Menlo, Monaco, "Liberation Mono", "Ubuntu Mono", "DejaVu Sans Mono", "PingFang SC", "Microsoft YaHei", monospace',
     };
-    var uiFont = uiStacks[app.uiFont] ? app.uiFont : 'system';
+    var uiFont = hasOwn.call(uiStacks, app.uiFont) ? app.uiFont : 'system';
     var customFont = typeof app.customUiFontFamily === 'string'
       ? app.customUiFontFamily.replace(/["'\\;\n\r]/g, '').trim()
       : '';
@@ -40,7 +42,7 @@
         ? uiStacks.mono
         : uiStack;
     var textScales = { '100': '1', '108': '1.08', '116': '1.16' };
-    var textScale = textScales[app.textScale] ? app.textScale : '108';
+    var textScale = hasOwn.call(textScales, app.textScale) ? app.textScale : '108';
     var chatSize = app.chatFontSize === 'small' || app.chatFontSize === 'large' ? app.chatFontSize : 'medium';
     var chatWidth = app.chatWidth === 'narrow' || app.chatWidth === 'wide' ? app.chatWidth : 'medium';
     var motionPref = app.motion === 'reduced' ? 'reduced' : 'system';

@@ -529,7 +529,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                         </span>
                         {showCheckmark && value === option.value && (
                           <svg
-                            className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400"
+                            className="h-3.5 w-3.5 shrink-0 text-neutral-900 dark:text-zinc-100"
                             viewBox="0 0 20 20"
                             fill="none"
                             stroke="currentColor"
@@ -565,7 +565,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                         aria-pressed={isStarred}
                         className={`px-2.5 shrink-0 inline-flex items-center justify-center text-xs transition-opacity ${
                           isStarred
-                            ? value === option.value
+                            ? value === option.value && !showCheckmark
                               ? 'text-brutal-yellow dark:text-brutal-black opacity-100'
                               : 'text-amber-500 dark:text-amber-400 opacity-100'
                             : 'opacity-30 group-hover:opacity-90 hover:opacity-100!'

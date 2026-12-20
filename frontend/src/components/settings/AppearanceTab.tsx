@@ -263,6 +263,7 @@ export function AppearanceTab(): React.ReactElement {
               selectedLabel={uiFontSelectedLabel}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[200px] [&_button]:normal-case!"
               keepOpenOnSelect={(val) => val === LOCAL_FONT_ACTION_VALUE}
@@ -294,6 +295,7 @@ export function AppearanceTab(): React.ReactElement {
               value={preferences.replyFont}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[160px] [&_button]:normal-case!"
               onChange={(val) => setReplyFont(val as ReplyFontPreset)}
@@ -310,6 +312,7 @@ export function AppearanceTab(): React.ReactElement {
               value={preferences.chatFontSize}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[140px] [&_button]:normal-case!"
               onChange={(val) => setChatFontSize(val as ChatFontSize)}
@@ -326,6 +329,7 @@ export function AppearanceTab(): React.ReactElement {
               value={preferences.chatWidth}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[140px] [&_button]:normal-case!"
               onChange={(val) => setChatWidth(val as ChatWidth)}
@@ -342,6 +346,7 @@ export function AppearanceTab(): React.ReactElement {
               value={preferences.motion}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[150px] [&_button]:normal-case!"
               onChange={(val) => setMotion(val as MotionMode)}

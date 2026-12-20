@@ -154,24 +154,27 @@ export function readAppearancePreferences(): AppearancePreferences {
   try {
     const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<AppearancePreferences>;
-      return {
-        uiFont: isUiFont(parsed.uiFont) ? parsed.uiFont : DEFAULT_APPEARANCE_PREFERENCES.uiFont,
-        customUiFontFamily: sanitizeFontFamilyName(parsed.customUiFontFamily),
-        replyFont: isReplyFont(parsed.replyFont)
-          ? parsed.replyFont
-          : DEFAULT_APPEARANCE_PREFERENCES.replyFont,
-        textScale: isTextSizeScale(parsed.textScale)
-          ? parsed.textScale
-          : DEFAULT_APPEARANCE_PREFERENCES.textScale,
-        chatFontSize: isChatFontSize(parsed.chatFontSize)
-          ? parsed.chatFontSize
-          : DEFAULT_APPEARANCE_PREFERENCES.chatFontSize,
-        chatWidth: isChatWidth(parsed.chatWidth)
-          ? parsed.chatWidth
-          : DEFAULT_APPEARANCE_PREFERENCES.chatWidth,
-        motion: isMotionMode(parsed.motion) ? parsed.motion : DEFAULT_APPEARANCE_PREFERENCES.motion,
-      };
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        const obj = parsed as Partial<AppearancePreferences>;
+        return {
+          uiFont: isUiFont(obj.uiFont) ? obj.uiFont : DEFAULT_APPEARANCE_PREFERENCES.uiFont,
+          customUiFontFamily: sanitizeFontFamilyName(obj.customUiFontFamily),
+          replyFont: isReplyFont(obj.replyFont)
+            ? obj.replyFont
+            : DEFAULT_APPEARANCE_PREFERENCES.replyFont,
+          textScale: isTextSizeScale(obj.textScale)
+            ? obj.textScale
+            : DEFAULT_APPEARANCE_PREFERENCES.textScale,
+          chatFontSize: isChatFontSize(obj.chatFontSize)
+            ? obj.chatFontSize
+            : DEFAULT_APPEARANCE_PREFERENCES.chatFontSize,
+          chatWidth: isChatWidth(obj.chatWidth)
+            ? obj.chatWidth
+            : DEFAULT_APPEARANCE_PREFERENCES.chatWidth,
+          motion: isMotionMode(obj.motion) ? obj.motion : DEFAULT_APPEARANCE_PREFERENCES.motion,
+        };
+      }
     }
   } catch {
     /* storage blocked or malformed */

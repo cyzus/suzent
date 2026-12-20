@@ -59,13 +59,16 @@ describe('appearancePreferences', () => {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, '{not-json');
     expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
 
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, 'null');
+    expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
+
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({
-        uiFont: 'invalid',
+        uiFont: 'toString',
         customUiFontFamily: '@SimSun',
         replyFont: 'unknown',
-        textScale: '999',
+        textScale: 'constructor',
         chatFontSize: 'huge',
         chatWidth: 'ultra',
         motion: 'off',

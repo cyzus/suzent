@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Add a 3-preset Interface text size dropdown (100% / 108% / 116%) in Appearance settings."
+}
