@@ -2252,11 +2252,9 @@ async def test_coordinate_click_invalidates_cached_observation_for_next_batch_st
 async def test_friendly_shell_names_and_resolved_specs_blocked_and_launch_timeout_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import suzent.desktop.driver as drv_mod
-    import suzent.desktop.session as sess_mod
     from suzent.desktop.driver import InstalledAppSpec, WindowSummary
 
-    def _fake_resolve_installed_app(query: str) -> InstalledAppSpec | None:
+    def _fake_resolve_app(query: str) -> InstalledAppSpec | None:
         if query == "My Innocuous Launcher":
             return InstalledAppSpec(
                 display_name="My Innocuous Launcher",
@@ -2270,9 +2268,6 @@ async def test_friendly_shell_names_and_resolved_specs_blocked_and_launch_timeou
                 path=r"C:\Apps\slowcrash.exe",
             )
         return None
-
-    monkeypatch.setattr(drv_mod, "resolve_installed_app", _fake_resolve_installed_app)
-    monkeypatch.setattr(sess_mod, "resolve_installed_app", _fake_resolve_installed_app)
 
     unrelated_win = WindowSummary(
         99, 999, "notepad.exe", "Unrelated Notepad", 0, 0, 800, 600
@@ -2291,6 +2286,9 @@ async def test_friendly_shell_names_and_resolved_specs_blocked_and_launch_timeou
 
         async def list_windows(self, **_kw):
             return [unrelated_win]
+
+        async def resolve_app(self, query: str):
+            return _fake_resolve_app(query)
 
         async def find_window(self, query=None, **_kw):
             if query is None:
@@ -2889,35 +2887,98 @@ async def test_resolver_cancels_speculative_vision_when_resolve_cancelled() -> N
     assert vision_cancelled.is_set() is True
 
 
-def test_scan_linux_apps_preserves_quoted_and_escaped_executable_paths(
-    tmp_path,
+def test_list_apps_entries_become_launch_specs_per_platform(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from suzent.desktop.driver import _scan_linux_apps
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import _installed_app_from_entry, launch_app_payload
 
-    (tmp_path / "my-app.desktop").write_text(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=My Spaced App\n"
-        'Exec="/opt/My App/my-app" %U\n'
-        "\n"
-        "[Desktop Action new-window]\n"
-        "Name=Open New Window\n"
-        'Exec="/opt/My App/wrong-action"\n',
-        encoding="utf-8",
+    monkeypatch.setattr(drv_mod, "_host_platform", lambda: "macos")
+    store = _installed_app_from_entry(
+        {
+            "name": "App Store",
+            "bundle_id": "com.apple.AppStore",
+            "launch_path": "/System/Applications/App Store.app",
+            "pid": 0,
+            "running": False,
+        }
     )
-    (tmp_path / "env-wrapped.desktop").write_text(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=Env Wrapped Tool\n"
-        'Exec=env GDK_BACKEND=x11 "/opt/Other App/run-tool" --flag\n',
-        encoding="utf-8",
+    assert store is not None
+    assert store.process_stem == "App Store"
+    assert launch_app_payload(store) == {"bundle_id": "com.apple.AppStore"}
+    no_bundle = _installed_app_from_entry(
+        {"name": "Tool", "launch_path": "/Applications/Tool.app"}
+    )
+    assert no_bundle is not None
+    assert launch_app_payload(no_bundle) == {"name": "/Applications/Tool.app"}
+
+    monkeypatch.setattr(drv_mod, "_host_platform", lambda: "windows")
+    code = _installed_app_from_entry(
+        {
+            "name": "Visual Studio Code",
+            "bundle_id": "Microsoft.VisualStudioCode",
+            "launch_path": r'"C:\Program Files\Microsoft VS Code\Code.exe" --new-window',
+            "pid": 4242,
+        }
+    )
+    assert code is not None
+    assert code.process_stem == "Code"
+    assert code.path == r"C:\Program Files\Microsoft VS Code\Code.exe"
+    assert code.args == ("--new-window",)
+    assert code.pid == 4242
+    assert launch_app_payload(code) == {
+        "launch_path": r'"C:\Program Files\Microsoft VS Code\Code.exe" --new-window'
+    }
+    notepad = _installed_app_from_entry(
+        {
+            "name": "Notepad",
+            "bundle_id": "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+            "launch_path": r"shell:appsFolder\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+        }
+    )
+    assert notepad is not None
+    assert launch_app_payload(notepad) == {
+        "aumid": "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"
+    }
+    assert (
+        _installed_app_from_entry(
+            {"name": "Uninstall Foo", "launch_path": r"C:\Foo\unins000.exe"}
+        )
+        is None
     )
 
-    specs = {s.display_name: s for s in _scan_linux_apps([tmp_path])}
-    assert specs["My Spaced App"].path == "/opt/My App/my-app"
-    assert specs["My Spaced App"].process_stem == "my-app"
-    assert specs["Env Wrapped Tool"].path == "/opt/Other App/run-tool"
-    assert specs["Env Wrapped Tool"].process_stem == "run-tool"
+    monkeypatch.setattr(drv_mod, "_host_platform", lambda: "linux")
+    spaced = _installed_app_from_entry(
+        {"name": "My Spaced App", "launch_path": '"/opt/My App/my-app"'}
+    )
+    assert spaced is not None
+    assert spaced.path == "/opt/My App/my-app"
+    assert spaced.process_stem == "my-app"
+    assert launch_app_payload(spaced) == {"launch_path": '"/opt/My App/my-app"'}
+    wrapped = _installed_app_from_entry(
+        {
+            "name": "Env Wrapped Tool",
+            "launch_path": 'env GDK_BACKEND=x11 "/opt/Other App/run-tool" --flag',
+        }
+    )
+    assert wrapped is not None
+    assert wrapped.path == "/opt/Other App/run-tool"
+    assert wrapped.process_stem == "run-tool"
+
+
+def test_match_installed_app_prefers_exact_and_launchable_entries() -> None:
+    from suzent.desktop.driver import InstalledAppSpec, match_installed_app
+
+    catalog = [
+        InstalledAppSpec("App Store Helper", "helper", launch_path="/x/helper.app"),
+        InstalledAppSpec("App Store", "App Store"),
+        InstalledAppSpec("App Store", "App Store", launch_path="/s/App Store.app"),
+        InstalledAppSpec("Visual Studio Code", "Code", launch_path="/a/Code.app"),
+    ]
+    assert match_installed_app("App Store", catalog) is catalog[2]
+    assert match_installed_app("AppStore.app", catalog) is catalog[2]
+    assert match_installed_app("vsc", catalog) is catalog[3]
+    assert match_installed_app("Nope", catalog) is None
 
 
 def test_ordinal_role_queries_do_not_hijack_numbered_playlist_rows() -> None:
@@ -3672,49 +3733,31 @@ async def test_successful_action_logs_exclude_observation_tail_and_field_values(
 
 
 @pytest.mark.asyncio
-async def test_linux_desktop_entries_preserve_flatpak_and_snap_arguments_on_launch(
-    tmp_path,
+async def test_launch_uses_list_apps_launch_path_and_blocks_wrapped_shells(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import suzent.desktop.driver as drv_mod
-    from suzent.desktop.driver import (
-        WindowSummary,
-        _scan_linux_apps,
-        is_blocked_shell_spec,
-    )
+    from suzent.desktop.driver import WindowSummary
 
-    (tmp_path / "org.signal.Signal.desktop").write_text(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=Signal\n"
-        "Exec=/usr/bin/flatpak run --branch=stable --file-forwarding org.signal.Signal @@u %U @@\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "org.kde.konsole.desktop").write_text(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=KonsoleWrapper\n"
-        "Exec=/usr/bin/flatpak run org.kde.konsole\n",
-        encoding="utf-8",
-    )
-
-    specs = {s.display_name: s for s in _scan_linux_apps([tmp_path])}
-    sig = specs["Signal"]
-    assert sig.path == "/usr/bin/flatpak"
-    assert sig.args == ("run", "--branch=stable", "org.signal.Signal")
-    assert sig.process_stem == "Signal"
-    assert sig.desktop_id == "org.signal.Signal"
-    assert is_blocked_shell_spec(sig) is False
-    assert is_blocked_shell_spec(specs["KonsoleWrapper"]) is True
-
-    monkeypatch.setattr(drv_mod, "resolve_installed_app", lambda _q: sig)
-
-    launch_payloads: list[dict[str, object]] = []
+    monkeypatch.setattr(drv_mod, "_host_platform", lambda: "linux")
+    signal_exec = "/usr/bin/flatpak run --branch=stable org.signal.Signal"
+    apps = [
+        {
+            "name": "Signal",
+            "bundle_id": "org.signal.Signal",
+            "launch_path": signal_exec,
+        },
+        {
+            "name": "KonsoleWrapper",
+            "launch_path": "/usr/bin/flatpak run org.kde.konsole",
+        },
+    ]
+    calls: list[tuple[str, dict[str, object]]] = []
     launched = {"ready": False}
 
-    class _FlatpakLaunchDriver(CuaDesktopDriver):
+    class _ListAppsDriver(CuaDesktopDriver):
         def __init__(self) -> None:
-            super().__init__(raw_driver=object())
+            super().__init__(raw_driver=object(), session_name="launch-test")
 
         async def list_windows(self, **_kw):
             if not launched["ready"]:
@@ -3722,21 +3765,133 @@ async def test_linux_desktop_entries_preserve_flatpak_and_snap_arguments_on_laun
             return [WindowSummary(50, 909, "Signal", "Signal", 0, 0, 900, 700)]
 
         async def _call_tool_json(self, name: str, payload: dict[str, object]):
+            calls.append((name, dict(payload)))
+            if name == "list_apps":
+                return {
+                    "ok": True,
+                    "data": {"apps": apps},
+                    "text": "",
+                    "error_code": None,
+                }
             if name == "launch_app":
-                launch_payloads.append(dict(payload))
                 launched["ready"] = True
             return {"ok": True, "data": {}, "text": "{}", "error_code": None}
 
-    drv = _FlatpakLaunchDriver()
+    drv = _ListAppsDriver()
     win = await drv.launch_or_focus("Signal")
     assert win.window_id == 909
-    assert len(launch_payloads) == 1
-    assert launch_payloads[0]["path"] == "/usr/bin/flatpak"
-    assert launch_payloads[0]["additional_arguments"] == [
-        "run",
-        "--branch=stable",
-        "org.signal.Signal",
-    ]
+    launches = [p for n, p in calls if n == "launch_app"]
+    assert launches == [{"launch_path": signal_exec, "session": "launch-test"}]
+
+    with pytest.raises(PermissionError):
+        await drv.launch_or_focus("KonsoleWrapper")
+    assert len([n for n, _ in calls if n == "launch_app"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_launch_failure_raises_tool_error_with_refusal_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import DesktopToolError
+
+    monkeypatch.setattr(drv_mod, "_host_platform", lambda: "macos")
+
+    class _RefusingDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def list_windows(self, **_kw):
+            return []
+
+        async def _call_tool_json(self, name: str, payload: dict[str, object]):
+            if name == "list_apps":
+                return {
+                    "ok": True,
+                    "data": {
+                        "apps": [
+                            {
+                                "name": "App Store",
+                                "bundle_id": "com.apple.AppStore",
+                                "launch_path": "/System/Applications/App Store.app",
+                            }
+                        ]
+                    },
+                    "text": "",
+                    "error_code": None,
+                }
+            return {
+                "ok": False,
+                "data": {"refusal": {"code": "invalid_arguments"}},
+                "text": "launch_app refused",
+                "error_code": None,
+            }
+
+    with pytest.raises(DesktopToolError) as exc_info:
+        await _RefusingDriver().launch_or_focus("App Store")
+    assert exc_info.value.error_code == "invalid_arguments"
+    assert exc_info.value.tool == "launch_app"
+
+
+@pytest.mark.asyncio
+async def test_launch_waits_for_pid_of_app_whose_window_has_another_name() -> None:
+    from suzent.desktop.driver import WindowSummary
+
+    state = {"list_apps_calls": 0, "launched": False}
+
+    class _SlowPidDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def list_windows(self, **_kw):
+            if not state["launched"]:
+                return []
+            return [WindowSummary(77, 501, "Electron", "Workspace", 0, 0, 900, 700)]
+
+        async def bring_to_front(self, win):
+            return win
+
+        async def _call_tool_json(self, name: str, payload: dict[str, object]):
+            if name == "launch_app":
+                state["launched"] = True
+                return {"ok": True, "data": {}, "text": "{}", "error_code": None}
+            state["list_apps_calls"] += 1
+            entry: dict[str, object] = {
+                "name": "Obsidian",
+                "launch_path": "/Applications/Obsidian.app",
+            }
+            if state["list_apps_calls"] >= 3:
+                entry.update(pid=77, running=True)
+            return {
+                "ok": True,
+                "data": {"apps": [entry]},
+                "text": "",
+                "error_code": None,
+            }
+
+    drv = _SlowPidDriver()
+    drv._launch_window_timeout_s = 2.0
+    win = await drv.launch_or_focus("Obsidian")
+    assert win.window_id == 501
+
+
+@pytest.mark.asyncio
+async def test_find_window_falls_back_to_running_app_pid() -> None:
+    from suzent.desktop.driver import WindowSummary
+
+    class _PidDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def list_windows(self, **_kw):
+            return [WindowSummary(77, 501, "Electron", "Workspace", 0, 0, 900, 700)]
+
+        async def _call_tool_json(self, name: str, payload: dict[str, object]):
+            apps = [{"name": "Obsidian", "pid": 77, "running": True}]
+            return {"ok": True, "data": {"apps": apps}, "text": "", "error_code": None}
+
+    win = await _PidDriver().find_window("Obsidian")
+    assert win is not None and win.window_id == 501
 
 
 @pytest.mark.asyncio
@@ -6016,11 +6171,38 @@ async def test_zero_uia_canvas_frame_safe_physical_click_hold(monkeypatch) -> No
     assert out_canvas == "ok: double-clicked (640,480)"
     assert focused == [(1034, 2034)]
     assert raw_clicks == []  # drv.click skipped!
-    # SetCursorPos(640,480) -> DOWN -> UP -> DOWN -> UP (plus cursor restore)
+    # 1px micro-nudge -> SetCursorPos(640,480) -> MOVE -> DOWN -> UP -> DOWN -> UP (no cursor yank-back on canvas!)
+    assert ("cursor", 639, 480) in events
     assert ("cursor", 640, 480) in events
+    assert events[-1] != ("cursor", 100, 120)
     mouse_ops = [ev[1] for ev in events if ev[0] == "mouse"]
-    assert mouse_ops == [0x0002, 0x0004, 0x0002, 0x0004]
-    assert sleeps == [0.028, 0.042, 0.045, 0.042, 0.016]
+    assert mouse_ops == [0x0001, 0x0001, 0x0002, 0x0004, 0x0002, 0x0004]
+    assert sleeps == [0.055, 0.048, 0.05, 0.048, 0.045]
+
+    # 4. Windowed game exposing only OS chrome controls (Minimize/Maximize/Close) also stays in _zero_uia_windows!
+    t_chrome_only = drv._build_element_table(
+        SimpleNamespace(
+            elements=[
+                SimpleNamespace(
+                    element_token="tok-close",
+                    role="button",
+                    label="关闭",
+                    value="",
+                    actions=["click"],
+                    is_password=False,
+                    in_web_content=False,
+                    enabled=True,
+                    frame=SimpleNamespace(x=1880.0, y=10.0, w=32.0, h=24.0),
+                    depth=1,
+                )
+            ]
+        ),
+        w_game,
+        reg,
+        frame_seq=100,
+    )
+    assert len(t_chrome_only) == 1
+    assert (1034, 2034) in drv._zero_uia_windows
 
 
 @pytest.mark.asyncio
@@ -6127,3 +6309,219 @@ async def test_list_windows_filters_passthrough_topmost_overlays_and_parent_elec
     drv._cursor_initialized = True
     wins_real = await drv.list_windows(exclude_suzent=True)
     assert [(w.window_id, w.app_name) for w in wins_real] == [(303, "love.exe")]
+
+
+@pytest.mark.asyncio
+async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_location_exe(
+    monkeypatch, tmp_path
+) -> None:
+    """Verify Per-Monitor DPI v2 thread context, DWM fast-path skipping PrintWindow, and Steam InstallLocation .exe scan."""
+    import suzent.desktop.driver as driver_mod
+
+    # 1. _pick_install_location_exe finds primary game .exe when DisplayIcon was an .ico (Steam pattern)
+    game_dir = tmp_path / "Balatro"
+    game_dir.mkdir()
+    (game_dir / "UnityCrashHandler64.exe").write_bytes(b"MZ")
+    (game_dir / "unins000.exe").write_bytes(b"MZ")
+    main_exe = game_dir / "Balatro.exe"
+    main_exe.write_bytes(b"MZ")
+    assert driver_mod._pick_install_location_exe("Balatro", str(game_dir)) == str(
+        main_exe
+    )
+
+    # 2. _win32_per_monitor_dpi_context promotes thread to -4 and restores previous context on exit
+    dpi_transitions: list[int] = []
+
+    class _FakeThreadDpiUser32:
+        def SetThreadDpiAwarenessContext(self, ctx_ptr):
+            raw = getattr(ctx_ptr, "value", ctx_ptr) or 0
+            # c_void_p(-4).value on 64-bit is 0xFFFFFFFFFFFFFFFC
+            signed = int(raw) - (1 << 64) if int(raw) >= (1 << 63) else int(raw)
+            dpi_transitions.append(signed)
+            return 0x1001 if signed == -4 else 0x2002
+
+        def GetCursorPos(self, pt_ref):
+            assert dpi_transitions[-1] == -4
+            pt_ref._obj.x = 2400
+            pt_ref._obj.y = 1500
+            return 1
+
+        def SetCursorPos(self, x: int, y: int):
+            assert dpi_transitions[-1] == -4
+            dpi_transitions.append(x + y)
+            return 1
+
+    monkeypatch.setattr(driver_mod.os, "name", "nt")
+    monkeypatch.setattr(
+        driver_mod,
+        "ctypes",
+        SimpleNamespace(
+            c_void_p=driver_mod.ctypes.c_void_p,
+            c_int=driver_mod.ctypes.c_int,
+            c_long=driver_mod.ctypes.c_long,
+            c_uint32=driver_mod.ctypes.c_uint32,
+            byref=driver_mod.ctypes.byref,
+            sizeof=driver_mod.ctypes.sizeof,
+            POINTER=driver_mod.ctypes.POINTER,
+            windll=SimpleNamespace(
+                user32=_FakeThreadDpiUser32(),
+                dwmapi=None,
+            ),
+        ),
+    )
+    assert driver_mod._get_os_cursor_phys() == (2400, 1500)
+    assert dpi_transitions == [-4, 0x1001]
+    dpi_transitions.clear()
+    assert driver_mod._set_os_cursor_phys(1800, 1200) is True
+    assert dpi_transitions == [-4, 3000, 0x1001]
+
+    # 3. Foreground known 0-UIA / DPI-virtualized window skips slow get_window_state/PrintWindow
+    #    completely on owned driver and crops DWM desktop capture using physical DWM bounds!
+    dwm_img = Image.new("RGB", (2880, 1800), (190, 40, 60))
+    dwm_buf = io.BytesIO()
+    dwm_img.save(dwm_buf, format="PNG")
+    dwm_b64 = base64.b64encode(dwm_buf.getvalue()).decode("ascii")
+
+    ws_calls = 0
+    ws_screenshot_flags: list[bool] = []
+    ds_calls = 0
+    ds_should_raise = {"value": False}
+    mounted_elements: list[Any] = []
+    pw_img = Image.new("RGB", (2880, 1800), (0, 0, 0))
+    pw_img.paste(Image.new("RGB", (1440, 900), (35, 110, 210)), (0, 0))
+    pw_buf = io.BytesIO()
+    pw_img.save(pw_buf, format="PNG")
+    pw_b64 = base64.b64encode(pw_buf.getvalue()).decode("ascii")
+
+    class _FakeCD:
+        class ListWindowsInput:
+            def __init__(self, **kw):
+                pass
+
+        class GetWindowStateInput:
+            def __init__(self, **kw):
+                self.__dict__.update(kw)
+
+        class GetDesktopStateInput:
+            def __init__(self, **kw):
+                pass
+
+    class _RawFastGameDriver:
+        async def list_windows(self, _inp):
+            return SimpleNamespace(
+                windows=[
+                    SimpleNamespace(
+                        pid=9900,
+                        window_id=4400,
+                        app_name="Balatro.exe",
+                        title="Balatro",
+                        bounds=SimpleNamespace(
+                            x=0.0, y=0.0, width=1440.0, height=900.0
+                        ),
+                        minimized=False,
+                    )
+                ]
+            )
+
+        async def get_window_state(self, inp):
+            nonlocal ws_calls
+            ws_calls += 1
+            inc_shot = bool(getattr(inp, "include_screenshot", False))
+            ws_screenshot_flags.append(inc_shot)
+            return SimpleNamespace(
+                snapshot_id=f"snap-{ws_calls}",
+                app_name="Balatro.exe",
+                window_title="Balatro",
+                window_bounds=SimpleNamespace(x=0.0, y=0.0, width=1440.0, height=900.0),
+                screenshot_width=2880,
+                screenshot_height=1800,
+                screenshot_scale=2.0,
+                images=[SimpleNamespace(data_base64=pw_b64)] if inc_shot else [],
+                elements=list(mounted_elements),
+                truncated=False,
+            )
+
+        async def get_desktop_state(self, _inp):
+            nonlocal ds_calls
+            ds_calls += 1
+            if ds_should_raise["value"]:
+                raise RuntimeError("DWM HDC unavailable")
+            return SimpleNamespace(images=[SimpleNamespace(data_base64=dwm_b64)])
+
+    drv = CuaDesktopDriver(raw_driver=_RawFastGameDriver())
+    drv._owns_driver = True
+    drv._cursor_initialized = True
+    drv._screen_size_cache = (2880.0, 1800.0, 2.0)
+    phys_box = {"rect": (0.0, 0.0, 2880.0, 1800.0)}
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: _FakeCD)
+    monkeypatch.setattr(driver_mod, "_is_win32_overlay_hwnd", lambda _wid: False)
+    monkeypatch.setattr(
+        driver_mod, "_is_win32_hwnd_foreground", lambda wid: wid == 4400
+    )
+    monkeypatch.setattr(
+        driver_mod,
+        "_is_win32_hwnd_dpi_virtualized",
+        lambda wid, sc: wid == 4400 and sc > 1.5,
+    )
+    monkeypatch.setattr(
+        driver_mod,
+        "_get_win32_hwnd_physical_bounds",
+        lambda wid: phys_box["rect"] if wid == 4400 else None,
+    )
+
+    store = ElementStore()
+    # 3A. Initial observe checks UIA once WITH include_screenshot=False (skipping PrintWindow)
+    #     and records the TTL lease; immediate follow-up observe skips get_window_state completely!
+    f_init, t_init = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 1 and ws_screenshot_flags == [False]
+    assert ds_calls == 1
+    assert f_init is not None and t_init is not None and len(t_init) == 0
+    assert (f_init.region.width, f_init.region.height) == (2880.0, 1800.0)
+
+    f_fast, t_fast = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 1  # Cached within TTL lease: UIA & PrintWindow both skipped!
+    assert ds_calls == 2
+    assert f_fast is not None and t_fast is not None
+
+    # 3B. Once TTL expires, observe() revalidates UIA (without PrintWindow) so apps whose controls
+    #     mounted after splash screen populate their ElementTable and exit _zero_uia_windows!
+    drv._zero_uia_recheck_at[(9900, 4400)] = (1, 0.0)
+    mounted_elements.append(
+        SimpleNamespace(
+            element_token="tok-play",
+            role="button",
+            label="Play",
+            value="",
+            actions=["click"],
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            frame=SimpleNamespace(x=1000.0, y=1400.0, w=260.0, h=90.0),
+            depth=1,
+        )
+    )
+    f_recheck, t_recheck = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 2 and ws_screenshot_flags[-1] is False
+    assert t_recheck is not None and len(t_recheck) == 1
+    assert (9900, 4400) not in drv._zero_uia_windows
+
+    # 3C. Secondary-monitor foreground window (outside primary [0, 2880] x [0, 1800]) does NOT
+    #     bypass per-window PrintWindow screenshot, preserving full secondary-monitor capture!
+    phys_box["rect"] = (2880.0, 0.0, 2880.0, 1800.0)
+    f_sec, _ = await drv.observe(store, app="Balatro.exe")
+    assert ws_calls == 3 and ws_screenshot_flags[-1] is True
+    assert ds_calls == 3  # get_desktop_state NOT called for secondary-monitor window!
+    assert f_sec is not None
+    assert (f_sec.region.x, f_sec.region.width, f_sec.region.height) == (
+        2880.0,
+        2880.0,
+        1800.0,
+    )
+
+    # 3D. Primary-monitor fg_direct_dwm window recovers cleanly via PrintWindow when get_desktop_state raises!
+    phys_box["rect"] = (0.0, 0.0, 2880.0, 1800.0)
+    ds_should_raise["value"] = True
+    f_recov, _ = await drv.observe(store, app="Balatro.exe")
+    assert f_recov is not None
+    assert ws_screenshot_flags[-1] is True
+    assert (f_recov.region.width, f_recov.region.height) == (2880.0, 1800.0)

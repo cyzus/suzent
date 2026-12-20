@@ -2142,7 +2142,8 @@ export const en = {
       advancedDecisionDesc:
         'Override individual decision tasks. Leave empty to share the Decision model.',
       vision: 'Vision',
-      visionDesc: 'Fallback for image and video analysis when the active chat model lacks vision.',
+      visionDesc:
+        'Used for independent image/video analysis and as a fallback when the active chat model lacks vision. Leave empty to use the active vision-capable model.',
       embedding: 'Embedding',
       embeddingDesc: 'Vector search and memory retrieval.',
       imageEdit: 'Image Editing',

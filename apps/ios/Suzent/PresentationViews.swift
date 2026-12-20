@@ -279,7 +279,8 @@ struct MessageView: View {
                 Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: PresentationTokens.spaceSmall) {
                     if let sender = message.sentBy {
-                        Text(message.sentVia.map { String(format: String(localized: "Sent by %@ via %@"), sender, $0) } ?? String(format: String(localized: "Sent by %@"), sender))
+                        Text(message.forwarded ? String(localized: "Your message, passed on by Regent")
+                             : message.sentVia.map { String(format: String(localized: "Sent by %@ via %@"), sender, $0) } ?? String(format: String(localized: "Sent by %@"), sender))
                             .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                     let media = message.files.compactMap { $0.media }
@@ -296,6 +297,7 @@ struct MessageView: View {
                             .contentShape(.contextMenuPreview, userBubbleShape)
                             .contextMenu { menuItems }
                     }
+                    if let note = message.regentNote { RegentNoteView(note: note) }
                     if let context = message.context { PromptContextView(context: context) }
                 }
                 .frame(maxWidth: 320, alignment: .trailing)
@@ -569,16 +571,28 @@ struct IncomingMessageRow: View {
     let text: String
     let citationSources: [CitationSource]
     var body: some View {
-        if let relayed = regentRequestText(text) {
+        if let relayed = parseRegentRequest(text) {
             VStack(alignment: .trailing, spacing: 4) {
-                Text(String(format: String(localized: "Sent by %@"), regentName)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                Text(relayed).suzentFont(PresentationTokens.typeChat).foregroundStyle(Color.black)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Color.suzentYellow.opacity(0.85), in: RoundedRectangle(cornerRadius: MobileRadius.bubble, style: .continuous))
+                Text(relayed.quoted ? String(localized: "Your message, passed on by Regent") : String(format: String(localized: "Sent by %@"), regentName))
+                    .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                Text(relayed.text).suzentFont(PresentationTokens.typeChat).lineSpacing(3).foregroundStyle(Color.suzentText)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Color.suzentUserBubble, in: userBubbleShape)
+                if let note = relayed.note { RegentNoteView(note: note) }
             }.frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             TriggerRowView(entries: [TriggerEntry(trigger: parseTrigger(text), timestamp: nil)], citationSources: citationSources)
         }
+    }
+}
+
+/// What Regent added under the person's words it passed on, quieter than the words themselves.
+private struct RegentNoteView: View {
+    let note: String
+    var body: some View {
+        Text(String(format: String(localized: "Regent: %@"), note))
+            .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            .multilineTextAlignment(.trailing).textSelection(.enabled)
     }
 }
 
@@ -1435,20 +1449,10 @@ private struct ApprovalCard: View {
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
                 Spacer(minLength: 0)
             }
-            // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+            // Only the details and the reason scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
             ViewThatFits(in: .vertical) {
-                details(input)
-                ScrollView { details(input) }
-            }
-            if long || input != nil {
-                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
-                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
-            }
-            if !request.reason.isEmpty {
-                HStack(spacing: 8) {
-                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
-                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                }.fixedSize(horizontal: false, vertical: true)
+                scrolling(input, long: long)
+                ScrollView { scrolling(input, long: long) }
             }
             if canDecide && !request.actions.isEmpty {
                 // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
@@ -1463,6 +1467,23 @@ private struct ApprovalCard: View {
         }.padding(12).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .suzentFeedback(trigger: choices) { _, _ in allowed ? .success : .warning }
+    }
+
+    // A long reason scrolls with the details; held outside, it took the height and left the command a clipped sliver.
+    @ViewBuilder private func scrolling(_ input: ToolInput?, long: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            details(input)
+            if long || input != nil {
+                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
+                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
+            }
+            if !request.reason.isEmpty {
+                HStack(spacing: 8) {
+                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
+                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder private func details(_ input: ToolInput?) -> some View {

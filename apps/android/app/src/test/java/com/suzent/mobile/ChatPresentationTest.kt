@@ -8,6 +8,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatPresentationTest {
+    @Test fun liveTurnHidesItsSavedDraft() {
+        val draft = Chat.parse(JSONObject("""{"id":"c","messages":[
+            {"role":"user","content":"why argon?"},
+            {"role":"assistant","content":"","_streaming_draft":true,"_streaming_run_id":"r1","parts":[
+                {"type":"reasoning","text":"Checking"},
+                {"type":"tool","toolName":"grep","toolCallId":"t1","state":"running"},
+                {"type":"citation-sources","citationSources":[{"id":"t1_src_1","type":"web","title":"A","url":"https://a.example"}]}]}]}""")).messages
+        assertTrue(draft.last().streamingDraft)
+        assertEquals(listOf("user"), presentMessages(draft, setOf("t1"), hideDrafts = true).map { it.role })
+        assertEquals(listOf("user", "assistant"), presentMessages(draft).map { it.role })
+    }
+
     @Test fun railSummaryMatchesDesktopCategoriesAndDeduplicatesFiles() {
         val parts = listOf(
             MessagePart("tool", toolName = "Read", args = """{"file_path":"./src/main.py"}"""),
@@ -120,6 +132,33 @@ class ChatPresentationTest {
         assertEquals("a".repeat(100) + "尾", buffer.drain()?.single()?.text)
         buffer.consume(JSONObject().put("type", "STREAM_RESET"))
         assertEquals(emptyList<MessagePart>(), buffer.drain())
+    }
+
+    @Test fun splitsARegentHandOffIntoTheWordsAndRegentsNote() {
+        val header = "[Agent message from Regent (focal-suzent)]\n"
+        assertEquals(RegentRequest("Ship it", quoted = true, note = "Open a PR first"),
+            parseRegentRequest(header + "[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first"))
+        assertEquals(RegentRequest("Ship it", quoted = true, note = null), parseRegentRequest(header + "[The user's own words to Regent]\nShip it"))
+        assertEquals(RegentRequest("Check CI", quoted = false, note = null), parseRegentRequest(header + "Check CI"))
+        assertEquals(null, parseRegentRequest("[Agent message from Helper (chat-1)] hi"))
+        val row = presentMessages(listOf(ChatMessage("system_triggered", header + "[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first"))).single()
+        assertEquals(listOf("user", "Ship it", "Open a PR first"), listOf(row.role, row.text, row.regentNote))
+        assertEquals(true, row.forwarded)
+    }
+
+    @Test fun hidesALiveTriggerTheTranscriptAlreadyStores() {
+        val buffer = LiveActivityBuffer()
+        fun incoming(content: String, persisted: Boolean) = buffer.consume(JSONObject().put("type", "CUSTOM").put("name", "incoming_message")
+            .put("value", JSONObject().put("content", content).put("persisted", persisted)))
+        incoming("[Agent message from Regent (focal-suzent)] Fix it", persisted = true)
+        incoming("[Agent message from Regent (focal-suzent)] Also this", persisted = false)
+        val parts = buffer.drain()!!
+        assertEquals(listOf(true, false), parts.map { it.persisted })
+        val stored = listOf(ChatMessage("user", "earlier"), ChatMessage("system_triggered", "[Agent message from Regent (focal-suzent)] Fix it"))
+        assertEquals(listOf("[Agent message from Regent (focal-suzent)] Also this"), withoutStoredTriggers(parts, stored).map { it.text })
+        assertEquals(parts, withoutStoredTriggers(parts, listOf(ChatMessage("user", "earlier"))))
+        val earlierTurn = listOf(ChatMessage("system_triggered", "[Agent message from Regent (focal-suzent)] Fix it"), ChatMessage("assistant", "done"))
+        assertEquals(parts, withoutStoredTriggers(parts, earlierTurn))
     }
 
     @Test fun rendersCitationMarkersAsLinksAndKeepsMetadata() {

@@ -1,4 +1,4 @@
-import { useCallback, type MutableRefObject } from 'react';
+import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { AGUIPart } from '../useAGUI';
 import type { PendingPermissionApproval } from '../../lib/api';
 import type { Message } from '../../types/api';
@@ -61,6 +61,8 @@ export interface UseApprovalRestoreOptions {
 }
 
 export interface UseApprovalRestoreReturn {
+  beginPermissionCheck: () => () => boolean;
+  invalidatePermissionCheck: () => void;
   /**
    * Attempt to restore pending-approval UI from a saved seed for `chatId`.
    * Returns true if a pending approval was restored (so the caller can skip
@@ -109,6 +111,16 @@ export function permissionApprovalsToParts(approvals: PendingPermissionApproval[
 }
 
 export function useApprovalRestore(options: UseApprovalRestoreOptions): UseApprovalRestoreReturn {
+  // History can settle one approval while a check is fetching the next one.
+  // Only a newer check, a decision or a turn start supersedes that response.
+  const revision = useRef(0);
+  const beginPermissionCheck = useCallback(() => {
+    const started = ++revision.current;
+    return () => started === revision.current;
+  }, []);
+  const invalidatePermissionCheck = useCallback(() => {
+    revision.current++;
+  }, []);
   const { restorePartsFromSeed, setIsStreaming, clearParts, streamingChatIdRef } = options;
 
   const restorePendingApprovals = useCallback(
@@ -158,5 +170,10 @@ export function useApprovalRestore(options: UseApprovalRestoreOptions): UseAppro
     [clearParts, setIsStreaming, streamingChatIdRef]
   );
 
-  return { restorePendingApprovals, clearIfResolved };
+  return {
+    restorePendingApprovals,
+    clearIfResolved,
+    beginPermissionCheck,
+    invalidatePermissionCheck,
+  };
 }

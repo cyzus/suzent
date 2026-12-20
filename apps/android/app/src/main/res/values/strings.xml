@@ -103,6 +103,8 @@
     <string name="default_project">Home</string>
     <string name="sent_by">Sent by %1$s</string>
     <string name="sent_by_via">Sent by %1$s via %2$s</string>
+    <string name="forwarded_by_regent">Your message, passed on by Regent</string>
+    <string name="regent_note">Regent: %1$s</string>
     <string name="prompt_context">Context shown to the agent · %1$d KB</string>
     <string name="forked_from">Continued from %1$s</string>
     <string name="forked_from_untitled">Continued from another conversation</string>

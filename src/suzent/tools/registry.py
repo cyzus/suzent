@@ -15,6 +15,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from pydantic_ai import Tool as PydanticTool
+from pydantic_ai import ToolReturn
 
 from suzent.logger import get_logger
 from suzent.tools.base import ToolResult, truncate_tool_output
@@ -74,21 +75,29 @@ def _make_tool(
     limit = tool_cls.output_char_limit
     keep_tail = tool_cls.keep_output_tail
 
+    def _tool_result_of(result: Any) -> ToolResult | None:
+        if isinstance(result, ToolResult):
+            return result
+        if isinstance(result, ToolReturn) and isinstance(
+            result.return_value, ToolResult
+        ):
+            return result.return_value
+        return None
+
     def _needs_cap(result: Any) -> bool:
         """The spill runs only when the cap would bite, so an ordinary result
         costs nothing."""
-        return (
-            isinstance(result, ToolResult)
-            and bool(result.message)
-            and len(result.message) > limit
-        )
+        inner = _tool_result_of(result)
+        return inner is not None and bool(inner.message) and len(inner.message) > limit
 
     def _apply(result: Any, spill: Any) -> Any:
         """A failure to spill is not a failure of the tool call — the output is
         still truncated, just without a pointer."""
-        result.message = truncate_tool_output(
-            result.message, limit, keep_tail=keep_tail, spill=spill
-        )
+        inner = _tool_result_of(result)
+        if inner is not None:
+            inner.message = truncate_tool_output(
+                inner.message, limit, keep_tail=keep_tail, spill=spill
+            )
         return result
 
     if asyncio.iscoroutinefunction(original):
@@ -98,14 +107,15 @@ def _make_tool(
             result = await tool_cls().forward(*args, **kwargs)
             if not _needs_cap(result):
                 return result
+            inner = _tool_result_of(result)
             deps = _deps_from_call(args, kwargs)
             # Off the loop: up to 5 MiB of write plus a directory scan would
             # otherwise stall every other chat this loop is serving.
             spill = (
                 await spill_overflow_async(
-                    result.message, deps=deps, kind=tool_cls.tool_name
+                    inner.message, deps=deps, kind=tool_cls.tool_name
                 )
-                if deps
+                if deps and inner is not None
                 else None
             )
             return _apply(result, spill)
@@ -117,14 +127,15 @@ def _make_tool(
             result = tool_cls().forward(*args, **kwargs)
             if not _needs_cap(result):
                 return result
+            inner = _tool_result_of(result)
             deps = _deps_from_call(args, kwargs)
             # Bounded like the async path: a wedged volume must not hold a
             # tool call that has already done its work.
             spill = (
                 spill_overflow_bounded(
-                    result.message, deps=deps, kind=tool_cls.tool_name
+                    inner.message, deps=deps, kind=tool_cls.tool_name
                 )
-                if deps
+                if deps and inner is not None
                 else None
             )
             return _apply(result, spill)

@@ -15,6 +15,8 @@ data class MessagePart(
     val media: List<MediaItem> = emptyList(),
     /** The history shortened this call's input or output; the whole call is fetched when opened. */
     val truncated: Boolean = false,
+    /** An incoming message the backend already stored as a row of its own. */
+    val persisted: Boolean = false,
 )
 
 /** An image, video or audio file a tool made, fetched from the desktop by its opaque id. */
@@ -29,7 +31,9 @@ data class DisplayMessage(val role: String, val parts: List<MessagePart>, val ci
     /** On a trigger row, the merged run it stands for; on a reply, the run it answers. */
     val triggers: List<TriggerEntry> = emptyList(),
     /** For a prompt someone else sent: who, through what, and the background the agent was shown with it. */
-    val sentBy: String? = null, val sentVia: String? = null, val context: String? = null) {
+    val sentBy: String? = null, val sentVia: String? = null, val context: String? = null,
+    /** A Regent hand-off: whether the text is the person's own words Regent passed on, and what Regent added. */
+    val forwarded: Boolean = false, val regentNote: String? = null) {
     val text: String get() = parts.filter { it.type == "text" }.joinToString("\n\n") { it.text }
 }
 
@@ -198,7 +202,8 @@ private fun citationSourceIds(text: String): Set<String> = citationPatterns.flat
     pattern.regex.findAll(text).flatMap(::citationIds).toList()
 }.toSet()
 
-fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet(), indexOffset: Int = 0): List<DisplayMessage> {
+/** [hideDrafts] while a live turn is shown: it replays the whole run, so the saved draft of it would show twice. */
+fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet(), indexOffset: Int = 0, hideDrafts: Boolean = false): List<DisplayMessage> {
     val indexedSources = messages.flatMapIndexed { index, message ->
         message.parts.flatMap { part -> part.citationSources.map { index to it } }
     }
@@ -207,6 +212,7 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
     val rows = messages.mapIndexedNotNull { messageIndex, message ->
         val absIndex = indexOffset + messageIndex
         if (PresentationTokens.compactionSummaryMarkers.any { message.content.contains(it) }) return@mapIndexedNotNull null
+        if (hideDrafts && message.streamingDraft && message.role == "assistant") return@mapIndexedNotNull null
         if (message.role == "tool" && (message.toolCallId in representedTools || message.toolCallId in liveToolIds)) return@mapIndexedNotNull null
         val rawParts = when {
             message.role == "tool" -> listOf(MessagePart("tool", toolName = message.name, output = message.content, toolCallId = message.toolCallId))
@@ -223,8 +229,9 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
             val nearbySources = referencedIds.mapNotNull { id ->
                 indexedSources.filter { it.second.id == id }.minByOrNull { kotlin.math.abs(it.first - messageIndex) }?.second
             }
-            val regentRequest = if (message.role in listOf("system_triggered", "trigger")) regentRequestText(message.content) else null
-            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest)), emptyList(), message.model, message.timestamp, absIndex, message.files, sentBy = REGENT_NAME)
+            val regentRequest = if (message.role in listOf("system_triggered", "trigger")) parseRegentRequest(message.content) else null
+            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest.text)), emptyList(), message.model, message.timestamp, absIndex, message.files,
+                sentBy = REGENT_NAME, forwarded = regentRequest.quoted, regentNote = regentRequest.note)
             else DisplayMessage(message.role, parts, (localSources + nearbySources).distinctBy { it.id }, message.model, message.timestamp, absIndex, message.files,
                 sentBy = message.sender, sentVia = message.channel, context = message.context)
         }
@@ -276,6 +283,37 @@ fun regentRequestText(content: String): String? {
     val raw = content.trim()
     if (!regentRequestHeader.containsMatchIn(raw)) return null
     return raw.replace(regentRequestHeader, "").replace(inboxMarker, "").trim().ifEmpty { null }
+}
+
+/**
+ * Drop a live message the transcript already shows: a message that starts a turn is stored as its own row
+ * before the run, and the run announces it too in case the transcript has not loaded it yet.
+ */
+fun withoutStoredTriggers(parts: List<MessagePart>, messages: List<ChatMessage>): List<MessagePart> {
+    if (parts.none { it.type == "incoming-message" && it.persisted }) return parts
+    // Only this turn's rows: an earlier turn with the same text (a recurring task) keeps its own.
+    val stored = messages.takeLastWhile { it.role in listOf("system_triggered", "trigger") || it.streamingDraft }
+        .filter { !it.streamingDraft }.map { it.content }.toMutableList()
+    return parts.filterNot { it.type == "incoming-message" && it.persisted && stored.remove(it.text) }
+}
+
+/** A hand-off from Regent: the person's own words when Regent passed them on, else Regent's, and Regent's note. */
+data class RegentRequest(val text: String, val quoted: Boolean, val note: String?)
+
+// Mirrors USER_WORDS_HEADER / REGENT_NOTE_HEADER in tools/focal/dispatch.py.
+private const val USER_WORDS_HEADER = "[The user's own words to Regent]\n"
+private const val REGENT_NOTE_HEADER = "\n[Regent's note]\n"
+
+/** Split a hand-off from Regent into the person's words and Regent's note (desktop `parseFocalRequest`). */
+fun parseRegentRequest(content: String): RegentRequest? {
+    val text = regentRequestText(content) ?: return null
+    if (!text.startsWith(USER_WORDS_HEADER)) return RegentRequest(text, quoted = false, note = null)
+    val body = text.removePrefix(USER_WORDS_HEADER)
+    val split = body.indexOf(REGENT_NOTE_HEADER)
+    val words = (if (split >= 0) body.substring(0, split) else body).trim()
+    val note = if (split >= 0) body.substring(split + REGENT_NOTE_HEADER.length).trim() else ""
+    if (words.isEmpty()) return RegentRequest(note.ifEmpty { text }, quoted = false, note = null)
+    return RegentRequest(words, quoted = true, note = note.ifEmpty { null })
 }
 
 // Parts are normalized at the history or live-publication boundary.
@@ -450,7 +488,7 @@ class LiveActivityBuffer {
                     }
                     "incoming_message" -> {
                         val content = value.optString("content")
-                        if (content.isNotEmpty()) parts.add(MessagePart("incoming-message", text = content)) else return
+                        if (content.isNotEmpty()) parts.add(MessagePart("incoming-message", text = content, persisted = value.optBoolean("persisted"))) else return
                     }
                     "heartbeat_ok" -> parts.removeAll { it.type == "text" }
                     "citation_sources" -> {

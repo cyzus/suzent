@@ -2175,7 +2175,8 @@ export const zhCN = {
       advancedDecision: '高级决策角色',
       advancedDecisionDesc: '按需覆盖各项决策任务的模型；留空则共用「决策」模型。',
       vision: '视觉',
-      visionDesc: '图像与视频分析兜底：当前对话模型支持时优先使用，否则使用此处配置。',
+      visionDesc:
+        '用于独立图像/视频分析，以及当前对话模型不支持视觉时的兜底；留空时优先复用当前会话模型或可用视觉兜底模型。',
       embedding: '向量嵌入',
       embeddingDesc: '向量检索与记忆召回。',
       imageEdit: '图像编辑',

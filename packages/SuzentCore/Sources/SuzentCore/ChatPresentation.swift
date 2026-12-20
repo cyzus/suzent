@@ -26,6 +26,8 @@ public struct MessagePart: Decodable, Sendable, Equatable {
     public var media: [MediaItem]? = nil
     /// The history shortened this call's input or output; the whole call is fetched when opened.
     public var truncated: Bool? = nil
+    /// An incoming message the backend already stored as a row of its own.
+    public var persisted: Bool? = nil
     public init(type: String, text: String? = nil, toolName: String? = nil, args: String? = nil,
                 output: String? = nil, toolCallId: String? = nil, state: String? = nil, messageId: String? = nil,
                 citationSources: [CitationSource]? = nil) {
@@ -98,6 +100,9 @@ public struct DisplayMessage: Sendable {
     public var sentBy: String? = nil
     public var sentVia: String? = nil
     public var context: String? = nil
+    /// A Regent hand-off: whether the text is the person's own words Regent passed on, and what Regent added.
+    public var forwarded = false
+    public var regentNote: String? = nil
     public var text: String { parts.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n\n") }
 }
 
@@ -154,6 +159,44 @@ private func prefixGroups(_ pattern: String, in text: String) -> [String]? {
 private let blockTypes: Set<String> = ["text", "a2ui", "incoming-message"]
 
 public let regentName = "Regent"
+
+/// A hand-off from Regent: the person's own words when Regent passed them on, else Regent's, and Regent's note.
+public struct RegentRequest: Sendable, Equatable {
+    public let text: String
+    public let quoted: Bool
+    public let note: String?
+}
+
+// Mirrors USER_WORDS_HEADER / REGENT_NOTE_HEADER in tools/focal/dispatch.py.
+private let userWordsHeader = "[The user's own words to Regent]\n"
+private let regentNoteHeader = "\n[Regent's note]\n"
+
+/// Split a hand-off from Regent into the person's words and Regent's note (desktop `parseFocalRequest`).
+public func parseRegentRequest(_ content: String) -> RegentRequest? {
+    guard let text = regentRequestText(content) else { return nil }
+    guard text.hasPrefix(userWordsHeader) else { return RegentRequest(text: text, quoted: false, note: nil) }
+    let body = String(text.dropFirst(userWordsHeader.count))
+    let split = body.range(of: regentNoteHeader)
+    let words = String(split.map { body[..<$0.lowerBound] } ?? body[...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    let note = split.map { String(body[$0.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    if words.isEmpty { return RegentRequest(text: note.isEmpty ? text : note, quoted: false, note: nil) }
+    return RegentRequest(text: words, quoted: true, note: note.isEmpty ? nil : note)
+}
+
+/// Drop a live message the transcript already shows: a message that starts a turn is stored as its own row
+/// before the run, and the run announces it too in case the transcript has not loaded it yet.
+public func withoutStoredTriggers(_ parts: [MessagePart], messages: [ChatMessage]) -> [MessagePart] {
+    guard parts.contains(where: { $0.type == "incoming-message" && $0.persisted == true }) else { return parts }
+    // Only this turn's rows: an earlier turn with the same text (a recurring task) keeps its own.
+    var stored = messages.reversed().prefix { ["system_triggered", "trigger"].contains($0.role) || $0.streamingDraft }
+        .filter { !$0.streamingDraft }.map(\.content)
+    return parts.filter { part in
+        guard part.type == "incoming-message", part.persisted == true, let text = part.text,
+              let index = stored.firstIndex(of: text) else { return true }
+        stored.remove(at: index)
+        return false
+    }
+}
 
 /// The words Regent sent a session, which the session shows as the person's own request (desktop `focalRequestText`).
 public func regentRequestText(_ content: String) -> String? {
@@ -270,7 +313,8 @@ public func foldTriggers(_ rows: [DisplayMessage]) -> [DisplayMessage] {
     return result
 }
 
-public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = [], indexOffset: Int = 0) -> [DisplayMessage] {
+/// `hideDrafts` while a live turn is shown: it replays the whole run, so the saved draft of it would show twice.
+public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = [], indexOffset: Int = 0, hideDrafts: Bool = false) -> [DisplayMessage] {
     let indexedSources = messages.enumerated().flatMap { index, message in
         message.parts.flatMap { part in (part.citationSources ?? []).map { (index, $0) } }
     }
@@ -279,6 +323,7 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
     let rows: [DisplayMessage] = messages.enumerated().compactMap { messageIndex, message in
         let absIndex = indexOffset + messageIndex
         if PresentationTokens.compactionSummaryMarkers.contains(where: { message.content.contains($0) }) { return nil }
+        if hideDrafts && message.streamingDraft && message.role == "assistant" { return nil }
         if message.role == "tool", let id = message.toolCallId, (represented.contains(id) || liveToolIds.contains(id)) { return nil }
         let rawParts: [MessagePart]
         if message.role == "tool" {
@@ -303,8 +348,9 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
         let sources = (localSources + nearbySources).reduce(into: [CitationSource]()) { sources, source in
             if !sources.contains(where: { $0.id == source.id }) { sources.append(source) }
         }
-        if ["system_triggered", "trigger"].contains(message.role), let request = regentRequestText(message.content) {
-            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files, sentBy: regentName)
+        if ["system_triggered", "trigger"].contains(message.role), let request = parseRegentRequest(message.content) {
+            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request.text)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files,
+                                  sentBy: regentName, forwarded: request.quoted, regentNote: request.note)
         }
         return parts.isEmpty && message.files.isEmpty ? nil : DisplayMessage(role: message.role, parts: parts, citationSources: sources, model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files,
             sentBy: message.sender, sentVia: message.channel, context: message.context)
@@ -524,7 +570,9 @@ public struct LiveActivityBuffer: Sendable {
                 dirty = true; return
             case "incoming_message":
                 if let content = value["content"]?.text, !content.isEmpty {
-                    parts.append(MessagePart(type: "incoming-message", text: content))
+                    var part = MessagePart(type: "incoming-message", text: content)
+                    if case .bool(true)? = value["persisted"] { part.persisted = true }
+                    parts.append(part)
                     dirty = true
                 }
                 return

@@ -1673,12 +1673,13 @@ private fun ColumnScope.Conversation(
     @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     val expanded = keyboardVisible && !attachmentsExpanded
     val liveTools = model.liveParts.filter { it.type == "tool" }.map { it.toolCallId }.toSet()
-    val cachedPrepared = if (liveTools.isEmpty()) model.cachedPrepared(chat) else null
-    val prepared by produceState<PreparedMessages?>(cachedPrepared, chat.id, chat.messages, chat.messageOffset, liveTools) {
+    val liveShown = model.liveParts.isNotEmpty()
+    val cachedPrepared = if (!liveShown) model.cachedPrepared(chat) else null
+    val prepared by produceState<PreparedMessages?>(cachedPrepared, chat.id, chat.messages, chat.messageOffset, liveTools, liveShown) {
         val source = chat.messages
         val id = chat.id
         val offset = chat.messageOffset
-        if (liveTools.isEmpty()) {
+        if (!liveShown) {
             model.cachedPrepared(chat)?.let { hit ->
                 value = hit
                 return@produceState
@@ -1686,12 +1687,12 @@ private fun ColumnScope.Conversation(
         }
         val computed = withContext(Dispatchers.Default) {
             val started = System.nanoTime()
-            val rows = presentMessages(source, liveTools, offset)
+            val rows = presentMessages(source, liveTools, offset, hideDrafts = liveShown)
             if (BuildConfig.DEBUG) android.util.Log.d("SuzentPerformance",
                 "chat prepare_ms=${(System.nanoTime() - started) / 1_000_000} messages=${source.size} offset=$offset")
             PreparedMessages(id, source, rows, offset)
         }
-        if (liveTools.isEmpty()) model.rememberPrepared(computed)
+        if (!liveShown) model.rememberPrepared(computed)
         value = computed
     }
     val activePrepared = cachedPrepared ?: prepared?.takeIf { it.chatId == chat.id }
@@ -1779,7 +1780,7 @@ private fun ColumnScope.Conversation(
     // frame or two, then the reply popped back in. The saved reply then folds its work away from there.
     val handoff = remember(chat.id) { LiveHandoff() }
     var handoffTick by remember(chat.id) { mutableIntStateOf(0) }
-    val liveParts = handoff.parts(model.liveParts, chat.messages, activePrepared?.source, handoffTick)
+    val liveParts = withoutStoredTriggers(handoff.parts(model.liveParts, chat.messages, activePrepared?.source, handoffTick), chat.messages)
     val handoffHolding = handoff.holding
     LaunchedEffect(handoffHolding) {
         if (!handoffHolding) return@LaunchedEffect
