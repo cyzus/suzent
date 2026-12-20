@@ -120,7 +120,14 @@ def _autofill_chat_roles_from_models(db: Any, model_ids: list[str]) -> bool:
             from suzent.core.model_registry import get_model_registry
 
             registry = get_model_registry()
-            vision_models = [m for m in model_ids if registry.supports_vision(m)]
+            primary_has_vision = any(
+                registry.supports_vision(m) for m in roles.get("primary", [])
+            )
+            vision_models = (
+                []
+                if primary_has_vision
+                else [m for m in model_ids if registry.supports_vision(m)]
+            )
         except Exception:
             vision_models = []
         if vision_models:
