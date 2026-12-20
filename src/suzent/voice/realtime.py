@@ -40,7 +40,9 @@ from suzent.desktop import (
     DesktopFrame,
     DesktopSession,
     DesktopUnavailableError,
+    evict_desktop_session,
     frame_has_visual_change,
+    get_or_create_desktop_session,
 )
 from suzent.logger import get_logger
 from suzent.tools.desktop_overlay import (
@@ -292,8 +294,9 @@ before the tool fires. Give a short confirmation right after calling the tool.
 
 _FRONT_DESK_DESKTOP_SECTION = """- Live vision: You only receive automatic screen frames while screen \
 watch/share is active; otherwise call `desktop_look` first before answering what is on screen (never guess from history).
-- Desktop control: Batch predictable UI steps (1–12 lines) in one `desktop_act` call (pass `app="App Name"` \
-when targeting a specific app). Use `desktop_find`, `desktop_check`, or `desktop_windows` when needed.
+- Desktop control: Batch 1–12 predictable UI steps in `desktop_act` (pass `app="App Name"` when targeting an app); \
+use `desktop_find`, `desktop_check`, or `desktop_windows` as needed. For continuous multi-step loops or gameplay \
+(e.g. playing a game across turns), call `delegate` immediately so main Suzent runs the fast planner loop while you stay on voice.
 - Post-action verification: `"ok:"` only means input was sent. Always check the returned post-action frame, \
 `[Updated window: ...]`, and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`:
   1. If `[NO_CHANGE]` appears or the goal is not yet complete, immediately continue with an alternative \
@@ -377,6 +380,7 @@ def build_front_desk_agent(
     desktop_enabled: Callable[[], bool] = is_desktop_plugin_enabled,
     tool_returns_jpeg: bool = False,
     on_frame_recorded: Callable[[DesktopFrame], Any] | None = None,
+    on_desktop_log: Callable[[str], Any] | None = None,
     voice_instructions: str = "",
     on_end_call: Callable[[], Any] | None = None,
 ) -> Agent:
@@ -501,6 +505,16 @@ def build_front_desk_agent(
                     res_cb2 = on_desktop_action(short_status)
                 if hasattr(res_cb2, "__await__"):
                     await res_cb2
+            if on_desktop_log is not None and lines:
+                cmd_sum = "; ".join(
+                    redact_sensitive_text(str(x).strip()) for x in lines[:4]
+                )
+                if len(lines) > 4:
+                    cmd_sum += f" (+{len(lines) - 4})"
+                res_ln = redact_sensitive_text(
+                    (out.splitlines()[0] if out else "")[:120]
+                )
+                on_desktop_log(f"desktop_act({cmd_sum}) -> {res_ln}")
             # Push a fresh post-action screenshot & updated window summary immediately so the
             # realtime voice model never operates on a stale pre-click page!
             post_frame: DesktopFrame | None = None
@@ -537,6 +551,11 @@ def build_front_desk_agent(
                     separators=(",", ":"),
                 )
             res = await desktop.find_target(target, app=app)
+            if on_desktop_log is not None:
+                safe_t = redact_sensitive_text(str(target)[:60])
+                on_desktop_log(
+                    f"desktop_find({safe_t!r}) -> found={bool(res.get('found'))} ref={res.get('ref', '-')}"
+                )
             return json.dumps(res, ensure_ascii=False, separators=(",", ":"))
 
         async def desktop_windows() -> str:
@@ -560,6 +579,18 @@ def build_front_desk_agent(
                 frame, _table, text = await desktop.observe_for_planner(
                     app=app, include_screenshot=True, max_elements=50
                 )
+                if on_desktop_log is not None:
+                    win_ln = next(
+                        (
+                            ln
+                            for ln in text.splitlines()
+                            if ln.startswith("Active window:")
+                        ),
+                        text.splitlines()[0] if text else "observed",
+                    )
+                    on_desktop_log(
+                        f"desktop_look -> {redact_sensitive_text(win_ln[:120])}"
+                    )
                 return await _deliver_tool_frame(text, frame)
             except DesktopUnavailableError as exc:
                 return f"desktop_unavailable: {exc}"
@@ -579,6 +610,11 @@ def build_front_desk_agent(
                 )
             try:
                 res = await desktop.check_screen(question, app=app)
+                if on_desktop_log is not None:
+                    safe_q = redact_sensitive_text(str(question)[:60])
+                    on_desktop_log(
+                        f"desktop_check({safe_q!r}) -> result={res.get('result')}"
+                    )
                 return json.dumps(res, ensure_ascii=False, separators=(",", ":"))
             except DesktopUnavailableError as exc:
                 return json.dumps(
@@ -772,7 +808,8 @@ class VoiceBridge:
         self._replying = False
         self._persist = persist or self._persist_to_db
         self._startup_messages = startup_messages
-        self.desktop = desktop or DesktopSession(chat_id)
+        self._owns_explicit_desktop = desktop is not None
+        self.desktop = desktop or get_or_create_desktop_session(chat_id)
         self._desktop_enabled: Callable[[], bool] = (
             desktop_enabled or _rechecked_at_most_every(is_desktop_plugin_enabled)
         )
@@ -803,6 +840,11 @@ class VoiceBridge:
         self._end_call_tail_buffer = max(0.0, float(end_call_tail_buffer))
         self._end_call_max_drain = max(0.0, float(end_call_max_drain))
         _ACTIVE_VOICE_BRIDGES.add(self)
+        merged_router_opts: dict[str, Any] = {
+            "desktop_context": self._build_delegation_desktop_context,
+            "latest_screen_jpeg": self._take_delegation_screen_jpeg,
+            **(router_options or {}),
+        }
         self.router = HandoffRouter(
             chat_id,
             send_context=self._send_context,
@@ -810,7 +852,7 @@ class VoiceBridge:
             on_working=self._send_working,
             on_working_step=self._send_working_step,
             transcript_delta=self.take_transcript_delta,
-            **(router_options or {}),
+            **merged_router_opts,
         )
 
     # -- outbound ------------------------------------------------------------------
@@ -928,6 +970,70 @@ class VoiceBridge:
         """(speaker, text) lines said since the last delegation, handed over once."""
         lines, self._delta_lines = self._delta_lines, []
         return lines
+
+    def _record_desktop_delta(self, summary: str) -> None:
+        cleaned = (summary or "").strip()
+        if cleaned:
+            self._delta_lines.append(("desktop", cleaned))
+
+    def _build_delegation_desktop_context(self) -> str:
+        """Summarize Live's active DesktopSession window & exposed #N controls for delegated turns."""
+        if not self._desktop_enabled():
+            return ""
+        store = getattr(self.desktop, "store", None)
+        if store is None:
+            return ""
+        parts: list[str] = []
+        ring = getattr(store, "ring", None)
+        frame = (
+            ring.newest(max_age_s=15.0)
+            if ring is not None
+            else getattr(store, "latest_frame", None)
+        ) or self._last_sent_frame
+        if frame is not None and (time.monotonic() - frame.captured_at) <= 15.0:
+            reg = frame.region
+            parts.append(
+                f"Live screen frame: {reg.image_width}x{reg.image_height} px "
+                f"(region {round(reg.width)}x{round(reg.height)} px at {round(reg.x)},{round(reg.y)}; "
+                "0-1000 grid)"
+            )
+        table = getattr(store, "exposed_table", None) or getattr(
+            store, "latest_table", None
+        )
+        if table is not None and (time.monotonic() - table.captured_at) <= 30.0:
+            parts.append(
+                f"Active window: {table.app_name} — {table.window_title} "
+                f"(window_id={table.window_id}, elements={len(table)})"
+            )
+            preview = table.format_lines(limit=30)
+            if preview:
+                parts.extend(preview)
+        elif frame is not None and frame.app_name and frame.app_name != "desktop":
+            parts.append(
+                f"Active window: {frame.app_name} — {frame.window_title} "
+                f"(window_id={frame.window_id})"
+            )
+        return "\n".join(parts)
+
+    def _take_delegation_screen_jpeg(self) -> bytes | None:
+        """Return Live's newest fresh screen JPEG when screen watch or recent desktop inspection is active."""
+        if not self._desktop_enabled():
+            return None
+        if not (
+            self._screen_watch_enabled
+            or self.desktop_acted
+            or self._last_sent_frame is not None
+        ):
+            return None
+        store = getattr(self.desktop, "store", None)
+        ring = getattr(store, "ring", None) if store is not None else None
+        cand = ring.newest(max_age_s=12.0) if ring is not None else None
+        if cand is None and self._last_sent_frame is not None:
+            if (time.monotonic() - self._last_sent_frame.captured_at) <= 12.0:
+                cand = self._last_sent_frame
+        if cand is not None and cand.jpeg:
+            return cand.jpeg
+        return None
 
     def _delta_snapshot(self) -> list[tuple[str, str]]:
         """The delta as it stands, without consuming it (for a turn-end signal)."""
@@ -1146,6 +1252,7 @@ class VoiceBridge:
                 desktop_enabled=self._desktop_enabled,
                 tool_returns_jpeg=tool_returns_jpeg,
                 on_frame_recorded=self._record_sent_frame,
+                on_desktop_log=self._record_desktop_delta,
                 voice_instructions=settings.realtime_instructions,
                 on_end_call=self.request_end_call,
             )
@@ -1346,7 +1453,11 @@ class VoiceBridge:
                     except Exception:
                         pass
                 try:
-                    await self.desktop.close()
+                    if self._owns_explicit_desktop:
+                        await self.desktop.close()
+                    elif not (self.router.working or self.router._is_busy()):
+                        evict_desktop_session(self.chat_id, expected=self.desktop)
+                        await self.desktop.close()
                 except Exception:
                     pass
             self._session = None

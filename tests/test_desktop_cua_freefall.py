@@ -6526,3 +6526,346 @@ async def test_per_monitor_dpi_thread_context_direct_dwm_bypass_and_install_loca
     assert f_recov is not None
     assert ws_screenshot_flags[-1] is True
     assert (f_recov.region.width, f_recov.region.height) == (2880.0, 1800.0)
+
+
+@pytest.mark.asyncio
+async def test_lock_free_frame_ring_watch_and_post_action_reuse() -> None:
+    """Screen Watch uses lock-free screenshot-only FrameRing and wakes post-action verification without re-observing."""
+    import time
+
+    from suzent.desktop.driver import WindowSummary
+    from suzent.desktop.elements import THUMB_HEIGHT, THUMB_WIDTH
+
+    region = CaptureRegion(0, 0, 2880, 1800, 1280, 800, 2.0)
+    observe_calls = 0
+    frame_only_calls = 0
+
+    class _RingDriver:
+        def __init__(self) -> None:
+            self._zero_uia_windows = {(43736, 13766742)}
+
+        async def find_window(self, query=None, **_kw):
+            return WindowSummary(
+                43736, 13766742, "Balatro.exe", "Balatro", 0, 0, 2880, 1800
+            )
+
+        async def capture_frame_only(self, store: ElementStore, **_kw):
+            nonlocal frame_only_calls
+            frame_only_calls += 1
+            seq = store.next_seq()
+            frame = DesktopFrame(
+                seq=seq,
+                jpeg=b"\xff\xd8\xff\xe0ringjpeg\xff\xd9",
+                region=region,
+                captured_at=time.monotonic(),
+                thumb_luma=bytes([40 + frame_only_calls])
+                * (THUMB_WIDTH * THUMB_HEIGHT),
+                window_pid=43736,
+                window_id=13766742,
+                app_name="Balatro.exe",
+                window_title="Balatro",
+            )
+            store.ring.push(frame)
+            return frame
+
+        async def observe(self, store: ElementStore, **_kw):
+            nonlocal observe_calls
+            observe_calls += 1
+            seq = store.next_seq()
+            tbl = ElementTable(
+                f"s-{seq}", seq, 43736, 13766742, "Balatro.exe", "Balatro", region, {}
+            )
+            frm = DesktopFrame(
+                seq=seq,
+                jpeg=b"\xff\xd8\xff\xe0obsjpeg\xff\xd9",
+                region=region,
+                captured_at=time.monotonic(),
+                thumb_luma=bytes([20]) * (THUMB_WIDTH * THUMB_HEIGHT),
+                window_pid=43736,
+                window_id=13766742,
+                app_name="Balatro.exe",
+                window_title="Balatro",
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            return f"ok: clicked ({px},{py})"
+
+    drv = _RingDriver()
+    sess = DesktopSession(
+        "frame-ring-test",
+        driver=drv,  # type: ignore[arg-type]
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. capture_watch_frame succeeds without blocking even while DesktopSession._lock is held!
+    async with sess._lock:
+        watch_frame, watch_tbl = await asyncio.wait_for(
+            sess.capture_watch_frame(), timeout=0.5
+        )
+    assert watch_frame is not None and watch_tbl is None
+    assert frame_only_calls == 1 and observe_calls == 0
+    assert sess.store.ring.newest() == watch_frame
+
+    # 2. Seed initial 0-UIA table once, run an action, then push a post-action watch frame in background:
+    #    capture_post_action_state consumes the FrameRing frame with 0 extra driver.observe calls!
+    await sess.observe_for_planner(include_screenshot=True)
+    assert observe_calls == 1
+    out = await sess.execute_lines(["click 350 680"], allow_raw_coords=True)
+    assert out.startswith("ok: clicked")
+    assert "total_ms" in sess.last_action_timings
+    assert sess.last_action_timings["via"] == {"grid": 1}
+
+    async def _push_delayed() -> None:
+        await asyncio.sleep(0.06)
+        await sess.capture_watch_frame()
+
+    pusher = asyncio.create_task(_push_delayed())
+    post_frame, post_tbl, post_summary = await sess.capture_post_action_state(
+        settle_s=0.04, max_settle_s=0.40
+    )
+    await pusher
+    assert (
+        post_frame is not None
+        and post_frame.jpeg == b"\xff\xd8\xff\xe0ringjpeg\xff\xd9"
+    )
+    assert post_tbl is not None
+    assert "[Updated window: Balatro.exe — Balatro (0 controls)]" in post_summary
+    assert observe_calls == 1  # No redundant full observe needed!
+
+
+@pytest.mark.asyncio
+async def test_desktop_tool_act_returns_post_action_jpeg_for_vision_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DesktopTool(action='act', observe_after=True) attaches post-action JPEG BinaryContent directly."""
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from pydantic_ai import BinaryContent, RunContext, ToolReturn
+
+    from suzent.desktop.elements import THUMB_HEIGHT, THUMB_WIDTH
+
+    tool_path = Path(__file__).resolve().parents[1] / "plugins" / "desktop" / "tool.py"
+    spec = importlib.util.spec_from_file_location(
+        "desktop_plugin_tool_act_img", tool_path
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    region = CaptureRegion(0, 0, 2880, 1800, 1280, 800, 2.0)
+
+    class _ActShotDriver:
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(
+            self, store: ElementStore, *, include_screenshot: bool = True, **_kw
+        ):
+            seq = store.next_seq()
+            tbl = ElementTable(
+                f"s-{seq}", seq, 100, 200, "Balatro.exe", "Balatro", region, {}
+            )
+            frm = (
+                DesktopFrame(
+                    seq=seq,
+                    jpeg=b"\xff\xd8\xff\xe0post-act-jpeg\xff\xd9",
+                    region=region,
+                    captured_at=10.0,
+                    thumb_luma=bytes([90]) * (THUMB_WIDTH * THUMB_HEIGHT),
+                    window_pid=100,
+                    window_id=200,
+                    app_name="Balatro.exe",
+                    window_title="Balatro",
+                )
+                if include_screenshot
+                else None
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            return f"ok: clicked ({px},{py})"
+
+    mod.reset_desktop_sessions()
+    sess = DesktopSession(
+        "vision-act-chat",
+        driver=_ActShotDriver(),  # type: ignore[arg-type]
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+    mod._SESSIONS["vision-act-chat"] = sess
+    monkeypatch.setattr(mod, "_context_supports_vision", lambda _ctx: True)
+
+    tool = mod.DesktopTool()
+    fake_ctx = SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="vision-act-chat",
+            permission_mode=PermissionMode.AUTO,
+            tool_approval_policy={},
+        )
+    )
+    ret = await tool.forward(
+        fake_ctx,  # type: ignore[arg-type]
+        action="act",
+        lines=["click 352 348", "wait 20"],
+        observe_after=True,
+    )
+    assert isinstance(ret, ToolReturn)
+    assert ret.return_value.success is True
+    assert "Screenshot: 1280x800 px" in ret.return_value.message
+    assert len(ret.content) == 1
+    assert isinstance(ret.content[0], BinaryContent)
+    assert ret.content[0].data == b"\xff\xd8\xff\xe0post-act-jpeg\xff\xd9"
+
+    # Text-only models still receive plain ToolResult without BinaryContent
+    monkeypatch.setattr(mod, "_context_supports_vision", lambda _ctx: False)
+    ret_text = await tool.forward(
+        fake_ctx,  # type: ignore[arg-type]
+        action="act",
+        lines=["click 352 348"],
+        observe_after=True,
+    )
+    assert not isinstance(ret_text, ToolReturn)
+    assert ret_text.success is True
+    _ = RunContext
+
+
+@pytest.mark.asyncio
+async def test_incremental_preground_keeps_batch_alive_across_cumulative_card_pops_and_micro_waits() -> (
+    None
+):
+    """5-card game batch with interleaved micro-waits & cumulative >35% luma pops makes only 1 batch Vision call."""
+    import time
+
+    from suzent.desktop.driver import WindowSummary
+    from suzent.desktop.elements import THUMB_HEIGHT, THUMB_WIDTH
+
+    region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+    # Build 6 sequential frames where each card pop mutates 3 new 12x12 tiles (7.5% per step, <35% per step),
+    # so by click 5 cumulative changed tiles vs frame 0 is 15/40 = 37.5% (>=35%), yet step-to-step is only 7.5%!
+    frames_luma: list[bytes] = []
+    buf = bytearray([50] * (THUMB_WIDTH * THUMB_HEIGHT))
+    frames_luma.append(bytes(buf))
+    for step in range(6):
+        # Mutate 3 distinct 12x12 tiles per step by +60 luma
+        for t_offset in range(3):
+            tile_idx = step * 3 + t_offset
+            tc = (tile_idx % 8) * 12
+            tr = (tile_idx // 8) * 12
+            for dy in range(12):
+                for dx in range(12):
+                    buf[(tr + dy) * THUMB_WIDTH + (tc + dx)] = 130
+        frames_luma.append(bytes(buf))
+
+    q = list(frames_luma)
+    clicked: list[tuple[int, int]] = []
+
+    class _IncrementalGameDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+            self._zero_uia_windows.add((10, 20))
+
+        async def find_window(self, query=None, **_kw):
+            return WindowSummary(10, 20, "Balatro.exe", "Balatro", 0, 0, 1000, 1000)
+
+        async def observe(
+            self, store: ElementStore, *, include_screenshot: bool = True, **_kw
+        ):
+            seq = store.next_seq()
+            tbl = ElementTable(
+                f"s-{seq}", seq, 10, 20, "Balatro.exe", "Balatro", region, {}
+            )
+            cur = q.pop(0) if len(q) > 1 else q[0]
+            frm = (
+                DesktopFrame(
+                    seq,
+                    b"j",
+                    region,
+                    time.monotonic(),
+                    thumb_luma=cur,
+                    window_id=20,
+                    app_name="Balatro.exe",
+                    window_title="Balatro",
+                )
+                if include_screenshot
+                else None
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            clicked.append((px, py))
+            return f"ok: clicked ({px},{py})"
+
+    single_calls: list[str] = []
+    batch_calls: list[list[str]] = []
+
+    async def _single(t: str, _f: DesktopFrame):
+        single_calls.append(t)
+        return (999, 999)
+
+    async def _batch(ts: list[str], _f: DesktopFrame):
+        batch_calls.append(list(ts))
+        return [(100 + i * 80, 680) for i in range(len(ts))]
+
+    sess = DesktopSession(
+        "inc-cards",
+        driver=_IncrementalGameDriver(),
+        resolver=DesktopResolver(
+            vision_grounder=_single,
+            batch_vision_grounder=_batch,
+        ),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    out = await sess.execute_lines(
+        [
+            'click @"card1"',
+            "wait 20",
+            'click @"card2"',
+            'click @"card3"',
+            'click @"card4"',
+            'click @"card5"',
+            'click @"play"',
+        ],
+        observe_after=False,
+    )
+    assert out.startswith("ok:")
+    assert len(batch_calls) == 1
+    assert batch_calls[0] == ["card1", "card2", "card3", "card4", "card5", "play"]
+    assert single_calls == []
+    assert len(clicked) == 6
+
+
+@pytest.mark.asyncio
+async def test_concurrent_ensure_driver_creates_one_native_driver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[Any] = []
+    cursor_calls: list[str] = []
+
+    class _RawDriver:
+        async def call_tool(self, name: str, _payload: str):
+            cursor_calls.append(name)
+            await asyncio.sleep(0.01)
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+    def _create() -> _RawDriver:
+        import time as _time
+
+        _time.sleep(0.05)
+        raw = _RawDriver()
+        created.append(raw)
+        return raw
+
+    fake_cd = SimpleNamespace(CuaDriver=SimpleNamespace(create=_create))
+    drv = CuaDesktopDriver()
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: fake_cd)
+
+    first, second = await asyncio.gather(drv.ensure_driver(), drv.ensure_driver())
+
+    assert len(created) == 1
+    assert first is second is created[0]
+    assert cursor_calls == ["set_agent_cursor_enabled"]

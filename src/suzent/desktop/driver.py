@@ -1891,6 +1891,9 @@ class CuaDesktopDriver:
         # so transient splash/loading windows revalidate UIA once controls finish mounting.
         self._zero_uia_recheck_at: dict[tuple[int, int], tuple[int, float]] = {}
         self._cursor_initialized = False
+        # Screen Watch captures without DesktopSession._lock, so its first call can
+        # race an action's; one lock keeps them from spawning two native drivers.
+        self._driver_init_lock = asyncio.Lock()
         self._virtual_cursor_pos: tuple[float, float] | None = None
         self._last_click_foregrounded: bool = True
         self._launch_window_timeout_s = 8.0
@@ -1908,21 +1911,26 @@ class CuaDesktopDriver:
             ) from exc
 
     async def ensure_driver(self) -> Any:
-        if self._driver is None:
-            cd = self._load_cua_module()
-            self._driver = await asyncio.to_thread(cd.CuaDriver.create)
-        if not self._cursor_initialized:
-            self._cursor_initialized = True
-            try:
-                # Suzent renders its own click-through DesktopOverlay pointer; keep
-                # cua-driver's native comet cursor off so two virtual arrows don't overlap.
-                await self._call_tool_json(
-                    "set_agent_cursor_enabled",
-                    {"enabled": False, "session": self._session_name},
-                )
-            except Exception:
-                pass
-        return self._driver
+        if self._driver is not None and self._cursor_initialized:
+            return self._driver
+        async with self._driver_init_lock:
+            if self._driver is None:
+                cd = self._load_cua_module()
+                self._driver = await asyncio.to_thread(cd.CuaDriver.create)
+            if not self._cursor_initialized:
+                # Set before the call: `_call_tool_json` re-enters `ensure_driver`,
+                # which must take the fast path above instead of this held lock.
+                self._cursor_initialized = True
+                try:
+                    # Suzent renders its own click-through DesktopOverlay pointer; keep
+                    # cua-driver's native comet cursor off so two virtual arrows don't overlap.
+                    await self._call_tool_json(
+                        "set_agent_cursor_enabled",
+                        {"enabled": False, "session": self._session_name},
+                    )
+                except Exception:
+                    pass
+            return self._driver
 
     async def close(self) -> None:
         drv = self._driver
@@ -2671,6 +2679,98 @@ class CuaDesktopDriver:
                 self._zero_uia_order.remove(win_key)
         return table
 
+    async def capture_frame_only(
+        self,
+        store: ElementStore,
+        *,
+        app: str | None = None,
+        window_id: int | None = None,
+        full_desktop_frame: bool = True,
+        exclude_suzent_when_unscoped: bool = True,
+    ) -> DesktopFrame | None:
+        """Capture a screenshot frame into ``store.ring`` without querying UIA trees or mutating ``ElementTable``s."""
+        drv = await self.ensure_driver()
+        cd = self._load_cua_module()
+        screen_w, screen_h, scale = await self.screen_geometry()
+
+        target_win = await self.find_window(
+            app,
+            window_id=window_id,
+            include_minimized=False,
+            exclude_suzent=exclude_suzent_when_unscoped
+            and not app
+            and window_id is None,
+        )
+        ds = await drv.get_desktop_state(
+            cd.GetDesktopStateInput(
+                session=self._session_name,
+                screenshot_out_file=None,
+                max_image_dimension=None,
+            )
+        )
+        imgs = getattr(ds, "images", None) or []
+        if not imgs:
+            return None
+
+        crop_box: tuple[float, float, float, float, float, float] | None = None
+        reg_x, reg_y, reg_w, reg_h = 0.0, 0.0, screen_w, screen_h
+        if not full_desktop_frame and target_win is not None:
+            phys_bounds = (
+                _get_win32_hwnd_physical_bounds(target_win.window_id)
+                if (self._owns_driver and os.name == "nt")
+                else None
+            )
+            wx, wy, ww, wh = (
+                phys_bounds
+                if phys_bounds is not None
+                else (target_win.x, target_win.y, target_win.width, target_win.height)
+            )
+            if (
+                ww > 0
+                and wh > 0
+                and wx >= -4
+                and wy >= -4
+                and (wx + ww) <= screen_w + 4
+                and (wy + wh) <= screen_h + 4
+            ):
+                cx0 = max(0.0, wx)
+                cy0 = max(0.0, wy)
+                cx1 = min(screen_w, wx + ww)
+                cy1 = min(screen_h, wy + wh)
+                if cx1 > cx0 and cy1 > cy0:
+                    crop_box = (cx0, cy0, cx1, cy1, screen_w, screen_h)
+                    reg_x, reg_y, reg_w, reg_h = cx0, cy0, cx1 - cx0, cy1 - cy0
+
+        raw_bytes = base64.b64decode(imgs[0].data_base64)
+        jpeg, iw, ih, thumb = await asyncio.to_thread(
+            encode_screenshot_jpeg_and_thumb,
+            raw_bytes,
+            crop_phys_box=crop_box,
+        )
+        seq = store.next_seq()
+        region = CaptureRegion(
+            x=reg_x,
+            y=reg_y,
+            width=reg_w,
+            height=reg_h,
+            image_width=iw,
+            image_height=ih,
+            scale_factor=scale,
+        )
+        frame = DesktopFrame(
+            seq=seq,
+            jpeg=jpeg,
+            region=region,
+            captured_at=time.monotonic(),
+            thumb_luma=thumb,
+            window_pid=target_win.pid if target_win else None,
+            window_id=target_win.window_id if target_win else None,
+            app_name=target_win.app_name if target_win else "desktop",
+            window_title=target_win.title if target_win else "",
+        )
+        store.ring.push(frame)
+        return frame
+
     async def observe(
         self,
         store: ElementStore,
@@ -3319,6 +3419,7 @@ class CuaDesktopDriver:
         *,
         on_primary: bool = True,
         window_target: tuple[int, int] | None = None,
+        skip_driver_move: bool = False,
     ) -> tuple[float | None, float | None]:
         """Advance the independent virtual agent cursor to ``(px, py)`` without moving the real OS mouse."""
         _ = on_primary
@@ -3332,6 +3433,8 @@ class CuaDesktopDriver:
         fx = prev[0] if prev is not None else None
         fy = prev[1] if prev is not None else None
         self._virtual_cursor_pos = (float(px), float(py))
+        if skip_driver_move:
+            return fx, fy
 
         # Update cua-driver's window-scoped agent cursor state only (scope=None with
         # ActionTarget.WINDOW never moves the real OS pointer; desktop scope is avoided).
@@ -3482,11 +3585,26 @@ class CuaDesktopDriver:
             px, py, bounds=bounds, window_target=window_target
         )
 
+        is_win32_canvas_target = (
+            os.name == "nt"
+            and self._owns_driver
+            and not element_token
+            and window_target is not None
+            and (
+                window_target in self._zero_uia_windows
+                or _is_win32_hwnd_dpi_virtualized(
+                    window_target[1],
+                    self._screen_size_cache[2] if self._screen_size_cache else 1.0,
+                )
+            )
+        )
+
         fx, fy = await self._glide_pointer_to(
             clamped_x,
             clamped_y,
             on_primary=on_primary,
             window_target=window_target,
+            skip_driver_move=is_win32_canvas_target,
         )
         await emit_desktop_overlay(
             "click",
@@ -3511,6 +3629,8 @@ class CuaDesktopDriver:
         # Resolve window-local coordinates on BOTH primary and secondary monitors so
         # window-scoped BACKGROUND delivery (UIA Invoke / PostMessage, zero real mouse
         # movement and zero focus steal) is always tried first before FOREGROUND fallback.
+        # Known 0-UIA / DPI-virtualized Win32 game canvases bypass background PostMessage
+        # directly to hardware SendInput delivery so multi-card game batches pay zero dead RPC.
         win_local = self._resolve_window_local_point(
             clamped_x, clamped_y, window_target=window_target
         )
@@ -3520,7 +3640,12 @@ class CuaDesktopDriver:
 
         delivered_in_bg = False
         res: Any = None
-        if win_local is not None and bg_mode is not None and not force_foreground:
+        if (
+            win_local is not None
+            and bg_mode is not None
+            and not force_foreground
+            and not is_win32_canvas_target
+        ):
             w_pid, w_id, lx, ly = win_local
             bg_positions: list[tuple[bool, Any]] = []
             if element_token and hasattr(cd.ClickPosition, "ELEMENT"):

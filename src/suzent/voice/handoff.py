@@ -21,6 +21,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic_ai import BinaryContent
+
 from suzent.logger import get_logger
 
 logger = get_logger(__name__)
@@ -66,7 +68,9 @@ def normalize_user_text(text: str) -> str:
     return text.strip()
 
 
-def build_delegation(request: str, transcript_delta: str) -> str:
+def build_delegation(
+    request: str, transcript_delta: str, desktop_state: str = ""
+) -> str:
     """Render the main agent's input in the Codex ``<realtime_delegation>`` shape."""
     parts = [
         "<realtime_delegation>",
@@ -77,6 +81,12 @@ def build_delegation(request: str, transcript_delta: str) -> str:
             "<transcript_delta>"
             f"{html.escape(_clip(transcript_delta.strip()), quote=False)}"
             "</transcript_delta>"
+        )
+    if desktop_state.strip():
+        parts.append(
+            "<desktop_state>"
+            f"{html.escape(_clip(desktop_state.strip()), quote=False)}"
+            "</desktop_state>"
         )
     parts.append("</realtime_delegation>")
     return "\n".join(parts)
@@ -127,6 +137,8 @@ class HandoffRouter:
         on_working: Callable[[bool], Awaitable[None]] | None = None,
         on_working_step: Callable[[str | None], Awaitable[None]] | None = None,
         transcript_delta: Callable[[], list[tuple[str, str]]] | None = None,
+        desktop_context: Callable[[], str] | None = None,
+        latest_screen_jpeg: Callable[[], bytes | None] | None = None,
         start_turn: Callable[
             [str, list[str], Callable[[str], Awaitable[None]]], Awaitable[None]
         ]
@@ -145,6 +157,8 @@ class HandoffRouter:
         self._on_working = on_working
         self._on_working_step = on_working_step
         self._transcript_delta = transcript_delta or (lambda: [])
+        self._desktop_context = desktop_context
+        self._latest_screen_jpeg = latest_screen_jpeg
         self._transcript_grace = transcript_grace
         # Set whenever a user utterance is finalized; a delegation that arrives
         # before its own words briefly waits for them.
@@ -373,6 +387,16 @@ class HandoffRouter:
             steer = message
             if words and words != request:
                 steer = f"{words}\n(Voice front desk read this as: {request})"
+            ctx_lines = [
+                f"{speaker}: {text}"
+                for speaker, text in lines
+                if speaker != "user" and str(text).strip()
+            ]
+            if ctx_lines:
+                steer = (
+                    f"{steer}\n(Recent voice/desktop context:\n"
+                    f"{_clip(chr(10).join(ctx_lines), 1200)})"
+                )
             if self._inject(steer) is not None:
                 self._last_request = request
                 self._clear_hold()
@@ -388,7 +412,13 @@ class HandoffRouter:
             )
         self._last_request = request
         self._clear_hold()
-        reminders = [VOICE_TURN_REMINDER, build_delegation(request, delta)]
+        desk_state = ""
+        if self._desktop_context is not None:
+            try:
+                desk_state = self._desktop_context() or ""
+            except Exception:
+                desk_state = ""
+        reminders = [VOICE_TURN_REMINDER, build_delegation(request, delta, desk_state)]
         self._task = asyncio.create_task(self._run(message, reminders))
         _running_turns.add(self._task)
         self._task.add_done_callback(_running_turns.discard)
@@ -697,10 +727,22 @@ class HandoffRouter:
                     prewritten=bool(prewritten),
                 )
             else:
+                screen_images: list[BinaryContent] | None = None
+                if self._latest_screen_jpeg is not None:
+                    try:
+                        jpeg_bytes = self._latest_screen_jpeg()
+                    except Exception as exc:
+                        logger.debug("Live screen handoff attachment skipped: {}", exc)
+                        jpeg_bytes = None
+                    if jpeg_bytes:
+                        screen_images = [
+                            BinaryContent(data=jpeg_bytes, media_type="image/jpeg")
+                        ]
                 generator = ChatProcessor().process_turn(
                     chat_id=self.chat_id,
                     user_id=CONFIG.user_id,
                     message_content=sanitized,
+                    model_images=screen_images,
                     config_override=config_override,
                     system_reminders=reminders,
                 )
