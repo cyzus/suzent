@@ -78,6 +78,7 @@ import {
   buildToolApprovalNotificationId,
   dismissDesktopNotification,
   extractAcpPermissionsFromChunk,
+  forgetReply,
   formatApprovalNotificationBody,
   notifyDesktop,
   parseNotificationAction,
@@ -570,13 +571,20 @@ function AppInner(): React.ReactElement {
     pendingNotificationActionsRef.current.delete(action.notificationId);
     const approved = action.actionId === 'allow';
     if (entry.kind === 'tool') {
+      const armedWatcher = !isBusStreaming(entry.chatId);
+      if (armedWatcher) {
+        watchForReply(entry.chatId);
+      }
       void resolveChatApprovals(entry.chatId, approved, entry.approvals)
         .then((result) => {
-          if (result.status === 'resolved') {
-            watchForReply(entry.chatId);
+          if (armedWatcher && result.status !== 'resolved') {
+            forgetReply(entry.chatId);
           }
         })
         .catch((err) => {
+          if (armedWatcher) {
+            forgetReply(entry.chatId);
+          }
           console.warn('[notifications] failed to resolve tool approval from notification:', err);
         });
       return;

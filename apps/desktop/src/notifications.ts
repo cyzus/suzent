@@ -180,7 +180,7 @@ export class NotificationCenter {
 
     const actions = request.actions ?? [];
     const logicalId = request.id ?? crypto.randomUUID();
-    const tag = normalizeNotificationTag(request.id);
+    const tag = normalizeNotificationTag(logicalId);
 
     // Replace any existing notification sharing this logical ID or tag so
     // retries do not stack duplicate approval banners.
