@@ -1698,7 +1698,7 @@ struct ContentView: View {
         )
         let savedMessages = preparedChatID == chat.id ? preparedRows : []
         _ = handoffTick  // read so the hold's timeouts redraw the conversation
-        let liveParts = handoff.parts(live: model.liveParts, key: taskKey, preparedKey: preparedKey)
+        let liveParts = withoutStoredTriggers(handoff.parts(live: model.liveParts, key: taskKey, preparedKey: preparedKey), messages: chat.messages ?? [])
         let holding = handoff.holding
         let foldNewest = handoff.foldNewest
         let preparingHistory = !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
