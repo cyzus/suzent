@@ -279,7 +279,8 @@ struct MessageView: View {
                 Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: PresentationTokens.spaceSmall) {
                     if let sender = message.sentBy {
-                        Text(message.sentVia.map { String(format: String(localized: "Sent by %@ via %@"), sender, $0) } ?? String(format: String(localized: "Sent by %@"), sender))
+                        Text(message.forwarded ? String(localized: "Your message, passed on by Regent")
+                             : message.sentVia.map { String(format: String(localized: "Sent by %@ via %@"), sender, $0) } ?? String(format: String(localized: "Sent by %@"), sender))
                             .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                     let media = message.files.compactMap { $0.media }
@@ -296,6 +297,7 @@ struct MessageView: View {
                             .contentShape(.contextMenuPreview, userBubbleShape)
                             .contextMenu { menuItems }
                     }
+                    if let note = message.regentNote { RegentNoteView(note: note) }
                     if let context = message.context { PromptContextView(context: context) }
                 }
                 .frame(maxWidth: 320, alignment: .trailing)
@@ -569,16 +571,28 @@ struct IncomingMessageRow: View {
     let text: String
     let citationSources: [CitationSource]
     var body: some View {
-        if let relayed = regentRequestText(text) {
+        if let relayed = parseRegentRequest(text) {
             VStack(alignment: .trailing, spacing: 4) {
-                Text(String(format: String(localized: "Sent by %@"), regentName)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                Text(relayed).suzentFont(PresentationTokens.typeChat).lineSpacing(3).foregroundStyle(Color.suzentText)
+                Text(relayed.quoted ? String(localized: "Your message, passed on by Regent") : String(format: String(localized: "Sent by %@"), regentName))
+                    .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                Text(relayed.text).suzentFont(PresentationTokens.typeChat).lineSpacing(3).foregroundStyle(Color.suzentText)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Color.suzentUserBubble, in: userBubbleShape)
+                if let note = relayed.note { RegentNoteView(note: note) }
             }.frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             TriggerRowView(entries: [TriggerEntry(trigger: parseTrigger(text), timestamp: nil)], citationSources: citationSources)
         }
+    }
+}
+
+/// What Regent added under the person's words it passed on, quieter than the words themselves.
+private struct RegentNoteView: View {
+    let note: String
+    var body: some View {
+        Text(String(format: String(localized: "Regent: %@"), note))
+            .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            .multilineTextAlignment(.trailing).textSelection(.enabled)
     }
 }
 

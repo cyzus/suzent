@@ -134,6 +134,18 @@ class ChatPresentationTest {
         assertEquals(emptyList<MessagePart>(), buffer.drain())
     }
 
+    @Test fun splitsARegentHandOffIntoTheWordsAndRegentsNote() {
+        val header = "[Agent message from Regent (focal-suzent)]\n"
+        assertEquals(RegentRequest("Ship it", quoted = true, note = "Open a PR first"),
+            parseRegentRequest(header + "[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first"))
+        assertEquals(RegentRequest("Ship it", quoted = true, note = null), parseRegentRequest(header + "[The user's own words to Regent]\nShip it"))
+        assertEquals(RegentRequest("Check CI", quoted = false, note = null), parseRegentRequest(header + "Check CI"))
+        assertEquals(null, parseRegentRequest("[Agent message from Helper (chat-1)] hi"))
+        val row = presentMessages(listOf(ChatMessage("system_triggered", header + "[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first"))).single()
+        assertEquals(listOf("user", "Ship it", "Open a PR first"), listOf(row.role, row.text, row.regentNote))
+        assertEquals(true, row.forwarded)
+    }
+
     @Test fun hidesALiveTriggerTheTranscriptAlreadyStores() {
         val buffer = LiveActivityBuffer()
         fun incoming(content: String, persisted: Boolean) = buffer.consume(JSONObject().put("type", "CUSTOM").put("name", "incoming_message")

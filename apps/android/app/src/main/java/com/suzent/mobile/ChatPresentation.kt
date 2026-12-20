@@ -31,7 +31,9 @@ data class DisplayMessage(val role: String, val parts: List<MessagePart>, val ci
     /** On a trigger row, the merged run it stands for; on a reply, the run it answers. */
     val triggers: List<TriggerEntry> = emptyList(),
     /** For a prompt someone else sent: who, through what, and the background the agent was shown with it. */
-    val sentBy: String? = null, val sentVia: String? = null, val context: String? = null) {
+    val sentBy: String? = null, val sentVia: String? = null, val context: String? = null,
+    /** A Regent hand-off: whether the text is the person's own words Regent passed on, and what Regent added. */
+    val forwarded: Boolean = false, val regentNote: String? = null) {
     val text: String get() = parts.filter { it.type == "text" }.joinToString("\n\n") { it.text }
 }
 
@@ -227,8 +229,9 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
             val nearbySources = referencedIds.mapNotNull { id ->
                 indexedSources.filter { it.second.id == id }.minByOrNull { kotlin.math.abs(it.first - messageIndex) }?.second
             }
-            val regentRequest = if (message.role in listOf("system_triggered", "trigger")) regentRequestText(message.content) else null
-            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest)), emptyList(), message.model, message.timestamp, absIndex, message.files, sentBy = REGENT_NAME)
+            val regentRequest = if (message.role in listOf("system_triggered", "trigger")) parseRegentRequest(message.content) else null
+            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest.text)), emptyList(), message.model, message.timestamp, absIndex, message.files,
+                sentBy = REGENT_NAME, forwarded = regentRequest.quoted, regentNote = regentRequest.note)
             else DisplayMessage(message.role, parts, (localSources + nearbySources).distinctBy { it.id }, message.model, message.timestamp, absIndex, message.files,
                 sentBy = message.sender, sentVia = message.channel, context = message.context)
         }
@@ -292,6 +295,25 @@ fun withoutStoredTriggers(parts: List<MessagePart>, messages: List<ChatMessage>)
     val stored = messages.takeLastWhile { it.role in listOf("system_triggered", "trigger") || it.streamingDraft }
         .filter { !it.streamingDraft }.map { it.content }.toMutableList()
     return parts.filterNot { it.type == "incoming-message" && it.persisted && stored.remove(it.text) }
+}
+
+/** A hand-off from Regent: the person's own words when Regent passed them on, else Regent's, and Regent's note. */
+data class RegentRequest(val text: String, val quoted: Boolean, val note: String?)
+
+// Mirrors USER_WORDS_HEADER / REGENT_NOTE_HEADER in tools/focal/dispatch.py.
+private const val USER_WORDS_HEADER = "[The user's own words to Regent]\n"
+private const val REGENT_NOTE_HEADER = "\n[Regent's note]\n"
+
+/** Split a hand-off from Regent into the person's words and Regent's note (desktop `parseFocalRequest`). */
+fun parseRegentRequest(content: String): RegentRequest? {
+    val text = regentRequestText(content) ?: return null
+    if (!text.startsWith(USER_WORDS_HEADER)) return RegentRequest(text, quoted = false, note = null)
+    val body = text.removePrefix(USER_WORDS_HEADER)
+    val split = body.indexOf(REGENT_NOTE_HEADER)
+    val words = (if (split >= 0) body.substring(0, split) else body).trim()
+    val note = if (split >= 0) body.substring(split + REGENT_NOTE_HEADER.length).trim() else ""
+    if (words.isEmpty()) return RegentRequest(note.ifEmpty { text }, quoted = false, note = null)
+    return RegentRequest(words, quoted = true, note = note.ifEmpty { null })
 }
 
 // Parts are normalized at the history or live-publication boundary.

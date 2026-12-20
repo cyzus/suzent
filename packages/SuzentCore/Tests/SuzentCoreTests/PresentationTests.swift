@@ -64,6 +64,18 @@ import Testing
     #expect(reset == [])
 }
 
+@Test func splitsARegentHandOffIntoTheWordsAndRegentsNote() throws {
+    let header = "[Agent message from Regent (focal-suzent)]\n"
+    #expect(parseRegentRequest(header + "[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first")
+            == RegentRequest(text: "Ship it", quoted: true, note: "Open a PR first"))
+    #expect(parseRegentRequest(header + "[The user's own words to Regent]\nShip it") == RegentRequest(text: "Ship it", quoted: true, note: nil))
+    #expect(parseRegentRequest(header + "Check CI") == RegentRequest(text: "Check CI", quoted: false, note: nil))
+    #expect(parseRegentRequest("[Agent message from Helper (chat-1)] hi") == nil)
+    let messages = try JSONDecoder().decode([ChatMessage].self, from: Data(#"[{"role":"system_triggered","content":"[Agent message from Regent (focal-suzent)]\n[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first"}]"#.utf8))
+    let row = try #require(presentMessages(messages).first)
+    #expect(row.role == "user" && row.text == "Ship it" && row.regentNote == "Open a PR first" && row.forwarded)
+}
+
 @Test func hidesALiveTriggerTheTranscriptAlreadyStores() throws {
     var buffer = LiveActivityBuffer()
     for (content, persisted) in [("Fix it", true), ("Also this", false)] {

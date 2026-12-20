@@ -100,6 +100,9 @@ public struct DisplayMessage: Sendable {
     public var sentBy: String? = nil
     public var sentVia: String? = nil
     public var context: String? = nil
+    /// A Regent hand-off: whether the text is the person's own words Regent passed on, and what Regent added.
+    public var forwarded = false
+    public var regentNote: String? = nil
     public var text: String { parts.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n\n") }
 }
 
@@ -156,6 +159,29 @@ private func prefixGroups(_ pattern: String, in text: String) -> [String]? {
 private let blockTypes: Set<String> = ["text", "a2ui", "incoming-message"]
 
 public let regentName = "Regent"
+
+/// A hand-off from Regent: the person's own words when Regent passed them on, else Regent's, and Regent's note.
+public struct RegentRequest: Sendable, Equatable {
+    public let text: String
+    public let quoted: Bool
+    public let note: String?
+}
+
+// Mirrors USER_WORDS_HEADER / REGENT_NOTE_HEADER in tools/focal/dispatch.py.
+private let userWordsHeader = "[The user's own words to Regent]\n"
+private let regentNoteHeader = "\n[Regent's note]\n"
+
+/// Split a hand-off from Regent into the person's words and Regent's note (desktop `parseFocalRequest`).
+public func parseRegentRequest(_ content: String) -> RegentRequest? {
+    guard let text = regentRequestText(content) else { return nil }
+    guard text.hasPrefix(userWordsHeader) else { return RegentRequest(text: text, quoted: false, note: nil) }
+    let body = String(text.dropFirst(userWordsHeader.count))
+    let split = body.range(of: regentNoteHeader)
+    let words = String(split.map { body[..<$0.lowerBound] } ?? body[...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    let note = split.map { String(body[$0.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    if words.isEmpty { return RegentRequest(text: note.isEmpty ? text : note, quoted: false, note: nil) }
+    return RegentRequest(text: words, quoted: true, note: note.isEmpty ? nil : note)
+}
 
 /// Drop a live message the transcript already shows: a message that starts a turn is stored as its own row
 /// before the run, and the run announces it too in case the transcript has not loaded it yet.
@@ -322,8 +348,9 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
         let sources = (localSources + nearbySources).reduce(into: [CitationSource]()) { sources, source in
             if !sources.contains(where: { $0.id == source.id }) { sources.append(source) }
         }
-        if ["system_triggered", "trigger"].contains(message.role), let request = regentRequestText(message.content) {
-            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files, sentBy: regentName)
+        if ["system_triggered", "trigger"].contains(message.role), let request = parseRegentRequest(message.content) {
+            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request.text)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files,
+                                  sentBy: regentName, forwarded: request.quoted, regentNote: request.note)
         }
         return parts.isEmpty && message.files.isEmpty ? nil : DisplayMessage(role: message.role, parts: parts, citationSources: sources, model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files,
             sentBy: message.sender, sentVia: message.channel, context: message.context)
