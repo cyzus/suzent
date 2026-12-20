@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.35.0] - 2026-12-20
 
 ### Release notes
+- Prevent database write timeouts when agent inbox delivery overlaps with chat or task updates.
+- Keep Suzent responsive while loading project unread counts on large chat histories.
 - Add a unified 3-preset Text size setting (Small / Default / Large) in Appearance settings, consolidating chat text size into a single global control.
 
 ## [v0.34.0] - 2026-12-20
