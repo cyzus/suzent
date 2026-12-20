@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.35.0] - 2026-12-20
 
 ### Release notes
+- Prevent long chats from freezing the desktop app after repeated settings changes or renames.
 - Prevent database write timeouts when agent inbox delivery overlaps with chat or task updates.
 - Add an end_call tool for realtime Live Voice sessions that gracefully finishes the goodbye audio before disconnecting while keeping delegated background tasks running.
 - Keep Suzent responsive while loading project unread counts on large chat histories.
