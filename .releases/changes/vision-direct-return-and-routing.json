@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Return resized single images directly to vision-capable main models via multimodal ToolReturn in read_file and analyze_visual (with automatic independent-model fallback for text-only models), update independent vision model routing to explicit vision role -> active model -> strong vision fallback, and add non-mutating sliding-window reclamation for historical tool-returned images."
+}

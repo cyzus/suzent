@@ -472,6 +472,9 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
         capabilities.append(build_code_mode())
         capabilities.append(CodeModeEventsCapability())
 
+    from suzent.core.vision_media import ToolMediaWindowCapability
+
+    capabilities.append(ToolMediaWindowCapability(model_id=model_id))
     capabilities.append(ToolResultContextCapability())
     capabilities.append(ContextUsageCapability(model_id=model_id))
     capabilities.append(PromptCacheRoutingCapability())

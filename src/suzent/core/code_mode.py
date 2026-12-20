@@ -24,7 +24,7 @@ from ag_ui.core import (
     ToolCallResultEvent,
     ToolCallStartEvent,
 )
-from pydantic_ai import RunContext
+from pydantic_ai import RunContext, ToolReturn
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.capabilities.abstract import WrapToolExecuteHandler
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
@@ -151,8 +151,9 @@ class CodeModeEventsCapability(AbstractCapability[AgentDeps]):
                 )
             )
             raise
+        payload = result.return_value if isinstance(result, ToolReturn) else result
         part = ToolReturnPart(
-            tool_name=call.tool_name, content=result, tool_call_id=call.tool_call_id
+            tool_name=call.tool_name, content=payload, tool_call_id=call.tool_call_id
         )
         await queue.put(
             ToolCallResultEvent(
