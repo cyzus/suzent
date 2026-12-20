@@ -1591,7 +1591,7 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
             Text(approvalToolTitle(request.toolName), fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
-        // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+        // Only the details and the reason scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val main = input?.main?.takeIf(String::isNotEmpty) ?: request.args.takeIf { input == null }?.trim().orEmpty()
         if (main.isNotEmpty()) {
@@ -1635,14 +1635,15 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
                     fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp)
             }
         }
-        }
         if (input != null || overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 2.dp)) {
             Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
                 fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
         }
+        // A long reason scrolls with the details; held outside, it took the height and left the command a clipped sliver.
         if (request.reason.isNotEmpty()) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(suzentYellow()))
             Text(request.reason, fontSize = PresentationTokens.typeMeta.sp, color = muted)
+        }
         }
         if (canDecide && request.actions.isNotEmpty()) {
             // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
