@@ -687,8 +687,9 @@ async def test_end_call_waits_for_goodbye_turn_and_audio_drain_then_clears_overl
     assert leaked == []
 
 
-async def test_end_call_ignores_pre_tool_output_speech_end_event():
-    """An OutputSpeechEndEvent from a pre-tool preamble must not cut off the post-tool goodbye."""
+async def test_end_call_ignores_pre_farewell_turn_and_speech_end_events():
+    """Pre-farewell OutputSpeechEnd or TurnComplete events before goodbye audio starts
+    must not cut off a delayed post-tool goodbye."""
     events_q: asyncio.Queue = asyncio.Queue()
     audio_q: asyncio.Queue = asyncio.Queue()
 
@@ -713,12 +714,13 @@ async def test_end_call_ignores_pre_tool_output_speech_end_event():
     await asyncio.sleep(0.05)
 
     bridge.request_end_call()
-    # Preamble OutputSpeechEnd arrives before any post-tool goodbye audio.
+    # Both a preamble OutputSpeechEnd and a pre-farewell TurnComplete arrive before goodbye audio.
     await events_q.put(RealtimeOutputSpeechEndEvent())
-    await asyncio.sleep(0.08)
+    await events_q.put(RealtimeTurnCompleteEvent())
+    await asyncio.sleep(0.15)
     assert not task.done()
 
-    # Now the post-tool goodbye audio arrives followed by TurnComplete.
+    # Now the delayed post-tool goodbye audio arrives followed by TurnComplete.
     await audio_q.put(b"bye!")
     await asyncio.sleep(0.03)
     await events_q.put(RealtimeTurnCompleteEvent())
@@ -787,8 +789,13 @@ async def test_end_call_preserves_running_delegated_background_task():
     """Spoken end_call must NOT cancel a delegated background turn; the turn finishes after hangup."""
     ws = FakeWebSocket()
     events_q: asyncio.Queue = asyncio.Queue()
+    audio_q: asyncio.Queue = asyncio.Queue()
 
     class EventSession(FakeSession):
+        async def stream_audio(self):
+            while True:
+                yield await audio_q.get()
+
         async def _iter(self):
             while True:
                 yield await events_q.get()
@@ -807,7 +814,7 @@ async def test_end_call_preserves_running_delegated_background_task():
         ws,
         session,
         end_call_timeout=2.0,
-        end_call_silent_timeout=0.2,
+        end_call_silent_timeout=0.5,
         end_call_tail_buffer=0.02,
     )
     bridge.router._start_turn = start_turn
@@ -825,6 +832,8 @@ async def test_end_call_preserves_running_delegated_background_task():
     bridge._enqueue_spoken("<system>late</system>")
     assert session.queued == []
 
+    await audio_q.put(b"bye!")
+    await asyncio.sleep(0.02)
     await events_q.put(RealtimeTurnCompleteEvent())
     await asyncio.wait_for(call_task, 1.5)
 

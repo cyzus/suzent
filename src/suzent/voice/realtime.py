@@ -310,13 +310,8 @@ code execution. Never claim you lack access; for anything outside your direct to
 immediately on turn 1 with the complete request and acknowledge in one crisp phrase (no filler or waiting apologies).
 - Always reply promptly to spoken user turns (even while background media plays). Stay silent only for \
 `[BACKEND]` context lines or non-speech noise during running tasks.
-- Call `delegate` again if the user refines a running task; call `cancel_task` if asked to stop.
-- Ending the call (`end_call`): Call `end_call` ONLY when the user explicitly asks to hang up or end the \
-voice call (e.g. "挂了吧", "先挂了", "结束通话", "挂断", "hang up", "end the call"). NEVER call `end_call` \
-on brief acknowledgements ("好的", "谢谢", "行", "ok", "thanks"), pauses ("等一下", "hold on"), or normal \
-conversational endings. After calling `end_call`, say one short, natural goodbye with no follow-up questions \
-— the call disconnects automatically once your goodbye finishes playing, and any delegated background task \
-keeps running (do NOT call `cancel_task` unless the user also asked to cancel the task).
+- Refine a running task with `delegate`; stop it with `cancel_task`; call `end_call` ONLY on explicit hang-up \
+("挂了吧/结束通话/hang up", never "好的/谢谢/等一下"), then say a brief goodbye.
 - When `<system>` reports Suzent finished, summarize the outcome in 1–3 short spoken sentences (never read \
 code, URLs, or long lists aloud; point to the chat window for details)."""
 
@@ -407,9 +402,9 @@ def build_front_desk_agent(
     async def end_call() -> str:
         """End the live voice call ONLY when the user explicitly asks to hang up or end the call.
 
-        Never call this on acknowledgements ('ok', 'thanks', '好的', '谢谢'), pauses
-        ('wait a second', '等一下'), or normal conversational endings. Delegated
-        background tasks keep running after the call ends.
+        Never call on acknowledgements ('ok', 'thanks', '好的', '谢谢'), pauses ('等一下',
+        'hold on'), or normal topic endings. Delegated background tasks keep running —
+        do not call cancel_task unless also asked to stop the task.
         """
         if on_end_call is not None:
             res = on_end_call()
@@ -1246,20 +1241,11 @@ class VoiceBridge:
         # Phase 2: let streamed farewell PCM finish playing on the client, plus
         # a short tail buffer for WebSocket / audio scheduling jitter.
         drain_cap = time.monotonic() + self._end_call_max_drain
-        first_pass = True
         while not self._stopping.is_set():
             now = time.monotonic()
             remaining_audio = max(0.0, self._playback_end_at - now)
             has_audio = self._end_call_audio_seen or remaining_audio > 0.0
-            if has_audio:
-                tail = self._end_call_tail_buffer
-            elif first_pass and self._end_call_turn_event.is_set():
-                # Brief grace in case the final PCM chunk races slightly behind
-                # RealtimeTurnCompleteEvent on the separate audio stream task.
-                tail = min(self._end_call_tail_buffer, 0.1)
-            else:
-                tail = 0.0
-            first_pass = False
+            tail = self._end_call_tail_buffer if has_audio else 0.0
             target_at = min(now + remaining_audio + tail, drain_cap)
             wait_for = target_at - now
             if wait_for <= 0.005:
@@ -1682,10 +1668,7 @@ class VoiceBridge:
                 self.router.note_front_desk_turn_end(self._delta_snapshot())
                 self._muted = self._replying = False
                 await self._set_state("listening")
-                if self._ending_call and (
-                    isinstance(event, RealtimeTurnCompleteEvent)
-                    or self._end_call_audio_seen
-                ):
+                if self._ending_call and self._end_call_audio_seen:
                     self._end_call_turn_event.set()
             elif isinstance(event, RealtimeResponseInterruptedEvent):
                 logger.info("Voice {} reply interrupted by provider VAD", self._key)

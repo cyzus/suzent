@@ -286,6 +286,11 @@ def test_voice_websocket_end_call_closes_cleanly_and_keeps_delegated_chat(monkey
         def __init__(self):
             super().__init__()
             self._events = asyncio.Queue()
+            self._audio = asyncio.Queue()
+
+        async def stream_audio(self):
+            while True:
+                yield await self._audio.get()
 
         def __aiter__(self):
             return self._iter()
@@ -327,10 +332,12 @@ def test_voice_websocket_end_call_closes_cleanly_and_keeps_delegated_chat(monkey
             portal = client.portal
             assert portal is not None
             portal.call(app.state.bridge.request_end_call)
+            portal.call(session._audio.put_nowait, b"bye!")
             portal.call(session._events.put_nowait, RealtimeTurnCompleteEvent())
             frames = _drain(
                 websocket, lambda f: isinstance(f, dict) and f.get("type") == "closed"
             )
+            assert b"bye!" in frames
             assert {"type": "voice_control", "action": "hangup"} in frames
             assert not any(
                 isinstance(f, dict) and f.get("type") == "error" for f in frames
