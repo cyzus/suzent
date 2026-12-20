@@ -232,3 +232,17 @@ import Testing
     #expect(parts.first { $0.type == "tool" }?.outcome == "failed")
     #expect(buffer.citationSources().map(\.id) == ["t0_src_1"])
 }
+
+@Test func liveTurnHidesItsSavedDraft() throws {
+    let json = """
+    [{"role":"user","content":"why argon?"},
+     {"role":"assistant","content":"","_streaming_draft":true,"_streaming_run_id":"r1","parts":[
+       {"type":"reasoning","text":"Checking"},
+       {"type":"tool","toolName":"grep","toolCallId":"t1","state":"running"},
+       {"type":"citation-sources","citationSources":[{"id":"t1_src_1","type":"web","title":"A","url":"https://a.example"}]}]}]
+    """
+    let messages = try JSONDecoder().decode([ChatMessage].self, from: Data(json.utf8))
+    #expect(messages.last?.streamingDraft == true)
+    #expect(presentMessages(messages, liveToolIds: ["t1"], hideDrafts: true).map(\.role) == ["user"])
+    #expect(presentMessages(messages).map(\.role) == ["user", "assistant"])
+}

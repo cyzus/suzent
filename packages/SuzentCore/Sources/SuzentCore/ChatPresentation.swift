@@ -270,7 +270,8 @@ public func foldTriggers(_ rows: [DisplayMessage]) -> [DisplayMessage] {
     return result
 }
 
-public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = [], indexOffset: Int = 0) -> [DisplayMessage] {
+/// `hideDrafts` while a live turn is shown: it replays the whole run, so the saved draft of it would show twice.
+public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = [], indexOffset: Int = 0, hideDrafts: Bool = false) -> [DisplayMessage] {
     let indexedSources = messages.enumerated().flatMap { index, message in
         message.parts.flatMap { part in (part.citationSources ?? []).map { (index, $0) } }
     }
@@ -279,6 +280,7 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
     let rows: [DisplayMessage] = messages.enumerated().compactMap { messageIndex, message in
         let absIndex = indexOffset + messageIndex
         if PresentationTokens.compactionSummaryMarkers.contains(where: { message.content.contains($0) }) { return nil }
+        if hideDrafts && message.streamingDraft && message.role == "assistant" { return nil }
         if message.role == "tool", let id = message.toolCallId, (represented.contains(id) || liveToolIds.contains(id)) { return nil }
         let rawParts: [MessagePart]
         if message.role == "tool" {

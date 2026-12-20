@@ -266,6 +266,8 @@ public struct ChatMessage: Decodable, Sendable, Equatable {
     public var channel: String?
     /// The background that client gave the agent with the prompt.
     public var context: String?
+    /// The reply still streaming, as the desktop last saved it; the live stream shows the same turn.
+    public var streamingDraft = false
 
     private struct Origin: Decodable { let sender: String?; let channel: String?; let context: String? }
 
@@ -281,7 +283,7 @@ public struct ChatMessage: Decodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey { case role, content, parts, name, model, timestamp, files, metadata; case toolCallId = "tool_call_id"
-        case runTimings = "run_timings", runID = "_streaming_run_id", runStartedAt = "run_started_at"
+        case runTimings = "run_timings", runID = "_streaming_run_id", streamingDraft = "_streaming_draft", runStartedAt = "run_started_at"
         case runFinishedAt = "run_finished_at", runActiveSeconds = "run_active_seconds", lastActivityAt = "turn_last_activity_at"
     }
     public init(from decoder: Decoder) throws {
@@ -300,6 +302,7 @@ public struct ChatMessage: Decodable, Sendable, Equatable {
         runFinishedAt = try values.decodeIfPresent(String.self, forKey: .runFinishedAt)
         runActiveSeconds = try values.decodeIfPresent(Double.self, forKey: .runActiveSeconds)
         lastActivityAt = try values.decodeIfPresent(String.self, forKey: .lastActivityAt)
+        streamingDraft = (try? values.decodeIfPresent(Bool.self, forKey: .streamingDraft)) ?? false
         let origin = try? values.decodeIfPresent(Origin.self, forKey: .metadata)
         sender = origin?.sender.flatMap { $0.isEmpty ? nil : $0 }
         channel = origin?.channel.flatMap { $0.isEmpty ? nil : $0 }
