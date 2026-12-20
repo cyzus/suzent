@@ -3,6 +3,7 @@ import { ChevronLeftIcon, PlusIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import type { CircleMessage } from '../../lib/circlesApi';
+import { CountBadge } from '../CountBadge';
 import { useCircles } from './CirclesProvider';
 
 function preview(
@@ -74,7 +75,7 @@ export function CirclesSidebar({ onBack }: { onBack: () => void }): React.ReactE
             >
               <span
                 aria-hidden="true"
-                className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-blue text-[11px] font-bold text-white"
+                className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center bg-zinc-900 text-[11px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-900"
               >
                 {circle.circle_name.slice(0, 1).toUpperCase()}
               </span>
@@ -93,12 +94,11 @@ export function CirclesSidebar({ onBack }: { onBack: () => void }): React.ReactE
                 </span>
               </span>
               {count > 0 && (
-                <span
-                  className="mt-0.5 min-w-5 border border-brutal-black bg-brutal-yellow px-1 text-center text-[10px] font-bold tabular-nums text-brutal-black"
+                <CountBadge
+                  count={count}
+                  className="mt-0.5"
                   aria-label={t('circles.unread', { count: String(count) })}
-                >
-                  {count > 99 ? '99+' : count}
-                </span>
+                />
               )}
             </button>
           );

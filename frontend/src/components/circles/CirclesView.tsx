@@ -21,12 +21,13 @@ import {
 import { openExternal } from '../../lib/desktop';
 import { isImeComposing } from '../../lib/ime';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { useCircles } from './CirclesProvider';
 
 const ENOXIAN_RELEASES = 'https://github.com/suzent/enoxian/releases/latest';
 const inputClass =
-  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800';
+  'w-full border border-neutral-300 bg-white px-3 py-2 text-sm transition-colors focus:border-neutral-500 focus:bg-neutral-50 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:border-zinc-400 dark:focus:bg-zinc-800';
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -207,7 +208,7 @@ function MessageRow({
             {self ? t('circles.you') : message.agent_id}
           </span>
           {message.author === 'agent' && (
-            <span className="border border-brutal-black bg-brutal-blue px-1 text-[9px] font-bold uppercase text-white">
+            <span className="border border-neutral-300 px-1 text-[9px] font-bold uppercase text-neutral-600 dark:border-zinc-600 dark:text-zinc-300">
               {t('circles.agent')}
             </span>
           )}
@@ -263,25 +264,19 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
   return (
     <aside
       aria-label={t('circles.panel')}
-      className="flex w-72 shrink-0 flex-col border-l-3 border-brutal-black bg-brutal-white dark:bg-zinc-800"
+      className="flex w-72 shrink-0 flex-col border-l border-neutral-200 bg-brutal-white dark:border-zinc-700 dark:bg-zinc-800"
     >
-      <div role="tablist" className="flex border-b border-neutral-200 dark:border-zinc-700">
-        {(['members', 'files', 'tasks'] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={`flex-1 px-2 py-2 text-[11px] font-bold transition-colors ${
-              tab === key
-                ? 'bg-neutral-200/70 text-brutal-black dark:bg-zinc-700 dark:text-white'
-                : 'text-neutral-500 hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white'
-            }`}
-          >
-            {t(`circles.${key}`)}
-          </button>
-        ))}
+      <div className="border-b border-neutral-200 p-2 dark:border-zinc-700">
+        <BrutalSegmentedTabs
+          ariaLabel={t('circles.panel')}
+          size="sm"
+          value={tab}
+          onChange={setTab}
+          tabs={(['members', 'files', 'tasks'] as const).map((key) => ({
+            id: key,
+            label: t(`circles.${key}`),
+          }))}
+        />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === 'members' &&
@@ -367,7 +362,7 @@ function Composer({ circleName }: { circleName: string }): React.ReactElement {
   };
 
   return (
-    <div className="shrink-0 border-t-3 border-brutal-black bg-brutal-white px-4 py-3 dark:bg-zinc-800">
+    <div className="shrink-0 border-t border-neutral-200 bg-brutal-white px-4 py-3 dark:border-zinc-700 dark:bg-zinc-800">
       {error && (
         <p role="alert" className="mb-2 text-xs text-brutal-red">
           {t('circles.sendFailed', { error })}

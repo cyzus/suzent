@@ -2528,12 +2528,10 @@ export const ChatList: React.FC<ChatListProps> = ({
                 <UserGroupIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="flex-1 truncate">{t('nav.circles')}</span>
                 {circlesUnread > 0 ? (
-                  <span
-                    className="min-w-5 border border-brutal-black bg-brutal-yellow px-1 text-center text-[10px] font-bold tabular-nums text-brutal-black"
+                  <CountBadge
+                    count={circlesUnread}
                     aria-label={t('circles.unread', { count: String(circlesUnread) })}
-                  >
-                    {circlesUnread > 99 ? '99+' : circlesUnread}
-                  </span>
+                  />
                 ) : null}
               </button>
               <button
