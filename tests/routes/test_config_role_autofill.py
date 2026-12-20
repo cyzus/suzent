@@ -65,8 +65,70 @@ def test_autofill_chat_roles_from_connected_provider(monkeypatch):
     assert _saved_roles(db) == {
         "primary": {"models": ["openai/gpt-4.1-vision", "openai/gpt-4.1-mini"]},
         "cheap": {"models": ["openai/gpt-4.1-vision", "openai/gpt-4.1-mini"]},
+    }
+    assert router.get_model_ids("vision") == ["openai/gpt-4.1-vision"]
+
+
+def test_autofill_fills_vision_only_when_primary_lacks_vision(monkeypatch):
+    monkeypatch.setattr(
+        "suzent.core.model_registry.get_model_registry", lambda: FakeRegistry()
+    )
+    router = get_role_router()
+    router.replace_from_dict({})
+    db = FakeDB(
+        {
+            "_ROLE_MODELS_": json.dumps(
+                {
+                    "primary": {"models": ["anthropic/claude-sonnet"]},
+                    "cheap": {"models": ["anthropic/claude-sonnet"]},
+                }
+            )
+        }
+    )
+
+    changed = config_routes._autofill_chat_roles_from_models(
+        db, ["openai/gpt-4.1-vision", "openai/gpt-4.1-mini"]
+    )
+
+    assert changed is True
+    assert _saved_roles(db) == {
+        "primary": {"models": ["anthropic/claude-sonnet"]},
+        "cheap": {"models": ["anthropic/claude-sonnet"]},
         "vision": {"models": ["openai/gpt-4.1-vision"]},
     }
+
+
+def test_autofill_refresh_keeps_vision_inheriting_updated_primary(monkeypatch):
+    monkeypatch.setattr(
+        "suzent.core.model_registry.get_model_registry", lambda: FakeRegistry()
+    )
+    router = get_role_router()
+    router.replace_from_dict({})
+    db = FakeDB(
+        {
+            "_ROLE_MODELS_": json.dumps(
+                {
+                    "primary": {"models": ["gemini/gemini-4-neon-vision"]},
+                    "cheap": {"models": ["gemini/gemini-4-hydrogen-vision"]},
+                }
+            )
+        }
+    )
+    router.replace_from_dict(
+        {
+            "primary": ["gemini/gemini-4-neon-vision"],
+            "cheap": ["gemini/gemini-4-hydrogen-vision"],
+        }
+    )
+
+    changed = config_routes._autofill_chat_roles_from_models(
+        db,
+        ["gemini/gemini-4-argon-vision", "gemini/gemini-4-neon-vision"],
+    )
+
+    assert changed is False
+    assert "vision" not in _saved_roles(db)
+    assert router.get_model_id("vision") == "gemini/gemini-4-neon-vision"
 
 
 def test_autofill_preserves_existing_roles(monkeypatch):
