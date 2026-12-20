@@ -406,12 +406,7 @@ def build_front_desk_agent(
         return await router.cancel_task()
 
     async def end_call() -> str:
-        """End the live voice call ONLY on explicit user hang-up requests ("挂了吧", "先挂了", "结束通话", "hang up", "end the call").
-
-        Never call on acknowledgements ("好的", "谢谢", "ok", "thanks"), pauses ("等一下",
-        "hold on"), or normal topic endings. Delegated background tasks keep running —
-        do not call cancel_task unless also asked to stop the task.
-        """
+        """End the live voice call only when the user explicitly asks to hang up, not on acknowledgements or pauses. Delegated background tasks keep running."""
         if on_end_call is not None:
             res = on_end_call()
             if hasattr(res, "__await__"):
