@@ -111,6 +111,8 @@
     <string name="tool_more">还有 %1$d 项</string>
     <string name="sent_by">由 %1$s 发送</string>
     <string name="sent_by_via">由 %1$s 通过 %2$s 发送</string>
+    <string name="forwarded_by_regent">你的原话，由 Regent 转交</string>
+    <string name="regent_note">Regent 补充：%1$s</string>
     <string name="prompt_context">发给 agent 的背景信息 · %1$d KB</string>
     <string name="forked_from">延续自「%1$s」</string>
     <string name="forked_from_untitled">延续自另一个对话</string>
