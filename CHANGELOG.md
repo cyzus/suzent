@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Desktop control can open apps that aren't running yet on macOS and Linux again, using the same app list as the desktop driver.
 - Fix Win32 Python thread Per-Monitor DPI v2 cursor scaling, multi-frame SendInput game/canvas click delivery, fast DWM game capture, Steam InstallLocation app discovery, and desktop overlay micro-button hit-testing.
 - Replace voice overlay buttons with bidirectional mic mute, dynamic stop, and call hangup, and add live Light/Dark theme plus screen-backdrop luminance contrast adaptation.
+- Keep the vision role inheriting the primary model by default during provider model discovery unless the primary role has no vision-capable model.
 
 ## [v0.33.2] - 2026-12-19
 
