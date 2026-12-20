@@ -35,18 +35,20 @@ class ProjectOperationsMixin:
 
     def get_project_unread_counts(self) -> dict[str, dict[str, int]]:
         counts: dict[str, dict[str, int]] = {}
+        unread = func.json_extract(ChatModel.config, "$.unread_count")
+        platform = func.json_extract(ChatModel.config, "$.platform")
         with self._session() as session:
             rows = session.exec(
-                select(ChatModel.id, ChatModel.project_id, ChatModel.config).where(
-                    ChatModel.archived.is_(False)
+                select(ChatModel.id, ChatModel.project_id, unread).where(
+                    ChatModel.archived.is_(False),
+                    ChatModel.project_id.is_not(None),
+                    unread > 0,
+                    func.coalesce(platform, "") != "focal",
                 )
-            ).all()
-            for chat_id, project_id, config in rows:
-                if (config or {}).get("platform") == "focal":
-                    continue
-                unread = (config or {}).get("unread_count", 0)
-                if project_id and unread > 0:
-                    counts.setdefault(project_id, {})[chat_id] = unread
+            )
+            for chat_id, project_id, count in rows:
+                if project_id and isinstance(count, int):
+                    counts.setdefault(project_id, {})[chat_id] = count
         return counts
 
     def get_project_last_activity(self) -> dict[str, datetime]:

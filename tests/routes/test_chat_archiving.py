@@ -1,8 +1,11 @@
+import json
+import threading
 from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
@@ -66,10 +69,34 @@ def test_archive_hides_chat_until_restored(
     assert data["archivedCount"] == 0
 
 
+async def test_project_list_reads_off_loop(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from suzent.routes import project_routes
+
+    project = temp_db.create_project("Work", "work")
+    chat = temp_db.create_chat("Unread", {"unread_count": 2})
+    temp_db.link_chat_to_project(chat, project)
+    loop_thread = threading.get_ident()
+
+    def database() -> ChatDatabase:
+        assert threading.get_ident() != loop_thread
+        return temp_db
+
+    monkeypatch.setattr(project_routes, "get_database", database)
+    request = Request({"type": "http", "query_string": b""})
+    response = await project_routes.list_projects(request)
+    assert response.status_code == 200
+    work = next(p for p in json.loads(response.body) if p["id"] == project)
+    assert work["unreadChatCounts"] == {chat: 2}
+
+
 def test_archived_chats_leave_project_unread_counts(temp_db: ChatDatabase) -> None:
     chat_id = temp_db.create_chat("Noisy", {"unread_count": 3})
     project = temp_db.create_project("Work", "work")
     temp_db.link_chat_to_project(chat_id, project)
+    for config in ({"platform": "focal", "unread_count": 1}, {"unread_count": 0}, {}):
+        temp_db.link_chat_to_project(temp_db.create_chat("Hidden", config), project)
     assert temp_db.get_project_unread_counts() == {project: {chat_id: 3}}
 
     temp_db.update_chat(chat_id, archived=True)
