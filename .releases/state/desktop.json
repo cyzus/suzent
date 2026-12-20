@@ -1,5 +1,5 @@
 {
-  "version": "0.34.0",
+  "version": "0.35.0",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -633,6 +633,7 @@
     ".releases/changes/trim-cjk-autolinks.json",
     ".releases/changes/turn-config-lookups.json",
     ".releases/changes/turn-ends-at-snapshot.json",
+    ".releases/changes/ui-font-size-presets.json",
     ".releases/changes/ui-shadow-calm-pass.json",
     ".releases/changes/unified-count-badges.json",
     ".releases/changes/unified-mailbox.json",
