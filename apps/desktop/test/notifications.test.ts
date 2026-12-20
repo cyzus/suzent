@@ -227,3 +227,51 @@ test('non-actionable notifications clean up on timedOut and body click reveals t
   assert.deepEqual(clicks, [{ chatId: 'chat-4' }]);
   assert.equal(center.activeCount, 0);
 });
+
+test('delayed close or failed from a replaced notification does not drop the replacement', () => {
+  const created: FakeNotification[] = [];
+  const actions: NotificationActionPayload[] = [];
+
+  const center = new NotificationCenter({
+    iconPath: '/icons/128x128.png',
+    isSupported: () => true,
+    createNotification: (opts) => {
+      const n = new FakeNotification(opts);
+      created.push(n);
+      return n;
+    },
+    onClick: () => {},
+    onAction: (payload) => actions.push(payload),
+  });
+
+  const payload = {
+    id: 'approval:chat-5:req-5',
+    title: 'Suzent · Build',
+    body: 'run_command: npm test',
+    target: { chatId: 'chat-5' },
+    actions: [
+      { id: 'allow', label: 'Allow' },
+      { id: 'deny', label: 'Deny' },
+    ],
+  };
+
+  center.show(payload);
+  center.show(payload);
+  assert.equal(created.length, 2);
+  assert.equal(created[0].closed, 1);
+
+  // Delayed close/failed events from the superseded first instance must be ignored.
+  created[0].emit('close', { reason: 'applicationHidden' });
+  created[0].emit('failed');
+  assert.equal(center.activeCount, 1);
+
+  created[1].emit('action', { actionIndex: 0, selectionIndex: -1 });
+  assert.deepEqual(actions, [
+    {
+      notificationId: 'approval:chat-5:req-5',
+      actionId: 'allow',
+      target: { chatId: 'chat-5' },
+    },
+  ]);
+  assert.equal(center.activeCount, 0);
+});

@@ -218,13 +218,13 @@ export class NotificationCenter {
     this.enforceCapacity();
 
     notification.on('click', () => {
-      if (entry.settled) return;
-      entry.settled = true;
-      this.removeByTag(tag, false);
+      if (entry.settled || this.byTag.get(tag) !== entry) return;
+      this.removeEntry(entry, false);
       this.options.onClick(entry.target);
     });
 
     notification.on('action', (details, deprecatedIndex) => {
+      if (entry.settled || this.byTag.get(tag) !== entry) return;
       const index =
         typeof details?.actionIndex === 'number'
           ? details.actionIndex
@@ -235,18 +235,20 @@ export class NotificationCenter {
     });
 
     notification.on('close', (details) => {
+      if (entry.settled || this.byTag.get(tag) !== entry) return;
       // On Windows, a toast moving into Action Center emits `close` with
       // reason='timedOut'. Keep actionable notifications alive so clicking
       // Allow/Deny from Action Center still dispatches and dismiss() still
       // clears them from Action Center.
-      if (details?.reason === 'timedOut' && entry.actions.length > 0 && !entry.settled) {
+      if (details?.reason === 'timedOut' && entry.actions.length > 0) {
         return;
       }
-      this.removeByTag(tag, false);
+      this.removeEntry(entry, false);
     });
 
     notification.on('failed', () => {
-      this.removeByTag(tag, false);
+      if (entry.settled || this.byTag.get(tag) !== entry) return;
+      this.removeEntry(entry, false);
     });
 
     notification.show();
@@ -295,9 +297,15 @@ export class NotificationCenter {
   private removeByTag(tag: string, closeNative: boolean): boolean {
     const entry = this.byTag.get(tag);
     if (!entry) return false;
+    return this.removeEntry(entry, closeNative);
+  }
+
+  private removeEntry(entry: ManagedNotification, closeNative: boolean): boolean {
     entry.settled = true;
-    this.byTag.delete(tag);
-    if (this.tagByLogicalId.get(entry.logicalId) === tag) {
+    if (this.byTag.get(entry.tag) === entry) {
+      this.byTag.delete(entry.tag);
+    }
+    if (this.tagByLogicalId.get(entry.logicalId) === entry.tag) {
       this.tagByLogicalId.delete(entry.logicalId);
     }
     if (closeNative) {
