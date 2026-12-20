@@ -88,6 +88,9 @@ class ReadFileTool(Tool):
     session_guidance = None
     guidance_priority = 20
 
+    # Annotated as ToolReturn[ReadFileResult] (not a union) so pydantic-ai and
+    # CodeMode extract ReadFileResult cleanly as the return schema; bare
+    # ReadFileResult returns on text/doc/error paths are accepted at runtime.
     async def forward(
         self,
         ctx: RunContext[AgentDeps],
@@ -266,7 +269,10 @@ class ReadFileTool(Tool):
             analyze_visual_with_model,
         )
 
-        if not resolve_vision_model(ctx, is_video=False):
+        fallback_model = await asyncio.to_thread(
+            resolve_vision_model, ctx, is_video=False
+        )
+        if not fallback_model:
             return ReadFileResult.error_result(
                 ToolErrorCode.BINARY_FILE,
                 f"Cannot display image directly because the active model does not "
@@ -275,7 +281,7 @@ class ReadFileTool(Tool):
             )
 
         analysis = await analyze_visual_with_model(
-            ctx, path, _IMAGE_FALLBACK_PROMPT, is_video=False
+            ctx, path, _IMAGE_FALLBACK_PROMPT, is_video=False, model=fallback_model
         )
         if not analysis.success:
             return ReadFileResult.error_result(

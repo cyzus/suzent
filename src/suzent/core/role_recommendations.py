@@ -1,6 +1,10 @@
 """Conservative, offline role matching for explicitly enabled models."""
 
-from suzent.core.model_registry import ModelRegistry
+from suzent.core.model_registry import DECISIONS_ENDPOINT, ModelRegistry
+from suzent.core.vision_media import (
+    is_lightweight_model,
+    is_outlier_vision_fallback,
+)
 
 
 def recommend_roles(
@@ -43,7 +47,11 @@ def recommend_roles(
     roles["dream"] = [primary]
     candidates = {
         "vision": [
-            m for m, c in known.items() if c.mode == "chat" and c.supports_vision
+            m
+            for m, c in known.items()
+            if c.mode == "chat"
+            and c.supports_vision
+            and c.supported_endpoints != (DECISIONS_ENDPOINT,)
         ],
         "embedding": [m for m, c in known.items() if c.mode == "embedding"],
         "image_generation": [
@@ -56,12 +64,20 @@ def recommend_roles(
         "tts": [m for m, c in known.items() if c.mode == "tts"],
     }
 
-    def rank_strong(model: str) -> tuple[bool, float, int, str]:
+    def rank_strong(model: str) -> tuple[bool, bool, bool, float, int, str]:
         cap = caps[model]
         cost = cap.input_cost_per_token + cap.output_cost_per_token if cap else 0
         ctx_window = (cap.max_input_tokens or cap.context_window) if cap else 0
-        # Prefer stronger/higher-tier priced models over the cheapest/weakest one.
-        return cost <= 0, -cost if cost > 0 else 0.0, -ctx_window, model
+        # Avoid specialty reasoning outliers (e.g. o1-pro) and weak mini/nano
+        # models when recommending a vision fallback for a text-only primary.
+        return (
+            is_outlier_vision_fallback(model),
+            is_lightweight_model(model),
+            cost <= 0,
+            -cost if cost > 0 else 0.0,
+            -ctx_window,
+            model,
+        )
 
     for role, models in candidates.items():
         if role == "vision":

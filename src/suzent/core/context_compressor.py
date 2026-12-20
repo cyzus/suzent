@@ -155,6 +155,8 @@ def _latest_user_prompt(messages: list) -> str:
     for message in reversed(messages[1:]):
         if not isinstance(message, ModelRequest):
             continue
+        if any(isinstance(part, ToolReturnPart) for part in message.parts):
+            continue
         for part in reversed(message.parts):
             if isinstance(part, UserPromptPart):
                 content = _user_prompt_text(part)
@@ -1396,13 +1398,27 @@ class ContextCompressor:
                 for part in msg.parts:
                     if isinstance(part, UserPromptPart):
                         prompt_text = _user_prompt_text(part)
-                        if has_tool_return and not prompt_text.strip():
+                        if has_tool_return:
+                            if prompt_text.strip():
+                                text.append(
+                                    f"Tool Attachment Note: {_clip(prompt_text, MSG_TEXT_TOOL_RESULT_LIMIT, label='tool attachment')}"
+                                )
                             continue
                         # User messages are short and critical to intent — keep whole.
                         text.append(f"User: {prompt_text}")
                     elif isinstance(part, ToolReturnPart):
+                        raw_content = part.content
+                        if isinstance(raw_content, BinaryContent) or (
+                            isinstance(raw_content, (list, tuple))
+                            and any(
+                                isinstance(item, BinaryContent) for item in raw_content
+                            )
+                        ):
+                            rendered = part.model_response_str_and_user_content()[0]
+                        else:
+                            rendered = raw_content
                         output = _clip(
-                            part.content,
+                            rendered,
                             MSG_TEXT_TOOL_RESULT_LIMIT,
                             label="tool result",
                         )
@@ -1883,12 +1899,21 @@ def history_fingerprint(messages: list) -> str:
         digest.update(
             f"{type(message).__name__}|{timestamp.isoformat() if timestamp else ''}".encode()
         )
-        for part in getattr(message, "parts", []) or []:
+        parts = getattr(message, "parts", []) or []
+        has_tool_return = isinstance(message, ModelRequest) and any(
+            isinstance(part, ToolReturnPart) for part in parts
+        )
+        for part in parts:
             digest.update(
                 f"|{getattr(part, 'part_kind', '')}|{getattr(part, 'tool_call_id', '') or ''}".encode()
             )
             if isinstance(part, UserPromptPart):
-                digest.update(_user_prompt_text(part).encode())
+                # Companion UserPromptParts inside a tool-return ModelRequest
+                # carry multimodal tool output (e.g. ToolReturn.content), which
+                # ToolMediaWindowCapability may rewrite to placeholders between
+                # requests — exclude them just like ToolReturnPart content.
+                if not has_tool_return:
+                    digest.update(_user_prompt_text(part).encode())
             elif isinstance(part, TextPart):
                 digest.update(part.content.encode())
         digest.update(b"\0")

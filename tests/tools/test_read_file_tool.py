@@ -183,6 +183,10 @@ async def test_reads_image_errors_cleanly_for_text_only_model_without_vision_fal
 
     with (
         patch("suzent.core.role_router.get_role_router", return_value=router),
+        patch(
+            "suzent.core.providers.helpers.get_configured_provider_ids",
+            return_value=set(),
+        ),
         patch("suzent.core.providers.get_enabled_models_from_db", return_value=[]),
     ):
         result = await ReadFileTool().forward(
@@ -193,6 +197,20 @@ async def test_reads_image_errors_cleanly_for_text_only_model_without_vision_fal
     assert not result.success
     assert result.error_code == ToolErrorCode.BINARY_FILE
     assert "vision" in result.message.lower()
+
+
+@pytest.mark.asyncio
+async def test_reads_corrupt_image_returns_error_without_multimodal_return(tmp_path):
+    bad_img = tmp_path / "broken.png"
+    bad_img.write_bytes(b"<html>not an image</html>")
+
+    result = await ReadFileTool().forward(
+        _ctx(tmp_path, model_id="anthropic/claude-sonnet-4-6"), str(bad_img)
+    )
+
+    assert isinstance(result, ReadFileResult)
+    assert not result.success
+    assert result.error_code == ToolErrorCode.INVALID_ARGUMENT
 
 
 @pytest.mark.asyncio

@@ -72,6 +72,15 @@ def test_vision_role_prefers_stronger_model_when_primary_is_text_only() -> None:
         "p/vision-pro": ModelCapabilities(
             max_input_tokens=200_000, supports_vision=True, input_cost_per_token=0.015
         ),
+        "p/o1-pro": ModelCapabilities(
+            max_input_tokens=200_000, supports_vision=True, input_cost_per_token=0.15
+        ),
+        "p/decisions-vision": ModelCapabilities(
+            max_input_tokens=200_000,
+            supports_vision=True,
+            supported_endpoints=("/v1/decisions",),
+            input_cost_per_token=0.05,
+        ),
     }
     roles = recommend_roles(registry(**models), list(models), {"p"}, "p/text-main")
     assert roles["vision"] == ["p/vision-pro"]

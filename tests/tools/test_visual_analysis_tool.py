@@ -14,6 +14,12 @@ from suzent.tools.base import ToolErrorCode, ToolResult
 from suzent.tools.creative.visual_analysis_tool import VisualAnalysisTool
 
 
+def _tiny_png(size: tuple[int, int] = (4, 4), color=(10, 20, 30)) -> bytes:
+    buf = BytesIO()
+    Image.new("RGB", size, color=color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 @pytest.fixture
 def mock_ctx():
     class MockSandbox:
@@ -73,6 +79,10 @@ async def test_video_without_native_support_is_rejected(
             return_value=resolver,
         ),
         patch("suzent.core.role_router.get_role_router", return_value=router),
+        patch(
+            "suzent.core.providers.helpers.get_configured_provider_ids",
+            return_value=set(),
+        ),
         patch("suzent.core.providers.get_enabled_models_from_db", return_value=[]),
         patch(
             "suzent.tools.creative.visual_analysis_tool.model_request",
@@ -168,7 +178,7 @@ async def test_image_vision_file_not_found(mock_ctx):
 @pytest.mark.asyncio
 async def test_image_vision_success_when_no_active_model(tmp_path: Path, mock_ctx):
     img = tmp_path / "test.png"
-    img.write_bytes(b"fake_image_data")
+    img.write_bytes(_tiny_png())
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
     router = _router(vision=["openai/gpt-4.1"])
@@ -203,10 +213,7 @@ async def test_active_vision_model_receives_direct_image_tool_return(
 ):
     """Vision-capable main model gets the resized image directly without an extra LLM call."""
     img = tmp_path / "screen.png"
-    pil_img = Image.new("RGB", (2000, 1000), color=(20, 40, 60))
-    buf = BytesIO()
-    pil_img.save(buf, format="PNG")
-    img.write_bytes(buf.getvalue())
+    img.write_bytes(_tiny_png(size=(2000, 1000), color=(20, 40, 60)))
     mock_ctx.deps.model_id = "anthropic/claude-sonnet-4-6"
 
     mock_resolver = MagicMock()
@@ -237,11 +244,33 @@ async def test_active_vision_model_receives_direct_image_tool_return(
 
 
 @pytest.mark.asyncio
+async def test_corrupt_image_returns_error_instead_of_poisoning_history(
+    tmp_path: Path, mock_ctx
+):
+    img = tmp_path / "corrupt.png"
+    img.write_bytes(b"<html>404 Not Found</html>")
+    mock_ctx.deps.model_id = "anthropic/claude-sonnet-4-6"
+
+    mock_resolver = MagicMock()
+    mock_resolver.resolve.return_value = img
+
+    with patch(
+        "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
+        return_value=mock_resolver,
+    ):
+        result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Describe")
+
+    assert isinstance(result, ToolResult)
+    assert not result.success
+    assert result.error_code == ToolErrorCode.EXECUTION_FAILED
+
+
+@pytest.mark.asyncio
 async def test_active_relay_model_inherits_vision_and_receives_direct_image(
     tmp_path: Path, mock_ctx
 ):
     img = tmp_path / "screen.png"
-    img.write_bytes(b"png-bytes")
+    img.write_bytes(_tiny_png())
     mock_ctx.deps.model_id = "litellm_proxy/anthropic/claude-sonnet-4-6"
 
     mock_resolver = MagicMock()
@@ -274,7 +303,7 @@ async def test_independent_call_prefers_explicit_vision_role_over_active_model(
 ):
     """When independent=True, an explicitly configured vision role takes priority over active model."""
     img = tmp_path / "screen.png"
-    img.write_bytes(b"png-bytes")
+    img.write_bytes(_tiny_png())
     mock_ctx.deps.model_id = "anthropic/claude-sonnet-4-6"
 
     mock_resolver = MagicMock()
@@ -313,12 +342,11 @@ async def test_independent_call_uses_active_model_when_vision_role_unset(
 ):
     """When vision role is not explicitly configured, independent call uses the active vision model."""
     img = tmp_path / "screen.png"
-    img.write_bytes(b"png-bytes")
+    img.write_bytes(_tiny_png())
     mock_ctx.deps.model_id = "anthropic/claude-sonnet-4-6"
 
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-    # Primary is configured, but vision role is NOT explicitly set.
     router = _router(primary=["openai/gpt-4.1"])
 
     with (
@@ -352,7 +380,7 @@ async def test_text_only_active_model_falls_back_to_vision_role(
     tmp_path: Path, mock_ctx
 ):
     img = tmp_path / "screen.png"
-    img.write_bytes(b"png-bytes")
+    img.write_bytes(_tiny_png())
     mock_ctx.deps.model_id = "deepseek/deepseek-chat"
 
     mock_resolver = MagicMock()
@@ -488,7 +516,7 @@ async def test_video_uses_active_video_model_when_vision_role_unset(
 @pytest.mark.asyncio
 async def test_image_vision_no_model(tmp_path: Path, mock_ctx):
     img = tmp_path / "img.jpg"
-    img.write_bytes(b"fake_image_data")
+    img.write_bytes(_tiny_png())
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
     router = _router()
@@ -499,6 +527,10 @@ async def test_image_vision_no_model(tmp_path: Path, mock_ctx):
             return_value=mock_resolver,
         ),
         patch("suzent.core.role_router.get_role_router", return_value=router),
+        patch(
+            "suzent.core.providers.helpers.get_configured_provider_ids",
+            return_value=set(),
+        ),
         patch("suzent.core.providers.get_enabled_models_from_db", return_value=[]),
     ):
         result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Describe")
@@ -536,7 +568,7 @@ async def test_image_vision_too_large(mock_ctx):
 @pytest.mark.asyncio
 async def test_a_self_hosted_vision_model_disables_thinking(tmp_path: Path, mock_ctx):
     img = tmp_path / "test.png"
-    img.write_bytes(b"fake_image_data")
+    img.write_bytes(_tiny_png())
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
     router = _router(vision=["sglang/qwen3-vl"])
@@ -569,7 +601,7 @@ async def test_an_empty_completion_is_an_error_not_an_empty_description(
     tmp_path: Path, mock_ctx
 ):
     img = tmp_path / "test.png"
-    img.write_bytes(b"fake_image_data")
+    img.write_bytes(_tiny_png())
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
     router = _router(vision=["sglang/qwen3-vl"])
@@ -615,7 +647,7 @@ async def test_an_empty_completion_is_still_billed(tmp_path: Path, mock_ctx):
     reasoning that never produced a description. Rejecting it before the ledger
     saw it understated the cost of exactly the calls that waste the most."""
     img = tmp_path / "test.png"
-    img.write_bytes(b"fake_image_data")
+    img.write_bytes(_tiny_png())
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
     router = _router(vision=["sglang/qwen3-vl"])

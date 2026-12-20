@@ -3,22 +3,23 @@
 Centralizes four concerns shared across tools and the agent loop:
 
 1. **Image preparation** (:func:`prepare_image_for_model`): EXIF orientation
-   normalization, bounding-box downscaling, and byte-budget compression so
-   images attached to model requests stay crisp without blowing up tokens or
-   provider payload limits.
+   normalization, bounding-box downscaling, alpha-safe mode normalization, and
+   byte-budget compression so images attached to model requests stay crisp
+   without blowing up tokens or provider payload limits.
 2. **Active-model vision detection** (:func:`context_supports_vision`):
    single source of truth for deciding whether a tool can attach
    ``BinaryContent`` directly via multimodal ``ToolReturn`` to the active
    conversation model.
 3. **Independent vision model resolution** (:func:`resolve_vision_model`):
    explicit ``vision`` role -> active session model (when capable of the
-   requested media type) -> available vision fallback (without downgrading to
-   a weak/cheapest model).
+   requested media type) -> available vision fallback on configured providers
+   (without downgrading to a weak/cheapest model).
 4. **Historical tool-image sliding window** (:func:`prune_historical_tool_images`
    and :class:`ToolMediaWindowCapability`): keeps the most recent ``N``
    tool-returned image rounds intact in outgoing model requests while replacing
-   older tool-returned images with lightweight text placeholders — without
-   mutating stored conversation history or disk logs.
+   older tool-returned images with lightweight text placeholders — advancing in
+   cache-friendly steps and never mutating stored conversation history or disk
+   logs.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ DEFAULT_IMAGE_MAX_DIM = 1568
 DEFAULT_IMAGE_MAX_BYTES = 4 * 1024 * 1024  # Safely under 5 MiB provider caps
 DEFAULT_JPEG_QUALITY = 85
 DEFAULT_TOOL_IMAGE_KEEP_RECENT = 3
+DEFAULT_TOOL_IMAGE_PRUNE_STEP = 3
 
 VIDEO_NATIVE_PROVIDERS: frozenset[str] = frozenset(
     {"gemini", "dashscope", "openrouter"}
@@ -85,6 +87,26 @@ _PIL_FORMAT_TO_MIME: dict[str, str] = {
     "WEBP": "image/webp",
     "GIF": "image/gif",
 }
+
+_LIGHTWEIGHT_MODEL_TOKENS: tuple[str, ...] = (
+    "mini",
+    "nano",
+    "lite",
+    "micro",
+    "haiku",
+    "small",
+)
+_EXTREME_OUTLIER_SLUGS: frozenset[str] = frozenset({"o1-pro", "o3-pro", "o1-preview"})
+
+
+def is_lightweight_model(model_id: str) -> bool:
+    slug = model_id.rsplit("/", 1)[-1].lower()
+    return any(tok in slug for tok in _LIGHTWEIGHT_MODEL_TOKENS)
+
+
+def is_outlier_vision_fallback(model_id: str) -> bool:
+    slug = model_id.rsplit("/", 1)[-1].lower()
+    return slug in _EXTREME_OUTLIER_SLUGS or "deep-research" in slug
 
 
 @dataclass(frozen=True)
@@ -124,9 +146,7 @@ def _has_alpha(img: Any) -> bool:
 
 
 def _encode_jpeg(img: Any, *, quality: int) -> bytes:
-    if img.mode in ("RGBA", "LA", "PA") or (
-        img.mode == "P" and "transparency" in getattr(img, "info", {})
-    ):
+    if _has_alpha(img):
         rgba = img.convert("RGBA")
         from PIL import Image
 
@@ -143,14 +163,16 @@ def _encode_jpeg(img: Any, *, quality: int) -> bytes:
 
 
 def _encode_png(img: Any) -> bytes:
+    target = img if img.mode in ("RGB", "RGBA") else img.convert("RGBA")
     buf = BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    target.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
 
 
 def _encode_webp(img: Any, *, quality: int) -> bytes:
+    target = img if img.mode in ("RGB", "RGBA") else img.convert("RGBA")
     buf = BytesIO()
-    img.save(buf, format="WEBP", quality=quality, method=4)
+    target.save(buf, format="WEBP", quality=quality, method=4)
     return buf.getvalue()
 
 
@@ -162,15 +184,20 @@ def prepare_image_bytes(
     max_bytes: int = DEFAULT_IMAGE_MAX_BYTES,
     jpeg_quality: int = DEFAULT_JPEG_QUALITY,
 ) -> PreparedImage:
-    """Normalize and resize raw image bytes for multimodal model input.
+    """Validate, normalize, and resize raw image bytes for multimodal model input.
 
     Small images already in a standard web format (JPEG/PNG/WEBP/GIF) with no
-    EXIF rotation are passed through untouched to avoid recompression loss.
-    Oversized or non-standard raster formats (e.g. BMP/TIFF) are downscaled
-    and re-encoded within ``max_dim`` and ``max_bytes``.
+    EXIF rotation are passed through untouched (without pixel recompression)
+    after header verification. Oversized or non-standard raster formats (e.g.
+    BMP/TIFF) are downscaled and re-encoded within ``max_dim`` and
+    ``max_bytes``.
+
+    Raises ``ValueError`` for empty, corrupted, unreadable, or bomb images so
+    invalid bytes are never injected into persisted conversation history.
     """
     ext_lower = ext.lower()
-    fallback_mime = IMAGE_MIME_TYPES.get(ext_lower)
+    if not raw:
+        raise ValueError(f"Image file is empty ({ext_lower or 'unknown'}).")
 
     try:
         from PIL import Image, ImageOps
@@ -185,42 +212,19 @@ def prepare_image_bytes(
             exif = opened.getexif()
             orientation = exif.get(274, 1) if exif else 1
             needs_transpose = orientation not in (None, 1)
+            orig_w, orig_h = opened.size
 
-            if is_animated:
-                orig_w, orig_h = opened.size
-                if (
-                    native_mime
-                    and len(raw) <= max_bytes
-                    and max(orig_w, orig_h) <= max_dim
-                ):
-                    return PreparedImage(
-                        data=raw,
-                        media_type=native_mime,
-                        width=orig_w,
-                        height=orig_h,
-                        original_width=orig_w,
-                        original_height=orig_h,
-                        resized=False,
-                    )
-                # Animated image exceeds limits: work on first frame.
-                opened.seek(0)
-                img = opened.copy()
-            else:
-                img = (
-                    ImageOps.exif_transpose(opened)
-                    if needs_transpose
-                    else opened.copy()
-                )
-
-            orig_w, orig_h = img.size
-
+            # Fast pass-through for small, already-upright native images.
+            # Validate pixel decode via load() only when needed, or verify() on
+            # a separate open? Actually load() catches truncated/corrupt data
+            # and decompression bombs without re-encoding the bytes.
             if (
                 not needs_transpose
-                and not is_animated
                 and native_mime
                 and max(orig_w, orig_h) <= max_dim
                 and len(raw) <= max_bytes
             ):
+                opened.load()
                 return PreparedImage(
                     data=raw,
                     media_type=native_mime,
@@ -231,6 +235,25 @@ def prepare_image_bytes(
                     resized=False,
                 )
 
+            if is_animated:
+                opened.seek(0)
+                img = opened.copy()
+            elif needs_transpose:
+                img = ImageOps.exif_transpose(opened)
+            else:
+                img = opened.copy()
+
+            orig_w, orig_h = img.size
+            # Detect alpha and normalize mode BEFORE resizing so palette ("P")
+            # transparency in img.info is never dropped by Image.resize() and
+            # exotic modes ("PA", "LA", "I;16", "CMYK") always encode cleanly.
+            has_alpha = _has_alpha(img)
+            if has_alpha:
+                if img.mode != "RGBA":
+                    img = img.convert("RGBA")
+            elif img.mode != "RGB":
+                img = img.convert("RGB")
+
             resized = False
             cur_w, cur_h = orig_w, orig_h
             if max(cur_w, cur_h) > max_dim:
@@ -240,8 +263,6 @@ def prepare_image_bytes(
                 img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
                 cur_w, cur_h = img.size
                 resized = True
-
-            has_alpha = _has_alpha(img)
 
             def _try_encode(current: Any) -> tuple[bytes, str]:
                 if has_alpha:
@@ -276,16 +297,11 @@ def prepare_image_bytes(
                 original_height=orig_h,
                 resized=resized,
             )
+    except ValueError:
+        raise
     except Exception as exc:
-        if fallback_mime and len(raw) <= max_bytes:
-            logger.debug(
-                "Pillow could not decode image ({}); passing raw {} bytes through",
-                type(exc).__name__,
-                fallback_mime,
-            )
-            return PreparedImage(data=raw, media_type=fallback_mime)
         raise ValueError(
-            f"Unable to prepare image ({ext_lower or 'unknown'}): {exc}"
+            f"Unable to decode or prepare image ({ext_lower or 'unknown'}): {exc}"
         ) from exc
 
 
@@ -350,27 +366,6 @@ def supports_native_video(model_id: str) -> bool:
     )
 
 
-_LIGHTWEIGHT_MODEL_TOKENS: tuple[str, ...] = (
-    "mini",
-    "nano",
-    "lite",
-    "micro",
-    "haiku",
-    "small",
-)
-_EXTREME_OUTLIER_SLUGS: frozenset[str] = frozenset({"o1-pro", "o3-pro", "o1-preview"})
-
-
-def _is_lightweight_model(model_id: str) -> bool:
-    slug = model_id.rsplit("/", 1)[-1].lower()
-    return any(tok in slug for tok in _LIGHTWEIGHT_MODEL_TOKENS)
-
-
-def _is_outlier_vision_fallback(model_id: str) -> bool:
-    slug = model_id.rsplit("/", 1)[-1].lower()
-    return slug in _EXTREME_OUTLIER_SLUGS or "deep-research" in slug
-
-
 def _select_strongest_capable_model(
     candidates: Sequence[str], *, is_video: bool, preferred_provider: str | None = None
 ) -> str | None:
@@ -413,8 +408,8 @@ def _select_strongest_capable_model(
         # Avoid extreme specialty reasoning outliers (e.g. o1-pro) and weak
         # mini/nano/lite models when flagship vision models are available.
         return (
-            _is_outlier_vision_fallback(mid),
-            _is_lightweight_model(mid),
+            is_outlier_vision_fallback(mid),
+            is_lightweight_model(mid),
             cost <= 0,
             not same_provider,
             -cost if cost > 0 else 0.0,
@@ -453,7 +448,8 @@ def resolve_vision_model(ctx: Any = None, *, is_video: bool = False) -> str | No
     1. Explicitly configured ``vision`` role (``router.has_role("vision")``).
     2. Current session main model (if it supports the requested media type).
     3. Available vision fallback: inherited ``vision`` role chain (``primary``
-       filtered by vision capability) -> strongest enabled capable chat model.
+       filtered by vision capability) -> strongest enabled capable chat model
+       on a configured provider.
     """
     from suzent.core.model_registry import get_model_registry
 
@@ -498,11 +494,21 @@ def resolve_vision_model(ctx: Any = None, *, is_video: bool = False) -> str | No
             if supports_native_video(candidate):
                 return candidate
 
-    # Tier 3b: Strongest enabled capable chat model from configured providers
+    # Tier 3b: Strongest enabled capable chat model on configured providers
     try:
         from suzent.core.providers import get_enabled_models_from_db
+        from suzent.core.providers.helpers import get_configured_provider_ids
 
-        enabled = get_enabled_models_from_db()
+        configured_providers = get_configured_provider_ids()
+        enabled = (
+            [
+                m
+                for m in get_enabled_models_from_db()
+                if isinstance(m, str) and m.partition("/")[0] in configured_providers
+            ]
+            if configured_providers
+            else []
+        )
     except Exception:
         enabled = []
 
@@ -567,33 +573,25 @@ def _is_tool_image_request(message: Any) -> bool:
     )
 
 
-def _extract_tool_image_label(message: ModelRequest) -> tuple[str, str | None]:
-    """Derive (tool_name, optional filename) from companion ToolReturnPart(s)."""
-    tool_names: list[str] = []
+def _label_from_tool_return(part: ToolReturnPart) -> tuple[str, str | None]:
+    """Derive (tool_name, optional filename) from a single ToolReturnPart."""
+    tool_label = part.tool_name or "tool"
     filename: str | None = None
-    for part in message.parts:
-        if not isinstance(part, ToolReturnPart):
-            continue
-        if part.tool_name and part.tool_name not in tool_names:
-            tool_names.append(part.tool_name)
-        if filename is not None:
-            continue
-        raw = part.content
-        if hasattr(raw, "model_dump"):
-            try:
-                raw = raw.model_dump(mode="json")
-            except Exception:
-                raw = None
-        if isinstance(raw, dict):
-            meta = raw.get("metadata")
-            if isinstance(meta, dict):
-                for key in ("visual_path", "abs_path", "screenshot_path", "path"):
-                    val = meta.get(key)
-                    if isinstance(val, str) and val.strip():
-                        filename = Path(val.strip()).name or val.strip()
-                        break
-    label = ", ".join(tool_names) if tool_names else "tool"
-    return label, filename
+    raw = part.content
+    if hasattr(raw, "model_dump"):
+        try:
+            raw = raw.model_dump(mode="json")
+        except Exception:
+            raw = None
+    if isinstance(raw, dict):
+        meta = raw.get("metadata")
+        if isinstance(meta, dict):
+            for key in ("visual_path", "abs_path", "screenshot_path", "path"):
+                val = meta.get(key)
+                if isinstance(val, str) and val.strip():
+                    filename = Path(val.strip()).name or val.strip()
+                    break
+    return tool_label, filename
 
 
 def _image_placeholder(tool_label: str, filename: str | None, media_type: str) -> str:
@@ -638,19 +636,30 @@ def prune_historical_tool_images(
     messages: Sequence[Any],
     *,
     keep_recent: int = DEFAULT_TOOL_IMAGE_KEEP_RECENT,
+    prune_step: int = 1,
     model_supports_vision: bool | None = None,
 ) -> list[Any]:
     """Replace older tool-returned images with lightweight text placeholders.
 
-    - Retains the most recent ``keep_recent`` tool-return ``ModelRequest``s
-      that carry image ``BinaryContent`` intact.
+    - Retains at least the most recent ``keep_recent`` tool-return
+      ``ModelRequest``s that carry image ``BinaryContent`` intact.
+    - When ``prune_step > 1`` (and ``model_supports_vision is not False``),
+      advances the eviction cutoff in multiples of ``prune_step`` so the cached
+      prompt prefix stays byte-identical across consecutive turns instead of
+      invalidating on every single image turn.
     - When ``model_supports_vision`` is explicitly ``False``, replaces all
-      tool-returned images so a text-only model never receives raw image bytes.
+      tool-returned images immediately so a text-only model never receives raw
+      image bytes.
     - Leaves user-uploaded images (in ``ModelRequest``s without
       ``ToolReturnPart``) untouched.
     - Never mutates input messages or parts in place.
     """
-    effective_keep = 0 if model_supports_vision is False else max(0, int(keep_recent))
+    if model_supports_vision is False:
+        effective_keep = 0
+        effective_step = 1
+    else:
+        effective_keep = max(0, int(keep_recent))
+        effective_step = max(1, int(prune_step))
 
     tool_image_indices = [
         idx for idx, msg in enumerate(messages) if _is_tool_image_request(msg)
@@ -658,7 +667,8 @@ def prune_historical_tool_images(
     if not tool_image_indices:
         return list(messages)
 
-    prune_count = max(0, len(tool_image_indices) - effective_keep)
+    excess = max(0, len(tool_image_indices) - effective_keep)
+    prune_count = excess - (excess % effective_step)
     if prune_count == 0:
         return list(messages)
 
@@ -668,13 +678,28 @@ def prune_historical_tool_images(
         if idx not in prune_indices:
             out.append(msg)
             continue
-        tool_label, filename = _extract_tool_image_label(msg)
-        new_parts = [
-            _replace_images_in_part(part, tool_label=tool_label, filename=filename)
-            if isinstance(part, (UserPromptPart, ToolReturnPart))
-            else part
-            for part in msg.parts
-        ]
+
+        # Track the most recent ToolReturnPart while walking parts in order so
+        # parallel tool calls (ToolReturnPart_1, UserPromptPart_1,
+        # ToolReturnPart_2, UserPromptPart_2, ...) keep per-call attribution.
+        last_label = ("tool", None)
+        new_parts = []
+        for part in msg.parts:
+            if isinstance(part, ToolReturnPart):
+                last_label = _label_from_tool_return(part)
+                new_parts.append(
+                    _replace_images_in_part(
+                        part, tool_label=last_label[0], filename=last_label[1]
+                    )
+                )
+            elif isinstance(part, UserPromptPart):
+                new_parts.append(
+                    _replace_images_in_part(
+                        part, tool_label=last_label[0], filename=last_label[1]
+                    )
+                )
+            else:
+                new_parts.append(part)
         out.append(dataclasses.replace(msg, parts=new_parts))
     return out
 
@@ -690,6 +715,7 @@ class ToolMediaWindowCapability(AbstractCapability[AgentDeps]):
 
     model_id: str | None = None
     keep_recent: int | None = None
+    prune_step: int | None = None
 
     async def wrap_model_request(
         self,
@@ -698,14 +724,19 @@ class ToolMediaWindowCapability(AbstractCapability[AgentDeps]):
         request_context: ModelRequestContext,
         handler: WrapModelRequestHandler,
     ) -> ModelResponse:
+        from suzent.config import CONFIG
+
         keep = self.keep_recent
         if keep is None:
-            from suzent.config import CONFIG
-
             keep = int(
                 getattr(
                     CONFIG, "tool_image_keep_recent", DEFAULT_TOOL_IMAGE_KEEP_RECENT
                 )
+            )
+        step = self.prune_step
+        if step is None:
+            step = int(
+                getattr(CONFIG, "tool_image_prune_step", DEFAULT_TOOL_IMAGE_PRUNE_STEP)
             )
 
         effective_model = self.model_id or resolve_context_model_id(ctx)
@@ -723,6 +754,7 @@ class ToolMediaWindowCapability(AbstractCapability[AgentDeps]):
         pruned = prune_historical_tool_images(
             request_context.messages,
             keep_recent=keep,
+            prune_step=step,
             model_supports_vision=model_supports_vision,
         )
         return await handler(replace(request_context, messages=pruned))

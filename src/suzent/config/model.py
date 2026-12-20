@@ -239,8 +239,10 @@ class ConfigModel(BaseModel):
     compaction_keep_recent_turns: int = 3
     # Number of most recent tool-returned image rounds kept as raw BinaryContent
     # in outgoing model requests; older tool images are replaced by text
-    # placeholders to prevent unbounded visual token growth (disk logs stay intact).
+    # placeholders in batches of ``tool_image_prune_step`` to keep the cached
+    # prompt prefix stable while preventing unbounded visual token growth.
     tool_image_keep_recent: int = Field(default=3, ge=0)
+    tool_image_prune_step: int = Field(default=3, ge=1)
     compaction_chunk_size: int = 20
     compaction_timeout_seconds: int = 180
     # Write the compaction summary with the conversation's own model, tools and

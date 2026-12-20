@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ import pytest
 from PIL import Image
 from pydantic_ai import Agent, BinaryContent, RunContext, RunUsage, ToolReturn
 from pydantic_ai.messages import (
+    ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
     TextPart,
@@ -22,12 +24,16 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from suzent.core.chat_processor import _rebuild_display_messages
+from suzent.core.code_mode import CodeModeEventsCapability, build_code_mode
 from suzent.core.context_compressor import (
     ContextCompressor,
     TokenBudget,
     ToolResultTrimmer,
+    _latest_user_prompt,
+    history_fingerprint,
 )
 from suzent.core.model_registry import ModelCapabilities, ModelRegistry
+from suzent.core.prompt_cache import RequestRecorderCapability, latest_request
 from suzent.core.role_router import RoleRouter
 from suzent.core.vision_media import (
     ToolMediaWindowCapability,
@@ -39,6 +45,7 @@ from suzent.core.vision_media import (
 )
 from suzent.tools.base import ToolResult
 from suzent.tools.capability import ToolResultContextCapability
+from suzent.tools.registry import get_tool_function
 
 
 def _fake_registry(models: dict[str, ModelCapabilities]) -> ModelRegistry:
@@ -93,14 +100,34 @@ def test_oversized_image_is_downscaled_preserving_aspect_ratio(tmp_path: Path) -
         assert out.size == (1568, 784)
 
 
-def test_rgba_image_preserves_alpha_as_png() -> None:
-    raw = _make_img_bytes((2000, 1000), mode="RGBA", fmt="PNG", color=(10, 20, 30, 128))
-    prepared = prepare_image_bytes(raw, ext=".png", max_dim=1000)
+def test_rgba_and_palette_transparency_and_la_modes_are_preserved() -> None:
+    # RGBA
+    rgba_raw = _make_img_bytes(
+        (2000, 1000), mode="RGBA", fmt="PNG", color=(10, 20, 30, 128)
+    )
+    rgba_prep = prepare_image_bytes(rgba_raw, ext=".png", max_dim=1000)
+    assert rgba_prep.resized is True
+    assert rgba_prep.media_type == "image/png"
+    assert rgba_prep.width == 1000
+    assert rgba_prep.height == 500
 
-    assert prepared.resized is True
-    assert prepared.media_type == "image/png"
-    assert prepared.width == 1000
-    assert prepared.height == 500
+    # Palette ("P") PNG with transparency must not lose alpha after resize.
+    pal = Image.new("P", (1800, 900), color=0)
+    pal.putpalette([255, 0, 0, 0, 255, 0] + [0, 0, 0] * 254)
+    pal_buf = BytesIO()
+    pal.save(pal_buf, format="PNG", transparency=0)
+    pal_prep = prepare_image_bytes(pal_buf.getvalue(), ext=".png", max_dim=900)
+    assert pal_prep.resized is True
+    assert pal_prep.media_type == "image/png"
+    with Image.open(BytesIO(pal_prep.data)) as decoded:
+        assert decoded.mode == "RGBA"
+        assert decoded.size == (900, 450)
+
+    # LA grayscale+alpha mode encodes cleanly without OSError.
+    la_raw = _make_img_bytes((1200, 600), mode="LA", fmt="PNG", color=(100, 180))
+    la_prep = prepare_image_bytes(la_raw, ext=".png", max_dim=600)
+    assert la_prep.resized is True
+    assert la_prep.media_type == "image/png"
 
 
 def test_bmp_is_converted_to_model_compatible_jpeg() -> None:
@@ -125,11 +152,30 @@ def test_exif_orientation_is_transposed_upright() -> None:
     assert prepared.height == 300
 
 
-def test_synthetic_test_bytes_fall_back_gracefully() -> None:
-    prepared = prepare_image_bytes(b"not-a-real-png", ext=".png")
-    assert prepared.data == b"not-a-real-png"
-    assert prepared.media_type == "image/png"
-    assert prepared.width is None
+def test_iterative_byte_budget_shrink_loop() -> None:
+    # Build a high-entropy noisy image that exceeds a tight max_bytes budget until scaled down.
+    import random
+
+    rng = random.Random(42)
+    img = Image.frombytes("RGB", (1024, 1024), rng.randbytes(1024 * 1024 * 3))
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    prepared = prepare_image_bytes(
+        buf.getvalue(), ext=".png", max_dim=1024, max_bytes=40_000
+    )
+
+    assert len(prepared.data) <= 40_000
+    assert prepared.resized is True
+    assert prepared.width is not None and prepared.width < 1024
+
+
+def test_empty_and_corrupt_images_raise_instead_of_poisoning_history() -> None:
+    with pytest.raises(ValueError, match="empty"):
+        prepare_image_bytes(b"", ext=".png")
+    with pytest.raises(ValueError, match="Unable to decode"):
+        prepare_image_bytes(b"<html>404 Not Found</html>", ext=".jpg")
+    with pytest.raises(ValueError, match="Unable to decode"):
+        prepare_image_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", ext=".png")
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +249,11 @@ def test_resolve_vision_model_priority_order() -> None:
                 supports_vision=True,
                 input_cost_per_token=0.002,
             ),
+            "openai/o1-pro": ModelCapabilities(
+                max_input_tokens=200_000,
+                supports_vision=True,
+                input_cost_per_token=0.15,
+            ),
             "anthropic/claude-sonnet-4-6": ModelCapabilities(
                 max_input_tokens=200_000,
                 supports_vision=True,
@@ -217,17 +268,25 @@ def test_resolve_vision_model_priority_order() -> None:
         }
     )
 
+    all_enabled = [
+        "deepseek/deepseek-chat",
+        "openai/gpt-4.1-mini",
+        "openai/gpt-4.1",
+        "openai/o1-pro",
+        "anthropic/claude-sonnet-4-6",
+        "gemini/gemini-2.5-pro",
+    ]
+    configured = {"deepseek", "openai", "anthropic", "gemini"}
+
     with (
         patch("suzent.core.model_registry.get_model_registry", return_value=reg),
         patch(
+            "suzent.core.providers.helpers.get_configured_provider_ids",
+            return_value=configured,
+        ),
+        patch(
             "suzent.core.providers.get_enabled_models_from_db",
-            return_value=[
-                "deepseek/deepseek-chat",
-                "openai/gpt-4.1-mini",
-                "openai/gpt-4.1",
-                "anthropic/claude-sonnet-4-6",
-                "gemini/gemini-2.5-pro",
-            ],
+            return_value=all_enabled,
         ),
     ):
         # 1. Explicit `vision` role wins over vision-capable active model.
@@ -263,7 +322,7 @@ def test_resolve_vision_model_priority_order() -> None:
             )
             assert resolve_vision_model(ctx_text, is_video=False) == "openai/gpt-4.1"
 
-        # 4. Unset `vision` + text-only active + text-only `primary` -> strongest enabled vision model (NOT mini!).
+        # 4. Unset `vision` + text-only active + text-only `primary` -> strongest enabled flagship (NOT mini, NOT o1-pro!).
         router_text_primary = RoleRouter()
         router_text_primary.set_role("primary", ["deepseek/deepseek-chat"])
         with patch(
@@ -294,8 +353,41 @@ def test_resolve_vision_model_priority_order() -> None:
             )
 
 
+def test_resolve_vision_model_ignores_unconfigured_providers() -> None:
+    reg = _fake_registry(
+        {
+            "deepseek/deepseek-chat": ModelCapabilities(
+                max_input_tokens=128_000, supports_vision=False
+            ),
+            "openai/gpt-4.1": ModelCapabilities(
+                max_input_tokens=1_000_000, supports_vision=True
+            ),
+        }
+    )
+    router = RoleRouter()
+    router.set_role("primary", ["deepseek/deepseek-chat"])
+
+    with (
+        patch("suzent.core.model_registry.get_model_registry", return_value=reg),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
+        # Only deepseek has credentials; openai is NOT configured.
+        patch(
+            "suzent.core.providers.helpers.get_configured_provider_ids",
+            return_value={"deepseek"},
+        ),
+        patch(
+            "suzent.core.providers.get_enabled_models_from_db",
+            return_value=["deepseek/deepseek-chat", "openai/gpt-4.1"],
+        ),
+    ):
+        ctx_text = SimpleNamespace(
+            deps=SimpleNamespace(model_id="deepseek/deepseek-chat")
+        )
+        assert resolve_vision_model(ctx_text, is_video=False) is None
+
+
 # ---------------------------------------------------------------------------
-# 4. Historical tool-returned image sliding window (non-mutating)
+# 4. Historical tool-returned image sliding window (non-mutating & stepped)
 # ---------------------------------------------------------------------------
 
 
@@ -351,7 +443,7 @@ def test_prune_historical_tool_images_keeps_recent_and_preserves_user_uploads() 
     ]
     history = [user_upload, *tool_msgs]
 
-    pruned = prune_historical_tool_images(history, keep_recent=2)
+    pruned = prune_historical_tool_images(history, keep_recent=2, prune_step=1)
 
     # Original history objects are NEVER mutated (disk logs stay intact).
     assert isinstance(tool_msgs[0].parts[1].content[0], BinaryContent)
@@ -373,28 +465,97 @@ def test_prune_historical_tool_images_keeps_recent_and_preserves_user_uploads() 
     assert isinstance(pruned[4].parts[1].content[0], BinaryContent)
 
 
-def test_prune_historical_tool_images_strips_all_when_active_model_is_text_only() -> (
-    None
-):
-    history = [
-        _tool_image_request(1, filename="a.png"),
-        _tool_image_request(2, filename="b.png"),
-    ]
+def test_prune_step_holds_prefix_stable_and_evicts_in_batches() -> None:
+    """With keep_recent=2, prune_step=2: counts 1..3 keep all (cache stable), 4 evicts 2 in one batch."""
+    msgs = [_tool_image_request(i, filename=f"f{i}.png") for i in range(1, 7)]
 
-    pruned = prune_historical_tool_images(
-        history, keep_recent=3, model_supports_vision=False
+    def _live_count(pruned_msgs: list) -> int:
+        return sum(
+            1
+            for m in pruned_msgs
+            if any(
+                isinstance(p, UserPromptPart)
+                and isinstance(p.content, list)
+                and any(isinstance(x, BinaryContent) for x in p.content)
+                for p in m.parts
+            )
+        )
+
+    assert (
+        _live_count(prune_historical_tool_images(msgs[:3], keep_recent=2, prune_step=2))
+        == 3
+    )
+    assert (
+        _live_count(prune_historical_tool_images(msgs[:4], keep_recent=2, prune_step=2))
+        == 2
+    )
+    assert (
+        _live_count(prune_historical_tool_images(msgs[:5], keep_recent=2, prune_step=2))
+        == 3
+    )
+    assert (
+        _live_count(prune_historical_tool_images(msgs[:6], keep_recent=2, prune_step=2))
+        == 2
     )
 
-    for msg in pruned:
-        assert isinstance(msg.parts[1].content[0], str)
-        assert "omitted from context" in msg.parts[1].content[0]
+    # Text-only model ignores prune_step and strips ALL images immediately.
+    assert (
+        _live_count(
+            prune_historical_tool_images(
+                msgs[:3], keep_recent=2, prune_step=2, model_supports_vision=False
+            )
+        )
+        == 0
+    )
+
+
+def test_parallel_multi_image_tool_calls_keep_per_call_filenames_live_and_reloaded() -> (
+    None
+):
+    parallel = ModelRequest(
+        parts=[
+            ToolReturnPart(
+                tool_name="read_file",
+                content=ToolResult.success_result(
+                    "Loaded chart.png", metadata={"abs_path": "/tmp/chart.png"}
+                ),
+                tool_call_id="tc-a",
+            ),
+            UserPromptPart(
+                content=[BinaryContent(data=b"IMG-A", media_type="image/png")]
+            ),
+            ToolReturnPart(
+                tool_name="desktop",
+                content=ToolResult.success_result(
+                    "Observed window", metadata={"screenshot_path": "/tmp/window.jpg"}
+                ),
+                tool_call_id="tc-b",
+            ),
+            UserPromptPart(
+                content=[BinaryContent(data=b"IMG-B", media_type="image/jpeg")]
+            ),
+        ]
+    )
+    later = _tool_image_request(2, filename="latest.png")
+
+    for history in (
+        [parallel, later],
+        ModelMessagesTypeAdapter.validate_json(
+            ModelMessagesTypeAdapter.dump_json([parallel, later])
+        ),
+    ):
+        pruned = prune_historical_tool_images(history, keep_recent=1, prune_step=1)
+        p0 = pruned[0].parts[1].content[0]
+        p1 = pruned[0].parts[3].content[0]
+        assert "read_file" in p0 and "chart.png" in p0 and "image/png" in p0
+        assert "desktop" in p1 and "window.jpg" in p1 and "image/jpeg" in p1
 
 
 @pytest.mark.asyncio
-async def test_tool_media_window_capability_prunes_requests_without_polluting_stored_history() -> (
+async def test_tool_media_window_preserves_cached_prefix_fingerprint_and_stored_history() -> (
     None
 ):
-    """End-to-end check: model sees sliding window; stored all_messages() keeps originals; display log has no phantom user bubbles."""
+    """End-to-end: model sees pruned window, stored history is untouched, display log has no phantom bubbles, and cached-prefix history_fingerprint still matches."""
     reg = _fake_registry(
         {
             "anthropic/claude-sonnet-4-6": ModelCapabilities(
@@ -445,28 +606,32 @@ async def test_tool_media_window_capability_prunes_requests_without_polluting_st
         async for _ in events:
             pass
 
+    chat_id = "test-vision-cached-prefix"
     with patch("suzent.core.model_registry.get_model_registry", return_value=reg):
         agent = Agent(
             FunctionModel(stream_function=respond),
             tools=[inspect_img],
             capabilities=[
                 ToolMediaWindowCapability(
-                    model_id="anthropic/claude-sonnet-4-6", keep_recent=2
+                    model_id="anthropic/claude-sonnet-4-6",
+                    keep_recent=2,
+                    prune_step=1,
                 ),
                 ToolResultContextCapability(),
+                RequestRecorderCapability(model_id="anthropic/claude-sonnet-4-6"),
             ],
         )
         result = await agent.run(
             "inspect 4 frames",
-            deps=SimpleNamespace(model_id="anthropic/claude-sonnet-4-6"),
+            deps=SimpleNamespace(
+                chat_id=chat_id, model_id="anthropic/claude-sonnet-4-6"
+            ),
             event_stream_handler=consume,
         )
 
     assert result.output == "All 4 frames inspected."
-    # Step 1 (initial): 0 images; Step 2: 1; Step 3: 2; Step 4: 2 (capped!); Step 5: 2 (capped!).
     assert observed_image_counts == [0, 1, 2, 2, 2]
 
-    # Stored all_messages() still holds all 4 untouched BinaryContent images (no disk log pollution).
     stored = result.all_messages()
     stored_binaries = [
         item
@@ -479,7 +644,14 @@ async def test_tool_media_window_capability_prunes_requests_without_polluting_st
     ]
     assert len(stored_binaries) == 4
 
-    # Rebuilt display log must NOT emit phantom empty user messages for tool-return BinaryContent parts.
+    # Cached-prefix snapshot recorded after pruning MUST still match stored history's fingerprint!
+    snap = latest_request(chat_id)
+    assert snap is not None
+    covered = len(snap.history)
+    assert history_fingerprint(stored[:covered]) == history_fingerprint(
+        list(snap.history)
+    )
+
     display = _rebuild_display_messages(stored)
     user_rows = [row for row in display if row.get("role") == "user"]
     assert len(user_rows) == 1
@@ -487,30 +659,119 @@ async def test_tool_media_window_capability_prunes_requests_without_polluting_st
 
 
 # ---------------------------------------------------------------------------
-# 5. Compaction & trimmer safety with multimodal tool-return messages
+# 5. Compaction, display rebuild, and trimmer safety with multimodal tools
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.asyncio
+async def test_code_mode_print_plus_image_produces_no_phantom_user_bubble_or_compaction_corruption(
+    tmp_path: Path,
+) -> None:
+    img_path = tmp_path / "shot.png"
+    img_path.write_bytes(_make_img_bytes((120, 80), fmt="PNG"))
+    read_fn = get_tool_function("ReadFileTool")
+    assert read_fn is not None
+
+    async def respond(messages, info: AgentInfo):
+        last = messages[-1]
+        if isinstance(last, ModelRequest) and any(
+            p.part_kind == "tool-return" for p in last.parts
+        ):
+            yield "Done inspecting."
+            return
+        snippet = f'print("debug line")\nawait read_file(file_path={str(img_path)!r})'
+        yield {
+            0: DeltaToolCall(
+                name="run_code",
+                json_args=json.dumps({"code": snippet}),
+                tool_call_id="cm_print_img",
+            )
+        }
+
+    class _Resolver:
+        def resolve(self, p):
+            return Path(p)
+
+    async def consume(ctx, events):
+        async for _ in events:
+            pass
+
+    agent = Agent(
+        FunctionModel(stream_function=respond),
+        tools=[read_fn],
+        capabilities=[build_code_mode(), CodeModeEventsCapability()],
+    )
+    res = await agent.run(
+        "check shot",
+        deps=SimpleNamespace(
+            path_resolver=_Resolver(),
+            chat_id="cm-chat",
+            sandbox_enabled=False,
+            custom_volumes=[],
+            workspace_root=str(tmp_path),
+            model_id="anthropic/claude-sonnet-4-6",
+            ui_event_queue=None,
+        ),
+        event_stream_handler=consume,
+    )
+
+    reloaded = ModelMessagesTypeAdapter.validate_json(
+        ModelMessagesTypeAdapter.dump_json(res.all_messages())
+    )
+    display = _rebuild_display_messages(reloaded)
+    user_rows = [row for row in display if row.get("role") == "user"]
+    assert len(user_rows) == 1
+    assert user_rows[0]["content"] == "check shot"
+
+
 def test_compaction_and_trimmer_handle_multimodal_tool_returns_cleanly() -> None:
+    # Include a companion UserPromptPart with BOTH text and BinaryContent to verify
+    # _latest_user_prompt, _apply_summary, _messages_to_text, and _rebuild_display_messages
+    # never mistake companion tool content for a user message.
+    companion_with_text = ModelRequest(
+        parts=[
+            ToolReturnPart(
+                tool_name="mcp_view",
+                content={"ok": True},
+                tool_call_id="c1",
+            ),
+            UserPromptPart(
+                content=(
+                    "Companion tool text",
+                    BinaryContent(data=b"RAW-BYTES", media_type="image/png"),
+                )
+            ),
+        ]
+    )
     messages = [
         ModelRequest(parts=[UserPromptPart(content="Opening task")]),
         ModelResponse(parts=[TextPart(content="Done opening")]),
         ModelRequest(parts=[UserPromptPart(content="Inspect these screenshots")]),
         ModelResponse(
-            parts=[ToolCallPart(tool_name="read_file", args="{}", tool_call_id="c1")]
+            parts=[ToolCallPart(tool_name="mcp_view", args="{}", tool_call_id="c1")]
         ),
-        _tool_image_request(1, filename="screen1.png"),
+        companion_with_text,
         ModelResponse(parts=[TextPart(content="Saw screen 1")]),
     ]
 
-    compressor = ContextCompressor(llm_client=SimpleNamespace(model="test/model"))
-    # _messages_to_text must not emit an empty "User: " line for the tool-return BinaryContent part.
-    transcript = compressor._messages_to_text(messages)
-    assert "User: \n" not in transcript
-    assert not transcript.endswith("User: ")
+    assert _latest_user_prompt(messages) == "Inspect these screenshots"
 
-    # _apply_summary must preserve the real user prompt ("Inspect these screenshots"),
-    # NOT break early on the tool-return UserPromptPart([BinaryContent]).
+    display = _rebuild_display_messages(messages)
+    user_contents = [r["content"] for r in display if r.get("role") == "user"]
+    assert user_contents == ["Opening task", "Inspect these screenshots"]
+
+    compressor = ContextCompressor(llm_client=SimpleNamespace(model="test/model"))
+    transcript = compressor._messages_to_text(messages)
+    assert "User: Companion tool text" not in transcript
+    assert "Tool Attachment Note: Companion tool text" in transcript
+    assert "User: \n" not in transcript
+
+    # Direct BinaryContent inside ToolReturnPart must not dump raw bytes repr into transcript.
+    direct_transcript = compressor._messages_to_text(
+        [_tool_image_request(1, shape="direct")]
+    )
+    assert "b'IMG-1'" not in direct_transcript
+
     compacted = compressor._apply_summary(messages, end_index=5, summary="Summary text")
     preserved_user_texts = [
         part.content

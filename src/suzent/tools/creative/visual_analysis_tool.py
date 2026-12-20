@@ -66,17 +66,22 @@ async def analyze_visual_with_model(
     *,
     is_video: bool = False,
     prepared_image: PreparedImage | None = None,
+    model: str | None = None,
 ) -> ToolResult:
     """Run an independent vision/video model request and return a text ToolResult."""
     ext = path.suffix.lower()
     file_stat = path.stat()
 
-    model = resolve_vision_model(ctx, is_video=is_video)
-    if not model:
+    resolved_model = model or await asyncio.to_thread(
+        resolve_vision_model, ctx, is_video=is_video
+    )
+    if not resolved_model:
         return ToolResult.error_result(
             ToolErrorCode.EXECUTION_FAILED,
             "No vision model configured. Set it in Settings → Model Roles.",
         )
+
+    model = resolved_model
 
     provider = model.partition("/")[0]
     if is_video and provider == "gemini" and ext == ".mkv":
@@ -175,6 +180,9 @@ class VisualAnalysisTool(Tool):
         """Resolve independent vision model: explicit vision role -> active model -> vision fallback."""
         return resolve_vision_model(ctx, is_video=is_video)
 
+    # Annotated as ToolReturn[ToolResult] (not a union) so pydantic-ai unwraps
+    # the inner ToolResult cleanly for tool return schemas; bare ToolResult
+    # returns on text/error paths are accepted identically at runtime.
     async def forward(
         self,
         ctx: RunContext[AgentDeps],
