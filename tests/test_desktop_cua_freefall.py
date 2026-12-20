@@ -6836,3 +6836,35 @@ async def test_incremental_preground_keeps_batch_alive_across_cumulative_card_po
     assert batch_calls[0] == ["card1", "card2", "card3", "card4", "card5", "play"]
     assert single_calls == []
     assert len(clicked) == 6
+
+
+@pytest.mark.asyncio
+async def test_concurrent_ensure_driver_creates_one_native_driver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[Any] = []
+    cursor_calls: list[str] = []
+
+    class _RawDriver:
+        async def call_tool(self, name: str, _payload: str):
+            cursor_calls.append(name)
+            await asyncio.sleep(0.01)
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+    def _create() -> _RawDriver:
+        import time as _time
+
+        _time.sleep(0.05)
+        raw = _RawDriver()
+        created.append(raw)
+        return raw
+
+    fake_cd = SimpleNamespace(CuaDriver=SimpleNamespace(create=_create))
+    drv = CuaDesktopDriver()
+    monkeypatch.setattr(drv, "_load_cua_module", lambda: fake_cd)
+
+    first, second = await asyncio.gather(drv.ensure_driver(), drv.ensure_driver())
+
+    assert len(created) == 1
+    assert first is second is created[0]
+    assert cursor_calls == ["set_agent_cursor_enabled"]

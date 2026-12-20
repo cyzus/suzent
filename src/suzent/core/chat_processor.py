@@ -26,6 +26,7 @@ from ag_ui.core import (
     TextMessageEndEvent,
 )
 from ag_ui.encoder import EventEncoder
+from pydantic_ai import BinaryContent
 from pydantic_ai.tools import ToolDenied
 
 from suzent.core.chat_mentions import build_chat_mention_context
@@ -740,6 +741,7 @@ class ChatProcessor:
         counts_toward_goal: Optional[bool] = None,
         prompt_context: list[str] | None = None,
         approvals_already_resolved: bool = False,
+        model_images: list[BinaryContent] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Process a user message turn:
@@ -1078,9 +1080,6 @@ class ChatProcessor:
                         stripped_image_paths.append(result["agent_path"])
                     elif result["is_image"]:
                         try:
-                            # pydantic-ai uses BinaryContent for images
-                            from pydantic_ai import BinaryContent
-
                             with open(result["final_path"], "rb") as f:
                                 image_data = f.read()
                             ext = Path(result["final_path"]).suffix.lstrip(".")
@@ -1127,6 +1126,16 @@ class ChatProcessor:
                 ):
                     yield chunk
                 return
+
+        if model_images:
+            if _vision_ok:
+                agent_images.extend(model_images)
+            else:
+                logger.debug(
+                    "[ChatProcessor] Dropped {} model-only image(s): {} has no vision",
+                    len(model_images),
+                    _model_id,
+                )
 
         attachment_context += build_chat_mention_context(message_content or "")
 

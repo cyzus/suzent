@@ -460,6 +460,7 @@ class FrameRing:
         self._frames: deque[DesktopFrame] = deque(maxlen=self.capacity)
         self._cond: asyncio.Condition | None = None
         self._cond_loop: asyncio.AbstractEventLoop | None = None
+        self._notify_tasks: set[asyncio.Task[None]] = set()
 
     def _get_condition(self) -> asyncio.Condition:
         loop = asyncio.get_running_loop()
@@ -485,7 +486,10 @@ class FrameRing:
                 async with cond:
                     cond.notify_all()
 
-            loop.create_task(_notify())
+            # The loop holds tasks weakly; keep a reference until the wake-up runs.
+            task = loop.create_task(_notify())
+            self._notify_tasks.add(task)
+            task.add_done_callback(self._notify_tasks.discard)
         return frame
 
     def newest(

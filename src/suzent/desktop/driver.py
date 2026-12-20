@@ -1891,6 +1891,9 @@ class CuaDesktopDriver:
         # so transient splash/loading windows revalidate UIA once controls finish mounting.
         self._zero_uia_recheck_at: dict[tuple[int, int], tuple[int, float]] = {}
         self._cursor_initialized = False
+        # Screen Watch captures without DesktopSession._lock, so its first call can
+        # race an action's; one lock keeps them from spawning two native drivers.
+        self._driver_init_lock = asyncio.Lock()
         self._virtual_cursor_pos: tuple[float, float] | None = None
         self._last_click_foregrounded: bool = True
         self._launch_window_timeout_s = 8.0
@@ -1908,21 +1911,26 @@ class CuaDesktopDriver:
             ) from exc
 
     async def ensure_driver(self) -> Any:
-        if self._driver is None:
-            cd = self._load_cua_module()
-            self._driver = await asyncio.to_thread(cd.CuaDriver.create)
-        if not self._cursor_initialized:
-            self._cursor_initialized = True
-            try:
-                # Suzent renders its own click-through DesktopOverlay pointer; keep
-                # cua-driver's native comet cursor off so two virtual arrows don't overlap.
-                await self._call_tool_json(
-                    "set_agent_cursor_enabled",
-                    {"enabled": False, "session": self._session_name},
-                )
-            except Exception:
-                pass
-        return self._driver
+        if self._driver is not None and self._cursor_initialized:
+            return self._driver
+        async with self._driver_init_lock:
+            if self._driver is None:
+                cd = self._load_cua_module()
+                self._driver = await asyncio.to_thread(cd.CuaDriver.create)
+            if not self._cursor_initialized:
+                # Set before the call: `_call_tool_json` re-enters `ensure_driver`,
+                # which must take the fast path above instead of this held lock.
+                self._cursor_initialized = True
+                try:
+                    # Suzent renders its own click-through DesktopOverlay pointer; keep
+                    # cua-driver's native comet cursor off so two virtual arrows don't overlap.
+                    await self._call_tool_json(
+                        "set_agent_cursor_enabled",
+                        {"enabled": False, "session": self._session_name},
+                    )
+                except Exception:
+                    pass
+            return self._driver
 
     async def close(self) -> None:
         drv = self._driver

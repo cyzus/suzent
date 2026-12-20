@@ -16,12 +16,12 @@ from __future__ import annotations
 import asyncio
 import html
 import json
-import os
-import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
+
+from pydantic_ai import BinaryContent
 
 from suzent.logger import get_logger
 
@@ -713,7 +713,6 @@ class HandoffRouter:
             prewrite_prompt, self.chat_id, content
         )
         queue = register_background_stream(self.chat_id)
-        tmp_screen_path: str | None = None
         try:
             bind_producer_replay(queue.replay)
             if effective_runtime == "acp":
@@ -728,30 +727,22 @@ class HandoffRouter:
                     prewritten=bool(prewritten),
                 )
             else:
-                turn_files: list[dict[str, Any]] | None = None
+                screen_images: list[BinaryContent] | None = None
                 if self._latest_screen_jpeg is not None:
                     try:
                         jpeg_bytes = self._latest_screen_jpeg()
-                        if jpeg_bytes:
-                            with tempfile.NamedTemporaryFile(
-                                delete=False, suffix=".jpeg", prefix="live_screen_"
-                            ) as tf:
-                                tf.write(jpeg_bytes)
-                                tmp_screen_path = tf.name
-                            turn_files = [
-                                {
-                                    "path": tmp_screen_path,
-                                    "filename": "live_screen.jpeg",
-                                    "type": "image",
-                                }
-                            ]
                     except Exception as exc:
                         logger.debug("Live screen handoff attachment skipped: {}", exc)
+                        jpeg_bytes = None
+                    if jpeg_bytes:
+                        screen_images = [
+                            BinaryContent(data=jpeg_bytes, media_type="image/jpeg")
+                        ]
                 generator = ChatProcessor().process_turn(
                     chat_id=self.chat_id,
                     user_id=CONFIG.user_id,
                     message_content=sanitized,
-                    files=turn_files,
+                    model_images=screen_images,
                     config_override=config_override,
                     system_reminders=reminders,
                 )
@@ -768,11 +759,6 @@ class HandoffRouter:
                 pass
             raise
         finally:
-            if tmp_screen_path and os.path.exists(tmp_screen_path):
-                try:
-                    os.unlink(tmp_screen_path)
-                except OSError:
-                    pass
             await queue.put(None)
 
     async def _default_observe_turn(

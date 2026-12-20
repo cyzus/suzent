@@ -717,8 +717,7 @@ async def test_voice_bridge_and_desktop_tool_share_per_chat_desktop_session(
         reset_desktop_sessions()
 
 
-async def test_default_start_turn_forwards_live_screen_jpeg_attachment(monkeypatch):
-    from pathlib import Path
+async def test_default_start_turn_forwards_live_screen_jpeg_as_model_image(monkeypatch):
     from types import SimpleNamespace
     import suzent.agent_manager as agent_manager
     import suzent.core.chat_processor as chat_proc_mod
@@ -743,16 +742,11 @@ async def test_default_start_turn_forwards_live_screen_jpeg_attachment(monkeypat
         agent_manager, "build_agent_config", lambda cfg, **_kw: dict(cfg)
     )
 
-    seen_files: list[tuple[dict, bytes]] = []
-    seen_tmp_paths: list[str] = []
+    seen_kwargs: list[dict] = []
 
     class FakeChatProcessor:
         async def process_turn(self, **kwargs):
-            files = kwargs.get("files") or []
-            for item in files:
-                p = item["path"]
-                seen_tmp_paths.append(p)
-                seen_files.append((dict(item), Path(p).read_bytes()))
+            seen_kwargs.append(kwargs)
             yield sse('{"type":"TEXT_MESSAGE_CONTENT","delta":"playing hand"}')
 
     monkeypatch.setattr(chat_proc_mod, "ChatProcessor", FakeChatProcessor)
@@ -772,9 +766,11 @@ async def test_default_start_turn_forwards_live_screen_jpeg_attachment(monkeypat
     assert (await router.delegate("play best poker hand")).startswith("started")
     await _settle(router)
 
-    assert len(seen_files) == 1
-    meta, raw = seen_files[0]
-    assert meta["filename"] == "live_screen.jpeg"
-    assert meta["type"] == "image"
-    assert raw == b"\xff\xd8\xff\xe0handoffjpeg\xff\xd9"
-    assert seen_tmp_paths and not Path(seen_tmp_paths[0]).exists()
+    assert len(seen_kwargs) == 1
+    # The screenshot is model-only context: never a user upload that lands in
+    # the chat's uploads folder or shows as the user's attachment.
+    assert not seen_kwargs[0].get("files")
+    images = seen_kwargs[0]["model_images"]
+    assert len(images) == 1
+    assert images[0].media_type == "image/jpeg"
+    assert images[0].data == b"\xff\xd8\xff\xe0handoffjpeg\xff\xd9"
