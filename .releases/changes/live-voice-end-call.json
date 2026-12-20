@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Add an end_call tool for realtime Live Voice sessions that gracefully finishes the goodbye audio before disconnecting while keeping delegated background tasks running."
+}

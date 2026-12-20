@@ -285,9 +285,9 @@ _FRONT_DESK_HEADER = """You are the live spoken and visual interface of Suzent (
 agent in the chat window).
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
-- TOOL-FIRST: For any desktop action (`desktop_act`, `desktop_look`) or delegation (`delegate`), emit the \
-tool call FIRST before speaking — long spoken preambles get cut off by VAD before the tool fires. Give a \
-short confirmation right after calling the tool.
+- TOOL-FIRST: For any desktop action (`desktop_act`, `desktop_look`), delegation (`delegate`), or call \
+hangup (`end_call`), emit the tool call FIRST before speaking — long spoken preambles get cut off by VAD \
+before the tool fires. Give a short confirmation right after calling the tool.
 """
 
 _FRONT_DESK_DESKTOP_SECTION = """- Live vision: You only receive automatic screen frames while screen \
@@ -311,6 +311,12 @@ immediately on turn 1 with the complete request and acknowledge in one crisp phr
 - Always reply promptly to spoken user turns (even while background media plays). Stay silent only for \
 `[BACKEND]` context lines or non-speech noise during running tasks.
 - Call `delegate` again if the user refines a running task; call `cancel_task` if asked to stop.
+- Ending the call (`end_call`): Call `end_call` ONLY when the user explicitly asks to hang up or end the \
+voice call (e.g. "挂了吧", "先挂了", "结束通话", "挂断", "hang up", "end the call"). NEVER call `end_call` \
+on brief acknowledgements ("好的", "谢谢", "行", "ok", "thanks"), pauses ("等一下", "hold on"), or normal \
+conversational endings. After calling `end_call`, say one short, natural goodbye with no follow-up questions \
+— the call disconnects automatically once your goodbye finishes playing, and any delegated background task \
+keeps running (do NOT call `cancel_task` unless the user also asked to cancel the task).
 - When `<system>` reports Suzent finished, summarize the outcome in 1–3 short spoken sentences (never read \
 code, URLs, or long lists aloud; point to the chat window for details)."""
 
@@ -371,6 +377,7 @@ def build_front_desk_agent(
     tool_returns_jpeg: bool = False,
     on_frame_recorded: Callable[[DesktopFrame], Any] | None = None,
     voice_instructions: str = "",
+    on_end_call: Callable[[], Any] | None = None,
 ) -> Agent:
     can_expose_desktop = desktop is not None and bool(desktop_enabled())
     instructions = (
@@ -397,8 +404,28 @@ def build_front_desk_agent(
         """Stop the task Suzent is currently working on."""
         return await router.cancel_task()
 
+    async def end_call() -> str:
+        """End the live voice call ONLY when the user explicitly asks to hang up or end the call.
+
+        Never call this on acknowledgements ('ok', 'thanks', '好的', '谢谢'), pauses
+        ('wait a second', '等一下'), or normal conversational endings. Delegated
+        background tasks keep running after the call ends.
+        """
+        if on_end_call is not None:
+            res = on_end_call()
+            if hasattr(res, "__await__"):
+                res = await res
+            if isinstance(res, str) and res:
+                return res
+        return (
+            "ending_call: The voice call will hang up automatically right after your "
+            "goodbye finishes playing. Say one brief, natural farewell now with no "
+            "follow-up questions. Any delegated background task will keep running."
+        )
+
     agent.tool_plain(delegate)
     agent.tool_plain(cancel_task)
+    agent.tool_plain(end_call)
 
     if can_expose_desktop:
         assert desktop is not None
@@ -637,6 +664,11 @@ def build_startup_context(messages: list[Any] | None) -> str:
 
 
 _MAX_CONTROL_BYTES = 4096
+# Graceful end_call drain and fallback timings (seconds).
+_END_CALL_TIMEOUT = 12.0
+_END_CALL_SILENT_TIMEOUT = 4.0
+_END_CALL_TAIL_BUFFER = 0.5
+_END_CALL_MAX_DRAIN = 8.0
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[Any]]
 
@@ -716,6 +748,10 @@ class VoiceBridge:
         startup_messages: list[Any] | None = None,
         desktop: DesktopSession | None = None,
         desktop_enabled: Callable[[], bool] | None = None,
+        end_call_timeout: float = _END_CALL_TIMEOUT,
+        end_call_silent_timeout: float = _END_CALL_SILENT_TIMEOUT,
+        end_call_tail_buffer: float = _END_CALL_TAIL_BUFFER,
+        end_call_max_drain: float = _END_CALL_MAX_DRAIN,
     ) -> None:
         self.websocket = websocket
         self.chat_id = chat_id
@@ -764,6 +800,16 @@ class VoiceBridge:
         self._overlay_heartbeat_interval: float = 20.0
         self.desktop_acted: bool = False
         self._last_desktop_act_at: float = 0.0
+        self._ending_call: bool = False
+        self._end_call_audio_seen: bool = False
+        self._end_call_audio_event = asyncio.Event()
+        self._end_call_turn_event = asyncio.Event()
+        self._end_call_task: asyncio.Task[Any] | None = None
+        self._playback_end_at: float = 0.0
+        self._end_call_timeout = max(0.0, float(end_call_timeout))
+        self._end_call_silent_timeout = max(0.0, float(end_call_silent_timeout))
+        self._end_call_tail_buffer = max(0.0, float(end_call_tail_buffer))
+        self._end_call_max_drain = max(0.0, float(end_call_max_drain))
         _ACTIVE_VOICE_BRIDGES.add(self)
         self.router = HandoffRouter(
             chat_id,
@@ -877,11 +923,11 @@ class VoiceBridge:
         self._emit_voice_overlay()
 
     async def _send_context(self, text: str) -> None:
-        if self._session is not None:
+        if self._session is not None and not self._ending_call:
             await self._session.send(text, respond=False)
 
     def _enqueue_spoken(self, text: str) -> None:
-        if self._session is not None:
+        if self._session is not None and not self._ending_call:
             self._session.enqueue(text, priority="when_idle")
 
     # -- transcripts -------------------------------------------------------------
@@ -1109,10 +1155,133 @@ class VoiceBridge:
                 tool_returns_jpeg=tool_returns_jpeg,
                 on_frame_recorded=self._record_sent_frame,
                 voice_instructions=settings.realtime_instructions,
+                on_end_call=self.request_end_call,
             )
         except TypeError:
             agent = build_front_desk_agent(self.router)
         return lambda: agent.realtime(model).session()
+
+    def _record_output_audio(self, chunk: bytes, session: Any) -> None:
+        if not chunk:
+            return
+        sample_rate = getattr(session, "audio_output_sample_rate", 24000) or 24000
+        if not isinstance(sample_rate, (int, float)) or sample_rate <= 0:
+            sample_rate = 24000
+        duration = len(chunk) / (float(sample_rate) * 2.0)
+        now = time.monotonic()
+        self._playback_end_at = max(self._playback_end_at, now) + duration
+        if self._ending_call:
+            self._end_call_audio_seen = True
+            self._end_call_audio_event.set()
+
+    def request_end_call(self) -> str:
+        """Mark the call for graceful hangup once the model's goodbye finishes playing."""
+        if self._stopping.is_set() or self._ending_call:
+            return (
+                "ending_call: Already ending the voice call. Keep your farewell brief."
+            )
+        logger.info("Voice {} end_call requested by front desk", self._key)
+        self._ending_call = True
+        self._end_call_audio_seen = False
+        self._end_call_audio_event.clear()
+        self._end_call_turn_event.clear()
+        self._end_call_task = asyncio.create_task(self._end_call_watchdog())
+        return (
+            "ending_call: The voice call will hang up automatically right after your "
+            "goodbye finishes playing. Say one brief, natural farewell now with no "
+            "follow-up questions. Any delegated background task will keep running."
+        )
+
+    async def _end_call_watchdog(self) -> None:
+        started_at = time.monotonic()
+        deadline = started_at + self._end_call_timeout
+        silent_deadline = started_at + min(
+            self._end_call_silent_timeout, self._end_call_timeout
+        )
+
+        # Phase 1: wait for the farewell turn to finish, with an earlier fallback
+        # if the model stays silent (while still letting any pre-tool audio play).
+        while not self._stopping.is_set() and not self._end_call_turn_event.is_set():
+            now = time.monotonic()
+            if now >= deadline:
+                break
+            if not self._end_call_audio_seen:
+                effective_silent = max(silent_deadline, self._playback_end_at)
+                wait_for = min(deadline, effective_silent) - now
+                if wait_for <= 0:
+                    break
+                turn_wait = asyncio.create_task(self._end_call_turn_event.wait())
+                audio_wait = asyncio.create_task(self._end_call_audio_event.wait())
+                try:
+                    await asyncio.wait(
+                        {turn_wait, audio_wait},
+                        timeout=wait_for,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    for waiter in (turn_wait, audio_wait):
+                        if not waiter.done():
+                            waiter.cancel()
+                    await asyncio.gather(turn_wait, audio_wait, return_exceptions=True)
+                if (
+                    not self._end_call_turn_event.is_set()
+                    and not self._end_call_audio_seen
+                    and time.monotonic() >= max(silent_deadline, self._playback_end_at)
+                ):
+                    break
+            else:
+                wait_for = deadline - now
+                if wait_for <= 0:
+                    break
+                try:
+                    await asyncio.wait_for(
+                        self._end_call_turn_event.wait(), timeout=wait_for
+                    )
+                except asyncio.TimeoutError:
+                    break
+
+        if self._stopping.is_set():
+            return
+
+        # Phase 2: let streamed farewell PCM finish playing on the client, plus
+        # a short tail buffer for WebSocket / audio scheduling jitter.
+        drain_cap = time.monotonic() + self._end_call_max_drain
+        first_pass = True
+        while not self._stopping.is_set():
+            now = time.monotonic()
+            remaining_audio = max(0.0, self._playback_end_at - now)
+            has_audio = self._end_call_audio_seen or remaining_audio > 0.0
+            if has_audio:
+                tail = self._end_call_tail_buffer
+            elif first_pass and self._end_call_turn_event.is_set():
+                # Brief grace in case the final PCM chunk races slightly behind
+                # RealtimeTurnCompleteEvent on the separate audio stream task.
+                tail = min(self._end_call_tail_buffer, 0.1)
+            else:
+                tail = 0.0
+            first_pass = False
+            target_at = min(now + remaining_audio + tail, drain_cap)
+            wait_for = target_at - now
+            if wait_for <= 0.005:
+                break
+            prev_end_at = self._playback_end_at
+            await asyncio.sleep(wait_for)
+            if self._playback_end_at <= prev_end_at:
+                break
+
+        await self._finish_end_call()
+
+    async def _finish_end_call(self) -> None:
+        if self._stopping.is_set():
+            return
+        logger.info("Voice {} ending call gracefully", self._key)
+        self._overlay_working = False
+        self._overlay_step = None
+        try:
+            await self._send_json({"type": "voice_control", "action": "hangup"})
+        except Exception:
+            pass
+        self._stopping.set()
 
     def _load_startup_messages(self) -> list[Any]:
         if self._startup_messages is not None:
@@ -1174,6 +1343,11 @@ class VoiceBridge:
             # The delegated turn is an ordinary chat turn and outlives the call.
             self.router.close()
             self._screen_watch_enabled = False
+            if self._end_call_task is not None:
+                self._end_call_task.cancel()
+                with anyio.CancelScope(shield=True):
+                    await asyncio.gather(self._end_call_task, return_exceptions=True)
+                self._end_call_task = None
             if self._screen_watch_task is not None:
                 self._screen_watch_task.cancel()
                 with anyio.CancelScope(shield=True):
@@ -1219,7 +1393,9 @@ class VoiceBridge:
                 self._stopping.set()
                 return
             if data := message.get("bytes"):
-                await session.send_audio(bytes(len(data)) if self._mic_muted else data)
+                await session.send_audio(
+                    bytes(len(data)) if (self._mic_muted or self._ending_call) else data
+                )
                 continue
             text = message.get("text")
             if not text or len(text) > _MAX_CONTROL_BYTES:
@@ -1432,6 +1608,7 @@ class VoiceBridge:
 
     async def _interrupt(self, session: Any, played_ms: int) -> None:
         """Barge-in that never ends the call, whatever the model supports."""
+        self._playback_end_at = 0.0
         try:
             await session.interrupt(played_ms=played_ms)
             logger.info("Voice {} interrupt by client: truncated", self._key)
@@ -1471,6 +1648,7 @@ class VoiceBridge:
             self._replying = True
             if self._muted:
                 continue
+            self._record_output_audio(chunk, session)
             await self._set_state("speaking")
             await self._send_bytes(chunk)
 
@@ -1504,10 +1682,16 @@ class VoiceBridge:
                 self.router.note_front_desk_turn_end(self._delta_snapshot())
                 self._muted = self._replying = False
                 await self._set_state("listening")
+                if self._ending_call and (
+                    isinstance(event, RealtimeTurnCompleteEvent)
+                    or self._end_call_audio_seen
+                ):
+                    self._end_call_turn_event.set()
             elif isinstance(event, RealtimeResponseInterruptedEvent):
                 logger.info("Voice {} reply interrupted by provider VAD", self._key)
                 self.router.note_front_desk_turn_end(self._delta_snapshot())
                 self._muted = self._replying = False
+                self._playback_end_at = 0.0
                 await self._send_json({"type": "interrupted"})
                 await self._set_state("listening")
             elif isinstance(event, RealtimeSessionErrorEvent):

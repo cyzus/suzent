@@ -9,6 +9,7 @@ from pydantic_ai.messages import PartEndEvent, SpeechPart
 from pydantic_ai.realtime import (
     RealtimeModel,
     RealtimeInputSpeechStartEvent,
+    RealtimeOutputSpeechEndEvent,
     RealtimeResponseInterruptedEvent,
     RealtimeSessionErrorEvent,
     RealtimeTurnCompleteEvent,
@@ -107,7 +108,7 @@ class FakeSession:
         await asyncio.Event().wait()
 
 
-def make_bridge(ws, session, *, startup=(), saved=None, chat_id="chat-1"):
+def make_bridge(ws, session, *, startup=(), saved=None, chat_id="chat-1", **kwargs):
     exited = []
 
     @asynccontextmanager
@@ -125,6 +126,7 @@ def make_bridge(ws, session, *, startup=(), saved=None, chat_id="chat-1"):
         startup_messages=list(startup),
         persist=(saved.extend if saved is not None else (lambda _e: None)),
         router_options={"is_busy": lambda: False},
+        **kwargs,
     )
     bridge.exited = exited
     return bridge
@@ -599,3 +601,236 @@ async def test_late_interrupt_after_the_turn_ended_does_not_mute_the_next_reply(
     assert b"summary" in ws.sent
     ws.stop()
     await asyncio.wait_for(task, 2)
+
+
+async def test_end_call_waits_for_goodbye_turn_and_audio_drain_then_clears_overlay(
+    monkeypatch,
+):
+    """Calling end_call must not cut off the model's goodbye or its buffered PCM playback,
+    must notify clients cleanly without errors, and must clear the desktop overlay."""
+    import time
+
+    cleared = []
+
+    async def fake_emit_overlay(kind, **_kw):
+        cleared.append(kind)
+
+    monkeypatch.setattr("suzent.voice.realtime.emit_desktop_overlay", fake_emit_overlay)
+
+    allow_goodbye = asyncio.Event()
+    finish_goodbye = asyncio.Event()
+    # 0.25s of 24kHz 16-bit mono PCM (24000 * 2 * 0.25 = 12000 bytes) streamed at once.
+    goodbye_pcm = b"\x01\x00" * 6000
+
+    class FarewellSession(FakeSession):
+        async def stream_audio(self):
+            await allow_goodbye.wait()
+            yield goodbye_pcm
+            await asyncio.Event().wait()
+
+        async def _iter(self):
+            await allow_goodbye.wait()
+            await asyncio.sleep(0.03)
+            await finish_goodbye.wait()
+            yield RealtimeTurnCompleteEvent()
+            await asyncio.Event().wait()
+
+    ws = FakeWebSocket()
+    session = FarewellSession()
+    bridge = make_bridge(
+        ws,
+        session,
+        end_call_timeout=5.0,
+        end_call_silent_timeout=2.0,
+        end_call_tail_buffer=0.05,
+        end_call_max_drain=2.0,
+    )
+    bridge._overlay_shown = True
+    task = asyncio.create_task(bridge.run())
+    await asyncio.sleep(0.05)
+
+    # Request end_call: must NOT immediately stop the session.
+    msg = bridge.request_end_call()
+    assert msg.startswith("ending_call:")
+    # Idempotent repeat call.
+    assert "Already ending" in bridge.request_end_call()
+    # Incoming mic audio is silenced while ending so echo cannot cut off goodbye.
+    ws._incoming.put_nowait({"type": "websocket.receive", "bytes": b"\x7f\x7f\x7f\x7f"})
+    await asyncio.sleep(0.05)
+    assert not task.done()
+
+    started_goodbye = time.monotonic()
+    allow_goodbye.set()
+    await asyncio.sleep(0.06)
+    assert not task.done()
+
+    finish_goodbye.set()
+    await asyncio.wait_for(task, 2.0)
+    elapsed = time.monotonic() - started_goodbye
+
+    # Must have waited for at least ~0.25s PCM playback + tail buffer before closing.
+    assert elapsed >= 0.24
+    assert goodbye_pcm in ws.sent
+    assert ws.json("error") == []
+    assert {"type": "voice_control", "action": "hangup"} in ws.json("voice_control")
+    assert ws.sent[-1] == {"type": "closed"}
+    assert bridge.exited and ws.closed
+    assert cleared == ["clear"]
+    assert bridge._session is None
+    # Mic bytes sent after end_call were zeroed out as silence.
+    assert b"\x00\x00\x00\x00" in session.audio
+    leaked = [
+        t
+        for t in asyncio.all_tasks()
+        if t is not asyncio.current_task() and not t.done()
+    ]
+    assert leaked == []
+
+
+async def test_end_call_ignores_pre_tool_output_speech_end_event():
+    """An OutputSpeechEndEvent from a pre-tool preamble must not cut off the post-tool goodbye."""
+    events_q: asyncio.Queue = asyncio.Queue()
+    audio_q: asyncio.Queue = asyncio.Queue()
+
+    class QueueSession(FakeSession):
+        async def stream_audio(self):
+            while True:
+                yield await audio_q.get()
+
+        async def _iter(self):
+            while True:
+                yield await events_q.get()
+
+    ws = FakeWebSocket()
+    bridge = make_bridge(
+        ws,
+        QueueSession(),
+        end_call_timeout=5.0,
+        end_call_silent_timeout=2.0,
+        end_call_tail_buffer=0.02,
+    )
+    task = asyncio.create_task(bridge.run())
+    await asyncio.sleep(0.05)
+
+    bridge.request_end_call()
+    # Preamble OutputSpeechEnd arrives before any post-tool goodbye audio.
+    await events_q.put(RealtimeOutputSpeechEndEvent())
+    await asyncio.sleep(0.08)
+    assert not task.done()
+
+    # Now the post-tool goodbye audio arrives followed by TurnComplete.
+    await audio_q.put(b"bye!")
+    await asyncio.sleep(0.03)
+    await events_q.put(RealtimeTurnCompleteEvent())
+    await asyncio.wait_for(task, 2.0)
+
+    assert b"bye!" in ws.sent
+    assert ws.sent[-1] == {"type": "closed"}
+
+
+async def test_end_call_silent_model_falls_back_on_silent_timeout():
+    """If the model stays silent and never emits TurnComplete after end_call, hang up on timeout."""
+    ws = FakeWebSocket()
+    bridge = make_bridge(
+        ws,
+        FakeSession(),
+        end_call_timeout=5.0,
+        end_call_silent_timeout=0.12,
+        end_call_tail_buffer=0.02,
+    )
+    task = asyncio.create_task(bridge.run())
+    await asyncio.sleep(0.05)
+
+    bridge.request_end_call()
+    await asyncio.wait_for(task, 1.5)
+
+    assert ws.json("error") == []
+    assert {"type": "voice_control", "action": "hangup"} in ws.json("voice_control")
+    assert ws.sent[-1] == {"type": "closed"}
+    assert bridge.exited and ws.closed
+
+
+async def test_end_call_hard_timeout_when_turn_complete_never_arrives():
+    """If farewell audio starts but the provider stalls without TurnComplete, hard timeout closes cleanly."""
+    audio_q: asyncio.Queue = asyncio.Queue()
+
+    class StalledSession(FakeSession):
+        async def stream_audio(self):
+            while True:
+                yield await audio_q.get()
+
+        async def _iter(self):
+            await asyncio.Event().wait()
+            yield None  # pragma: no cover
+
+    ws = FakeWebSocket()
+    bridge = make_bridge(
+        ws,
+        StalledSession(),
+        end_call_timeout=0.15,
+        end_call_silent_timeout=0.08,
+        end_call_tail_buffer=0.02,
+    )
+    task = asyncio.create_task(bridge.run())
+    await asyncio.sleep(0.05)
+
+    bridge.request_end_call()
+    await audio_q.put(b"hello")
+    await asyncio.wait_for(task, 1.5)
+
+    assert b"hello" in ws.sent
+    assert ws.json("error") == []
+    assert ws.sent[-1] == {"type": "closed"}
+
+
+async def test_end_call_preserves_running_delegated_background_task():
+    """Spoken end_call must NOT cancel a delegated background turn; the turn finishes after hangup."""
+    ws = FakeWebSocket()
+    events_q: asyncio.Queue = asyncio.Queue()
+
+    class EventSession(FakeSession):
+        async def _iter(self):
+            while True:
+                yield await events_q.get()
+
+    session = EventSession()
+    stop_called = []
+    release_turn = asyncio.Event()
+    turn_finished = asyncio.Event()
+
+    async def start_turn(_message, _reminders, on_chunk):
+        await release_turn.wait()
+        await on_chunk('data: {"type":"TEXT_MESSAGE_CONTENT","delta":"done"}\n\n')
+        turn_finished.set()
+
+    bridge = make_bridge(
+        ws,
+        session,
+        end_call_timeout=2.0,
+        end_call_silent_timeout=0.2,
+        end_call_tail_buffer=0.02,
+    )
+    bridge.router._start_turn = start_turn
+    bridge.router._stop = lambda: (stop_called.append(True), True)[1]
+
+    call_task = asyncio.create_task(bridge.run())
+    await asyncio.sleep(0.05)
+
+    assert (await bridge.router.delegate("run long task")).startswith("started")
+    assert bridge.router.working
+
+    # End the voice call while the delegated task is still running.
+    bridge.request_end_call()
+    # Late spoken enqueue while ending must be ignored so it does not hijack the goodbye.
+    bridge._enqueue_spoken("<system>late</system>")
+    assert session.queued == []
+
+    await events_q.put(RealtimeTurnCompleteEvent())
+    await asyncio.wait_for(call_task, 1.5)
+
+    # Background task was NOT cancelled and still finishes cleanly after the call closed.
+    assert stop_called == []
+    assert not bridge.router._task.done()
+    release_turn.set()
+    await asyncio.wait_for(turn_finished.wait(), 1.5)
+    await asyncio.wait_for(bridge.router._task, 1.5)

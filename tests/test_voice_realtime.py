@@ -100,6 +100,34 @@ def test_front_desk_agent_appends_voice_style_instructions():
 
 
 @pytest.mark.asyncio
+async def test_front_desk_agent_registers_end_call_by_default_with_strict_guardrails():
+    from types import SimpleNamespace
+
+    from suzent.voice.realtime import build_front_desk_agent
+
+    called = []
+    router = SimpleNamespace(
+        chat_id="c1", delegate=lambda req: req, cancel_task=lambda: "cancelled"
+    )
+    agent = build_front_desk_agent(
+        router,
+        desktop_enabled=lambda: False,
+        on_end_call=lambda: (called.append(True), "ending_call: custom")[1],
+    )
+    assert {"delegate", "cancel_task", "end_call"} <= set(agent._function_toolset.tools)
+    tool = agent._function_toolset.tools["end_call"]
+    assert not tool.function_schema.json_schema.get("required")
+    result = await tool.function()
+    assert called == [True]
+    assert result == "ending_call: custom"
+
+    instructions = "\n".join(getattr(i, "content", str(i)) for i in agent._instructions)
+    assert "`end_call`" in instructions
+    assert "NEVER call `end_call`" in instructions
+    assert "cancel_task" in instructions
+
+
+@pytest.mark.asyncio
 async def test_synthesize_realtime_preview_wraps_pcm_in_wav(monkeypatch):
     from contextlib import asynccontextmanager
 
