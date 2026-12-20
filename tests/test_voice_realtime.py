@@ -123,9 +123,8 @@ async def test_front_desk_agent_registers_end_call_by_default_with_strict_guardr
 
     instructions = "\n".join(getattr(i, "content", str(i)) for i in agent._instructions)
     assert "`end_call`" in instructions
-    assert "ONLY on explicit hang-up" in instructions
-    assert "never" in instructions.lower()
     tool_desc = tool.description or ""
+    assert "ONLY on explicit user hang-up requests" in tool_desc
     assert "Never call on acknowledgements" in tool_desc
     assert "cancel_task" in tool_desc
 

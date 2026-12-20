@@ -310,8 +310,7 @@ code execution. Never claim you lack access; for anything outside your direct to
 immediately on turn 1 with the complete request and acknowledge in one crisp phrase (no filler or waiting apologies).
 - Always reply promptly to spoken user turns (even while background media plays). Stay silent only for \
 `[BACKEND]` context lines or non-speech noise during running tasks.
-- Refine a running task with `delegate`; stop it with `cancel_task`; call `end_call` ONLY on explicit hang-up \
-("挂了吧/结束通话/hang up", never "好的/谢谢/等一下"), then say a brief goodbye.
+- Call `delegate` again if the user refines a running task; call `cancel_task` if asked to stop.
 - When `<system>` reports Suzent finished, summarize the outcome in 1–3 short spoken sentences (never read \
 code, URLs, or long lists aloud; point to the chat window for details)."""
 
@@ -362,6 +361,13 @@ def _rechecked_at_most_every(
     return recently_checked
 
 
+_END_CALL_ACK = (
+    "ending_call: The voice call will hang up automatically right after your "
+    "goodbye finishes playing. Say one brief, natural farewell now with no "
+    "follow-up questions. Any delegated background task will keep running."
+)
+
+
 def build_front_desk_agent(
     router: HandoffRouter,
     desktop: DesktopSession | None = None,
@@ -400,10 +406,10 @@ def build_front_desk_agent(
         return await router.cancel_task()
 
     async def end_call() -> str:
-        """End the live voice call ONLY when the user explicitly asks to hang up or end the call.
+        """End the live voice call ONLY on explicit user hang-up requests ("挂了吧", "先挂了", "结束通话", "hang up", "end the call").
 
-        Never call on acknowledgements ('ok', 'thanks', '好的', '谢谢'), pauses ('等一下',
-        'hold on'), or normal topic endings. Delegated background tasks keep running —
+        Never call on acknowledgements ("好的", "谢谢", "ok", "thanks"), pauses ("等一下",
+        "hold on"), or normal topic endings. Delegated background tasks keep running —
         do not call cancel_task unless also asked to stop the task.
         """
         if on_end_call is not None:
@@ -412,11 +418,7 @@ def build_front_desk_agent(
                 res = await res
             if isinstance(res, str) and res:
                 return res
-        return (
-            "ending_call: The voice call will hang up automatically right after your "
-            "goodbye finishes playing. Say one brief, natural farewell now with no "
-            "follow-up questions. Any delegated background task will keep running."
-        )
+        return _END_CALL_ACK
 
     agent.tool_plain(delegate)
     agent.tool_plain(cancel_task)
@@ -1181,11 +1183,7 @@ class VoiceBridge:
         self._end_call_audio_event.clear()
         self._end_call_turn_event.clear()
         self._end_call_task = asyncio.create_task(self._end_call_watchdog())
-        return (
-            "ending_call: The voice call will hang up automatically right after your "
-            "goodbye finishes playing. Say one brief, natural farewell now with no "
-            "follow-up questions. Any delegated background task will keep running."
-        )
+        return _END_CALL_ACK
 
     async def _end_call_watchdog(self) -> None:
         started_at = time.monotonic()
