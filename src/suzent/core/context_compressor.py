@@ -19,6 +19,7 @@ from functools import partial
 from typing import Any, Callable, Optional
 
 from pydantic_ai.messages import (
+    BinaryContent,
     ModelRequest,
     ModelResponse,
     ToolCallPart,
@@ -840,7 +841,14 @@ class ToolResultTrimmer:
             changed = False
             for part in msg.parts:
                 if isinstance(part, ToolReturnPart):
-                    content = str(part.content or "")
+                    raw_content = part.content
+                    if isinstance(raw_content, BinaryContent) or (
+                        isinstance(raw_content, (list, tuple))
+                        and any(isinstance(item, BinaryContent) for item in raw_content)
+                    ):
+                        new_parts.append(part)
+                        continue
+                    content = str(raw_content or "")
                     rewritten = rewrite(content)
                     if rewritten != content:
                         part = dataclasses.replace(part, content=rewritten)
@@ -1155,6 +1163,8 @@ class ContextCompressor:
             message = messages[index]
             if not isinstance(message, ModelRequest):
                 continue
+            if any(isinstance(part, ToolReturnPart) for part in message.parts):
+                continue
             prompts = [
                 part
                 for part in message.parts
@@ -1382,10 +1392,14 @@ class ContextCompressor:
         text = []
         for msg in messages:
             if isinstance(msg, ModelRequest):
+                has_tool_return = any(isinstance(p, ToolReturnPart) for p in msg.parts)
                 for part in msg.parts:
                     if isinstance(part, UserPromptPart):
+                        prompt_text = _user_prompt_text(part)
+                        if has_tool_return and not prompt_text.strip():
+                            continue
                         # User messages are short and critical to intent — keep whole.
-                        text.append(f"User: {_user_prompt_text(part)}")
+                        text.append(f"User: {prompt_text}")
                     elif isinstance(part, ToolReturnPart):
                         output = _clip(
                             part.content,

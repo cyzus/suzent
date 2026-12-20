@@ -4,6 +4,7 @@ Fixtures are built in the test with the same libraries (or by hand for
 formats with no writer installed), so no binary files live in the repo.
 """
 
+import asyncio
 import json
 import zipfile
 from pathlib import Path
@@ -29,7 +30,9 @@ def _read(tmp_path, path, **kwargs):
         custom_volumes=[],
         workspace_root=str(tmp_path),
     )
-    return ReadFileTool().forward(SimpleNamespace(deps=deps), str(path), **kwargs)
+    return asyncio.run(
+        ReadFileTool().forward(SimpleNamespace(deps=deps), str(path), **kwargs)
+    )
 
 
 # ─── Fixture builders ────────────────────────────────────────────────
@@ -455,8 +458,8 @@ def test_unknown_text_extension_reads_as_text(tmp_path):
 
 
 def test_unknown_binary_extension_is_rejected(tmp_path):
-    path = tmp_path / "photo.png"
-    path.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+    path = tmp_path / "program.bin"
+    path.write_bytes(b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00")
     result = _read(tmp_path, path)
     assert not result.success
     assert result.error_code == ToolErrorCode.BINARY_FILE

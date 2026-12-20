@@ -55,11 +55,22 @@ def recommend_roles(
         ],
         "tts": [m for m, c in known.items() if c.mode == "tts"],
     }
+
+    def rank_strong(model: str) -> tuple[bool, float, int, str]:
+        cap = caps[model]
+        cost = cap.input_cost_per_token + cap.output_cost_per_token if cap else 0
+        ctx_window = (cap.max_input_tokens or cap.context_window) if cap else 0
+        # Prefer stronger/higher-tier priced models over the cheapest/weakest one.
+        return cost <= 0, -cost if cost > 0 else 0.0, -ctx_window, model
+
     for role, models in candidates.items():
-        selected = (
-            primary
-            if role == "vision" and primary in models
-            else min(models, key=rank, default=None)
-        )
+        if role == "vision":
+            selected = (
+                primary
+                if primary in models
+                else min(models, key=rank_strong, default=None)
+            )
+        else:
+            selected = min(models, key=rank, default=None)
         roles[role] = [selected] if selected else []
     return roles

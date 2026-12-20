@@ -44,20 +44,9 @@ def _resolve_deps_permission_mode(deps: Any) -> PermissionMode:
 
 
 def _context_supports_vision(ctx: Any) -> bool:
-    if not isinstance(ctx, RunContext):
-        return False
-    deps = getattr(ctx, "deps", None)
-    model_id = getattr(deps, "model_id", None) or getattr(
-        getattr(ctx, "model", None), "model_name", None
-    )
-    if not model_id:
-        return False
-    try:
-        from suzent.core.model_registry import get_model_registry
+    from suzent.core.vision_media import context_supports_vision
 
-        return bool(get_model_registry().supports_vision(str(model_id)))
-    except Exception:
-        return False
+    return context_supports_vision(ctx, require_run_context=True)
 
 
 def get_or_create_desktop_session(chat_id: str) -> DesktopSession:

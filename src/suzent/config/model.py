@@ -237,6 +237,10 @@ class ConfigModel(BaseModel):
     context_soft_trim_threshold: float = 0.60
     context_hard_trim_threshold: float = 0.80
     compaction_keep_recent_turns: int = 3
+    # Number of most recent tool-returned image rounds kept as raw BinaryContent
+    # in outgoing model requests; older tool images are replaced by text
+    # placeholders to prevent unbounded visual token growth (disk logs stay intact).
+    tool_image_keep_recent: int = Field(default=3, ge=0)
     compaction_chunk_size: int = 20
     compaction_timeout_seconds: int = 180
     # Write the compaction summary with the conversation's own model, tools and

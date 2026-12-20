@@ -1,13 +1,16 @@
-import pytest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from pydantic_ai import BinaryContent
+import pytest
+from PIL import Image
+from pydantic_ai import BinaryContent, ToolReturn
 from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart
 from pydantic_ai.usage import RequestUsage
 
 from suzent.core.model_factory import create_pydantic_ai_model
-from suzent.tools.base import ToolErrorCode
+from suzent.core.role_router import RoleRouter
+from suzent.tools.base import ToolErrorCode, ToolResult
 from suzent.tools.creative.visual_analysis_tool import VisualAnalysisTool
 
 
@@ -25,6 +28,8 @@ def mock_ctx():
 
     ctx = MagicMock()
     ctx.deps = MockDeps()
+    ctx.model = MagicMock()
+    ctx.model.model_name = None
     return ctx
 
 
@@ -42,6 +47,17 @@ def _response(
     )
 
 
+def _router(
+    *, vision: list[str] | None = None, primary: list[str] | None = None
+) -> RoleRouter:
+    router = RoleRouter()
+    if primary is not None:
+        router.set_role("primary", primary)
+    if vision is not None:
+        router.set_role("vision", vision)
+    return router
+
+
 @pytest.mark.asyncio
 async def test_video_without_native_support_is_rejected(
     tmp_path: Path, mock_ctx
@@ -50,15 +66,14 @@ async def test_video_without_native_support_is_rejected(
     video.write_bytes(b"video")
     resolver = MagicMock()
     resolver.resolve.return_value = video
-    router = MagicMock()
-    router.get_model_ids.return_value = ["openai/gpt-4.1"]
-    router.get_model_id.return_value = "openai/gpt-4.1"
+    router = _router(vision=["openai/gpt-4.1"])
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=resolver,
         ),
         patch("suzent.core.role_router.get_role_router", return_value=router),
+        patch("suzent.core.providers.get_enabled_models_from_db", return_value=[]),
         patch(
             "suzent.tools.creative.visual_analysis_tool.model_request",
             new_callable=AsyncMock,
@@ -87,9 +102,7 @@ async def test_video_sends_binary_content_through_pydantic_ai(
     video.write_bytes(b"video with audio")
     resolver = MagicMock()
     resolver.resolve.return_value = video
-    router = MagicMock()
-    router.get_model_ids.return_value = [model]
-    router.get_model_id.return_value = model
+    router = _router(vision=[model])
     fake_model = object()
     with (
         patch(
@@ -153,22 +166,19 @@ async def test_image_vision_file_not_found(mock_ctx):
 
 
 @pytest.mark.asyncio
-async def test_image_vision_success(tmp_path: Path, mock_ctx):
+async def test_image_vision_success_when_no_active_model(tmp_path: Path, mock_ctx):
     img = tmp_path / "test.png"
     img.write_bytes(b"fake_image_data")
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["openai/gpt-4.1"]
-    mock_router.get_model_id.return_value = "openai/gpt-4.1"
+    router = _router(vision=["openai/gpt-4.1"])
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
@@ -188,44 +198,46 @@ async def test_image_vision_success(tmp_path: Path, mock_ctx):
 
 
 @pytest.mark.asyncio
-async def test_active_vision_model_takes_priority_over_vision_role(
+async def test_active_vision_model_receives_direct_image_tool_return(
     tmp_path: Path, mock_ctx
 ):
+    """Vision-capable main model gets the resized image directly without an extra LLM call."""
     img = tmp_path / "screen.png"
-    img.write_bytes(b"png-bytes")
+    pil_img = Image.new("RGB", (2000, 1000), color=(20, 40, 60))
+    buf = BytesIO()
+    pil_img.save(buf, format="PNG")
+    img.write_bytes(buf.getvalue())
     mock_ctx.deps.model_id = "anthropic/claude-sonnet-4-6"
 
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["openai/gpt-4.1"]
-    mock_router.get_model_id.return_value = "openai/gpt-4.1"
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
-        patch(
-            "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
-            return_value=object(),
-        ) as factory_mock,
         patch(
             "suzent.tools.creative.visual_analysis_tool.model_request",
             new_callable=AsyncMock,
-            return_value=_response("Active model saw it."),
-        ),
+        ) as request_mock,
     ):
-        result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Describe")
+        result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Check layout")
 
-    assert result.success
-    factory_mock.assert_called_once_with("anthropic/claude-sonnet-4-6")
-    assert result.metadata["model"] == "anthropic/claude-sonnet-4-6"
+    request_mock.assert_not_awaited()
+    assert isinstance(result, ToolReturn)
+    assert isinstance(result.return_value, ToolResult)
+    assert result.return_value.success is True
+    assert result.return_value.metadata["analysis_mode"] == "direct_image"
+    assert result.return_value.metadata["model"] == "anthropic/claude-sonnet-4-6"
+    assert result.return_value.metadata["resized"] is True
+    assert result.return_value.metadata["width"] == 1568
+    assert result.content is not None and len(result.content) == 1
+    assert isinstance(result.content[0], BinaryContent)
 
 
 @pytest.mark.asyncio
-async def test_active_relay_model_inherits_vision_and_takes_priority(
+async def test_active_relay_model_inherits_vision_and_receives_direct_image(
     tmp_path: Path, mock_ctx
 ):
     img = tmp_path / "screen.png"
@@ -234,16 +246,47 @@ async def test_active_relay_model_inherits_vision_and_takes_priority(
 
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["openai/gpt-4.1"]
-    mock_router.get_model_id.return_value = "openai/gpt-4.1"
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.model_request",
+            new_callable=AsyncMock,
+        ) as request_mock,
+    ):
+        result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Describe")
+
+    request_mock.assert_not_awaited()
+    assert isinstance(result, ToolReturn)
+    assert result.return_value.metadata["analysis_mode"] == "direct_image"
+    assert (
+        result.return_value.metadata["model"]
+        == "litellm_proxy/anthropic/claude-sonnet-4-6"
+    )
+
+
+@pytest.mark.asyncio
+async def test_independent_call_prefers_explicit_vision_role_over_active_model(
+    tmp_path: Path, mock_ctx
+):
+    """When independent=True, an explicitly configured vision role takes priority over active model."""
+    img = tmp_path / "screen.png"
+    img.write_bytes(b"png-bytes")
+    mock_ctx.deps.model_id = "anthropic/claude-sonnet-4-6"
+
+    mock_resolver = MagicMock()
+    mock_resolver.resolve.return_value = img
+    router = _router(vision=["openai/gpt-4.1"])
+
+    with (
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
+            return_value=mock_resolver,
+        ),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
@@ -251,13 +294,57 @@ async def test_active_relay_model_inherits_vision_and_takes_priority(
         patch(
             "suzent.tools.creative.visual_analysis_tool.model_request",
             new_callable=AsyncMock,
-            return_value=_response("Relay vision ok."),
+            return_value=_response("Explicit vision role answered."),
         ),
     ):
-        result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Describe")
+        result = await VisualAnalysisTool().forward(
+            mock_ctx, str(img), "Describe", independent=True
+        )
 
+    assert isinstance(result, ToolResult)
     assert result.success
-    factory_mock.assert_called_once_with("litellm_proxy/anthropic/claude-sonnet-4-6")
+    factory_mock.assert_called_once_with("openai/gpt-4.1")
+    assert result.metadata["model"] == "openai/gpt-4.1"
+
+
+@pytest.mark.asyncio
+async def test_independent_call_uses_active_model_when_vision_role_unset(
+    tmp_path: Path, mock_ctx
+):
+    """When vision role is not explicitly configured, independent call uses the active vision model."""
+    img = tmp_path / "screen.png"
+    img.write_bytes(b"png-bytes")
+    mock_ctx.deps.model_id = "anthropic/claude-sonnet-4-6"
+
+    mock_resolver = MagicMock()
+    mock_resolver.resolve.return_value = img
+    # Primary is configured, but vision role is NOT explicitly set.
+    router = _router(primary=["openai/gpt-4.1"])
+
+    with (
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
+            return_value=mock_resolver,
+        ),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
+            return_value=object(),
+        ) as factory_mock,
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.model_request",
+            new_callable=AsyncMock,
+            return_value=_response("Active model handled independent call."),
+        ),
+    ):
+        result = await VisualAnalysisTool().forward(
+            mock_ctx, str(img), "Describe", independent=True
+        )
+
+    assert isinstance(result, ToolResult)
+    assert result.success
+    factory_mock.assert_called_once_with("anthropic/claude-sonnet-4-6")
+    assert result.metadata["model"] == "anthropic/claude-sonnet-4-6"
 
 
 @pytest.mark.asyncio
@@ -270,16 +357,14 @@ async def test_text_only_active_model_falls_back_to_vision_role(
 
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["openai/gpt-4.1"]
-    mock_router.get_model_id.return_value = "openai/gpt-4.1"
+    router = _router(vision=["openai/gpt-4.1"])
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
@@ -292,6 +377,7 @@ async def test_text_only_active_model_falls_back_to_vision_role(
     ):
         result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Describe")
 
+    assert isinstance(result, ToolResult)
     assert result.success
     factory_mock.assert_called_once_with("openai/gpt-4.1")
 
@@ -306,16 +392,14 @@ async def test_video_skips_image_only_active_model_and_falls_back_to_video_role(
 
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = video
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["gemini/gemini-2.5-flash"]
-    mock_router.get_model_id.return_value = "gemini/gemini-2.5-flash"
+    router = _router(vision=["gemini/gemini-2.5-flash"])
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
@@ -334,23 +418,57 @@ async def test_video_skips_image_only_active_model_and_falls_back_to_video_role(
 
 
 @pytest.mark.asyncio
-async def test_active_video_model_takes_priority_for_video(tmp_path: Path, mock_ctx):
+async def test_video_prefers_explicit_vision_role_when_video_capable(
+    tmp_path: Path, mock_ctx
+):
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"video")
     mock_ctx.deps.model_id = "gemini/gemini-2.5-flash"
 
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = video
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["dashscope/qwen3-vl-plus"]
-    mock_router.get_model_id.return_value = "dashscope/qwen3-vl-plus"
+    router = _router(vision=["dashscope/qwen3-vl-plus"])
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
+            return_value=object(),
+        ) as factory_mock,
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.model_request",
+            new_callable=AsyncMock,
+            return_value=_response("Explicit vision video model."),
+        ),
+    ):
+        result = await VisualAnalysisTool().forward(mock_ctx, str(video), "Summarize")
+
+    assert result.success
+    factory_mock.assert_called_once_with("dashscope/qwen3-vl-plus")
+
+
+@pytest.mark.asyncio
+async def test_video_uses_active_video_model_when_vision_role_unset(
+    tmp_path: Path, mock_ctx
+):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video")
+    mock_ctx.deps.model_id = "gemini/gemini-2.5-flash"
+
+    mock_resolver = MagicMock()
+    mock_resolver.resolve.return_value = video
+    router = _router(primary=["dashscope/qwen3-vl-plus"])
+
+    with (
+        patch(
+            "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
+            return_value=mock_resolver,
+        ),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
@@ -373,17 +491,15 @@ async def test_image_vision_no_model(tmp_path: Path, mock_ctx):
     img.write_bytes(b"fake_image_data")
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = []
-    mock_router.get_model_id.return_value = None
+    router = _router()
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
+        patch("suzent.core.providers.get_enabled_models_from_db", return_value=[]),
     ):
         result = await VisualAnalysisTool().forward(mock_ctx, str(img), "Describe")
 
@@ -423,17 +539,14 @@ async def test_a_self_hosted_vision_model_disables_thinking(tmp_path: Path, mock
     img.write_bytes(b"fake_image_data")
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["sglang/qwen3-vl"]
-    mock_router.get_model_id.return_value = "sglang/qwen3-vl"
+    router = _router(vision=["sglang/qwen3-vl"])
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
@@ -459,17 +572,14 @@ async def test_an_empty_completion_is_an_error_not_an_empty_description(
     img.write_bytes(b"fake_image_data")
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["sglang/qwen3-vl"]
-    mock_router.get_model_id.return_value = "sglang/qwen3-vl"
+    router = _router(vision=["sglang/qwen3-vl"])
 
     with (
         patch(
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
@@ -508,10 +618,7 @@ async def test_an_empty_completion_is_still_billed(tmp_path: Path, mock_ctx):
     img.write_bytes(b"fake_image_data")
     mock_resolver = MagicMock()
     mock_resolver.resolve.return_value = img
-
-    mock_router = MagicMock()
-    mock_router.get_model_ids.return_value = ["sglang/qwen3-vl"]
-    mock_router.get_model_id.return_value = "sglang/qwen3-vl"
+    router = _router(vision=["sglang/qwen3-vl"])
 
     tracker = MagicMock()
     tracker.log_cost = AsyncMock()
@@ -521,7 +628,7 @@ async def test_an_empty_completion_is_still_billed(tmp_path: Path, mock_ctx):
             "suzent.tools.creative.visual_analysis_tool.get_or_create_path_resolver",
             return_value=mock_resolver,
         ),
-        patch("suzent.core.role_router.get_role_router", return_value=mock_router),
+        patch("suzent.core.role_router.get_role_router", return_value=router),
         patch(
             "suzent.tools.creative.visual_analysis_tool.create_pydantic_ai_model",
             return_value=object(),
