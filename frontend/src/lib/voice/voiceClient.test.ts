@@ -169,4 +169,20 @@ describe('VoiceClient', () => {
     FakeSocket.instances[1].close();
     expect(second.closes).toEqual([false]);
   });
+
+  it('treats server-initiated closed and hangup frames as expected closes', () => {
+    const first = setup();
+    first.client.connect(null);
+    FakeSocket.instances[0].emit(READY);
+    FakeSocket.instances[0].emit(JSON.stringify({ type: 'closed' }));
+    FakeSocket.instances[0].close();
+    expect(first.closes).toEqual([false]);
+
+    const second = setup();
+    second.client.connect(null);
+    FakeSocket.instances[1].emit(READY);
+    FakeSocket.instances[1].emit(JSON.stringify({ type: 'voice_control', action: 'hangup' }));
+    FakeSocket.instances[1].close();
+    expect(second.closes).toEqual([false]);
+  });
 });
