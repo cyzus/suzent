@@ -831,7 +831,7 @@ class DesktopResolver:
         vision_grounder: VisionGrounderFn | None = default_vision_grounder,
         batch_vision_grounder: BatchVisionGrounderFn | None = None,
         max_choices: int = 120,
-        vision_hedge_delay_s: float = 0.20,
+        vision_hedge_delay_s: float = 0.65,
     ) -> None:
         self._decide_fn = decide_fn
         self._vision_grounder = vision_grounder

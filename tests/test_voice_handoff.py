@@ -562,3 +562,215 @@ async def test_snapshot_replay_suppresses_already_resolved_acp_permission_prompt
         assert len(spoken) == 1 and "final acp answer" in spoken[0]
     finally:
         unregister_background_stream("acp-replay-chat", queue)
+
+
+async def test_delegation_includes_desktop_state_and_live_desktop_actions_in_transcript_delta():
+    h = Harness()
+    h.lines.extend(
+        [
+            ("user", "帮我看一下桌面"),
+            ("desktop", "desktop_look -> Active window: Balatro.exe — Balatro"),
+            ("assistant", "正在打第一关小盲注，手牌有对子，要我帮你接着打吗？"),
+            ("user", "好，你接着打完这局"),
+        ]
+    )
+    h.router._desktop_context = lambda: (
+        "Live screen frame: 1280x720 px (region 1920x1080 px at 0,0; 0-1000 grid)\n"
+        "Active window: Balatro.exe — Balatro (window_id=13766742, elements=0)"
+    )
+    status = await h.router.delegate("play out the current Balatro blind")
+    assert status.startswith("started")
+    await _settle(h.router)
+
+    msg, reminders = h.turns[0]
+    assert msg == "play out the current Balatro blind"
+    delegation = reminders[1]
+    assert "user: 帮我看一下桌面" in delegation
+    assert "user: 好，你接着打完这局" in delegation
+    assert (
+        "desktop: desktop_look -&gt; Active window: Balatro.exe — Balatro" in delegation
+    )
+    assert "assistant: 正在打第一关小盲注" in delegation
+    assert "<desktop_state>" in delegation
+    assert "Balatro.exe — Balatro (window_id=13766742, elements=0)" in delegation
+
+
+async def test_steered_injection_carries_recent_assistant_and_desktop_context():
+    h = Harness()
+    h.busy = True
+    h.lines.extend(
+        [
+            ("desktop", "desktop_act(click @420,560) -> ok: click -> @420,560"),
+            ("assistant", "商店里刷出了蓝图小丑，要不要卖掉最左边的小丑买它？"),
+            ("user", "卖吧"),
+        ]
+    )
+    status = await h.router.delegate("sell leftmost joker and buy Blueprint")
+    assert status.startswith("steered")
+    assert len(h.injected) == 1
+    injected = h.injected[0]
+    assert injected.startswith("卖吧")
+    assert "sell leftmost joker and buy Blueprint" in injected
+    assert "Recent voice/desktop context:" in injected
+    assert "assistant: 商店里刷出了蓝图小丑" in injected
+    assert "desktop: desktop_act(click @420,560)" in injected
+
+
+async def test_voice_bridge_and_desktop_tool_share_per_chat_desktop_session(
+    monkeypatch,
+):
+    import importlib.util
+    from pathlib import Path
+    import sys
+    import time
+    from suzent.desktop import (
+        CaptureRegion,
+        DesktopFrame,
+        ElementTable,
+        TrackedElement,
+        get_or_create_desktop_session,
+        reset_desktop_sessions,
+    )
+    from suzent.voice.realtime import VoiceBridge
+
+    root = Path(__file__).resolve().parents[1]
+    pkg_spec = importlib.util.spec_from_file_location(
+        "suzent_plugin_desktop_handoff_test",
+        root / "plugins" / "desktop" / "__init__.py",
+        submodule_search_locations=[str(root / "plugins" / "desktop")],
+    )
+    assert pkg_spec and pkg_spec.loader
+    pkg_mod = importlib.util.module_from_spec(pkg_spec)
+    sys.modules[pkg_spec.name] = pkg_mod
+    pkg_spec.loader.exec_module(pkg_mod)
+    tool_mod = sys.modules[f"{pkg_spec.name}.tool"]
+    reset_desktop_sessions()
+    try:
+        shared = get_or_create_desktop_session("shared-balatro-chat")
+        assert tool_mod.get_or_create_desktop_session("shared-balatro-chat") is shared
+
+        class DummyWS:
+            async def send_json(self, _m):
+                pass
+
+        bridge = VoiceBridge(
+            DummyWS(),  # type: ignore[arg-type]
+            "shared-balatro-chat",
+            desktop_enabled=lambda: True,
+        )
+        assert bridge.desktop is shared
+
+        now = time.monotonic()
+        reg = CaptureRegion(0, 0, 1920, 1080, 1280, 720)
+        frame = DesktopFrame(
+            seq=1,
+            jpeg=b"\xff\xd8\xff\xe0liveframe\xff\xd9",
+            region=reg,
+            captured_at=now,
+            window_pid=999,
+            window_id=13766742,
+            app_name="Balatro.exe",
+            window_title="Balatro",
+        )
+        el = TrackedElement(
+            num=1,
+            token="tok1",
+            pid=999,
+            window_id=13766742,
+            snapshot_id="snap1",
+            role="button",
+            label="Play Hand",
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(600.0, 880.0, 200.0, 70.0),
+            norm_center=(469, 815),
+        )
+        table = ElementTable(
+            snapshot_id="snap1",
+            frame_seq=1,
+            pid=999,
+            window_id=13766742,
+            app_name="Balatro.exe",
+            window_title="Balatro",
+            region=reg,
+            elements={1: el},
+            captured_at=now,
+        )
+        shared.store.update(frame=frame, table=table)
+        shared.store.exposed_table = table
+        bridge._screen_watch_enabled = True
+
+        desk_ctx = bridge._build_delegation_desktop_context()
+        assert "1280x720 px" in desk_ctx
+        assert "Balatro.exe — Balatro" in desk_ctx
+        assert '#1 button "Play Hand" @469,815' in desk_ctx
+        assert bridge._take_delegation_screen_jpeg() == frame.jpeg
+
+        bridge._record_desktop_delta("desktop_act(click #1) -> ok: click -> #1")
+        bridge._delta_lines.append(("user", "继续打"))
+        delta_taken = bridge.take_transcript_delta()
+        assert ("desktop", "desktop_act(click #1) -> ok: click -> #1") in delta_taken
+    finally:
+        reset_desktop_sessions()
+
+
+async def test_default_start_turn_forwards_live_screen_jpeg_as_model_image(monkeypatch):
+    from types import SimpleNamespace
+    import suzent.agent_manager as agent_manager
+    import suzent.core.chat_processor as chat_proc_mod
+    import suzent.core.prompt_row as prompt_row
+    import suzent.database as database_mod
+    import suzent.routes.chat_routes as chat_routes_mod
+
+    fake_chat = SimpleNamespace(config={"model": "gemini/gemini-4-neon"})
+    fake_db = SimpleNamespace(
+        get_chat=lambda _cid: fake_chat,
+        get_chat_config=lambda _cid: fake_chat.config,
+        get_chat_status=lambda _cid: None,
+    )
+    monkeypatch.setattr(database_mod, "get_database", lambda: fake_db)
+    monkeypatch.setattr(chat_routes_mod, "get_database", lambda: fake_db)
+    monkeypatch.setattr(
+        prompt_row,
+        "prewrite_prompt",
+        lambda _chat_id, message, *_a, **_k: (message, True),
+    )
+    monkeypatch.setattr(
+        agent_manager, "build_agent_config", lambda cfg, **_kw: dict(cfg)
+    )
+
+    seen_kwargs: list[dict] = []
+
+    class FakeChatProcessor:
+        async def process_turn(self, **kwargs):
+            seen_kwargs.append(kwargs)
+            yield sse('{"type":"TEXT_MESSAGE_CONTENT","delta":"playing hand"}')
+
+    monkeypatch.setattr(chat_proc_mod, "ChatProcessor", FakeChatProcessor)
+
+    spoken: list[str] = []
+
+    async def noop_context(_t: str) -> None:
+        pass
+
+    router = HandoffRouter(
+        "screen-handoff-chat",
+        send_context=noop_context,
+        enqueue_spoken=spoken.append,
+        latest_screen_jpeg=lambda: b"\xff\xd8\xff\xe0handoffjpeg\xff\xd9",
+        transcript_grace=0.01,
+    )
+    assert (await router.delegate("play best poker hand")).startswith("started")
+    await _settle(router)
+
+    assert len(seen_kwargs) == 1
+    # The screenshot is model-only context: never a user upload that lands in
+    # the chat's uploads folder or shows as the user's attachment.
+    assert not seen_kwargs[0].get("files")
+    images = seen_kwargs[0]["model_images"]
+    assert len(images) == 1
+    assert images[0].media_type == "image/jpeg"
+    assert images[0].data == b"\xff\xd8\xff\xe0handoffjpeg\xff\xd9"
