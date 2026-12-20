@@ -1435,20 +1435,10 @@ private struct ApprovalCard: View {
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
                 Spacer(minLength: 0)
             }
-            // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+            // Only the details and the reason scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
             ViewThatFits(in: .vertical) {
-                details(input)
-                ScrollView { details(input) }
-            }
-            if long || input != nil {
-                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
-                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
-            }
-            if !request.reason.isEmpty {
-                HStack(spacing: 8) {
-                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
-                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                }.fixedSize(horizontal: false, vertical: true)
+                scrolling(input, long: long)
+                ScrollView { scrolling(input, long: long) }
             }
             if canDecide && !request.actions.isEmpty {
                 // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
@@ -1463,6 +1453,23 @@ private struct ApprovalCard: View {
         }.padding(12).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .suzentFeedback(trigger: choices) { _, _ in allowed ? .success : .warning }
+    }
+
+    // A long reason scrolls with the details; held outside, it took the height and left the command a clipped sliver.
+    @ViewBuilder private func scrolling(_ input: ToolInput?, long: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            details(input)
+            if long || input != nil {
+                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
+                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
+            }
+            if !request.reason.isEmpty {
+                HStack(spacing: 8) {
+                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
+                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder private func details(_ input: ToolInput?) -> some View {
