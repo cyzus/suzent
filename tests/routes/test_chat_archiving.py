@@ -26,6 +26,27 @@ def _client(temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch) -> TestClien
     )
 
 
+def test_chat_save_can_skip_echoing_history(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _client(temp_db, monkeypatch)
+    chat_id = temp_db.create_chat("Original", {}, [{"role": "user", "content": "hi"}])
+    url = f"/chats/{chat_id}"
+    headers = {"Prefer": "return=minimal"}
+    for changes in ({"config": {"sample": 1}}, {"title": "Updated"}):
+        response = client.put(url, json=changes, headers=headers)
+        assert response.status_code == 204
+        assert response.content == b""
+        assert response.headers["Preference-Applied"] == "return=minimal"
+    chat = temp_db.get_chat(chat_id)
+    assert chat.title == "Updated"
+    assert chat.config["sample"] == 1
+    assert client.put(url, json={"pinned": "bad"}, headers=headers).status_code == 400
+    full = client.put(url, json={"title": "Renamed"})
+    assert full.status_code == 200
+    assert full.json()["messages"][0]["content"] == "hi"
+
+
 def test_archive_hides_chat_until_restored(
     temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
