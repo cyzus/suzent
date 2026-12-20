@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import {
   Backend,
   backendCommand,
+  backendStdio,
   dataDirInUseMessage,
   holderIsShareable,
   killTree,
@@ -52,6 +53,12 @@ test('backendCommand runs the bundled runtime from the data dir', () => {
   );
   assert.equal(uv, 'uv');
   assert.deepEqual(uvArgs, ['run', '--no-sync', 'python', '-m', 'suzent.server']);
+});
+
+test('backendStdio ignores stdin on Windows and pipes it on POSIX', () => {
+  assert.deepEqual(backendStdio('win32', 42), ['ignore', 42, 42]);
+  assert.deepEqual(backendStdio('darwin', 42), ['pipe', 42, 42]);
+  assert.deepEqual(backendStdio('linux', 42), ['pipe', 42, 42]);
 });
 
 test(

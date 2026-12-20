@@ -24,10 +24,9 @@ struct ChatInfoPanel: View {
             // Closing is the sheet's drag or the header toggle, so the title stands alone.
             Text(model.selected?.isRegent == true ? LocalizedStringKey("Regent") : LocalizedStringKey("Conversation info"))
                 .suzentFont(PresentationTokens.typeControl, weight: .semibold)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, PresentationTokens.spacePage).padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PresentationTokens.spacePage).padding(.top, 18).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
-            Rectangle().fill(Color.suzentOutline).frame(height: PresentationTokens.borderWidthHeavy)
             ScrollView {
                 VStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                     if let overview {
@@ -163,16 +162,7 @@ private struct RegentWorkQueue: View {
     }
 
     private func filterChip(label: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text("\(label) · \(count)")
-                .suzentFont(PresentationTokens.typeMeta, weight: active ? .bold : .medium)
-                .monospacedDigit()
-                .foregroundStyle(active ? Color.suzentTabBlockText : Color.suzentText)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(active ? Color.suzentTabBlock : Color.suzentSurface)
-                .overlay(Rectangle().strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
+        RegentFilterChip(label: label, count: count, active: active, action: action)
     }
 
     /// An open question or approval blocks the chat outright, so it comes first.
@@ -378,7 +368,7 @@ struct ChatStatusMark: View {
     @State private var dimmed = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 2)
+        let shape = Circle()
         Group {
             switch kind {
             case "approval", "question":
@@ -467,7 +457,7 @@ private struct PlanProgressBar: View {
     var body: some View {
         HStack(spacing: 3) {
             ForEach(tasks) { task in
-                Rectangle().fill(planColor(task.status)).frame(height: 6)
+                Capsule().fill(planColor(task.status)).frame(height: 6)
             }
         }.accessibilityHidden(true)
     }
@@ -545,8 +535,7 @@ private struct ContextSection: View {
                     VStack(spacing: 8) {
                         ForEach(Array(context.categories.enumerated()), id: \.element.id) { index, category in
                             HStack(spacing: 10) {
-                                Rectangle().fill(swatch(index)).frame(width: 10, height: 10)
-                                    .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: 1))
+                                Circle().fill(swatch(index)).frame(width: 10, height: 10)
                                 Text(categoryLabel(category.id)).font(.subheadline)
                                 Spacer()
                                 Text(compactTokens(category.tokens)).font(.subheadline.monospacedDigit()).foregroundStyle(Color.suzentMuted)
@@ -575,14 +564,14 @@ private struct ContextSection: View {
                             .frame(width: proxy.size.width * filled * Double(category.tokens) / Double(categoryTotal))
                     }
                 } else {
-                    Rectangle().fill(Color(presentation: PresentationTokens.blue)).frame(width: proxy.size.width * filled)
+                    Rectangle().fill(Color.suzentText).frame(width: proxy.size.width * filled)
                 }
                 Spacer(minLength: 0)
             }
         }
-        .frame(height: 12)
+        .frame(height: 10)
         .background(Color.suzentSelection)
-        .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+        .clipShape(Capsule())
         .accessibilityHidden(true)
     }
 
@@ -619,6 +608,7 @@ struct PanelToggleIcon: View {
     enum Edge { case trailing, bottom }
     let open: Bool
     let edge: Edge
+    var size: CGFloat = 24
 
     var body: some View {
         Canvas { context, size in
@@ -638,7 +628,7 @@ struct PanelToggleIcon: View {
             lines.addLine(to: edge == .trailing ? CGPoint(x: panel.minX, y: panel.maxY) : CGPoint(x: panel.maxX, y: panel.minY))
             context.stroke(lines, with: .foreground, lineWidth: 2 * unit)
         }
-        .frame(width: 24, height: 24)
+        .frame(width: size, height: size)
         .animation(.easeInOut(duration: 0.3), value: open)
         .accessibilityHidden(true)
     }

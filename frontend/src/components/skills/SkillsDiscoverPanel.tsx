@@ -443,10 +443,10 @@ export const SkillsDiscoverPanel: React.FC<SkillsDiscoverPanelProps> = ({
           }}
         >
           <div
-            className="w-full max-w-5xl max-h-[88vh] overflow-hidden bg-white dark:bg-zinc-900 border-3 border-brutal-black shadow-brutal-overlay flex flex-col"
+            className="w-full max-w-5xl max-h-[88vh] overflow-hidden bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 shadow-xl flex flex-col"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b-3 border-brutal-black p-4 bg-white dark:bg-zinc-800">
+            <div className="flex items-start justify-between gap-4 border-b border-neutral-200 dark:border-zinc-700 p-4 bg-white dark:bg-zinc-800">
               <div className="flex items-start gap-3 min-w-0">
                 <SkillSourceIcon item={previewItem} size="md" />
                 <div className="min-w-0">
@@ -537,7 +537,7 @@ export const SkillsDiscoverPanel: React.FC<SkillsDiscoverPanelProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t-3 border-brutal-black p-4 bg-neutral-50 dark:bg-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 dark:border-zinc-700 p-4 bg-neutral-50 dark:bg-zinc-800">
               <label className="flex items-center gap-2 font-mono text-xs cursor-pointer">
                 <input
                   type="checkbox"

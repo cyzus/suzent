@@ -98,7 +98,7 @@ import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
 import { moveQueuedItem } from './chat/moveQueuedItem';
-import { formatQuestionAnswer } from '../lib/questionAnswer';
+import { formatQuestionAnswer, isQuestionSurface } from '../lib/questionAnswer';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { SubAgentChatFooter } from './chat/SubAgentChatFooter';
@@ -1282,19 +1282,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // for whatever is in here, so the two requests arrive in the order the user
   // issued them.
   const pendingStartRef = useRef<{ settled: Promise<unknown>; abort: () => void } | null>(null);
-  const trackPendingStart = useCallback(
-    <T,>(started: Promise<T>, abort: () => void): Promise<T> => {
-      const entry = { settled: started as Promise<unknown>, abort };
-      entry.settled = started.finally(() => {
-        // Only if nothing newer has taken its place: a redirect starts its own
-        // turn while this one is still settling.
-        if (pendingStartRef.current === entry) pendingStartRef.current = null;
-      });
-      pendingStartRef.current = entry;
-      return entry.settled as Promise<T>;
-    },
-    []
-  );
   // True while a steer is in flight — prevents the normal-send finally from hiding the bubble
   const steeringRef = useRef(false);
   // True from the moment a send is accepted until it has handed off to the
@@ -1481,6 +1468,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // Snapshot of streaming parts at the moment we abandoned a chat's live stream,
   // so reconnecting can seed them back (preserving steps and in-flight tools).
   const abandonedPartsRef = useRef<Map<string, AGUIPart[]>>(new Map());
+  const pausedApprovalsRef = useRef(new Map<string, AGUIPart[]>());
   // The suspended run's parts when a resume after approval starts. The resumed
   // run's replay covers only itself, so these stay underneath it -- otherwise
   // the approved card loses its args and badges and the turn splits in two.
@@ -1768,6 +1756,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }
         const { chatId: _eventChatId, ...surfaceData } = rawSurface;
         const surface = surfaceData as A2UISurface;
+        if (isQuestionSurface(surface)) {
+          if (surface.deferred && surface.id) canvas.markDeferred(surface.id);
+          return;
+        }
         const targetChatId = sourceChatId || viewedChatId;
         const isFirst = !canvas.hasSurfaces || canvas.surfacesChatId !== targetChatId;
         canvas.setSurface(surface, targetChatId);
@@ -1890,6 +1882,33 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [getStreamingParts]);
+
+  const {
+    restorePendingApprovals,
+    clearIfResolved,
+    beginPermissionCheck,
+    invalidatePermissionCheck,
+  } = useApprovalRestore({
+    restorePartsFromSeed,
+    setIsStreaming,
+    clearParts,
+    streamingChatIdRef,
+  });
+
+  const trackPendingStart = useCallback(
+    <T,>(started: Promise<T>, abort: () => void): Promise<T> => {
+      invalidatePermissionCheck();
+      const entry = { settled: started as Promise<unknown>, abort };
+      entry.settled = started.finally(() => {
+        // Only if nothing newer has taken its place: a redirect starts its own
+        // turn while this one is still settling.
+        if (pendingStartRef.current === entry) pendingStartRef.current = null;
+      });
+      pendingStartRef.current = entry;
+      return entry.settled as Promise<T>;
+    },
+    [invalidatePermissionCheck]
+  );
 
   // Resume a tool-approval stream via the background queue so it is
   // reconnectable after a page refresh (same pattern as /chat/send).
@@ -2052,16 +2071,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     updateMessage,
     setIsStreaming,
     resumeStream: resumeViaQueue,
-    resolveApproval,
+    resolveApproval: useCallback<typeof resolveApproval>(
+      (...args) => {
+        invalidatePermissionCheck();
+        resolveApproval(...args);
+      },
+      [invalidatePermissionCheck, resolveApproval]
+    ),
     addApprovalDecision,
     consumeApprovalDecisions,
-  });
-
-  const { restorePendingApprovals, clearIfResolved } = useApprovalRestore({
-    restorePartsFromSeed,
-    setIsStreaming,
-    clearParts,
-    streamingChatIdRef,
   });
 
   // Remove a tool from the approval policy
@@ -3097,6 +3115,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // (a) seed an in-progress reconnect with prior visual state, or
     // (b) detect that the stream completed while we were gone and reload from DB.
     const savedSeed = seeds.load(chatIdAtMount);
+    const paused = pausedApprovalsRef.current.get(chatIdAtMount);
+    pausedApprovalsRef.current.delete(chatIdAtMount);
+    if (paused && !isBusStreaming(chatIdAtMount)) {
+      restorePendingApprovals(chatIdAtMount, paused);
+    }
     if (savedSeed) {
       seeds.clear();
       if (savedSeed.parts.length > 0) {
@@ -3116,7 +3139,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       // /chat/live returns 204 for a suspended run, so the seed is the only
       // carrier of the approvalId across a chat switch. The pending UI persists
       // until the user acts or a DB reload proves it resolved — no auto-clear.
-      if (!isBusStreaming(chatIdAtMount)) {
+      if (!paused && !isBusStreaming(chatIdAtMount)) {
         restorePendingApprovals(chatIdAtMount, savedSeed.parts);
       }
     }
@@ -3131,40 +3154,72 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       currentChatSummary?.acpAgentId ||
       (currentChatSummary as { acp_agent_id?: string | null } | undefined)?.acp_agent_id
     );
-    const hasNativeApprovalSeed = !!savedSeed?.parts.some(
-      (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
-    );
+    const hasNativeApprovalSeed =
+      !!paused ||
+      !!savedSeed?.parts.some(
+        (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
+      );
+    const reconcilePendingPermissions = (opts?: {
+      ignoreBusStreaming?: boolean;
+    }): Promise<void> => {
+      const isCurrent = beginPermissionCheck();
+      return getChatPermissionState(chatIdAtMount)
+        .then((state) => {
+          if (
+            cancelled ||
+            isLiveStreamRef.current ||
+            !isCurrent() ||
+            (!opts?.ignoreBusStreaming && isBusStreaming(chatIdAtMount))
+          ) {
+            return;
+          }
+          if (state.pendingApprovals.length > 0) {
+            const restoredParts = permissionApprovalsToParts(state.pendingApprovals);
+            restorePendingApprovals(chatIdAtMount, restoredParts);
+            // If cached history does not yet contain the restored tool calls (e.g. a
+            // multi-approval turn paused again while we were away), pull an authoritative
+            // snapshot so earlier steps and the pending call stay aligned.
+            const knownToolIds = new Set(
+              messagesRef.current.flatMap((m) =>
+                m.role === 'assistant'
+                  ? (m.parts ?? []).flatMap((p) =>
+                      p.type === 'tool' && p.toolCallId ? [p.toolCallId] : []
+                    )
+                  : []
+              )
+            );
+            const missingInHistory = restoredParts.some(
+              (p) => p.type === 'tool' && p.toolCallId && !knownToolIds.has(p.toolCallId)
+            );
+            if (missingInHistory) {
+              void loadChat(chatIdAtMount, { authoritative: true }).catch(() => {});
+            }
+            return;
+          }
+
+          const hasRestoredApprovals = getStreamingParts().some(
+            (part) =>
+              part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
+          );
+          if (hasRestoredApprovals && streamingChatIdRef.current === chatIdAtMount) {
+            setIsStreaming(false, chatIdAtMount);
+            streamingChatIdRef.current = null;
+            abandonedPartsRef.current.delete(chatIdAtMount);
+            streamStartByChatRef.current.delete(chatIdAtMount);
+            clearParts();
+          }
+        })
+        .catch(() => {
+          // Keep the local seed visible when authoritative validation fails.
+        });
+    };
+
     const permissionCheckPromise: Promise<void> = shouldCheckNativeChatPermissions({
       isBusStreaming: isBusStreaming(chatIdAtMount),
       isAcpChat,
       hasNativeApprovalSeed,
     })
-      ? getChatPermissionState(chatIdAtMount)
-          .then((state) => {
-            if (cancelled || isBusStreaming(chatIdAtMount)) return;
-            if (state.pendingApprovals.length > 0) {
-              restorePendingApprovals(
-                chatIdAtMount,
-                permissionApprovalsToParts(state.pendingApprovals)
-              );
-              return;
-            }
-
-            const hasRestoredApprovals = getStreamingParts().some(
-              (part) =>
-                part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
-            );
-            if (hasRestoredApprovals && streamingChatIdRef.current === chatIdAtMount) {
-              setIsStreaming(false, chatIdAtMount);
-              streamingChatIdRef.current = null;
-              abandonedPartsRef.current.delete(chatIdAtMount);
-              streamStartByChatRef.current.delete(chatIdAtMount);
-              clearParts();
-            }
-          })
-          .catch(() => {
-            // Keep the local seed visible when authoritative validation fails.
-          })
+      ? reconcilePendingPermissions()
       : Promise.resolve();
 
     // On entry: reload from DB so any stream that completed while we were away
@@ -3277,6 +3332,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           ) {
             hadAbandoned = false;
             await loadChat(chatIdAtMount, { force: true }).catch(() => {});
+            if (!cancelled && !isAcpChat && !isLiveStreamRef.current) {
+              await reconcilePendingPermissions({ ignoreBusStreaming: true });
+            }
           }
         }
         return;
@@ -3373,7 +3431,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       abandonedPartsRef.current.delete(chatIdAtMount);
       seeds.clear();
       clearParts();
-      loadChat(chatIdAtMount, { force: true, replaceInFlight: true }).catch(() => {});
+      loadChat(chatIdAtMount, { force: true, replaceInFlight: true })
+        .then(() => {
+          if (!cancelled && !isAcpChat && !isLiveStreamRef.current) {
+            void reconcilePendingPermissions({ ignoreBusStreaming: true });
+          }
+        })
+        .catch(() => {});
     };
 
     // A run paused on approvals leaves streamingChatIdRef pinned here, which
@@ -3381,8 +3445,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // a decision (or a new message) from another device -- the phone -- starts
     // a run this window never asked for, and its card stayed pending forever.
     const handleStreamStart = () => {
+      if (cancelled) return;
+      invalidatePermissionCheck();
       if (
-        !cancelled &&
         streamingChatIdRef.current === chatIdAtMount &&
         !isLiveStreamRef.current &&
         !connectingRef.current &&
@@ -3454,9 +3519,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           (p) => p.type === 'tool' && p.state === 'approval-requested' && !!p.approvalId
         )
       ) {
-        // Paused on approvals with no connection open. The streaming flag is
-        // global, so leaving it set here refuses every send in the next chat.
-        // Coming back re-reads the pending approvals from the backend.
+        // A paused turn has no live stream to replay. Keep its card available
+        // while the permission endpoint checks the transcript on return.
+        pausedApprovalsRef.current.set(chatIdAtMount, getStreamingParts());
         streamingChatIdRef.current = null;
         clearParts();
         setIsStreaming(false, chatIdAtMount);
@@ -4534,6 +4599,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const { setSurface: setCanvasSurface, setActiveSurface: setActiveCanvasSurface } = canvas;
   const handleOpenSurfaceInCanvas = useCallback(
     (surface: A2UISurface, expanded?: boolean) => {
+      if (isQuestionSurface(surface)) return;
       if (expanded) setCanvasExpandNonce((n) => n + 1);
       setCanvasSurface({ ...surface, target: 'canvas' }, currentChatId);
       setActiveCanvasSurface(surface.id);

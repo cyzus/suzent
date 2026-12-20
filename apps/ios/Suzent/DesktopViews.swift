@@ -383,14 +383,14 @@ struct DesktopListLabel: View {
     }
 }
 
-/// A green square and "Connected", or a grey one and "Not connected".
+/// A green dot and "Connected", or a grey one and "Not connected".
 struct DesktopStateLine: View {
     let connected: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            Rectangle().fill(connected ? Color(presentation: PresentationTokens.green) : Color.suzentLine)
-                .frame(width: 7, height: 7).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
+            Circle().fill(connected ? Color(presentation: PresentationTokens.green) : Color.suzentLine)
+                .frame(width: 7, height: 7)
                 .accessibilityHidden(true)
             Text(connected ? LocalizedStringKey("Connected") : LocalizedStringKey("Not connected"))
                 .suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted).lineLimit(1)
@@ -398,15 +398,15 @@ struct DesktopStateLine: View {
     }
 }
 
-/// The connection line: a green square while this phone is linked to the desktop, then its address.
+/// The connection line: a green dot while this phone is linked to the desktop, then its address.
 struct DesktopStatusLine: View {
     let origin: String
     var connected = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Rectangle().fill(connected ? Color(presentation: PresentationTokens.green) : Color.suzentLine)
-                .frame(width: 7, height: 7).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
+            Circle().fill(connected ? Color(presentation: PresentationTokens.green) : Color.suzentLine)
+                .frame(width: 7, height: 7)
                 .accessibilityHidden(true)
             Group {
                 if connected { Text("Connected").fixedSize(); Text(verbatim: "·").accessibilityHidden(true) }
@@ -416,7 +416,7 @@ struct DesktopStatusLine: View {
     }
 }
 
-/// One saved desktop as a switcher card. The current one carries a yellow tag; a desktop being checked shows a spinner; the rest point onward, since tapping switches to them. `trailing` replaces that end slot.
+/// One saved desktop as a switcher card. The current one carries a yellow tag; a desktop being checked shows a spinner; the rest point onward, since tapping switches to them. `trailing` replaces that end slot. Unframed, it is a bare row for lists that draw their own separators.
 struct DesktopSwitchCard<Trailing: View>: View {
     let desktop: SavedDesktop
     var active = false
@@ -424,6 +424,7 @@ struct DesktopSwitchCard<Trailing: View>: View {
     var connected = false
     /// The address actually reached, when it differs from the one saved at pairing.
     var origin: String?
+    var framed = true
     let trailing: Trailing?
 
     var body: some View {
@@ -446,15 +447,19 @@ struct DesktopSwitchCard<Trailing: View>: View {
                 Text("Current").textCase(.uppercase).tracking(1)
                     .suzentFont(PresentationTokens.typeSidebarSection, weight: .black).foregroundStyle(Color.black)
                     .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
             } else {
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.suzentMuted)
             }
         }
-        .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
+        .padding(.horizontal, framed ? PresentationTokens.spaceMedium : 0).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .background(Color.suzentSurface)
-        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+        .background {
+            if framed {
+                RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous).fill(Color.suzentSurface)
+                    .overlay(RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+            }
+        }
         .contentShape(Rectangle())
     }
 }
@@ -462,6 +467,70 @@ struct DesktopSwitchCard<Trailing: View>: View {
 extension DesktopSwitchCard where Trailing == EmptyView {
     init(desktop: SavedDesktop, active: Bool = false, checking: Bool = false, connected: Bool = false) {
         self.init(desktop: desktop, active: active, checking: checking, connected: connected, origin: nil, trailing: nil)
+    }
+}
+
+/// Every saved desktop in one sheet, for the connecting screen: tapping another abandons the attempt in progress
+/// and switches to it, and the last row starts pairing a new one.
+struct DesktopPickerSheet: View {
+    @Bindable var model: MobileModel
+    let pair: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Switch desktop").suzentFont(PresentationTokens.typeSection, weight: .bold)
+                .accessibilityAddTraits(.isHeader).padding(.bottom, 8)
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }.frame(maxHeight: 420)
+            }
+            Button { dismiss(); pair() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus").font(.system(size: 16, weight: .semibold)).frame(width: 18)
+                    Text("Pair another desktop").suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.suzentText)
+                .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .top) { Rectangle().fill(Color.suzentHairline).frame(height: 1) }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20).padding(.top, PresentationTokens.spaceLarge).padding(.bottom, 16)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(MobileRadius.sheet)
+        .presentationBackground(Color.suzentSurface)
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(model.desktops.enumerated()), id: \.element.id) { index, desktop in
+                row(desktop).overlay(alignment: .top) {
+                    if index > 0 { Rectangle().fill(Color.suzentHairline).frame(height: 1) }
+                }
+            }
+        }
+    }
+
+    private func row(_ desktop: SavedDesktop) -> some View {
+        let active = desktop.id == model.activeDesktopId
+        let checking = model.checkingDesktopId == desktop.id
+        return Button {
+            guard !active else { return }
+            dismiss()
+            Task { await model.switchDesktop(desktop.id) }
+        } label: {
+            DesktopSwitchCard(desktop: desktop, active: active, checking: checking, origin: nil, framed: false,
+                              trailing: active && !checking ? Text("Current").font(.footnote.weight(.semibold)).foregroundStyle(Color.suzentMuted) : nil)
+        }
+        .buttonStyle(.plain)
+        // Picking one abandons the attempt in progress, so rows stay tappable while it runs.
+        .disabled(model.busy && !model.reconnecting)
+        .accessibilityLabel(active ? Text(desktop.name) : Text("Switch to \(desktop.name)"))
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

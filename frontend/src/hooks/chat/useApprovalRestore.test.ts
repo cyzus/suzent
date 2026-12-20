@@ -1,8 +1,59 @@
-import { describe, expect, it } from 'vitest';
-import { permissionApprovalsToParts, resolvedApprovalToolCallIds } from './useApprovalRestore';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  permissionApprovalsToParts,
+  resolvedApprovalToolCallIds,
+  useApprovalRestore,
+} from './useApprovalRestore';
 import type { AGUIPart } from '../../types/agui';
 
 describe('restored approval resolution', () => {
+  function fixture() {
+    let hook!: ReturnType<typeof useApprovalRestore>;
+    const clearParts = vi.fn();
+    const restorePartsFromSeed = vi.fn();
+    function Probe(): null {
+      hook = useApprovalRestore({
+        clearParts,
+        restorePartsFromSeed,
+        setIsStreaming: vi.fn(),
+        streamingChatIdRef: { current: null },
+      });
+      return null;
+    }
+    renderToStaticMarkup(createElement(Probe));
+    return { hook, clearParts, restorePartsFromSeed };
+  }
+
+  it('accepts the next approval when history resolves the cached call first', async () => {
+    const { hook, clearParts, restorePartsFromSeed } = fixture();
+    const pending = (id: string): AGUIPart[] => [
+      { type: 'tool', toolCallId: id, approvalId: id, state: 'approval-requested' },
+    ];
+    const cached = pending('first');
+    hook.restorePendingApprovals('chat', cached);
+    const isCurrent = hook.beginPermissionCheck();
+    const response = Promise.resolve(pending('second')).then((parts) => {
+      if (isCurrent()) hook.restorePendingApprovals('chat', parts);
+    });
+    hook.clearIfResolved('chat', cached, new Set(['first']));
+    expect(clearParts).toHaveBeenCalledOnce();
+    await response;
+    expect(restorePartsFromSeed).toHaveBeenLastCalledWith(pending('second'));
+  });
+
+  it('discards checks superseded by a newer request, decision or turn', () => {
+    const { hook } = fixture();
+    const first = hook.beginPermissionCheck();
+    const second = hook.beginPermissionCheck();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+    hook.invalidatePermissionCheck();
+    expect(second()).toBe(false);
+    expect(hook.beginPermissionCheck()()).toBe(true);
+  });
+
   const resolved = (part: Partial<AGUIPart>): boolean =>
     resolvedApprovalToolCallIds([
       {

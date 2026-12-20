@@ -25,7 +25,9 @@ export function GoalSummary({ goal: currentGoal }: { goal: Goal }): React.ReactE
       <div className="text-xs text-neutral-600 dark:text-zinc-300">
         {t(`goal.status.${currentGoal.status}`)}
       </div>
-      <h3 className="text-base font-black wrap-break-word">{currentGoal.objective}</h3>
+      <h3 className="text-sm font-semibold text-neutral-900 dark:text-zinc-100 wrap-break-word">
+        {currentGoal.objective}
+      </h3>
       {(currentGoal.subgoals.length > 0 || currentGoal.maxTurns != null) && (
         <details className="text-xs">
           <summary className="cursor-pointer text-neutral-600 dark:text-zinc-300">
@@ -50,7 +52,7 @@ export function GoalSummary({ goal: currentGoal }: { goal: Goal }): React.ReactE
         <button
           disabled={busy}
           onClick={() => void action(currentGoal.status === 'active' ? 'pause' : 'resume')}
-          className="border-2 border-brutal-black bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs font-bold font-mono hover:bg-brutal-yellow/20 disabled:opacity-50"
+          className="border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:border-neutral-400 hover:bg-neutral-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
         >
           {busy
             ? t('taskFlow.working')

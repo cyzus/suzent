@@ -32,7 +32,8 @@ describe('A2UIRenderer borderless surface integration', () => {
     expect(html).not.toContain('bg-brutal-black text-white');
     expect(html).toContain('All checks green');
     expect(html).toContain('Details');
-    expect(html).toContain('border-2 border-brutal-black');
+    expect(html).toContain('border border-neutral-300');
+    expect(html).not.toContain('border-2 border-brutal-black');
   });
 
   it('renders HTML surfaces borderless and unclipped by default', () => {
@@ -79,7 +80,7 @@ describe('ExpandedSurfaceCard full-bleed layout', () => {
       </I18nProvider>
     );
 
-    expect(html).toContain('border-b-3 border-brutal-black');
+    expect(html).toContain('border-b border-neutral-200');
     expect(html).not.toContain('bg-neutral-100 p-2 sm:p-4');
     expect(html).not.toContain('border-2 border-brutal-black');
   });

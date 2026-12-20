@@ -41,7 +41,6 @@
     <string name="unsupported_activity">Additional activity</string>
     <string name="activity_on_desktop">View this activity on desktop.</string>
     <string name="pairing_heading">Your Suzent, together.</string>
-    <string name="pairing_intro">Connect to your desktop. Continue conversations wherever you are.</string>
     <string name="pairing_steps">On desktop, open Settings → Devices → Mobile access, then choose Pair a phone.</string>
     <string name="pairing_where">On desktop: Settings → Devices → Mobile access</string>
     <string name="scan_desktop">Scan desktop QR code</string>
@@ -104,6 +103,8 @@
     <string name="default_project">Home</string>
     <string name="sent_by">Sent by %1$s</string>
     <string name="sent_by_via">Sent by %1$s via %2$s</string>
+    <string name="forwarded_by_regent">Your message, passed on by Regent</string>
+    <string name="regent_note">Regent: %1$s</string>
     <string name="prompt_context">Context shown to the agent · %1$d KB</string>
     <string name="forked_from">Continued from %1$s</string>
     <string name="forked_from_untitled">Continued from another conversation</string>
@@ -287,6 +288,7 @@
     <string name="paired_desktops">Paired desktops</string>
     <string name="pair_another_desktop">Pair another desktop</string>
     <string name="other_desktops">Other desktops</string>
+    <string name="switch_desktop">Switch desktop</string>
     <string name="desktops_footer">Switching shows that desktop’s chats and tasks. Swipe left on a desktop to forget it.</string>
     <string name="desktop_checking">Checking…</string>
     <string name="desktop_connected">Connected · %1$s</string>
@@ -372,6 +374,12 @@
     <string name="surface_choose">Choose</string>
     <string name="surface_free_text">Or type your own</string>
     <string name="surface_chose">Chose %1$s</string>
+    <string name="surface_question_progress">Question %1$d of %2$d</string>
+    <string name="surface_back">Back</string>
+    <string name="surface_skip">Skip</string>
+    <string name="surface_next">Next</string>
+    <string name="surface_something_else">Something else…</string>
+    <string name="surface_own_answer">Something else</string>
     <string name="reconnect_finding">Finding a connection</string>
     <string name="reconnect_verifying">Verifying connection</string>
     <string name="reconnect_syncing">Syncing desktop</string>
@@ -457,8 +465,6 @@
     <string name="models_group">Models</string>
     <string name="no_matching_models">No matching models</string>
     <string name="model_selection_scope">Applies to your next message in this conversation.</string>
-    <string name="refresh_models">Refresh models</string>
-    <string name="refreshing_models">Refreshing…</string>
     <string name="favorite_models">★ Favorites</string>
     <string name="retry_models">Try again</string>
     <string name="models_expanded">Expanded</string>
@@ -584,4 +590,11 @@
     <string name="regent_unread_inbox_empty">No unread notifications.</string>
     <string name="regent_mark_read">Mark read</string>
     <string name="regent_open_inbox">Open inbox</string>
+    <string name="regent_tasks">Tasks</string>
+    <string name="regent_tasks_waiting">Tasks, %1$d waiting on you</string>
+    <string name="pairing_hint">Pair from your desktop: Settings → Devices</string>
+    <string name="paste_invitation_short">Paste invitation</string>
+    <string name="demo_short">Demo</string>
+    <string name="privacy_short">Privacy</string>
+    <string name="trigger_stack">%1$d reminders</string>
 </resources>

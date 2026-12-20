@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ChevronDownIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import QRCode from 'qrcode';
 
 import { useI18n } from '../../i18n';
@@ -14,6 +15,7 @@ import {
 } from '../../lib/api';
 import { BrutalMultiSelect } from '../BrutalMultiSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
+import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { SettingsHeader } from './SettingsHeader';
 import { Badge, SettingsCard, SectionCardHeader, SettingsPage } from './SettingsCard';
 import { SocialPlatformBadge, SocialPlatformIcon, socialPlatformLabel } from './SocialPlatformIcon';
@@ -236,10 +238,10 @@ export function SocialTab({
     const displayQrSrc = qrSrc || wechatGeneratedQrSrc;
 
     return (
-      <div className="space-y-3 border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 p-3">
+      <div className="space-y-3 border border-neutral-200 bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-900 p-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-xs font-black uppercase text-neutral-900 dark:text-neutral-100">
+            <div className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
               {t('settings.social.wechatAuthTitle')}
             </div>
             <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-1">
@@ -251,7 +253,7 @@ export function SocialTab({
           <button
             onClick={() => beginWeChatLogin(platformConfig.base_url)}
             disabled={wechatLoginBusy}
-            className="shrink-0 px-3 py-2 text-xs font-bold uppercase border-2 border-brutal-black bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600 disabled:opacity-50 brutal-btn"
+            className="shrink-0 px-3 py-2 text-xs font-bold uppercase border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-800 dark:text-white shadow-none hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 disabled:opacity-50 transition-colors"
           >
             {wechatLoginBusy
               ? t('settings.social.wechatStarting')
@@ -266,19 +268,19 @@ export function SocialTab({
                 src={displayQrSrc}
                 alt={t('settings.social.wechatQrAlt')}
                 onError={() => setWechatQrImageFailed(true)}
-                className="w-40 h-40 border-2 border-brutal-black bg-white object-contain"
+                className="w-40 h-40 border border-neutral-200 dark:border-zinc-700 bg-white object-contain"
               />
             ) : qrUrl ? (
               <a
                 href={qrUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="w-40 min-h-24 border-2 border-brutal-black bg-white dark:bg-zinc-800 p-3 text-xs font-mono break-all text-brutal-blue"
+                className="w-40 min-h-24 border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-3 text-xs font-mono break-all text-neutral-700 underline underline-offset-2 dark:text-zinc-300"
               >
                 {qrUrl}
               </a>
             ) : (
-              <div className="w-40 min-h-24 border-2 border-brutal-black bg-white dark:bg-zinc-800 p-3 text-xs font-mono break-all">
+              <div className="w-40 min-h-24 border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-3 text-xs font-mono break-all">
                 {wechatLogin.qrcode}
               </div>
             )}
@@ -292,7 +294,7 @@ export function SocialTab({
         )}
 
         {wechatLoginError && (
-          <div className="border-2 border-brutal-red bg-red-50 dark:bg-red-950/30 p-2 text-xs font-mono text-brutal-red dark:text-red-300">
+          <div className="border border-red-300 bg-red-50 dark:border-red-500/40 dark:bg-red-950/30 p-2 text-xs font-mono text-red-800 dark:text-red-200">
             {wechatLoginError}
           </div>
         )}
@@ -311,14 +313,20 @@ export function SocialTab({
         }
       />
 
-      <input
-        type="search"
-        value={channelQuery}
-        onChange={(event) => setChannelQuery(event.target.value)}
-        aria-label={t('settings.social.searchChannels')}
-        placeholder={t('settings.social.searchChannels')}
-        className="w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white"
-      />
+      <div className="relative">
+        <MagnifyingGlassIcon
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 dark:text-zinc-500"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={channelQuery}
+          onChange={(event) => setChannelQuery(event.target.value)}
+          aria-label={t('settings.social.searchChannels')}
+          placeholder={t('settings.social.searchChannels')}
+          className="w-full border border-neutral-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-400"
+        />
+      </div>
       {!channels.some(([key]) =>
         `${socialPlatformLabel(key)} ${key}`
           .toLowerCase()
@@ -328,7 +336,7 @@ export function SocialTab({
           {t('settings.social.noMatchingChannels')}
         </p>
       )}
-      <div className="space-y-3">
+      <div className="divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-700 dark:bg-zinc-900">
         {channels.map(([key, value]) => {
           const platformConfig = value as any;
           const isEnabled = !!platformConfig.enabled;
@@ -341,49 +349,56 @@ export function SocialTab({
           return (
             <details
               key={key}
-              className={`${visible ? '' : 'hidden'} group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white`}
+              className={`${visible ? '' : 'hidden'} group bg-white dark:bg-zinc-900 dark:text-white`}
             >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-800/60">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-neutral-50 group-open:bg-neutral-50/70 focus-visible:outline-solid focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-neutral-400 dark:hover:bg-zinc-800/50 dark:group-open:bg-zinc-800/40 dark:focus-visible:outline-zinc-500 [&::-webkit-details-marker]:hidden">
                 <span className="flex min-w-0 flex-1 items-center gap-3">
                   <SocialPlatformBadge id={key} />
-                  <span className="wrap-break-word text-lg font-black uppercase leading-tight tracking-wide">
+                  <span className="truncate text-sm font-semibold text-neutral-900 dark:text-white">
                     {socialPlatformLabel(key)}
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span
-                    className={`border-2 border-brutal-black px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${isEnabled ? 'bg-brutal-black text-white dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300' : 'bg-neutral-100 text-neutral-500 dark:border-white/15 dark:bg-white/5 dark:text-zinc-400'}`}
-                  >
-                    {t(
-                      isEnabled
-                        ? 'settings.social.channelEnabled'
-                        : 'settings.social.channelDisabled'
-                    )}
-                  </span>
-                  <span aria-hidden="true">▾</span>
-                  <span
+                <span className="flex shrink-0 items-center gap-3">
+                  {isEnabled && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-zinc-300">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500/80 dark:bg-emerald-400/80"
+                      />
+                      <span>{t('settings.social.channelEnabled')}</span>
+                    </span>
+                  )}
+                  <ChevronDownIcon
+                    className="h-4 w-4 shrink-0 text-neutral-400 transition-transform duration-150 group-open:rotate-180 dark:text-zinc-500"
                     aria-hidden="true"
-                    className={`h-4 w-4 shrink-0 rounded-full border-2 border-brutal-black ${isEnabled ? 'bg-brutal-green' : 'bg-transparent'}`}
                   />
                 </span>
               </summary>
-              <div className="flex border-y-2 border-brutal-black bg-brutal-black">
-                {(['connection', 'access'] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    aria-pressed={section === item}
-                    aria-controls={`${panelId}-${item}`}
-                    onClick={() => setChannelSections((current) => ({ ...current, [key]: item }))}
-                    className={`flex-1 p-2 text-xs font-bold uppercase tracking-wider transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${item === 'connection' ? 'border-r-2 border-brutal-black' : ''} ${section === item ? 'bg-brutal-black text-white dark:bg-zinc-900' : 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700'}`}
-                  >
-                    {t(`settings.social.${item}Tab`)}
-                  </button>
-                ))}
-              </div>
-              <div className="space-y-4 p-4">
+              <div className="space-y-4 border-t border-neutral-200 bg-neutral-50/40 p-4 dark:border-zinc-800 dark:bg-zinc-950/30">
+                <BrutalSegmentedTabs<'connection' | 'access'>
+                  tabs={[
+                    {
+                      id: 'connection',
+                      label: t('settings.social.connectionTab'),
+                      controlsId: `${panelId}-connection`,
+                    },
+                    {
+                      id: 'access',
+                      label: t('settings.social.accessTab'),
+                      controlsId: `${panelId}-access`,
+                    },
+                  ]}
+                  value={section}
+                  onChange={(next) =>
+                    setChannelSections((current) => ({ ...current, [key]: next }))
+                  }
+                  className="w-full"
+                  tabClassName="flex-1 px-3 py-1.5 text-xs font-semibold normal-case tracking-normal"
+                />
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs font-bold uppercase">{t('settings.social.enable')}</span>
+                  <span className="text-xs font-semibold text-neutral-800 dark:text-zinc-200">
+                    {t('settings.social.enable')}
+                  </span>
                   <BrutalOnOff
                     checked={isEnabled}
                     onChange={(checked) =>
@@ -432,7 +447,7 @@ export function SocialTab({
                               [key]: { ...platformConfig, [fieldKey]: e.target.value },
                             })
                           }
-                          className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-brutal-blue focus:ring-1 focus:ring-brutal-blue focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                          className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
                         />
                       </div>
                     );
@@ -465,7 +480,7 @@ export function SocialTab({
                       })
                     }
                     placeholder={t('settings.social.allowedUsersSpecificPlaceholder')}
-                    className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-brutal-blue focus:ring-1 focus:ring-brutal-blue focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                    className="w-full bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-neutral-500 dark:focus:border-zinc-400 focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
                   />
                 </div>
               </div>
@@ -497,10 +512,10 @@ export function SocialTab({
           title={t('settings.social.agentCapabilitiesTitle')}
         />
 
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* Memory Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="text-sm font-bold uppercase text-neutral-800 dark:text-neutral-200">
+            <label className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
               {t('settings.social.enableMemoryTools')}
             </label>
             <BrutalOnOff
@@ -509,9 +524,9 @@ export function SocialTab({
             />
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="text-sm font-bold uppercase text-neutral-800 dark:text-neutral-200">
+              <label className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
                 {t('settings.social.regentDirectMessages')}
               </label>
               <BrutalOnOff
@@ -529,29 +544,25 @@ export function SocialTab({
           {/* Tools Section */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="text-sm font-bold uppercase text-neutral-800 dark:text-neutral-200">
+              <label className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
                 {t('settings.social.tools')}
               </label>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => {
+              <BrutalSegmentedTabs<'all' | 'custom'>
+                value={useCustomTools ? 'custom' : 'all'}
+                onChange={(mode) => {
+                  if (mode === 'all') {
                     onUseCustomToolsChange(false);
                     onConfigChange({ ...socialConfig, tools: null });
-                  }}
-                  className={`px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black transition-all ${!useCustomTools ? 'bg-brutal-black text-white' : 'bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600'}`}
-                >
-                  {t('settings.social.allTools')}
-                </button>
-                <button
-                  onClick={() => {
+                  } else {
                     onUseCustomToolsChange(true);
                     onConfigChange({ ...socialConfig, tools: socialConfig.tools || [] });
-                  }}
-                  className={`px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black transition-all ${useCustomTools ? 'bg-brutal-black text-white' : 'bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600'}`}
-                >
-                  {t('settings.social.custom')}
-                </button>
-              </div>
+                  }
+                }}
+                tabs={[
+                  { id: 'all', label: t('settings.social.allTools') },
+                  { id: 'custom', label: t('settings.social.custom') },
+                ]}
+              />
             </div>
             {useCustomTools && (
               <BrutalMultiSelect
@@ -570,35 +581,31 @@ export function SocialTab({
             Object.keys(mcpServers.urls).length + Object.keys(mcpServers.stdio).length > 0 && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="text-sm font-bold uppercase text-neutral-800 dark:text-neutral-200">
+                  <label className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
                     {t('settings.social.mcpServers')}
                   </label>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => {
+                  <BrutalSegmentedTabs<'default' | 'custom'>
+                    value={useCustomMcp ? 'custom' : 'default'}
+                    onChange={(mode) => {
+                      if (mode === 'default') {
                         onUseCustomMcpChange(false);
                         onConfigChange({ ...socialConfig, mcp_enabled: null });
-                      }}
-                      className={`px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black transition-all ${!useCustomMcp ? 'bg-brutal-black text-white' : 'bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600'}`}
-                    >
-                      {t('settings.social.systemDefault')}
-                    </button>
-                    <button
-                      onClick={() => {
+                      } else {
                         onUseCustomMcpChange(true);
                         onConfigChange({
                           ...socialConfig,
                           mcp_enabled: socialConfig.mcp_enabled || { ...mcpServers.enabled },
                         });
-                      }}
-                      className={`px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black transition-all ${useCustomMcp ? 'bg-brutal-black text-white' : 'bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600'}`}
-                    >
-                      {t('settings.social.custom')}
-                    </button>
-                  </div>
+                      }
+                    }}
+                    tabs={[
+                      { id: 'default', label: t('settings.social.systemDefault') },
+                      { id: 'custom', label: t('settings.social.custom') },
+                    ]}
+                  />
                 </div>
                 {useCustomMcp && (
-                  <div className="space-y-2 border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900">
+                  <div className="space-y-2 border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50 dark:bg-zinc-900">
                     {[...Object.keys(mcpServers.urls), ...Object.keys(mcpServers.stdio)].map(
                       (name) => (
                         <div key={name} className="flex items-center justify-between gap-3">
@@ -631,9 +638,10 @@ export function SocialTab({
       {/* Pairing / Handshake card — always shown */}
       <SettingsCard>
         <SectionCardHeader
+          className={handshakeEnabled ? 'mb-3' : 'mb-0!'}
           iconTone="neutral"
           icon={
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -657,31 +665,21 @@ export function SocialTab({
           }
         />
 
-        {!handshakeEnabled && (
-          <div className="border-2 border-dashed border-neutral-300 p-4 text-center dark:border-neutral-600">
-            <p className="text-sm text-neutral-500 dark:text-neutral-400 font-mono">
-              {t('settings.social.pairingDisabled')}
-            </p>
-          </div>
-        )}
-
         {handshakeEnabled &&
           (pairings.length === 0 ? (
-            <div className="border-2 border-dashed border-neutral-300 p-4 text-center dark:border-neutral-600">
-              <p className="text-sm text-neutral-500 dark:text-neutral-400 font-mono">
-                {t('settings.social.noPendingRequests')}
-              </p>
-            </div>
+            <p className="text-xs text-neutral-500 dark:text-zinc-400">
+              {t('settings.social.noPendingRequests')}
+            </p>
           ) : (
             <div className="space-y-3">
               {pairings.map((p) => (
                 <div
                   key={p.token}
-                  className="border-2 border-brutal-black p-3 bg-neutral-50 dark:bg-zinc-900 flex flex-wrap items-start justify-between gap-3"
+                  className="border border-neutral-200 dark:border-zinc-700 p-3 bg-neutral-50 dark:bg-zinc-900 flex flex-wrap items-start justify-between gap-3"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-base font-black tracking-widest bg-neutral-100 text-brutal-black dark:bg-zinc-700 dark:text-white border border-brutal-black px-2 py-0.5">
+                      <span className="font-mono text-base font-black tracking-widest bg-neutral-100 text-neutral-900 dark:bg-zinc-700 dark:text-white border border-neutral-300 dark:border-zinc-600 px-2 py-0.5">
                         {p.token}
                       </span>
                       <span className="inline-flex items-center gap-1 text-xs font-bold uppercase bg-neutral-200 dark:bg-zinc-700 px-1">
@@ -699,16 +697,18 @@ export function SocialTab({
                       </p>
                     )}
                   </div>
-                  <div className="flex gap-2 shrink-0">
+                  <div className="flex gap-1.5 shrink-0">
                     <button
+                      type="button"
                       onClick={() => handleApprove(p.token)}
-                      className="px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black bg-brutal-green text-brutal-black hover:brightness-110"
+                      className="px-2.5 py-1 text-xs font-medium border border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 dark:border-zinc-200 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white transition-colors"
                     >
                       {t('settings.social.approve')}
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleDeny(p.token)}
-                      className="px-3 py-1 text-xs font-bold uppercase border-2 border-brutal-black bg-brutal-red text-white hover:brightness-110"
+                      className="px-2.5 py-1 text-xs font-medium border border-neutral-300 bg-white text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-red-500/40 dark:hover:bg-red-950/30 dark:hover:text-red-300 transition-colors"
                     >
                       {t('settings.social.deny')}
                     </button>

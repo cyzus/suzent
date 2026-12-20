@@ -25,7 +25,7 @@ export function BackgroundTaskElapsed({
   const seconds = Math.floor((end - start) / 1000);
   const duration = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   return (
-    <span className="font-mono text-[10px] tabular-nums text-neutral-600 dark:text-neutral-300">
+    <span className="font-sans text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
       {t('backgroundTasks.elapsed', { duration })}
     </span>
   );

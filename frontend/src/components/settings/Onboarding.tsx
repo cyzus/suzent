@@ -274,7 +274,7 @@ export function Onboarding({
           <span
             key={n}
             aria-current={step === n ? 'step' : undefined}
-            className={`border-t-2 pt-3 ${step >= n ? 'border-current' : 'border-neutral-200 text-neutral-400 dark:border-zinc-700'}`}
+            className={`border-t pt-3 ${step >= n ? 'border-current' : 'border-neutral-200 text-neutral-400 dark:border-zinc-700'}`}
           >
             {step > n ? '✓' : n}. {t(`onboarding.step${n}`)}
           </span>
@@ -295,7 +295,7 @@ export function Onboarding({
           : t(`onboarding.intro_${screen}`)}
       </p>
       {error && (
-        <div role="alert" className="mb-4 border-l-4 border-current p-3 text-sm">
+        <div role="alert" className="mb-4 border-l-2 border-current p-3 text-sm">
           {error}
         </div>
       )}
@@ -303,7 +303,7 @@ export function Onboarding({
       {screen === 'pick' && (
         <>
           {available.length > 0 && (
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-2 border-brutal-black p-4 dark:border-zinc-500">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border border-neutral-200 p-4 dark:border-zinc-700">
               <p className="text-sm">
                 {t('onboarding.existingModels', { count: String(available.length) })}
               </p>
@@ -323,7 +323,7 @@ export function Onboarding({
                 key={provider.id}
                 type="button"
                 onClick={() => choose(provider)}
-                className="flex items-start gap-3 border-2 border-brutal-black bg-white p-4 text-left shadow-brutal-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:border-zinc-500 dark:bg-zinc-900 dark:shadow-none"
+                className="flex items-start gap-3 border border-neutral-200 bg-white p-4 text-left shadow-none transition-colors hover:border-neutral-400 hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
               >
                 <ProviderIcon provider={provider} />
                 <span className="min-w-0">
@@ -368,7 +368,7 @@ export function Onboarding({
                           key={provider.id}
                           type="button"
                           onClick={() => choose(provider)}
-                          className="flex items-center gap-3 border-2 border-brutal-black bg-white p-2 text-left text-sm hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:hover:bg-zinc-800"
+                          className="flex items-center gap-3 border border-neutral-200 bg-white p-2 text-left text-sm transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
                         >
                           <ProviderIcon provider={provider} />
                           <span className="min-w-0 truncate">{providerName(provider)}</span>
@@ -535,7 +535,7 @@ export function Onboarding({
 
       {screen === 'done' && (
         <fieldset disabled={busy} className="min-w-0 border-0 p-0 disabled:opacity-60">
-          <div className="space-y-4 border-2 border-brutal-black p-5 dark:border-zinc-500">
+          <div className="space-y-4 border border-neutral-200 p-5 dark:border-zinc-700">
             <BrutalSelect
               label={t('onboarding.defaultModel')}
               value={available.includes(model) ? model : ''}
@@ -622,7 +622,7 @@ function ConnectForm({
           if (isImeComposing(e)) return;
           if (e.key === 'Enter' && ready && !busy) onConnect();
         }}
-        className="w-full border-2 border-brutal-black bg-white px-3 py-2.5 font-mono text-sm outline-hidden focus:border-brutal-blue dark:border-zinc-500 dark:bg-zinc-900"
+        className="w-full border border-neutral-300 bg-white px-3 py-2.5 font-mono text-sm outline-hidden focus:border-neutral-500 dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400"
       />
       {hint && <span className="block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>}
     </label>
@@ -648,7 +648,7 @@ function ConnectForm({
                   role="radio"
                   aria-checked={active}
                   onClick={() => onKeyChange(address.key, r.base_url)}
-                  className={`border-2 border-brutal-black px-3 py-1.5 text-xs font-bold dark:border-zinc-500 ${active ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black' : ''}`}
+                  className={`border px-3 py-1.5 text-xs font-bold transition-colors ${active ? 'border-neutral-900 bg-neutral-900 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900' : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-800'}`}
                 >
                   {regionName(r, locale)}
                 </button>
@@ -750,7 +750,7 @@ function ConnectStatus({
     );
   if (failure)
     return (
-      <p role="alert" className="border-l-4 border-brutal-red px-3 py-2 text-sm leading-relaxed">
+      <p role="alert" className="border-l-2 border-brutal-red px-3 py-2 text-sm leading-relaxed">
         {t(`onboarding.failure_${failure}`, { name })}
       </p>
     );
@@ -792,7 +792,7 @@ function ChatGPTSignIn({
     <div className="space-y-6">
       <p className="text-sm leading-relaxed">{t('onboarding.chatgptExplain')}</p>
       {login?.verify_url ? (
-        <div className="space-y-3 border-2 border-brutal-black p-4 dark:border-zinc-500">
+        <div className="space-y-3 border border-neutral-200 p-4 dark:border-zinc-700">
           <p className="text-sm">{t('settings.providers.chatgpt.awaitingAuth')}</p>
           <a
             href={login.verify_url}
@@ -802,7 +802,7 @@ function ChatGPTSignIn({
           >
             {login.verify_url}
           </a>
-          <span className="inline-block select-all border-4 border-brutal-black px-3 py-2 font-mono text-2xl font-black tracking-[0.22em] dark:border-zinc-500">
+          <span className="inline-block select-all border border-neutral-300 bg-neutral-50 px-3 py-2 font-mono text-2xl font-black tracking-[0.22em] dark:border-zinc-600 dark:bg-zinc-800">
             {login.user_code}
           </span>
           <p className="text-xs text-neutral-500 dark:text-neutral-400" role="status">
@@ -811,12 +811,12 @@ function ChatGPTSignIn({
         </div>
       ) : null}
       {error && (
-        <p role="alert" className="border-l-4 border-brutal-red px-3 py-2 text-sm">
+        <p role="alert" className="border-l-2 border-brutal-red px-3 py-2 text-sm">
           {error}
         </p>
       )}
       {failure && (
-        <p role="alert" className="border-l-4 border-brutal-red px-3 py-2 text-sm">
+        <p role="alert" className="border-l-2 border-brutal-red px-3 py-2 text-sm">
           {t(`onboarding.failure_${failure}`, { name: 'ChatGPT' })}
         </p>
       )}

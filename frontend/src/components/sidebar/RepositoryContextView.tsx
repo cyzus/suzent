@@ -106,32 +106,32 @@ export function ContextFileCard({
 
   return (
     <>
-      <article className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
-        <div className="flex items-start gap-3 px-3 py-2">
+      <article className="border border-neutral-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex items-start gap-3 px-3 py-2.5">
           <button
             type="button"
             onClick={() => setExpanded((value) => !value)}
-            className="min-w-0 flex-1 text-left"
+            className="min-w-0 flex-1 text-left focus:outline-hidden"
             aria-expanded={expanded}
           >
             <div className="flex min-w-0 items-center gap-2">
               <ChevronDownIcon
-                className={`h-4 w-4 shrink-0 stroke-[2.5] transition-transform ${expanded ? '' : '-rotate-90'}`}
+                className={`h-3.5 w-3.5 shrink-0 stroke-[2] text-neutral-500 transition-transform dark:text-zinc-400 ${expanded ? '' : '-rotate-90'}`}
               />
               <span
-                className="truncate font-brutal text-sm uppercase leading-none text-brutal-black dark:text-white"
+                className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100"
                 title={name}
               >
                 {name}
               </span>
             </div>
-            <div className="ml-6 mt-1.5 flex min-w-0">
-              <span className="truncate border border-brutal-black px-1.5 py-0.5 font-mono text-[8px] uppercase leading-none text-neutral-600 dark:border-white dark:text-neutral-300">
+            <div className="ml-5.5 mt-1.5 flex min-w-0 items-center gap-2">
+              <span className="truncate border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium leading-none text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
                 {sourceLabel}
               </span>
             </div>
             <p
-              className="ml-6 mt-1.5 truncate font-mono text-[10px] leading-none text-neutral-500 dark:text-neutral-400"
+              className="ml-5.5 mt-1.5 truncate font-mono text-[10.5px] leading-none text-neutral-500 dark:text-zinc-400"
               title={path}
             >
               {path}
@@ -150,7 +150,7 @@ export function ContextFileCard({
         </div>
 
         {expanded && (
-          <div className="border-t-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900">
+          <div className="border-t border-neutral-200 bg-neutral-50/70 dark:border-zinc-800 dark:bg-zinc-950/60">
             {body}
           </div>
         )}
@@ -196,7 +196,7 @@ export function ContextFileCard({
                 {saveFailed && (
                   <div
                     role="alert"
-                    className="border-2 border-brutal-red bg-white px-2.5 py-2 font-mono text-xs text-brutal-red dark:bg-zinc-800"
+                    className="border border-brutal-red/40 bg-red-50/70 px-2.5 py-2 text-xs text-brutal-red dark:bg-red-950/20"
                   >
                     {t('repositoryContext.saveFailed')}
                   </div>
@@ -204,7 +204,7 @@ export function ContextFileCard({
                 <textarea
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  className="min-h-0 w-full flex-1 resize-none border-2 border-brutal-black bg-white p-3 font-mono text-xs leading-5 text-brutal-black focus:outline-hidden focus:ring-2 focus:ring-brutal-black dark:bg-zinc-800 dark:text-white"
+                  className="min-h-0 w-full flex-1 resize-none border border-neutral-300 bg-white p-3 font-mono text-xs leading-5 text-zinc-900 focus:border-neutral-500 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-500"
                   autoFocus
                 />
                 <div className="flex shrink-0 justify-end gap-2">
@@ -295,13 +295,13 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
   const hasInstructions = Boolean(data?.instructions.length);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-neutral-50 dark:bg-zinc-900">
-      <header className="flex items-center gap-3 border-b-2 border-brutal-black bg-white px-4 py-3 dark:bg-zinc-800">
+    <div className="flex h-full min-h-0 flex-col bg-neutral-50/50 dark:bg-zinc-950">
+      <header className="flex items-center gap-3 border-b border-neutral-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="min-w-0 flex-1">
-          <h2 className="font-brutal text-lg uppercase leading-none text-neutral-900 dark:text-white">
+          <h2 className="text-sm font-semibold leading-none text-zinc-900 dark:text-zinc-100">
             {t('sidebar.loadedContext.label')}
           </h2>
-          <p className="mt-1 truncate font-mono text-[10px] leading-none text-neutral-500 dark:text-neutral-400">
+          <p className="mt-1 truncate text-[11px] leading-none text-neutral-500 dark:text-zinc-400">
             {data?.project.projectName || t('repositoryContext.description')}
           </p>
         </div>
@@ -309,7 +309,7 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
 
       <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
         {error && (
-          <div className="border-2 border-brutal-red bg-white p-3 font-mono text-xs text-brutal-red dark:bg-zinc-800">
+          <div className="border border-brutal-red/40 bg-red-50/70 p-3 text-xs text-brutal-red dark:bg-red-950/20">
             <p>{error}</p>
             <BrutalButton size="xs" className="mt-3" onClick={() => void load()} disabled={loading}>
               {t('common.retry')}
@@ -318,16 +318,16 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
         )}
 
         {loading && !data && (
-          <div className="border-2 border-brutal-black bg-white p-3 font-mono text-[10px] uppercase animate-brutal-blink dark:bg-zinc-800">
+          <div className="border border-neutral-200 bg-white p-3 text-xs text-neutral-500 animate-pulse dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
             {t('common.loading')}
           </div>
         )}
 
         {data && hasProjectContext && (
-          <section className="space-y-3">
-            <h3 className="flex items-center gap-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
+          <section className="space-y-2.5">
+            <h3 className="flex items-center gap-2 py-0.5 text-xs font-semibold text-neutral-600 dark:text-zinc-300">
               {t('repositoryContext.projectContext')}
-              <span className="ml-auto border border-brutal-black/20 bg-white px-1.5 py-0.5 tabular-nums dark:border-zinc-600 dark:bg-zinc-800">
+              <span className="ml-auto border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
                 1
               </span>
             </h3>
@@ -343,10 +343,10 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
         )}
 
         {data && hasInstructions && (
-          <section className="space-y-3">
-            <h3 className="flex items-center gap-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
+          <section className="space-y-2.5">
+            <h3 className="flex items-center gap-2 py-0.5 text-xs font-semibold text-neutral-600 dark:text-zinc-300">
               {t('repositoryContext.repositoryInstructions')}
-              <span className="ml-auto border border-brutal-black/20 bg-white px-1.5 py-0.5 tabular-nums dark:border-zinc-600 dark:bg-zinc-800">
+              <span className="ml-auto border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
                 {data.instructions.length}
               </span>
             </h3>
@@ -363,7 +363,7 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
         )}
 
         {data && !hasProjectContext && !hasInstructions && (
-          <div className="border-2 border-dashed border-neutral-400 bg-white px-4 py-8 text-center font-mono text-xs text-neutral-500 dark:border-zinc-600 dark:bg-zinc-800 dark:text-neutral-400">
+          <div className="border border-dashed border-neutral-300 bg-white px-4 py-8 text-center text-xs text-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
             {t('repositoryContext.empty')}
           </div>
         )}

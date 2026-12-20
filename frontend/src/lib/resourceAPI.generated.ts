@@ -35,6 +35,7 @@ export interface WireApiChat {
   platform?: string | null;
   unreadCount?: number | null;
   updatedAt?: string | null;
+  lastMessage?: string | null;
   parentChatId?: string | null;
   runtime?: string | null;
   acpAgentName?: string | null;

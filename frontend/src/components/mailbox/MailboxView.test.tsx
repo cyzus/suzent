@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { MailboxItem } from '../../lib/api';
 import { categoryQueryParams, mergeMailboxItems } from '../../lib/mailboxThreads';
-import { MailboxView } from './MailboxView';
+import { MailboxView, StatusPill } from './MailboxView';
 
 vi.mock('../../i18n', () => ({
   useI18n: () => ({
@@ -45,5 +45,37 @@ describe('MailboxView notification helpers & deep-link defaults', () => {
     );
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('mailboxView.filter.notifications');
+  });
+
+  it('renders unified monochrome notified pills with a trailing ink unread dot', () => {
+    const unreadHtml = renderToStaticMarkup(
+      <StatusPill
+        status="notified"
+        isUnrouted={false}
+        targetLabel="Regent"
+        unread
+        unreadLabel="Unread"
+      />
+    );
+    expect(unreadHtml).not.toContain('sky-');
+    expect(unreadHtml).not.toContain('bg-brutal-yellow');
+    expect(unreadHtml).not.toContain('border-brutal-black');
+    expect(unreadHtml).toContain('bg-neutral-100');
+    expect(unreadHtml).toContain('aria-label="Unread"');
+    expect(unreadHtml).toContain('bg-neutral-900');
+    expect(unreadHtml).toContain('ml-auto');
+
+    const readHtml = renderToStaticMarkup(
+      <StatusPill status="notified" isUnrouted={false} targetLabel="Regent" unread={false} />
+    );
+    expect(readHtml).not.toContain('sky-');
+    expect(readHtml).not.toContain('bg-neutral-900');
+    expect(readHtml).toContain('border-neutral-300');
+
+    const regentHtml = renderToStaticMarkup(
+      <StatusPill status="routed" isUnrouted={false} targetLabel="Regent" onOpen={() => {}} />
+    );
+    expect(regentHtml).not.toContain('bg-brutal-yellow');
+    expect(regentHtml).toContain('bg-neutral-900');
   });
 });

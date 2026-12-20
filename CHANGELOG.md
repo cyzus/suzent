@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.33.2] - 2026-12-19
+
+<!-- highlights -->
+### Highlights
+
+- **Calm Neo-Brutalist UI unification across the desktop.** Design tokens, chat, sidebars, Regent queue dividers, background tasks, shell command details, citation popovers, browser, memory, and settings now share one cohesive monochrome-first style, with cleaner CJK-safe typography and `ask_question` forms kept out of the Canvas sidebar.
+- **Upgraded image and video previews.** File and chat media gain a unified custom video player, a zoomable image stage, macOS-safe lightbox controls, and a dedicated footer so captions and gallery arrows never cover wide or tall images.
+- **Clearer sub-agent tracking and Browser history.** Sub-chats started by a reply appear in a framed list with live status marks matching the chat list (no premature finished ticks), and the Browser sidebar restores newest-first web search and fetch history for AG-UI and Code Mode chats.
+- **Refreshed companion phone apps.** Paired iOS and Android clients get rounded chats and composers, a calmer chat list with last-message previews and progress rings, and agent cards matching the desktop.
+
+**中文版：**
+
+- **桌面端界面全面统一为克制的 Neo-Brutalist 风格。** 设计 token、对话区、左右侧边栏、Regent 队列细分隔线、后台任务、shell 命令详情、引用气泡、浏览器、记忆与设置页面统一为一致的单色克制体系，优化中文排版，并防止 `ask_question` 表单误入 Canvas 侧栏。
+- **图片与视频预览体验升级。** 新增统一自定义视频播放器、可缩放图片舞台与 macOS 适配的灯箱控件，宽图/长图的多图切换与标题移至底部栏，不再遮挡画面内容。
+- **子会话状态与浏览器历史更清晰。** 回复派生的子会话以带框列表集中展示，采用与对话列表一致的实时状态标（不再误显已完成对勾）；浏览器侧栏恢复按最新优先排列的 AG-UI / Code Mode 搜索与网页抓取历史。
+- **配套手机端同步焕新。** iOS 与 Android 端换上圆角对话与输入框、更清爽的末条消息预览与进度环，以及与桌面一致的 Agent 卡片与提问样式。
+<!-- /highlights -->
+
+### Release notes
+- Align background task list, shell command detail view, sub-agent status badges, and agent avatars to Suzent's calm Neo-Brutalist style with monochrome icons, hairline dividers, cleaned descriptions, and CJK-safe sans-serif labels.
+- Align image and video previews with the calm Neo-Brutalist design system, adding a unified custom video player, zoomable file image stage, and macOS-safe lightbox controls.
+- Unify Suzent desktop UI into a calm Neo-Brutalist style across tokens, primitives, chat, sidebars, browser, memory, and settings; prevent ask_question forms from entering the Canvas sidebar; fix duplicate sub-agent user rows with image attachments.
+- Restore web search and webpage fetch history in the Browser sidebar for AG-UI and Code Mode messages, remove the duplicate Return to browser button and invert history order to newest-first, and polish citation popovers and message footer icons to Suzent's calm Neo-Brutalist style.
+- Refresh the phone apps' look: rounded chats, composer and buttons, a calmer chat list with last-message previews and progress rings, smoother navigation, and agent cards and questions that match the desktop.
+- Replace dangling vertical thread spines in RegentQueue with clean horizontal hairline dividers, crisp idle status squares, CJK-safe sans-serif headings/timestamps, and monochrome toolbar controls.
+- Sub-chats a reply started now appear in a framed list under it, each with its agent, task, status and a way in.
+- Sub-chat status under a reply now uses the same marks as the chat list, and a delegated task no longer shows a finished tick while its sub-agent is still running or has stopped.
+- User image attachments with wide or tall aspect ratios are no longer covered by overlaid captions or arrows; multi-image controls now sit in a footer below a framed image stage.
+
+## [v0.33.1] - 2026-12-18
+
+### Release notes
+- Deduplicate and slim CUA prompts across realtime voice, DesktopTool schema/guidance, and vision/choice grounders.
+- Fix desktop CUA click/drag screenshot_context_missing failure after UIA-only or screen-watch observations and expand post-action element preview.
+- Dictation shows your words while you speak when the Transcription model is a live one, such as Gemini's transcribe-live models.
+- A phone that was removed from your devices can join again: it asks with a new key, and the computer says why an approval failed instead of pointing at the connection.
+- Desktop notifications, unread marks, and Regent waiting badges now share a monochrome ink style, with Inbox unread dots aligned on the right, borderless Inbox source icons, and centered sidebar status marks.
+- On Windows, chats no longer stop loading after the backend has run for a while, caused by git status checks hanging on an inherited input pipe.
+
 ## [v0.33.0] - 2026-12-18
 
 ### Release notes

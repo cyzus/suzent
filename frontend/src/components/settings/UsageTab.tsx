@@ -115,7 +115,7 @@ export function CompactSummaryStrip({
     : t('settings.usage.apiCalls');
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 divide-y lg:divide-y-0 divide-x-0 sm:divide-x divide-neutral-200 dark:divide-zinc-800">
+    <div className="grid grid-cols-2 lg:grid-cols-4 border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 divide-y lg:divide-y-0 divide-x-0 sm:divide-x divide-neutral-200 dark:divide-zinc-800">
       {/* 1. Spend */}
       <div className="px-3 py-2 flex flex-col justify-between min-w-0">
         <div className="flex items-center justify-between gap-1.5">
@@ -394,15 +394,15 @@ export function TrendChart({
           {metric === 'tokens' && (
             <div className="hidden sm:flex items-center gap-2.5">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 border border-brutal-black bg-neutral-300 dark:bg-zinc-600" />
+                <span className="h-2 w-2 border border-neutral-400/60 bg-neutral-300 dark:border-zinc-600 dark:bg-zinc-600" />
                 {t('settings.usage.legendCacheRead')}
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 border border-brutal-black bg-neutral-500 dark:bg-zinc-400" />
+                <span className="h-2 w-2 border border-neutral-400/60 bg-neutral-500 dark:border-zinc-600 dark:bg-zinc-400" />
                 {t('settings.usage.legendUncachedInput')}
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 border border-brutal-black bg-brutal-black dark:bg-white" />
+                <span className="h-2 w-2 border border-neutral-400/60 bg-brutal-black dark:border-zinc-600 dark:bg-white" />
                 {t('settings.usage.outputTokens')}
               </span>
             </div>
@@ -412,7 +412,7 @@ export function TrendChart({
       </div>
 
       {/* Fixed h-36 bar chart viewport */}
-      <div className="relative flex items-end gap-[2px] h-36 w-full pt-2 border-b-2 border-brutal-black dark:border-zinc-500">
+      <div className="relative flex items-end gap-[2px] h-36 w-full pt-2 border-b border-neutral-300 dark:border-zinc-700">
         {avgPct > 0 && (
           <div
             aria-hidden="true"
@@ -444,14 +444,18 @@ export function TrendChart({
                 <div
                   className={`w-full flex flex-col justify-end overflow-hidden transition-opacity duration-150 ${
                     isHovered
-                      ? 'ring-1 ring-brutal-black dark:ring-white opacity-100'
+                      ? 'ring-1 ring-neutral-400 dark:ring-zinc-400 opacity-100'
                       : 'opacity-90'
                   }`}
                   style={{ height: `${pct}%`, minHeight: '2px' }}
                 >
                   {outShare > 0 && (
                     <div
-                      className={b.isCurrent ? 'bg-brutal-yellow' : 'bg-brutal-black dark:bg-white'}
+                      className={
+                        b.isCurrent
+                          ? 'bg-neutral-900 dark:bg-white'
+                          : 'bg-neutral-700 dark:bg-zinc-300'
+                      }
                       style={{ height: `${outShare}%` }}
                     />
                   )}
@@ -482,10 +486,10 @@ export function TrendChart({
               <div
                 className={[
                   'w-full transition-opacity duration-150',
-                  b.isCurrent ? 'bg-brutal-yellow' : 'bg-brutal-black dark:bg-neutral-200',
-                  isHovered
-                    ? 'opacity-100 ring-1 ring-brutal-black dark:ring-white'
-                    : 'opacity-80 hover:opacity-100',
+                  b.isCurrent
+                    ? 'bg-neutral-900 dark:bg-white opacity-100'
+                    : 'bg-neutral-700 dark:bg-zinc-300 opacity-75 hover:opacity-100',
+                  isHovered ? 'opacity-100 ring-1 ring-neutral-400 dark:ring-zinc-400' : '',
                 ].join(' ')}
                 style={{ height: `${pct}%`, minHeight: val > 0 ? '2px' : '0' }}
               />
@@ -562,7 +566,7 @@ function TokenCacheComposition({ global }: { global: CostGlobal }): React.ReactE
         )}
       </div>
 
-      <div className="h-3 border-2 border-brutal-black dark:border-zinc-500 bg-neutral-100 dark:bg-zinc-800 flex overflow-hidden">
+      <div className="h-3 border border-neutral-200 dark:border-zinc-700 bg-neutral-100 dark:bg-zinc-800 flex overflow-hidden">
         {segments.map((seg) =>
           seg.tokens > 0 ? (
             <div
@@ -584,7 +588,7 @@ function TokenCacheComposition({ global }: { global: CostGlobal }): React.ReactE
             <span className="flex items-center gap-1.5 min-w-0 text-[11px] text-neutral-600 dark:text-neutral-300 truncate">
               <span
                 aria-hidden="true"
-                className={`h-2.5 w-2.5 shrink-0 border border-brutal-black ${seg.color}`}
+                className={`h-2.5 w-2.5 shrink-0 border border-neutral-400/60 dark:border-zinc-600 ${seg.color}`}
               />
               <span className="truncate">{seg.label}</span>
             </span>
@@ -761,7 +765,7 @@ function MultiDimensionBreakdown({
                   ? t('settings.usage.sortByCost')
                   : t('settings.usage.sortByTokens')
               }
-              className="inline-flex h-[25px] items-center gap-1 border-2 border-brutal-black bg-white px-2 text-[10px] font-bold uppercase text-brutal-black transition-colors hover:bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
+              className="inline-flex h-[25px] items-center gap-1 border border-neutral-300 bg-white px-2 text-[10px] font-bold uppercase text-neutral-800 transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-700"
             >
               <ArrowsUpDownIcon className="h-3 w-3 shrink-0" />
               <span>
@@ -775,11 +779,11 @@ function MultiDimensionBreakdown({
       </div>
 
       {rows.length === 0 ? (
-        <div className="border-2 border-dashed border-neutral-300 dark:border-zinc-700 p-5 text-center font-mono text-xs text-neutral-500 dark:text-neutral-400">
+        <div className="border border-dashed border-neutral-300 dark:border-zinc-700 p-5 text-center font-mono text-xs text-neutral-500 dark:text-neutral-400">
           {t('settings.usage.emptyBreakdown')}
         </div>
       ) : (
-        <div className="border-2 border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-900 divide-y divide-neutral-200 dark:divide-zinc-800">
+        <div className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 divide-y divide-neutral-200 dark:divide-zinc-800">
           {rows.map((row) => {
             const rowTok = row.inputTokens + row.outputTokens;
             const sharePct =
@@ -809,7 +813,7 @@ function MultiDimensionBreakdown({
                       </span>
                     )}
                     {row.subBadge && (
-                      <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.2 border border-brutal-black/40 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300">
+                      <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.2 border border-neutral-300 dark:border-zinc-600 text-neutral-600 dark:text-neutral-300">
                         {row.subBadge}
                       </span>
                     )}
@@ -958,7 +962,7 @@ export function UsageTab(): React.ReactElement {
               disabled={loading}
               title={t('settings.usage.refresh')}
               aria-label={t('settings.usage.refresh')}
-              className="flex h-[30px] w-[30px] items-center justify-center border-2 border-brutal-black bg-white text-brutal-black transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
+              className="flex h-[30px] w-[30px] items-center justify-center border border-neutral-300 bg-white text-neutral-800 transition-colors hover:border-neutral-400 hover:bg-neutral-50 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:hover:border-zinc-500 dark:hover:bg-zinc-700"
             >
               <ArrowPathIcon className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -968,11 +972,11 @@ export function UsageTab(): React.ReactElement {
 
       {loading && !global ? (
         <div className="flex justify-center items-center py-16">
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brutal-black dark:border-white" />
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-neutral-800 dark:border-zinc-200" />
         </div>
       ) : error ? (
-        <div className="border-2 border-brutal-black bg-red-50 p-4 dark:bg-red-950">
-          <p className="text-sm text-red-700 dark:text-red-400 font-mono">{error}</p>
+        <div className="border border-red-300 bg-red-50 p-4 dark:border-red-500/40 dark:bg-red-950/30">
+          <p className="text-sm text-red-700 dark:text-red-300 font-mono">{error}</p>
         </div>
       ) : global ? (
         <>
@@ -980,7 +984,7 @@ export function UsageTab(): React.ReactElement {
           <CompactSummaryStrip global={global} stats={stats} range={range} />
 
           {global.total_calls === 0 && (stats?.cumulative_calls ?? 0) === 0 ? (
-            <div className="border-2 border-dashed border-neutral-300 p-6 text-center dark:border-zinc-700">
+            <div className="border border-dashed border-neutral-300 p-6 text-center dark:border-zinc-700">
               <p className="text-sm text-neutral-500 dark:text-neutral-400 font-mono">
                 {t('settings.usage.noUsageYet')}
               </p>

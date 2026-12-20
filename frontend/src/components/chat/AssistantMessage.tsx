@@ -21,7 +21,7 @@ import {
 import { ImageWithFallback } from './ImageWithFallback';
 import { ToolCallBlock } from './ToolCallBlock';
 import { toolCallFailed } from './toolSummary';
-import { parseSubAgentArgs, SubAgentCallBlock } from './SubAgentCallBlock';
+import { parseSubAgentArgs, SubAgentCallBlock, SubAgentRailItem } from './SubAgentCallBlock';
 import { parseSubAgentResult } from './subAgentResult';
 import { AcpPermissionPrompt } from './AcpPermissionPrompt';
 import { AcpAgentIcon } from '../AcpAgentIcon';
@@ -439,7 +439,13 @@ const AGUIPartsContent: React.FC<{
                           ? 'queued'
                           : (persisted.status ?? (t.output ? 'completed' : 'running'));
                       return (
-                        <ActivityRailItem key={t.toolCallId || `sa-${ci}-${i}`} state={itemState}>
+                        <SubAgentRailItem
+                          key={t.toolCallId || `sa-${ci}-${i}`}
+                          taskId={taskId}
+                          toolCallId={t.toolCallId}
+                          status={taskState?.status ?? defaultStatus}
+                          callState={itemState}
+                        >
                           <SubAgentCallBlock
                             taskId={taskId}
                             description={args.description}
@@ -454,7 +460,7 @@ const AGUIPartsContent: React.FC<{
                             onOpenSidebar={onOpenSubAgentSidebar}
                             onStop={onStopSubAgent}
                           />
-                        </ActivityRailItem>
+                        </SubAgentRailItem>
                       );
                     }
 
@@ -617,15 +623,15 @@ const AGUIPartsContent: React.FC<{
                 <summary
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-xs transition-all select-none cursor-pointer max-w-full ${
                     isChunkStreaming
-                      ? 'running-surface running-surface--generic text-brutal-black! dark:text-white! border-brutal-black dark:border-white shadow-none!'
-                      : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
+                      ? 'running-surface running-surface--generic text-neutral-900! dark:text-neutral-100! border-neutral-300 dark:border-zinc-600 shadow-none!'
+                      : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-neutral-500 dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                   }`}
                 >
                   <span className="truncate flex items-center gap-1.5 flex-1 min-w-0 font-mono">
                     {header}
                   </span>
                 </summary>
-                <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-xs border-brutal-black dark:border-white w-full overflow-x-hidden">
+                <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border rounded-xs border-neutral-200 dark:border-zinc-700 w-full overflow-x-hidden">
                   <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed md:leading-5 wrap-break-word opacity-90">
                     <MarkdownRenderer
                       content={reasoningText}
@@ -847,23 +853,30 @@ const ProviderFavicon: React.FC<{ model: string }> = ({ model }) => {
 
   const logoUrl = normalizeProviderLogoUrl(visual.logoUrl);
   const initials = getProviderInitials(visual.label);
+  const isBundledRaster =
+    !!logoUrl && (visual.id === 'litellm_proxy' || /\.png(?:$|\?)|^data:image\/png/i.test(logoUrl));
 
   return (
     <span
-      className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden border border-neutral-200 dark:border-neutral-700"
-      style={{ backgroundColor: `#${visual.color}` }}
+      className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-100/80 text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
       aria-hidden="true"
     >
       {logoUrl ? (
         <ImageWithFallback
           src={logoUrl}
-          imgClassName="h-2 w-2 object-contain"
-          fallbackClassName="text-[5px] font-black leading-none text-white"
+          imgClassName={`h-2.5 w-2.5 object-contain ${
+            isBundledRaster
+              ? 'grayscale opacity-80 dark:opacity-90'
+              : 'brightness-0 opacity-75 dark:brightness-100 dark:opacity-85'
+          }`}
+          fallbackClassName="text-[5px] font-bold leading-none text-neutral-600 dark:text-zinc-300"
           fallback={initials}
           loading="eager"
         />
       ) : (
-        <span className="text-[5px] font-black leading-none text-white">{initials}</span>
+        <span className="text-[5px] font-bold leading-none text-neutral-600 dark:text-zinc-300">
+          {initials}
+        </span>
       )}
     </span>
   );
@@ -1248,7 +1261,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
       </span>
     </div>
   ) : isThinking ? (
-    <div className="sticky top-2 z-20 isolate transform-gpu ml-0 mr-auto mb-3 w-[320px] max-w-full h-[108px] overflow-hidden bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-lg">
+    <div className="sticky top-2 z-20 isolate transform-gpu ml-0 mr-auto mb-3 w-[320px] max-w-full h-[108px] overflow-hidden border border-neutral-200 bg-white/95 shadow-sm backdrop-blur-xs dark:border-zinc-700 dark:bg-zinc-900/95">
       <ThinkingAnimation isThinking={isThinking} />
     </div>
   ) : null;
@@ -1293,7 +1306,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
         <time
           dateTime={message.timestamp}
           title={message.timestamp}
-          className="ml-auto shrink-0 whitespace-nowrap font-mono text-neutral-400 select-none"
+          className="ml-auto shrink-0 whitespace-nowrap font-sans tabular-nums text-neutral-400 select-none"
         >
           {formatMessageTime(message.timestamp)}
         </time>
@@ -1631,15 +1644,15 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                             <summary
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-xs transition-all select-none cursor-pointer max-w-full ${
                                 isChunkStreaming
-                                  ? 'running-surface running-surface--generic text-brutal-black! dark:text-white! border-brutal-black dark:border-white shadow-none!'
-                                  : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
+                                  ? 'running-surface running-surface--generic text-neutral-900! dark:text-neutral-100! border-neutral-300 dark:border-zinc-600 shadow-none!'
+                                  : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-neutral-500 dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                               }`}
                             >
                               <span className="truncate flex items-center gap-1.5 flex-1 min-w-0 font-mono">
                                 {getReasoningHeader(rb.content, !!isChunkStreaming)}
                               </span>
                             </summary>
-                            <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-xs border-brutal-black dark:border-white w-full overflow-x-hidden">
+                            <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border rounded-xs border-neutral-200 dark:border-zinc-700 w-full overflow-x-hidden">
                               <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed md:leading-5 wrap-break-word opacity-90">
                                 <MarkdownRenderer
                                   content={rb.content}

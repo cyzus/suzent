@@ -1,4 +1,4 @@
-import type { A2UISurface } from '../types/a2ui';
+import type { A2UIComponent, A2UISurface } from '../types/a2ui';
 
 /**
  * Turn a submitted question form into the message the user sends.
@@ -18,6 +18,33 @@ export function formatQuestionAnswer(context: Record<string, unknown>): string {
       return `${question}: ${answer}`;
     })
     .join('\n');
+}
+
+function componentHasQuestionAction(component: A2UIComponent | undefined | null): boolean {
+  if (!component || typeof component !== 'object') return false;
+  if (
+    (component.type === 'form' || component.type === 'button') &&
+    component.action === 'submit_question'
+  ) {
+    return true;
+  }
+  if ('children' in component && Array.isArray(component.children)) {
+    return component.children.some((child) => componentHasQuestionAction(child));
+  }
+  return false;
+}
+
+/**
+ * True for ask_question surfaces (live deferred prompts, Regent async forms, or
+ * legacy question surfaces previously persisted in localStorage). These belong
+ * inline in the conversation, never in the persistent Canvas sidebar.
+ */
+export function isQuestionSurface(surface: A2UISurface | null | undefined): boolean {
+  if (!surface || typeof surface !== 'object') return false;
+  if (surface.deferred) return true;
+  if (componentHasQuestionAction(surface.component)) return true;
+  if (typeof surface.id === 'string' && surface.id.startsWith('question_')) return true;
+  return false;
 }
 
 /** A question form the user has since replied to, so it should not be offered again. */

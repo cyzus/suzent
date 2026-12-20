@@ -67,7 +67,7 @@ interface RegentQueueProps {
 
 /**
  * Regent's primary thread board in the left sidebar:
- * waiting threads (with rich vertical-spine context & artifact previews),
+ * waiting threads (with status context & artifact previews),
  * running threads, recent idle threads, and collapsible resolved threads.
  */
 export function RegentQueue({
@@ -246,7 +246,7 @@ export function RegentQueueView({
                   setViewingImage(src);
                 }}
                 title={item.name}
-                className="group/thumb relative h-14 w-[108px] shrink-0 overflow-hidden border border-neutral-300 bg-neutral-100 text-left transition-colors hover:border-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:hover:border-white"
+                className="group/thumb relative h-14 w-[108px] shrink-0 overflow-hidden border border-neutral-300 bg-neutral-100 text-left transition-colors hover:border-neutral-400 dark:border-zinc-600 dark:bg-zinc-900 dark:hover:border-white"
               >
                 <ArtifactCover kind="image" name={item.name} src={src} />
                 <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1 py-0.5 font-mono text-[8px] text-white">
@@ -265,7 +265,7 @@ export function RegentQueueView({
                 else onOpenChat(row.chatId);
               }}
               title={item.name}
-              className="flex h-14 w-[108px] shrink-0 flex-col justify-between border border-neutral-300 bg-white px-1.5 py-1 text-left transition-colors hover:border-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:hover:border-white"
+              className="flex h-14 w-[108px] shrink-0 flex-col justify-between border border-neutral-300 bg-white px-1.5 py-1 text-left transition-colors hover:border-neutral-400 dark:border-zinc-600 dark:bg-zinc-900 dark:hover:border-white"
             >
               <span className="truncate text-[9px] font-semibold text-neutral-800 dark:text-neutral-100">
                 {item.name}
@@ -327,7 +327,7 @@ export function RegentQueueView({
               {row.title}
             </span>
             {time && (
-              <span className="shrink-0 font-mono text-[9.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
+              <span className="shrink-0 font-sans text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
                 {time}
               </span>
             )}
@@ -357,30 +357,26 @@ export function RegentQueueView({
           }}
           onContextMenu={(event) => openMenu(event, row)}
           aria-current={isSelected ? 'true' : undefined}
-          className={`grid w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)] gap-x-2 px-2 py-2 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${
+          className={`grid w-full cursor-pointer grid-cols-[12px_minmax(0,1fr)] gap-x-2.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${
             isSelected
               ? 'bg-neutral-100 shadow-[inset_3px_0_0_var(--brutal-yellow)] dark:bg-zinc-700/80'
               : 'hover:bg-neutral-100/80 dark:hover:bg-zinc-700/60'
           }`}
         >
-          {/* Left status anchor + vertical thread spine */}
-          <span className="flex flex-col items-center pt-1">
+          {/* Left status anchor aligned to the title baseline */}
+          <span className="flex justify-center pt-1">
             {isWaiting || isRunning ? (
               <ChatStatusMark status={isRunning ? 'running' : (row.waitingKind ?? 'reply')} />
             ) : (
               <span
                 aria-hidden="true"
-                className={`inline-block h-2 w-2 shrink-0 rounded-xs ${
+                className={`inline-block h-2 w-2 shrink-0 ${
                   isResolved
                     ? 'bg-brutal-green border border-brutal-black'
-                    : 'border border-dashed border-neutral-400 dark:border-zinc-500'
+                    : 'border border-neutral-300 dark:border-zinc-600'
                 }`}
               />
             )}
-            <span
-              aria-hidden="true"
-              className="mt-1.5 w-[1.5px] flex-1 min-h-[12px] bg-neutral-200 dark:bg-zinc-700"
-            />
           </span>
 
           {/* Thread content stack */}
@@ -399,7 +395,7 @@ export function RegentQueueView({
                 </span>
               )}
               {time && (
-                <span className="shrink-0 font-mono text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                <span className="shrink-0 font-sans text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
                   {time}
                 </span>
               )}
@@ -422,7 +418,7 @@ export function RegentQueueView({
             )}
 
             {/* L3: PR / Task progress / Project / Artifact count */}
-            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-[10px] text-neutral-500 dark:text-zinc-400">
               {pr && (
                 <button
                   type="button"
@@ -431,7 +427,7 @@ export function RegentQueueView({
                     if (pr.url) void openUrl(pr.url);
                   }}
                   title={pr.title || `#${pr.number}`}
-                  className={`font-semibold hover:underline ${
+                  className={`font-mono font-semibold hover:underline ${
                     prUpper === 'MERGED'
                       ? 'text-purple-700 dark:text-purple-400'
                       : prUpper === 'OPEN'
@@ -443,7 +439,7 @@ export function RegentQueueView({
                 </button>
               )}
               {totalTasks > 0 && (
-                <span className="bg-neutral-100 px-1 text-[9.5px] text-neutral-700 dark:bg-zinc-700/80 dark:text-zinc-200">
+                <span className="bg-neutral-100 px-1 font-mono text-[9.5px] tabular-nums text-neutral-700 dark:bg-zinc-700/80 dark:text-zinc-200">
                   {row.blockedTaskId
                     ? `#${row.blockedTaskId}`
                     : t('chatList.regentQueue.tasksProgress', {
@@ -454,7 +450,7 @@ export function RegentQueueView({
               )}
               {row.projectName && <span className="truncate">{row.projectName}</span>}
               {!isWaiting && !isRunning && chatArtifacts.length > 0 && (
-                <span className="text-neutral-400 dark:text-zinc-500">
+                <span className="tabular-nums text-neutral-400 dark:text-zinc-500">
                   {t('chatList.regentQueue.artifactsCount', { count: chatArtifacts.length })}
                 </span>
               )}
@@ -478,7 +474,7 @@ export function RegentQueueView({
             }}
             title={t('chatBoard.resolve')}
             aria-label={t('chatBoard.resolve')}
-            className="absolute right-1.5 bottom-1.5 hidden h-5 w-5 items-center justify-center rounded-sm border border-neutral-300 bg-white text-neutral-500 hover:border-brutal-black hover:text-brutal-black group-hover/thread:inline-flex dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
+            className="absolute right-1.5 bottom-1.5 hidden h-5 w-5 items-center justify-center border border-neutral-300 bg-white text-neutral-500 hover:border-neutral-400 hover:text-brutal-black group-hover/thread:inline-flex dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
           >
             <CheckIcon className="h-3 w-3 stroke-2" aria-hidden="true" />
           </button>
@@ -488,9 +484,9 @@ export function RegentQueueView({
   };
 
   const heading = (label: string, count: number): React.ReactNode => (
-    <h2 className="flex items-center justify-between px-2 pt-2.5 pb-1 font-mono text-[10px] font-extrabold uppercase tracking-[0.14em] text-neutral-400 dark:text-neutral-500">
+    <h2 className="flex items-center justify-between px-2.5 pt-2.5 pb-1 font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-neutral-500 dark:text-zinc-400">
       <span>{label}</span>
-      <span className="tabular-nums">{count}</span>
+      <span className="font-mono tabular-nums text-neutral-400 dark:text-zinc-500">{count}</span>
     </h2>
   );
 
@@ -509,7 +505,7 @@ export function RegentQueueView({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t('chatList.regentQueue.searchPlaceholder')}
             aria-label={t('chatList.regentQueue.searchPlaceholder')}
-            className="h-7 w-full border border-neutral-300 bg-neutral-50 pl-7 pr-6 text-xs text-brutal-black placeholder:text-neutral-400 focus:border-brutal-black focus:bg-white focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-white"
+            className="h-7 w-full border border-neutral-300 bg-neutral-50 pl-7 pr-6 text-xs text-brutal-black placeholder:text-neutral-400 focus:border-neutral-500 focus:bg-white focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-white"
           />
           {query && (
             <button
@@ -531,8 +527,8 @@ export function RegentQueueView({
             title={t('chatList.regentQueue.filterToggle')}
             className={`flex h-7 w-7 shrink-0 items-center justify-center border transition-colors ${
               projectFilter || filterOpen
-                ? 'border-brutal-black bg-brutal-yellow text-brutal-black'
-                : 'border-neutral-300 bg-white text-neutral-500 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-white dark:hover:text-white'
+                ? 'border-brutal-black bg-brutal-black text-white dark:border-white dark:bg-white dark:text-brutal-black'
+                : 'border-neutral-300 bg-white text-neutral-500 hover:border-neutral-400 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-white dark:hover:text-white'
             }`}
           >
             <FunnelIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -544,7 +540,7 @@ export function RegentQueueView({
             onClick={onNewChat}
             aria-label={t('chatList.regentQueue.newThread')}
             title={t('chatList.regentQueue.newThread')}
-            className="flex h-7 w-7 shrink-0 items-center justify-center border border-neutral-300 bg-white text-neutral-600 transition-colors hover:border-brutal-black hover:bg-brutal-yellow hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-brutal-black dark:hover:bg-brutal-yellow dark:hover:text-brutal-black"
+            className="flex h-7 w-7 shrink-0 items-center justify-center border border-neutral-300 bg-white text-neutral-600 transition-colors hover:border-neutral-400 hover:bg-neutral-100 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             <PlusIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
           </button>
@@ -555,9 +551,9 @@ export function RegentQueueView({
           <button
             type="button"
             onClick={() => setProjectFilter('')}
-            className={`px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+            className={`px-1.5 py-0.5 font-sans text-[10px] transition-colors ${
               !projectFilter
-                ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black font-bold'
+                ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black font-semibold'
                 : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-zinc-700 dark:text-zinc-300'
             }`}
           >
@@ -568,9 +564,9 @@ export function RegentQueueView({
               key={project.id}
               type="button"
               onClick={() => setProjectFilter(projectFilter === project.id ? '' : project.id)}
-              className={`px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+              className={`px-1.5 py-0.5 font-sans text-[10px] transition-colors ${
                 projectFilter === project.id
-                  ? 'bg-brutal-yellow text-brutal-black font-bold border border-brutal-black'
+                  ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black font-semibold'
                   : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 dark:bg-zinc-700 dark:text-zinc-300'
               }`}
             >
@@ -602,13 +598,15 @@ export function RegentQueueView({
         {waiting.length > 0 && (
           <section>
             {heading(t('chatBoard.groups.waiting'), waiting.length)}
-            <ul>{visibleWaiting.map((row) => renderRow(row, false))}</ul>
+            <ul className="divide-y divide-neutral-200/70 dark:divide-zinc-700/60">
+              {visibleWaiting.map((row) => renderRow(row, false))}
+            </ul>
             {!isFiltered && waiting.length > WAITING_PREVIEW && (
               <button
                 type="button"
                 aria-expanded={showAllWaiting}
                 onClick={() => setShowAllWaiting((value) => !value)}
-                className="flex w-full items-center gap-1 px-2 py-1 text-[10px] font-bold text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
+                className="flex w-full items-center gap-1 px-2.5 py-1.5 text-[10px] font-semibold text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
               >
                 {showAllWaiting
                   ? t('chatList.regentQueue.showLess')
@@ -627,20 +625,24 @@ export function RegentQueueView({
         {running.length > 0 && (
           <section>
             {heading(t('chatBoard.groups.running'), running.length)}
-            <ul>{visibleRunning.map((row) => renderRow(row, true))}</ul>
+            <ul className="divide-y divide-neutral-200/70 dark:divide-zinc-700/60">
+              {visibleRunning.map((row) => renderRow(row, true))}
+            </ul>
           </section>
         )}
 
         {idle.length > 0 && (
           <section>
             {heading(t('chatBoard.groups.idle'), idle.length)}
-            <ul>{visibleIdle.map((row) => renderRow(row, true))}</ul>
+            <ul className="divide-y divide-neutral-200/70 dark:divide-zinc-700/60">
+              {visibleIdle.map((row) => renderRow(row, true))}
+            </ul>
             {!isFiltered && idle.length > IDLE_PREVIEW && (
               <button
                 type="button"
                 aria-expanded={showAllIdle}
                 onClick={() => setShowAllIdle((value) => !value)}
-                className="flex w-full items-center gap-1 px-2 py-1 text-[10px] font-bold text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
+                className="flex w-full items-center gap-1 px-2.5 py-1.5 text-[10px] font-semibold text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
               >
                 {showAllIdle
                   ? t('chatList.regentQueue.showLess')
@@ -662,7 +664,7 @@ export function RegentQueueView({
               type="button"
               aria-expanded={resolvedOpen}
               onClick={() => setResolvedOpen((value) => !value)}
-              className="flex w-full items-center justify-between px-2 pt-2 pb-1 font-mono text-[10px] font-extrabold uppercase tracking-[0.14em] text-neutral-400 hover:text-brutal-black dark:text-neutral-500 dark:hover:text-white"
+              className="flex w-full items-center justify-between px-2.5 pt-2 pb-1 font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-neutral-500 hover:text-brutal-black dark:text-zinc-400 dark:hover:text-white"
             >
               <span className="flex items-center gap-1">
                 <ChevronRightIcon
@@ -671,7 +673,9 @@ export function RegentQueueView({
                 />
                 {t('chatBoard.groups.resolved')}
               </span>
-              <span className="tabular-nums">{resolved.length}</span>
+              <span className="font-mono tabular-nums text-neutral-400 dark:text-zinc-500">
+                {resolved.length}
+              </span>
             </button>
             {resolvedOpen && <ul>{resolved.map((row) => renderRow(row, true))}</ul>}
           </section>

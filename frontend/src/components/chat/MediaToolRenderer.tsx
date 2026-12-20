@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n';
 import { useChatImages } from '../ChatImageGallery';
 import { ImageViewer } from '../ImageViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { VideoResultPlayer } from './VideoResultPlayer';
 import type { ToolRendererProps } from './ToolCallBlock';
 
 export function getMediaToolPaths({ toolName, parsedArgs, metadata }: ToolRendererProps): string[] {
@@ -40,20 +41,28 @@ const ImagePreview: React.FC<{ src: string; path: string; onOpen: (src: string) 
       type="button"
       onContextMenu={(e) => showImageMenu(e, { src, name, open: () => onOpen(src) })}
       onClick={() => onOpen(src)}
-      className="block min-w-0 max-w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 text-left cursor-zoom-in transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-900"
+      className="group block min-w-0 max-w-full overflow-hidden border border-neutral-200 bg-white text-left cursor-zoom-in transition-colors hover:border-neutral-400 focus-visible:ring-2 focus-visible:ring-brutal-blue dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500"
     >
-      {failed ? (
-        <span className="text-xs text-neutral-500">{t('imageTool.previewFailed')}</span>
-      ) : (
-        <img
-          src={src}
-          alt={name}
-          loading="lazy"
-          onError={() => setFailed(true)}
-          className="max-w-full max-h-80 object-contain mx-auto"
-        />
-      )}
-      <span className="block truncate border-t border-neutral-200 px-3 py-2 text-xs text-neutral-500 dark:border-zinc-700">
+      <div className="flex min-h-[72px] min-w-[120px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60">
+        {failed ? (
+          <span className="px-4 py-6 text-xs text-neutral-500 dark:text-zinc-400">
+            {t('imageTool.previewFailed')}
+          </span>
+        ) : (
+          <img
+            src={src}
+            alt={name}
+            loading="lazy"
+            decoding="async"
+            onError={() => setFailed(true)}
+            className="block max-w-full max-h-80 object-contain"
+          />
+        )}
+      </div>
+      <span
+        title={name}
+        className="block truncate border-t border-neutral-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-neutral-600 transition-colors group-hover:text-neutral-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:group-hover:text-white"
+      >
         {name}
       </span>
     </button>
@@ -76,7 +85,7 @@ export const MediaToolRenderer: React.FC<ToolRendererProps> = (props) => {
   ) {
     return (
       <div className="space-y-3 min-w-0">
-        {currentChatId && <video controls className="max-w-full max-h-80" src={imageUrls[0]} />}
+        {currentChatId && <VideoResultPlayer src={imageUrls[0]} path={paths[0]} />}
         {props.output && <MarkdownRenderer content={props.output} />}
       </div>
     );

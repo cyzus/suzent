@@ -87,7 +87,7 @@ export function ContextMenu({
       role="menu"
       aria-label={label}
       style={position}
-      className="fixed z-9999 w-56 overflow-y-auto border-2 border-brutal-black bg-white py-0.5 shadow-brutal-overlay dark:bg-zinc-800"
+      className="fixed z-9999 w-56 overflow-y-auto border border-neutral-300 dark:border-zinc-600 bg-white py-0.5 shadow-lg dark:bg-zinc-800"
       onClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => {
         event.preventDefault();

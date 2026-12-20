@@ -26,6 +26,8 @@ public struct MessagePart: Decodable, Sendable, Equatable {
     public var media: [MediaItem]? = nil
     /// The history shortened this call's input or output; the whole call is fetched when opened.
     public var truncated: Bool? = nil
+    /// An incoming message the backend already stored as a row of its own.
+    public var persisted: Bool? = nil
     public init(type: String, text: String? = nil, toolName: String? = nil, args: String? = nil,
                 output: String? = nil, toolCallId: String? = nil, state: String? = nil, messageId: String? = nil,
                 citationSources: [CitationSource]? = nil) {
@@ -98,6 +100,9 @@ public struct DisplayMessage: Sendable {
     public var sentBy: String? = nil
     public var sentVia: String? = nil
     public var context: String? = nil
+    /// A Regent hand-off: whether the text is the person's own words Regent passed on, and what Regent added.
+    public var forwarded = false
+    public var regentNote: String? = nil
     public var text: String { parts.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n\n") }
 }
 
@@ -155,6 +160,44 @@ private let blockTypes: Set<String> = ["text", "a2ui", "incoming-message"]
 
 public let regentName = "Regent"
 
+/// A hand-off from Regent: the person's own words when Regent passed them on, else Regent's, and Regent's note.
+public struct RegentRequest: Sendable, Equatable {
+    public let text: String
+    public let quoted: Bool
+    public let note: String?
+}
+
+// Mirrors USER_WORDS_HEADER / REGENT_NOTE_HEADER in tools/focal/dispatch.py.
+private let userWordsHeader = "[The user's own words to Regent]\n"
+private let regentNoteHeader = "\n[Regent's note]\n"
+
+/// Split a hand-off from Regent into the person's words and Regent's note (desktop `parseFocalRequest`).
+public func parseRegentRequest(_ content: String) -> RegentRequest? {
+    guard let text = regentRequestText(content) else { return nil }
+    guard text.hasPrefix(userWordsHeader) else { return RegentRequest(text: text, quoted: false, note: nil) }
+    let body = String(text.dropFirst(userWordsHeader.count))
+    let split = body.range(of: regentNoteHeader)
+    let words = String(split.map { body[..<$0.lowerBound] } ?? body[...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    let note = split.map { String(body[$0.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    if words.isEmpty { return RegentRequest(text: note.isEmpty ? text : note, quoted: false, note: nil) }
+    return RegentRequest(text: words, quoted: true, note: note.isEmpty ? nil : note)
+}
+
+/// Drop a live message the transcript already shows: a message that starts a turn is stored as its own row
+/// before the run, and the run announces it too in case the transcript has not loaded it yet.
+public func withoutStoredTriggers(_ parts: [MessagePart], messages: [ChatMessage]) -> [MessagePart] {
+    guard parts.contains(where: { $0.type == "incoming-message" && $0.persisted == true }) else { return parts }
+    // Only this turn's rows: an earlier turn with the same text (a recurring task) keeps its own.
+    var stored = messages.reversed().prefix { ["system_triggered", "trigger"].contains($0.role) || $0.streamingDraft }
+        .filter { !$0.streamingDraft }.map(\.content)
+    return parts.filter { part in
+        guard part.type == "incoming-message", part.persisted == true, let text = part.text,
+              let index = stored.firstIndex(of: text) else { return true }
+        stored.remove(at: index)
+        return false
+    }
+}
+
 /// The words Regent sent a session, which the session shows as the person's own request (desktop `focalRequestText`).
 public func regentRequestText(_ content: String) -> String? {
     let raw = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -183,6 +226,21 @@ public func parseTrigger(_ text: String) -> ParsedTrigger {
     return ParsedTrigger(kind: .other, source: source, body: stripped(lines.dropFirst().joined(separator: "\n")), key: "other:\(source)")
 }
 
+/// Regent's last message as one readable line: a relayed agent message reads as its sender and first line, never its raw header.
+public func regentPreview(_ text: String) -> String {
+    let trigger = parseTrigger(text)
+    switch trigger.kind {
+    case .agent:
+        return [trigger.source, triggerPreview(trigger.body)].filter { !$0.isEmpty }.joined(separator: " · ")
+    case .scheduled, .goal:
+        let preview = triggerPreview(trigger.body)
+        return preview.isEmpty ? trigger.source : preview
+    default:
+        let cleaned = text.replacingOccurrences(of: #"<!--\s*suzent-agent-inbox:[\s\S]*?-->"#, with: "", options: .regularExpression.union(.caseInsensitive))
+        return triggerPreview(cleaned.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
 /// The body's first line as plain text. Headings often repeat the sender, so prose wins over them.
 public func triggerPreview(_ body: String) -> String {
     let lines = body.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -191,6 +249,12 @@ public func triggerPreview(_ body: String) -> String {
     let rules = [(#"^#+\s*"#, ""), (#"^[-*+>]\s+"#, ""), (#"\*\*(.+?)\*\*"#, "$1"), (#"`([^`]+)`"#, "$1"), (#"\[([^\]]+)\]\([^)]*\)"#, "$1")]
     return rules.reduce(line) { text, rule in text.replacingOccurrences(of: rule.0, with: rule.1, options: .regularExpression) }
         .trimmingCharacters(in: .whitespaces)
+}
+
+/// A lone trigger whose whole body is one short plain line: shown in full on its row, with nothing to open.
+public func triggerFitsInline(_ entries: [TriggerEntry]) -> Bool {
+    guard entries.count == 1, let body = entries.first?.trigger.body.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+    return !body.contains("\n") && body.count <= 120 && triggerPreview(body) == body
 }
 
 /// Mirrors is_quiet_reply in suzent/core/heartbeat.py: the token a background turn answers with when it has nothing to report.
@@ -249,7 +313,8 @@ public func foldTriggers(_ rows: [DisplayMessage]) -> [DisplayMessage] {
     return result
 }
 
-public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = [], indexOffset: Int = 0) -> [DisplayMessage] {
+/// `hideDrafts` while a live turn is shown: it replays the whole run, so the saved draft of it would show twice.
+public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = [], indexOffset: Int = 0, hideDrafts: Bool = false) -> [DisplayMessage] {
     let indexedSources = messages.enumerated().flatMap { index, message in
         message.parts.flatMap { part in (part.citationSources ?? []).map { (index, $0) } }
     }
@@ -258,6 +323,7 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
     let rows: [DisplayMessage] = messages.enumerated().compactMap { messageIndex, message in
         let absIndex = indexOffset + messageIndex
         if PresentationTokens.compactionSummaryMarkers.contains(where: { message.content.contains($0) }) { return nil }
+        if hideDrafts && message.streamingDraft && message.role == "assistant" { return nil }
         if message.role == "tool", let id = message.toolCallId, (represented.contains(id) || liveToolIds.contains(id)) { return nil }
         let rawParts: [MessagePart]
         if message.role == "tool" {
@@ -282,8 +348,9 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
         let sources = (localSources + nearbySources).reduce(into: [CitationSource]()) { sources, source in
             if !sources.contains(where: { $0.id == source.id }) { sources.append(source) }
         }
-        if ["system_triggered", "trigger"].contains(message.role), let request = regentRequestText(message.content) {
-            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files, sentBy: regentName)
+        if ["system_triggered", "trigger"].contains(message.role), let request = parseRegentRequest(message.content) {
+            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request.text)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files,
+                                  sentBy: regentName, forwarded: request.quoted, regentNote: request.note)
         }
         return parts.isEmpty && message.files.isEmpty ? nil : DisplayMessage(role: message.role, parts: parts, citationSources: sources, model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files,
             sentBy: message.sender, sentVia: message.channel, context: message.context)
@@ -503,7 +570,9 @@ public struct LiveActivityBuffer: Sendable {
                 dirty = true; return
             case "incoming_message":
                 if let content = value["content"]?.text, !content.isEmpty {
-                    parts.append(MessagePart(type: "incoming-message", text: content))
+                    var part = MessagePart(type: "incoming-message", text: content)
+                    if case .bool(true)? = value["persisted"] { part.persisted = true }
+                    parts.append(part)
                     dirty = true
                 }
                 return
@@ -607,4 +676,43 @@ public func botPlacement(_ parts: [MessagePart], live: Bool, latest: Bool, regen
     let content = parts.filter { !["citation-sources", "incoming-message"].contains($0.type) && !($0.type == "text" && ($0.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
     if pending || live && ["tool", "reasoning"].contains(content.last?.type ?? "") { return .rail }
     return .footer
+}
+
+/// One quiet line of a chat's latest message for the list: Markdown marks flattened away, headings and table rows
+/// dropped when body text follows them, and each line closed as a sentence so lines do not run together.
+public func chatListPreview(_ text: String?) -> String? {
+    guard let text else { return nil }
+    var lines: [(text: String, heading: Bool)] = []
+    for raw in text.split(whereSeparator: \.isNewline) {
+        var line = raw.trimmingCharacters(in: .whitespaces)
+        // A table row reads as a heading would: kept only when nothing else is said, and its pipes dropped.
+        if line.hasPrefix("|") {
+            let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && $0.contains(where: { !"-: ".contains($0) }) }
+            if cells.isEmpty { continue }
+            line = "# " + cells.joined(separator: ", ")
+        }
+        let heading = line.hasPrefix("#")
+        if let range = line.range(of: #"^(#{1,6}|[-*+>]|\d+[.)])\s+"#, options: .regularExpression) { line.removeSubrange(range) }
+        line = line.replacingOccurrences(of: #"\*\*|__|`"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        if !line.isEmpty { lines.append((line, heading)) }
+    }
+    let body = lines.contains { !$0.heading } ? lines.filter { !$0.heading } : lines
+    guard !body.isEmpty else { return nil }
+    var result = ""
+    for (index, line) in body.enumerated() {
+        if let last = result.last { result += isWide(last) ? "" : " " }
+        result += line.text
+        if index < body.count - 1, let last = line.text.last, !".!?:;,。！？：；，…".contains(last) {
+            result += isWide(last) ? "。" : "."
+        }
+    }
+    return result
+}
+
+/// CJK and full-width text, which runs on without spaces.
+private func isWide(_ character: Character) -> Bool {
+    character.unicodeScalars.first.map { $0.value >= 0x2E80 } == true
 }

@@ -30,22 +30,143 @@ import { ProjectSettingsDialog, SYSTEM_PROJECT_SLUGS } from '../ProjectSettingsD
 const GIT_STATUS_POLL_MS = 20_000;
 export const GIT_STATUS_SWITCH_DEBOUNCE_MS = 180;
 
-function prStateText(
+type PrStateKind = 'merged' | 'closed' | 'draft' | 'open';
+
+function prStateMeta(
   t: ReturnType<typeof useI18n>['t'],
   pr: GitPullRequestStatus
-): { label: string; className: string } | null {
+): { kind: PrStateKind; label: string; className: string } | null {
   const upper = (pr.state || '').toUpperCase();
   if (!upper) return null;
   if (upper === 'MERGED') {
-    return { label: t('status.gitPrMerged'), className: 'text-emerald-700 dark:text-emerald-400' };
+    return {
+      kind: 'merged',
+      label: t('status.gitPrMerged'),
+      className: 'text-purple-600 dark:text-purple-400',
+    };
   }
   if (upper === 'CLOSED') {
-    return { label: t('status.gitPrClosed'), className: 'text-neutral-400 dark:text-neutral-500' };
+    return {
+      kind: 'closed',
+      label: t('status.gitPrClosed'),
+      className: 'text-brutal-red',
+    };
   }
   if (pr.is_draft) {
-    return { label: t('status.gitPrDraft'), className: 'text-neutral-400 dark:text-neutral-500' };
+    return {
+      kind: 'draft',
+      label: t('status.gitPrDraft'),
+      className: 'text-neutral-400 dark:text-neutral-500',
+    };
   }
-  return { label: t('status.gitPrOpen'), className: 'text-neutral-500 dark:text-neutral-400' };
+  return {
+    kind: 'open',
+    label: t('status.gitPrOpen'),
+    className: 'text-emerald-600 dark:text-emerald-400',
+  };
+}
+
+function PrStateIcon({
+  pr,
+  className = 'h-3.5 w-3.5 shrink-0',
+}: {
+  pr: GitPullRequestStatus;
+  className?: string;
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const meta = prStateMeta(t, pr);
+  if (!meta) return null;
+
+  if (meta.kind === 'merged') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        role="img"
+        aria-label={meta.label}
+        className={`${className} ${meta.className}`}
+      >
+        <title>{meta.label}</title>
+        <circle cx="4.5" cy="3.5" r="1.75" />
+        <circle cx="4.5" cy="12.5" r="1.75" />
+        <circle cx="11.5" cy="11.5" r="1.75" />
+        <path d="M4.5 5.25v5.5" />
+        <path d="M4.5 5.25c0 2.5 2 4.5 5.25 4.5" />
+      </svg>
+    );
+  }
+
+  if (meta.kind === 'closed') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        role="img"
+        aria-label={meta.label}
+        className={`${className} ${meta.className}`}
+      >
+        <title>{meta.label}</title>
+        <circle cx="4.5" cy="3.5" r="1.75" />
+        <circle cx="4.5" cy="12.5" r="1.75" />
+        <circle cx="11.5" cy="12.5" r="1.75" />
+        <path d="M4.5 5.25v5.5" />
+        <path d="M11.5 7.5v3.25" />
+        <path d="M10 2.5l3 3M13 2.5l-3 3" />
+      </svg>
+    );
+  }
+
+  if (meta.kind === 'draft') {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        role="img"
+        aria-label={meta.label}
+        className={`${className} ${meta.className}`}
+      >
+        <title>{meta.label}</title>
+        <circle cx="4.5" cy="3.5" r="1.75" />
+        <circle cx="4.5" cy="12.5" r="1.75" />
+        <circle cx="11.5" cy="12.5" r="1.75" />
+        <path d="M4.5 5.25v5.5" />
+        <path d="M11.5 6.5v.5M11.5 9v.5" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={meta.label}
+      className={`${className} ${meta.className}`}
+    >
+      <title>{meta.label}</title>
+      <circle cx="4.5" cy="3.5" r="1.75" />
+      <circle cx="4.5" cy="12.5" r="1.75" />
+      <circle cx="11.5" cy="12.5" r="1.75" />
+      <path d="M4.5 5.25v5.5" />
+      <path d="M8.5 3.5h1.5a1.5 1.5 0 0 1 1.5 1.5v5.75" />
+    </svg>
+  );
 }
 
 function prIdentityKey(pr: GitPullRequestStatus): string {
@@ -124,41 +245,50 @@ function prMergeBadge(
   return null;
 }
 
+function isPrClosedOrMerged(pr: GitPullRequestStatus): boolean {
+  const upper = (pr.state || '').toUpperCase();
+  return upper === 'MERGED' || upper === 'CLOSED';
+}
+
 function PrStatusContent({
   pr,
   showBranch = false,
+  compact = false,
 }: {
   pr: GitPullRequestStatus;
   showBranch?: boolean;
+  compact?: boolean;
 }): JSX.Element {
   const { t } = useI18n();
-  const prDisplay = prStateText(t, pr);
-  const ciBadge = prCiBadge(t, pr);
-  const reviewBadge = prReviewBadge(t, pr);
-  const mergeBadge = prMergeBadge(t, pr);
-  const branchLabel = showBranch && pr.head_branch ? pr.head_branch : null;
+  const prMeta = prStateMeta(t, pr);
+  const hideMeta = compact || isPrClosedOrMerged(pr);
+  const ciBadge = hideMeta ? null : prCiBadge(t, pr);
+  const reviewBadge = hideMeta ? null : prReviewBadge(t, pr);
+  const mergeBadge = hideMeta ? null : prMergeBadge(t, pr);
+  const branchLabel = !hideMeta && showBranch && pr.head_branch ? pr.head_branch : null;
   const metaBadges = [ciBadge, reviewBadge, mergeBadge].filter(
     (entry): entry is { label: string; className: string } => entry !== null
   );
+  const buttonTitle = [prMeta?.label, pr.title || `#${pr.number}`].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-0.5">
-      <div className="flex items-center justify-between gap-3 text-[11px]">
+      <div className="flex items-center justify-between gap-2 text-[11px]">
         <button
           type="button"
           onClick={() => void openUrl(pr.url)}
-          title={pr.title || `#${pr.number}`}
+          title={buttonTitle}
           className="flex min-w-0 items-center gap-1.5 text-left text-neutral-600 hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-white"
         >
-          <span className="shrink-0 font-mono">#{pr.number}</span>
+          <PrStateIcon pr={pr} />
+          <span className="shrink-0 font-mono text-neutral-500 dark:text-neutral-400">
+            #{pr.number}
+          </span>
           {pr.title && <span className="truncate">{pr.title}</span>}
         </button>
-        {prDisplay && (
-          <span className={`shrink-0 text-[10px] ${prDisplay.className}`}>{prDisplay.label}</span>
-        )}
       </div>
       {(branchLabel || metaBadges.length > 0) && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
           {branchLabel && (
             <span className="truncate max-w-[160px]" title={branchLabel}>
               {branchLabel}
@@ -401,10 +531,13 @@ export function EnvironmentGitPreviewLine({
       )}
       {primaryRepo.pr && (
         <span
-          className={`shrink-0 text-[10px] ${prStateText(t, primaryRepo.pr)?.className ?? 'text-neutral-500 dark:text-neutral-400'}`}
-          title={primaryRepo.pr.title}
+          className={`inline-flex shrink-0 items-center gap-0.5 text-[10px] ${prStateMeta(t, primaryRepo.pr)?.className ?? 'text-neutral-500 dark:text-neutral-400'}`}
+          title={[prStateMeta(t, primaryRepo.pr)?.label, primaryRepo.pr.title]
+            .filter(Boolean)
+            .join(' · ')}
         >
-          #{primaryRepo.pr.number}
+          <PrStateIcon pr={primaryRepo.pr} className="h-3 w-3 shrink-0" />
+          <span>#{primaryRepo.pr.number}</span>
         </span>
       )}
       {(totalAdditions > 0 || totalDeletions > 0) && (
@@ -503,14 +636,22 @@ export function EnvironmentGitCard({
   const [filesOpen, setFilesOpen] = useState(!collapsibleFiles);
   const hasFileList = repo.files.length > 0;
 
+  const breakdownTooltip = [
+    repo.staged > 0 ? t('status.gitStagedCount', { count: String(repo.staged) }) : null,
+    repo.modified > 0 ? t('status.gitModifiedCount', { count: String(repo.modified) }) : null,
+    repo.untracked > 0 ? t('status.gitUntrackedCount', { count: String(repo.untracked) }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <div className="rounded-sm border border-neutral-200 bg-neutral-50/70 p-2 text-xs dark:border-zinc-700/80 dark:bg-zinc-800/50">
+    <div className="border border-neutral-200 bg-neutral-50/70 p-2 text-xs dark:border-zinc-700/80 dark:bg-zinc-800/50">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-neutral-800 dark:text-neutral-100">
           <GitBranchIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
           {multiRepo && (
             <span
-              className="shrink-0 font-sans font-medium text-neutral-500 dark:text-neutral-400"
+              className="shrink-0 font-sans font-normal text-neutral-500 dark:text-neutral-400"
               title={repo.path}
             >
               {repo.name}:
@@ -533,10 +674,10 @@ export function EnvironmentGitCard({
           >
             {t(repo.merged ? 'status.gitWorktreeMerged' : 'status.gitWorktree')}
           </span>
-        ) : (
+        ) : multiRepo ? (
           <span className="flex shrink-0 items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-            {repo.primary && multiRepo && (
-              <span className="rounded-sm border border-neutral-300 px-1 font-mono text-[9px] uppercase text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
+            {repo.primary && (
+              <span className="border border-neutral-300 px-1 font-mono text-[9px] uppercase text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
                 {t('status.gitPrimaryCwd')}
               </span>
             )}
@@ -544,7 +685,7 @@ export function EnvironmentGitCard({
               {repo.name}
             </span>
           </span>
-        )}
+        ) : null}
       </div>
 
       {repo.pr && (
@@ -554,30 +695,36 @@ export function EnvironmentGitCard({
       )}
 
       {repo.clean ? (
-        <div className="mt-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
+        <div className="mt-1 font-sans text-[11px] text-emerald-700 dark:text-emerald-400">
           {t('status.gitWorkingTreeClean')}
         </div>
       ) : (
         <div className="mt-1 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-neutral-600 dark:text-neutral-300">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-neutral-600 dark:text-neutral-300">
             <div className="flex flex-wrap items-center gap-2">
               {(repo.additions > 0 || repo.deletions > 0) && (
                 <span>
                   <span className="text-emerald-700 dark:text-emerald-400">+{repo.additions}</span>{' '}
-                  <span className="text-rose-700 dark:text-rose-400">-{repo.deletions}</span>
+                  <span className="text-brutal-red">-{repo.deletions}</span>
                 </span>
               )}
-              {repo.staged > 0 && (
-                <span>{t('status.gitStagedCount', { count: String(repo.staged) })}</span>
+              {!collapsibleFiles && repo.staged > 0 && (
+                <span className="font-sans">
+                  {t('status.gitStagedCount', { count: String(repo.staged) })}
+                </span>
               )}
-              {repo.modified > 0 && (
-                <span>{t('status.gitModifiedCount', { count: String(repo.modified) })}</span>
+              {!collapsibleFiles && repo.modified > 0 && (
+                <span className="font-sans">
+                  {t('status.gitModifiedCount', { count: String(repo.modified) })}
+                </span>
               )}
-              {repo.untracked > 0 && (
-                <span>{t('status.gitUntrackedCount', { count: String(repo.untracked) })}</span>
+              {!collapsibleFiles && repo.untracked > 0 && (
+                <span className="font-sans">
+                  {t('status.gitUntrackedCount', { count: String(repo.untracked) })}
+                </span>
               )}
               {repo.conflicted > 0 && (
-                <span className="text-rose-700 dark:text-rose-400">
+                <span className="font-sans text-brutal-red">
                   {t('status.gitConflictedCount', { count: String(repo.conflicted) })}
                 </span>
               )}
@@ -586,8 +733,9 @@ export function EnvironmentGitCard({
               <button
                 type="button"
                 aria-expanded={filesOpen}
+                title={breakdownTooltip || undefined}
                 onClick={() => setFilesOpen((v) => !v)}
-                className="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-neutral-500 transition-colors hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
+                className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"
               >
                 <span>{repo.total_changed || repo.files.length}</span>
                 <ChevronRightIcon
@@ -631,7 +779,7 @@ export function EnvironmentGitCard({
 /** Compact standalone card for session-linked PRs not attached to a currently checked-out repo branch. */
 export function PullRequestCard({ pr }: { pr: GitPullRequestStatus }): JSX.Element {
   return (
-    <div className="rounded-sm border-2 border-brutal-black bg-neutral-50/70 p-2 text-xs shadow-none dark:border-zinc-600 dark:bg-zinc-800/50">
+    <div className="border border-neutral-200 bg-neutral-50/70 p-2 text-xs shadow-none dark:border-zinc-700/80 dark:bg-zinc-800/50">
       <PrStatusContent pr={pr} showBranch />
     </div>
   );
@@ -652,6 +800,8 @@ export function GitStatusSection({
       .map(prIdentityKey)
   );
   const standalonePrs = pullRequests.filter((pr) => !shownPrKeys.has(prIdentityKey(pr)));
+  const openStandalonePrs = standalonePrs.filter((pr) => !isPrClosedOrMerged(pr));
+  const historicalStandalonePrs = standalonePrs.filter(isPrClosedOrMerged);
 
   if (repositories.length === 0 && standalonePrs.length === 0) return null;
   return (
@@ -664,9 +814,16 @@ export function GitStatusSection({
           collapsibleFiles
         />
       ))}
-      {standalonePrs.map((pr) => (
+      {openStandalonePrs.map((pr) => (
         <PullRequestCard key={prIdentityKey(pr)} pr={pr} />
       ))}
+      {historicalStandalonePrs.length > 0 && (
+        <div className="space-y-1 border-t border-neutral-200/70 pt-1.5 dark:border-zinc-800">
+          {historicalStandalonePrs.map((pr) => (
+            <PrStatusContent key={prIdentityKey(pr)} pr={pr} compact />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -675,10 +832,12 @@ export function EnvironmentSummary({
   repositories: externalRepositories,
   pullRequests: externalPullRequests,
   onOpenFiles,
+  showGitRow = true,
 }: {
   repositories?: GitRepositoryStatus[];
   pullRequests?: GitPullRequestStatus[];
   onOpenFiles?: () => void;
+  showGitRow?: boolean;
 } = {}): JSX.Element {
   const { t } = useI18n();
   const env = useEnvironment();
@@ -694,7 +853,7 @@ export function EnvironmentSummary({
   const workingDirectory = project?.workingDirectory;
   const primaryRepo = repositories.find((repo) => repo.primary);
   const primaryPr = primaryRepo?.pr ?? pullRequests[0] ?? null;
-  const primaryPrDisplay = primaryPr ? prStateText(t, primaryPr) : null;
+  const primaryPrMeta = primaryPr ? prStateMeta(t, primaryPr) : null;
   const displayDirectoryPath = resolveEnvironmentDirectoryPath(workingDirectory, primaryRepo);
   const splitDir = displayDirectoryPath ? splitDisplayPath(displayDirectoryPath) : null;
   const folders = [...new Set([...(project?.extraFolders ?? []), ...env.volumes])].filter(
@@ -711,35 +870,25 @@ export function EnvironmentSummary({
   return (
     <div className="space-y-1.5">
       {project && (
-        <div>
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <ComputerDesktopIcon
-                className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
-                aria-hidden="true"
-              />
-              <span className="truncate font-semibold text-brutal-black dark:text-white">
-                {project.name}
-              </span>
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5" title={runtimeLine || project.name}>
+            <ComputerDesktopIcon
+              className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
+              aria-hidden="true"
+            />
+            <span className="truncate font-semibold text-neutral-900 dark:text-white">
+              {project.name}
             </span>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              title={t('projectSettings.title')}
-              aria-label={t('projectSettings.title')}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white"
-            >
-              <Cog6ToothIcon className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          {runtimeLine && (
-            <div
-              className="mt-0.5 truncate pl-5 text-[11px] text-neutral-500 dark:text-neutral-400"
-              title={env.model ?? runtimeLine}
-            >
-              {runtimeLine}
-            </div>
-          )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            title={t('projectSettings.title')}
+            aria-label={t('projectSettings.title')}
+            className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-900 dark:hover:bg-zinc-700 dark:hover:text-white"
+          >
+            <Cog6ToothIcon className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
       {!project && runtimeLine && (
@@ -758,9 +907,7 @@ export function EnvironmentSummary({
               aria-hidden="true"
             />
             <span className="min-w-0 truncate">
-              <span className="font-medium text-neutral-800 dark:text-neutral-100">
-                {splitDir.name}
-              </span>
+              <span className="text-neutral-800 dark:text-neutral-100">{splitDir.name}</span>
               {splitDir.parent && (
                 <span className="text-neutral-400 dark:text-neutral-500"> · {splitDir.parent}</span>
               )}
@@ -770,7 +917,7 @@ export function EnvironmentSummary({
             <button
               type="button"
               onClick={onOpenFiles}
-              className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10.5px] text-neutral-500 transition-colors hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
+              className="inline-flex shrink-0 items-center gap-0.5 font-sans text-[11px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"
             >
               <span>{t('sidebar.tabs.files')}</span>
               <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
@@ -778,7 +925,7 @@ export function EnvironmentSummary({
           )}
         </div>
       )}
-      {primaryRepo && (
+      {showGitRow && primaryRepo && (
         <div className="flex items-center justify-between gap-2 text-xs">
           <span
             className="flex min-w-0 items-center gap-1.5 font-mono text-[11.5px] text-neutral-800 dark:text-neutral-100"
@@ -793,15 +940,15 @@ export function EnvironmentSummary({
                 <button
                   type="button"
                   onClick={() => void openUrl(primaryPr.url)}
-                  title={primaryPr.title || `#${primaryPr.number}`}
+                  title={[primaryPrMeta?.label, primaryPr.title || `#${primaryPr.number}`]
+                    .filter(Boolean)
+                    .join(' · ')}
                   className={`inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px] hover:underline ${
-                    primaryPrDisplay?.className ?? 'text-neutral-500 dark:text-neutral-400'
+                    primaryPrMeta?.className ?? 'text-neutral-500 dark:text-neutral-400'
                   }`}
                 >
+                  <PrStateIcon pr={primaryPr} className="h-3 w-3 shrink-0" />
                   <span>#{primaryPr.number}</span>
-                  {primaryPrDisplay && (
-                    <span className="font-sans text-[10px]">{primaryPrDisplay.label}</span>
-                  )}
                 </button>
               )}
               {primaryRepo.is_worktree && (

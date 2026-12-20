@@ -41,7 +41,6 @@
     <string name="unsupported_activity">其他活动</string>
     <string name="activity_on_desktop">请在桌面端查看此活动。</string>
     <string name="pairing_heading">随时连接你的 Suzent。</string>
-    <string name="pairing_intro">连接桌面端，随时继续你的对话。</string>
     <string name="pairing_steps">在桌面端打开「设置 → 设备 → 移动端访问」，选择「配对手机」。</string>
     <string name="pairing_where">桌面端：设置 → 设备 → 移动端访问</string>
     <string name="scan_desktop">扫描桌面二维码</string>
@@ -112,6 +111,8 @@
     <string name="tool_more">还有 %1$d 项</string>
     <string name="sent_by">由 %1$s 发送</string>
     <string name="sent_by_via">由 %1$s 通过 %2$s 发送</string>
+    <string name="forwarded_by_regent">你的原话，由 Regent 转交</string>
+    <string name="regent_note">Regent 补充：%1$s</string>
     <string name="prompt_context">发给 agent 的背景信息 · %1$d KB</string>
     <string name="forked_from">延续自「%1$s」</string>
     <string name="forked_from_untitled">延续自另一个对话</string>
@@ -286,6 +287,7 @@
     <string name="paired_desktops">已配对的桌面</string>
     <string name="pair_another_desktop">配对另一台桌面</string>
     <string name="other_desktops">其他桌面</string>
+    <string name="switch_desktop">切换桌面端</string>
     <string name="desktops_footer">切换后会显示那台桌面上的对话和任务。在某一台上左滑可以忘记它。</string>
     <string name="desktop_checking">正在检查…</string>
     <string name="desktop_connected">已连接 · %1$s</string>
@@ -370,6 +372,12 @@
     <string name="surface_choose">请选择</string>
     <string name="surface_free_text">或自行输入</string>
     <string name="surface_chose">已选择 %1$s</string>
+    <string name="surface_question_progress">第 %1$d 题，共 %2$d 题</string>
+    <string name="surface_back">上一题</string>
+    <string name="surface_skip">跳过</string>
+    <string name="surface_next">下一题</string>
+    <string name="surface_something_else">其他…</string>
+    <string name="surface_own_answer">其他答案</string>
     <string name="reconnect_finding">正在寻找可用连接</string>
     <string name="reconnect_verifying">正在验证连接</string>
     <string name="reconnect_syncing">正在同步桌面</string>
@@ -455,8 +463,6 @@
     <string name="models_group">模型</string>
     <string name="no_matching_models">没有匹配的模型</string>
     <string name="model_selection_scope">用于当前会话的下一条消息。</string>
-    <string name="refresh_models">刷新模型</string>
-    <string name="refreshing_models">刷新中…</string>
     <string name="favorite_models">★ 收藏</string>
     <string name="retry_models">重试</string>
     <string name="models_expanded">已展开</string>
@@ -581,4 +587,11 @@
     <string name="regent_unread_inbox_empty">暂无未读通知。</string>
     <string name="regent_mark_read">标为已读</string>
     <string name="regent_open_inbox">打开收件箱</string>
+    <string name="regent_tasks">任务</string>
+    <string name="regent_tasks_waiting">任务，%1$d 项等你处理</string>
+    <string name="pairing_hint">在桌面端「设置 → 设备」中配对</string>
+    <string name="paste_invitation_short">粘贴邀请</string>
+    <string name="demo_short">离线演示</string>
+    <string name="privacy_short">隐私</string>
+    <string name="trigger_stack">%1$d 条提醒</string>
 </resources>

@@ -71,6 +71,11 @@ export class VoiceClient {
     this.sendJson({ type: 'screen_watch', enabled, ...(app ? { app } : {}) });
   }
 
+  /** Notify the voice bridge of microphone mute state so the desktop overlay stays synchronized. */
+  setMuted(muted: boolean): void {
+    this.sendJson({ type: 'mute', muted: Boolean(muted) });
+  }
+
   stop(): void {
     this.stopping = true;
     this.sendJson({ type: 'stop' });
@@ -88,6 +93,7 @@ export class VoiceClient {
     message:
       | { type: 'interrupt'; played_ms: number }
       | { type: 'stop' }
+      | { type: 'mute'; muted: boolean }
       | { type: 'screen_watch'; enabled: boolean; app?: string }
       | { type: 'client_info'; info: Record<string, string | number | boolean | null> }
   ): void {

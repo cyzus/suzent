@@ -234,4 +234,14 @@ class DemoClientTest {
             assertTrue(demo.mailboxPage("all", 0).items.first { it.id == unread }.unread)
         }
     }
+
+    @Test fun listsChatsNewestFirst() = runBlocking {
+        val demo = client()
+        val older = demo.chats().last { it.updatedAt != null }
+        demo.send(older.id, "Hello again", null, emptyList())
+        val listed = demo.chats()
+        assertEquals(older.id, listed.first().id)
+        val times = listed.mapNotNull { it.updatedAt }.map { java.time.OffsetDateTime.parse(it).toInstant() }
+        assertEquals(times.sortedDescending(), times)
+    }
 }

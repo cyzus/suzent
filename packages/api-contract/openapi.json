@@ -2078,6 +2078,18 @@
             "default": null,
             "title": "Updatedat"
           },
+          "lastMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lastmessage"
+          },
           "parentChatId": {
             "anyOf": [
               {

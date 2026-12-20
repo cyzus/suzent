@@ -91,22 +91,22 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
             className="h-full w-full bg-black object-cover"
           />
         )}
-        <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center border-2 border-brutal-black bg-white text-brutal-black transition-transform group-hover:scale-110">
-          <PlayIcon className="ml-0.5 h-5 w-5 stroke-[2.5]" />
+        <span className="absolute inset-0 m-auto flex h-10 w-10 items-center justify-center border border-zinc-700/80 bg-zinc-900/85 text-white shadow-sm backdrop-blur-md transition-colors group-hover:border-zinc-500 group-hover:bg-zinc-800">
+          <PlayIcon className="ml-0.5 h-4 w-4 stroke-2" />
         </span>
       </div>
     );
   }
   if (kind === 'audio') {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-brutal-yellow dark:bg-[#3A3410]">
-        <MusicalNoteIcon className="h-8 w-8 stroke-2 text-brutal-black dark:text-brutal-yellow" />
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-neutral-100 dark:bg-zinc-800/80">
+        <MusicalNoteIcon className="h-7 w-7 text-neutral-600 dark:text-zinc-300" />
         <div className="flex h-6 items-end gap-[3px]" aria-hidden="true">
           {AUDIO_BARS.map((height, index) => (
             <span
               key={index}
               style={{ height: `${height}%` }}
-              className="w-1 bg-brutal-black/70 dark:bg-brutal-yellow/70"
+              className="w-1 bg-neutral-400 dark:bg-zinc-500"
             />
           ))}
         </div>
@@ -118,16 +118,16 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
       className="relative flex h-full w-full items-center justify-center"
       style={{ backgroundColor: fileCover(ext) }}
     >
-      <div className="absolute inset-x-6 top-5 space-y-2 opacity-40" aria-hidden="true">
+      <div className="absolute inset-x-6 top-5 space-y-2 opacity-30" aria-hidden="true">
         {TEXT_LINES.map((width, index) => (
           <div
             key={index}
             style={{ width: `${width}%` }}
-            className="h-1 bg-neutral-500 dark:bg-zinc-500"
+            className="h-1 bg-neutral-400 dark:bg-zinc-500"
           />
         ))}
       </div>
-      <span className="relative border-2 border-brutal-black bg-white px-2.5 py-1 font-brutal text-lg uppercase tracking-tight text-brutal-black">
+      <span className="relative border border-neutral-200 bg-white/95 px-2.5 py-1 font-mono text-xs font-medium uppercase tracking-wider text-neutral-700 shadow-xs dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200">
         {ext ? `.${ext}` : 'FILE'}
       </span>
     </div>
@@ -245,7 +245,7 @@ export const ArtifactCard: React.FC<
     children?: React.ReactNode;
   }
 > = ({ kind, name, src, title, onOpen, actions, children }) => (
-  <article className="group relative flex min-w-0 flex-col brutal-btn border-2 border-brutal-black bg-white dark:bg-zinc-800">
+  <article className="group relative flex min-w-0 flex-col border border-neutral-200 bg-white transition-colors hover:border-neutral-300 dark:border-zinc-700 dark:bg-zinc-800/80 dark:hover:border-zinc-600">
     <button
       type="button"
       onClick={onOpen}
@@ -254,11 +254,11 @@ export const ArtifactCard: React.FC<
         kind === 'image' && src && showImageMenu(e, { src, name, open: onOpen })
       }
       aria-label={name}
-      className={`relative block aspect-4/3 w-full overflow-hidden border-b-2 border-brutal-black bg-neutral-100 dark:bg-zinc-900 ${kind === 'image' ? 'cursor-zoom-in' : ''}`}
+      className={`relative block aspect-4/3 w-full overflow-hidden border-b border-neutral-200/80 bg-neutral-50 dark:border-zinc-700/80 dark:bg-zinc-900 ${kind === 'image' ? 'cursor-zoom-in' : ''}`}
     >
       <ArtifactCover kind={kind} name={name} src={src} />
     </button>
-    <div className="absolute right-2 top-2 flex items-center gap-0.5 border border-neutral-300 bg-white/95 p-0.5 text-brutal-black opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-600 dark:bg-zinc-900/95 dark:text-zinc-100">
+    <div className="absolute right-2 top-2 flex items-center gap-0.5 border border-neutral-200 bg-white/95 p-0.5 text-neutral-700 shadow-sm opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200">
       {actions}
     </div>
     <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5">
@@ -266,7 +266,7 @@ export const ArtifactCard: React.FC<
         type="button"
         onClick={onOpen}
         title={name}
-        className="truncate text-left font-mono text-xs font-bold text-brutal-black hover:underline dark:text-white"
+        className="truncate text-left font-mono text-xs font-medium text-neutral-800 hover:text-neutral-950 hover:underline dark:text-zinc-100 dark:hover:text-white"
       >
         {name}
       </button>

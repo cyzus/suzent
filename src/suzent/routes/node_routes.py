@@ -556,7 +556,11 @@ def _tailscale_addresses() -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     try:
         ip_res = subprocess.run(
-            [exe, "ip", "-4"], capture_output=True, text=True, timeout=2
+            [exe, "ip", "-4"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2,
         )
         ip = (ip_res.stdout or "").strip().splitlines()
         if ip and ip[0].strip():
@@ -567,7 +571,11 @@ def _tailscale_addresses() -> list[tuple[str, str]]:
     # MagicDNS name (nice, stable across IP changes) — optional.
     try:
         st = subprocess.run(
-            [exe, "status", "--json"], capture_output=True, text=True, timeout=2
+            [exe, "status", "--json"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2,
         )
         data = json.loads(st.stdout or "{}")
         dns = (data.get("Self", {}) or {}).get("DNSName", "")

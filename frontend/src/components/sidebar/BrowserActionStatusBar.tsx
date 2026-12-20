@@ -121,8 +121,8 @@ function ActionGlyph({ command }: { command?: string }): React.ReactElement {
 }
 
 /**
- * Calm 1px monochrome telemetry bar aligned with Suzent's CUA / Skydive overlay
- * (`desktopOverlayPage.ts`): quiet zinc surfaces, 1px hairlines, and monochrome
+ * Calm 1px monochrome telemetry footer aligned with Suzent's CUA / Skydive overlay
+ * (`desktopOverlayPage.ts`): quiet neutral surfaces, 1px hairlines, and monochrome
  * linear glyphs with zero loud colored banners.
  */
 export function BrowserActionStatusBar({
@@ -140,10 +140,10 @@ export function BrowserActionStatusBar({
       aria-live="polite"
       data-testid="browser-action-status-bar"
       data-acting={isActive ? 'true' : 'false'}
-      className={`flex h-6.5 shrink-0 items-center justify-between gap-2 border-b border-neutral-200/80 px-2.5 font-mono text-[10.5px] transition-colors duration-150 dark:border-zinc-700/80 ${
+      className={`flex h-7 shrink-0 items-center justify-between gap-2 border-t border-neutral-200 px-2.5 text-[11px] transition-colors duration-150 dark:border-zinc-800 ${
         isActive
-          ? 'bg-white text-zinc-900 dark:bg-zinc-800/90 dark:text-zinc-100'
-          : 'bg-neutral-50/80 text-neutral-500 dark:bg-zinc-900 dark:text-zinc-400'
+          ? 'bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100'
+          : 'bg-neutral-50/80 text-neutral-500 dark:bg-zinc-950/70 dark:text-zinc-400'
       }`}
     >
       <div className="flex min-w-0 items-center gap-1.5">
@@ -157,29 +157,29 @@ export function BrowserActionStatusBar({
         />
         <ActionGlyph command={action?.command} />
         {isActive && action.step && (
-          <span className="shrink-0 rounded-[2px] border border-black/12 bg-black/[0.03] px-1 text-[9px] font-medium leading-[13px] text-zinc-600 dark:border-white/15 dark:bg-white/[0.05] dark:text-zinc-300">
+          <span className="shrink-0 border border-neutral-300 bg-neutral-100 px-1 font-mono text-[9.5px] font-medium leading-[14px] tabular-nums text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
             {action.step}
           </span>
         )}
         {isActive ? (
-          <span className="truncate font-medium tracking-tight" title={action.summary}>
+          <span className="truncate font-mono text-[10.5px] font-medium" title={action.summary}>
             {action.summary}
           </span>
         ) : action ? (
-          <span className="truncate" title={action.summary}>
-            <span className="font-medium uppercase text-neutral-400 dark:text-zinc-500">
-              {t('browser.lastAction')}:
-            </span>{' '}
-            <span className="text-neutral-700 dark:text-zinc-300">{action.summary}</span>
+          <span className="truncate font-sans" title={action.summary}>
+            <span className="text-neutral-400 dark:text-zinc-500">{t('browser.lastAction')}:</span>{' '}
+            <span className="font-mono text-[10.5px] text-neutral-700 dark:text-zinc-300">
+              {action.summary}
+            </span>
           </span>
         ) : (
-          <span className="truncate">{idleLabel}</span>
+          <span className="truncate font-sans">{idleLabel}</span>
         )}
       </div>
       <span
-        className={`shrink-0 text-[9px] uppercase tracking-wider ${
+        className={`shrink-0 font-sans text-[10.5px] ${
           isActive
-            ? 'font-semibold text-zinc-700 dark:text-zinc-200'
+            ? 'font-medium text-zinc-700 dark:text-zinc-200'
             : 'text-neutral-400 dark:text-zinc-500'
         }`}
       >

@@ -144,15 +144,15 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
     return (
       <div className={`space-y-2 ${className}`}>
         {label && (
-          <label className="block font-bold tracking-wide text-brutal-black dark:text-zinc-200 uppercase mb-1 text-xs">
+          <label className="block font-medium text-neutral-700 dark:text-zinc-300 mb-1 text-xs">
             {label}
           </label>
         )}
         <div
-          className={`flex flex-col gap-2 w-full bg-neutral-50 dark:bg-zinc-900 border-2 border-brutal-black p-2 max-h-60 overflow-y-auto scrollbar-thin ${dropdownClassName}`}
+          className={`flex flex-col gap-1.5 w-full bg-neutral-50/70 dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 p-2 max-h-60 overflow-y-auto scrollbar-thin ${dropdownClassName}`}
         >
           {normalizedOptions.length === 0 && (
-            <div className="text-center py-8 text-neutral-500 font-bold uppercase text-xs">
+            <div className="text-center py-8 text-neutral-500 text-xs">
               {effectiveEmptyMessage}
               {emptyAction && <div className="mt-2">{emptyAction}</div>}
             </div>
@@ -166,12 +166,10 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
                 disabled={disabled}
                 aria-pressed={active}
                 onClick={() => handleToggle(option.value)}
-                className={`flex items-center gap-3 px-3 py-2 border-2 text-xs font-bold uppercase transition-colors duration-100 w-full min-w-0 text-left group shadow-none disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`flex items-center gap-3 px-3 py-2 border text-xs font-medium transition-colors duration-100 w-full min-w-0 text-left group shadow-none disabled:cursor-not-allowed disabled:opacity-50 focus:outline-hidden ${
                   active
-                    ? indicator === 'star'
-                      ? 'bg-brutal-yellow/30 text-brutal-black dark:bg-amber-400/15 dark:text-amber-200 dark:border-amber-400/40 border-brutal-black'
-                      : 'bg-brutal-green text-brutal-black dark:bg-emerald-400/10 dark:text-emerald-200 dark:border-emerald-400/30 border-brutal-black'
-                    : 'border-brutal-black text-brutal-black dark:text-white bg-white dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700'
+                    ? 'border-neutral-300 bg-neutral-100/90 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100'
+                    : 'border-neutral-200 text-neutral-800 dark:border-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 hover:border-neutral-300 hover:bg-neutral-50 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/70'
                 }`}
               >
                 {indicator === 'star' ? (
@@ -179,7 +177,7 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
                     aria-hidden="true"
                     className={`w-5 h-5 shrink-0 inline-flex items-center justify-center text-sm leading-none transition-colors ${
                       active
-                        ? 'text-amber-500 dark:text-amber-300'
+                        ? 'text-amber-500 dark:text-amber-400'
                         : 'text-neutral-300 dark:text-neutral-600 group-hover:text-neutral-500'
                     }`}
                   >
@@ -187,15 +185,19 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
                   </span>
                 ) : (
                   <div
-                    className={`w-4 h-4 shrink-0 border-2 border-brutal-black flex items-center justify-center transition-colors ${active ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+                    className={`w-4 h-4 shrink-0 border flex items-center justify-center transition-colors ${
+                      active
+                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                        : 'border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-900'
+                    }`}
                   >
                     {active && (
                       <svg
-                        className="w-3 h-3 text-white"
+                        className="w-2.5 h-2.5"
                         fill="none"
                         viewBox="0 0 24 24"
                         stroke="currentColor"
-                        strokeWidth={4}
+                        strokeWidth={3}
                       >
                         <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                       </svg>
@@ -235,7 +237,7 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
     createPortal(
       <div
         ref={dropdownRef}
-        className={`fixed z-9999 bg-white dark:bg-zinc-800 dark:text-zinc-200 border-3 border-brutal-black shadow-brutal-overlay max-h-60 overflow-y-auto overflow-x-hidden animate-brutal-drop scrollbar-thin ${dropdownClassName}`}
+        className={`fixed z-9999 bg-white dark:bg-zinc-800 dark:text-zinc-200 border border-neutral-300 dark:border-zinc-600 shadow-lg max-h-60 overflow-y-auto overflow-x-hidden animate-brutal-drop scrollbar-thin ${dropdownClassName}`}
         style={{
           top: effectiveDropUp ? 'auto' : dropdownPosition.top,
           bottom: effectiveDropUp
@@ -257,18 +259,22 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
               key={option.value}
               type="button"
               onClick={() => handleToggle(option.value)}
-              className={`w-full text-left px-3 py-2 font-bold text-xs uppercase transition-colors border-b-2 border-neutral-100 last:border-0 flex items-center gap-2 hover:bg-neutral-50 dark:border-white/10 dark:hover:bg-zinc-700`}
+              className="w-full text-left px-3 py-2 font-medium text-xs transition-colors border-b border-neutral-100 last:border-0 flex items-center gap-2 hover:bg-neutral-50 dark:border-zinc-700/60 dark:hover:bg-zinc-700 focus:outline-hidden"
             >
               <div
-                className={`w-4 h-4 border-2 border-brutal-black flex items-center justify-center transition-colors ${isSelected ? 'bg-brutal-green' : 'bg-white dark:bg-zinc-900 dark:border-white/20'}`}
+                className={`w-4 h-4 border flex items-center justify-center transition-colors ${
+                  isSelected
+                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                    : 'border-neutral-300 bg-white dark:border-zinc-600 dark:bg-zinc-900'
+                }`}
               >
                 {isSelected && (
                   <svg
-                    className="w-3 h-3 text-brutal-black"
+                    className="w-2.5 h-2.5"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
-                    strokeWidth={4}
+                    strokeWidth={3}
                   >
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
@@ -299,7 +305,7 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full bg-white dark:bg-zinc-800 dark:text-zinc-200 border-2 border-brutal-black px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 hover:bg-brutal-yellow dark:hover:bg-zinc-700 shadow-none focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 ${isOpen ? 'bg-brutal-yellow dark:bg-zinc-700' : ''}`}
+        className={`w-full bg-white dark:bg-zinc-800 dark:text-zinc-200 border border-neutral-300 dark:border-zinc-600 px-3 py-2 font-medium text-sm text-left flex items-center justify-between transition-colors duration-150 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 shadow-none focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 ${isOpen ? 'border-neutral-400 bg-neutral-50 dark:border-zinc-500 dark:bg-zinc-700' : ''}`}
       >
         <span className="truncate">{displayLabel}</span>
         <svg

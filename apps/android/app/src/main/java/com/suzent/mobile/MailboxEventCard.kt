@@ -44,11 +44,11 @@ internal fun SuzentCountBadge(count: Int, modifier: Modifier = Modifier, minSize
     }
 }
 
-/** What sent an inbox thread: a kind icon, or the source's initials. */
+/** What sent an inbox thread: a bare line icon for its kind, or the source's initials. */
 @Composable
-internal fun MailboxSourceMark(item: MailboxItem, size: Dp = 32.dp) {
+internal fun MailboxSourceMark(item: MailboxItem, size: Dp = 22.dp) {
     val muted = item.status == "unrouted"
-    val tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    val tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface.copy(alpha = .78f)
     val icon = when (item.sourceKind) {
         "schedule" -> R.drawable.ic_clock
         "agent_inbox" -> R.drawable.ic_tool_chat_bubble_left_right
@@ -57,12 +57,10 @@ internal fun MailboxSourceMark(item: MailboxItem, size: Dp = 32.dp) {
         else -> if (item.source.equals("github", ignoreCase = true)) R.drawable.ic_github
             else if (item.display.icon == "code") R.drawable.ic_event_branch else null
     }
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp)
-    Box(Modifier.size(size).background(MaterialTheme.colorScheme.surface, shape)
-        .border(1.dp, suzentLine, shape), contentAlignment = Alignment.Center) {
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(size * .5f), tint = tint)
-        else Text(item.source.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "?" }, fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, color = tint)
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        if (icon != null) Icon(painterResource(icon), null, Modifier.size(size * .86f), tint = tint)
+        else Text(item.source.filter { it.isLetterOrDigit() }.take(2).uppercase().ifEmpty { "?" }, fontSize = 12.sp,
+            fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
     }
 }
 
@@ -94,7 +92,7 @@ internal fun MailboxStatusMark(status: String, target: Chat?) {
     }
 }
 
-/** Who sent it and when, the title, a two-line preview, then where it went. */
+/** Who sent it and when, the title, a one-line preview, then where it went; unread threads carry a dot at the end. */
 @Composable
 internal fun MailboxThreadRow(thread: MailboxThread, target: Chat?) {
     val latest = thread.latest
@@ -105,31 +103,31 @@ internal fun MailboxThreadRow(thread: MailboxThread, target: Chat?) {
     val snippet = mailboxSnippet(latest)
     val unreadLabel = stringResource(R.string.mailbox_scope_unread)
     Column(Modifier.semantics(mergeDescendants = true) { if (unread) stateDescription = unreadLabel }) {
-        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.padding(top = 13.dp).size(10.dp).then(if (unread) Modifier
-                .background(suzentYellow(), androidx.compose.foundation.shape.CircleShape)
-                .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape) else Modifier))
-            MailboxSourceMark(latest, 36.dp)
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.padding(top = 1.dp)) { MailboxSourceMark(latest) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(source, Modifier.weight(1f, fill = false), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             color = if (unread) ink else muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (thread.items.size > 1) Text(thread.items.size.toString(), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted)
+                        if (thread.items.size > 1) Text(thread.items.size.toString(), fontSize = 12.sp, color = muted,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
                     }
-                    Text(relativeStamp(latest.createdAt), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1)
+                    Text(relativeStamp(latest.createdAt), fontSize = 12.sp, color = muted, maxLines = 1)
                 }
-                Text(latest.display.title, fontSize = 15.sp, lineHeight = 21.sp,
-                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
-                    color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(mailboxTitle(latest), fontSize = 15.5.sp, lineHeight = 21.sp,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (unread) ink else ink.copy(alpha = .78f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 snippet?.let {
-                    Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(it, fontSize = 13.5.sp, lineHeight = 19.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.padding(top = 3.dp)) { MailboxStatusMark(latest.status, target) }
+                Box(Modifier.padding(top = 2.dp)) { MailboxStatusMark(latest.status, target) }
             }
+            Box(Modifier.padding(top = 5.dp).size(8.dp).then(if (unread) Modifier
+                .background(suzentYellow(), androidx.compose.foundation.shape.CircleShape) else Modifier))
         }
-        HorizontalDivider(Modifier.padding(start = 68.dp), thickness = 1.dp, color = suzentLine)
+        HorizontalDivider(Modifier.padding(start = 54.dp, end = 16.dp), thickness = 1.dp, color = suzentHairline)
     }
 }
 
@@ -186,14 +184,14 @@ internal fun MailboxThreadDetail(model: MobileModel, key: String, back: () -> Un
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MailboxSourceMark(latest, 36.dp)
+                MailboxSourceMark(latest, 26.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(latest.display.source, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink)
                     if (context.isNotEmpty()) Text(context, fontSize = 12.sp, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             SelectionContainer {
-                Text(latest.display.title, Modifier.padding(top = 18.dp), fontSize = 22.sp, lineHeight = 29.sp,
+                Text(mailboxTitle(latest), Modifier.padding(top = 18.dp), fontSize = 22.sp, lineHeight = 29.sp,
                     fontWeight = FontWeight.Bold, color = ink)
             }
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -261,7 +259,7 @@ private fun MailboxCardView(card: MailboxCard, eventType: String) {
         }
         if (card.badges.isNotEmpty() || eventType.isNotBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (eventType.isNotBlank()) Text(eventType, Modifier.border(1.dp, suzentLine).padding(horizontal = 6.dp, vertical = 2.dp),
+            if (eventType.isNotBlank()) Text(eventType, Modifier.border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)).padding(horizontal = 6.dp, vertical = 2.dp),
                 fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted)
             card.badges.forEach { MailboxBadgeChip(it) }
         }
@@ -300,7 +298,7 @@ private fun MailboxBadgeChip(badge: MailboxBadge) {
         "info" -> suzentInfo.copy(alpha = .14f) to suzentInfo
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = .06f) to MaterialTheme.colorScheme.onSurface
     }
-    Text(badge.label, Modifier.background(fill).padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 11.sp,
+    Text(badge.label, Modifier.background(fill, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)).padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 11.sp,
         fontFamily = if (badge.mono) FontFamily.Monospace else FontFamily.Default, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
 }
 

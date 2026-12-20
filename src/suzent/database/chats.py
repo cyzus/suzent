@@ -2070,6 +2070,8 @@ class ChatOperationsMixin:
                     "unreadCount": int(cfg.get("unread_count") or 0),
                     "updatedAt": updated_at.isoformat() if updated_at else None,
                 }
+                if last_message := cfg.get(SUMMARY_LAST_MESSAGE_KEY):
+                    entry["lastMessage"] = last_message
                 if str(cfg.get("runtime", "native")).lower() == "acp":
                     entry["runtime"] = "acp"
                     if acp_name := cfg.get("acp_agent_name") or cfg.get("acp_agent_id"):

@@ -67,3 +67,12 @@ private func rows(_ messages: [String]) throws -> [DisplayMessage] {
                                triggers: [TriggerEntry(trigger: parseTrigger("**Scheduled Task: Check**"), timestamp: nil)])
     #expect(regentMessages([user, reply]).first?.reaction == nil)
 }
+
+@Test func onlyAShortPlainReminderShowsInline() {
+    func entry(_ body: String) -> TriggerEntry { TriggerEntry(trigger: ParsedTrigger(kind: .goal, source: "", body: body, key: "goal"), timestamp: nil) }
+    #expect(triggerFitsInline([entry("Keep going")]))
+    #expect(!triggerFitsInline([entry("## Report\nAll good")]))
+    #expect(!triggerFitsInline([entry("See **this**")]))
+    #expect(!triggerFitsInline([entry(String(repeating: "x", count: 121))]))
+    #expect(!triggerFitsInline([entry("Keep going"), entry("Keep going")]))
+}

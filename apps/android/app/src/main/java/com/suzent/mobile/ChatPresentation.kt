@@ -15,6 +15,8 @@ data class MessagePart(
     val media: List<MediaItem> = emptyList(),
     /** The history shortened this call's input or output; the whole call is fetched when opened. */
     val truncated: Boolean = false,
+    /** An incoming message the backend already stored as a row of its own. */
+    val persisted: Boolean = false,
 )
 
 /** An image, video or audio file a tool made, fetched from the desktop by its opaque id. */
@@ -29,7 +31,9 @@ data class DisplayMessage(val role: String, val parts: List<MessagePart>, val ci
     /** On a trigger row, the merged run it stands for; on a reply, the run it answers. */
     val triggers: List<TriggerEntry> = emptyList(),
     /** For a prompt someone else sent: who, through what, and the background the agent was shown with it. */
-    val sentBy: String? = null, val sentVia: String? = null, val context: String? = null) {
+    val sentBy: String? = null, val sentVia: String? = null, val context: String? = null,
+    /** A Regent hand-off: whether the text is the person's own words Regent passed on, and what Regent added. */
+    val forwarded: Boolean = false, val regentNote: String? = null) {
     val text: String get() = parts.filter { it.type == "text" }.joinToString("\n\n") { it.text }
 }
 
@@ -75,6 +79,16 @@ fun parseTrigger(text: String): ParsedTrigger {
     return ParsedTrigger(TriggerKind.Other, source, lines.drop(1).joinToString("\n").trim(), "other:$source")
 }
 
+/** Regent's last message as one readable line: a relayed agent message reads as its sender and first line, never its raw header. */
+fun regentPreview(text: String): String {
+    val trigger = parseTrigger(text)
+    return when (trigger.kind) {
+        TriggerKind.Agent -> listOf(trigger.source, triggerPreview(trigger.body)).filter(String::isNotEmpty).joinToString(" · ")
+        TriggerKind.Scheduled, TriggerKind.Goal -> triggerPreview(trigger.body).ifEmpty { trigger.source }
+        else -> triggerPreview(text.replace(inboxMarker, "").trim())
+    }
+}
+
 /** The body's first line as plain text. Headings often repeat the sender, so prose wins over them. */
 fun triggerPreview(body: String): String {
     val lines = body.split('\n').map(String::trim).filter { it.isNotEmpty() && !Regex("""^[-*_=#\s]+$""").matches(it) }
@@ -82,6 +96,12 @@ fun triggerPreview(body: String): String {
     return line.replace(Regex("""^#+\s*"""), "").replace(Regex("""^[-*+>]\s+"""), "")
         .replace(Regex("""\*\*(.+?)\*\*"""), "$1").replace(Regex("""`([^`]+)`"""), "$1")
         .replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1").trim()
+}
+
+/** A lone trigger whose whole body is one short plain line: shown in full on its row, with nothing to open. */
+fun triggerFitsInline(entries: List<TriggerEntry>): Boolean {
+    val body = entries.singleOrNull()?.trigger?.body?.trim() ?: return false
+    return '\n' !in body && body.length <= 120 && triggerPreview(body) == body
 }
 
 /** Mirrors is_quiet_reply in suzent/core/heartbeat.py: the token a background turn answers with when it has nothing to report. */
@@ -182,7 +202,8 @@ private fun citationSourceIds(text: String): Set<String> = citationPatterns.flat
     pattern.regex.findAll(text).flatMap(::citationIds).toList()
 }.toSet()
 
-fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet(), indexOffset: Int = 0): List<DisplayMessage> {
+/** [hideDrafts] while a live turn is shown: it replays the whole run, so the saved draft of it would show twice. */
+fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet(), indexOffset: Int = 0, hideDrafts: Boolean = false): List<DisplayMessage> {
     val indexedSources = messages.flatMapIndexed { index, message ->
         message.parts.flatMap { part -> part.citationSources.map { index to it } }
     }
@@ -191,6 +212,7 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
     val rows = messages.mapIndexedNotNull { messageIndex, message ->
         val absIndex = indexOffset + messageIndex
         if (PresentationTokens.compactionSummaryMarkers.any { message.content.contains(it) }) return@mapIndexedNotNull null
+        if (hideDrafts && message.streamingDraft && message.role == "assistant") return@mapIndexedNotNull null
         if (message.role == "tool" && (message.toolCallId in representedTools || message.toolCallId in liveToolIds)) return@mapIndexedNotNull null
         val rawParts = when {
             message.role == "tool" -> listOf(MessagePart("tool", toolName = message.name, output = message.content, toolCallId = message.toolCallId))
@@ -207,8 +229,9 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
             val nearbySources = referencedIds.mapNotNull { id ->
                 indexedSources.filter { it.second.id == id }.minByOrNull { kotlin.math.abs(it.first - messageIndex) }?.second
             }
-            val regentRequest = if (message.role in listOf("system_triggered", "trigger")) regentRequestText(message.content) else null
-            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest)), emptyList(), message.model, message.timestamp, absIndex, message.files, sentBy = REGENT_NAME)
+            val regentRequest = if (message.role in listOf("system_triggered", "trigger")) parseRegentRequest(message.content) else null
+            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest.text)), emptyList(), message.model, message.timestamp, absIndex, message.files,
+                sentBy = REGENT_NAME, forwarded = regentRequest.quoted, regentNote = regentRequest.note)
             else DisplayMessage(message.role, parts, (localSources + nearbySources).distinctBy { it.id }, message.model, message.timestamp, absIndex, message.files,
                 sentBy = message.sender, sentVia = message.channel, context = message.context)
         }
@@ -260,6 +283,37 @@ fun regentRequestText(content: String): String? {
     val raw = content.trim()
     if (!regentRequestHeader.containsMatchIn(raw)) return null
     return raw.replace(regentRequestHeader, "").replace(inboxMarker, "").trim().ifEmpty { null }
+}
+
+/**
+ * Drop a live message the transcript already shows: a message that starts a turn is stored as its own row
+ * before the run, and the run announces it too in case the transcript has not loaded it yet.
+ */
+fun withoutStoredTriggers(parts: List<MessagePart>, messages: List<ChatMessage>): List<MessagePart> {
+    if (parts.none { it.type == "incoming-message" && it.persisted }) return parts
+    // Only this turn's rows: an earlier turn with the same text (a recurring task) keeps its own.
+    val stored = messages.takeLastWhile { it.role in listOf("system_triggered", "trigger") || it.streamingDraft }
+        .filter { !it.streamingDraft }.map { it.content }.toMutableList()
+    return parts.filterNot { it.type == "incoming-message" && it.persisted && stored.remove(it.text) }
+}
+
+/** A hand-off from Regent: the person's own words when Regent passed them on, else Regent's, and Regent's note. */
+data class RegentRequest(val text: String, val quoted: Boolean, val note: String?)
+
+// Mirrors USER_WORDS_HEADER / REGENT_NOTE_HEADER in tools/focal/dispatch.py.
+private const val USER_WORDS_HEADER = "[The user's own words to Regent]\n"
+private const val REGENT_NOTE_HEADER = "\n[Regent's note]\n"
+
+/** Split a hand-off from Regent into the person's words and Regent's note (desktop `parseFocalRequest`). */
+fun parseRegentRequest(content: String): RegentRequest? {
+    val text = regentRequestText(content) ?: return null
+    if (!text.startsWith(USER_WORDS_HEADER)) return RegentRequest(text, quoted = false, note = null)
+    val body = text.removePrefix(USER_WORDS_HEADER)
+    val split = body.indexOf(REGENT_NOTE_HEADER)
+    val words = (if (split >= 0) body.substring(0, split) else body).trim()
+    val note = if (split >= 0) body.substring(split + REGENT_NOTE_HEADER.length).trim() else ""
+    if (words.isEmpty()) return RegentRequest(note.ifEmpty { text }, quoted = false, note = null)
+    return RegentRequest(words, quoted = true, note = note.ifEmpty { null })
 }
 
 // Parts are normalized at the history or live-publication boundary.
@@ -434,7 +488,7 @@ class LiveActivityBuffer {
                     }
                     "incoming_message" -> {
                         val content = value.optString("content")
-                        if (content.isNotEmpty()) parts.add(MessagePart("incoming-message", text = content)) else return
+                        if (content.isNotEmpty()) parts.add(MessagePart("incoming-message", text = content, persisted = value.optBoolean("persisted"))) else return
                     }
                     "heartbeat_ok" -> parts.removeAll { it.type == "text" }
                     "citation_sources" -> {
@@ -489,3 +543,38 @@ fun botPlacement(parts: List<MessagePart>, live: Boolean, latest: Boolean, regen
     if (pending || live && content.lastOrNull()?.type in listOf("tool", "reasoning")) return BotPlacement.Rail
     return BotPlacement.Footer
 }
+
+private val listPreviewLead = Regex("""^(#{1,6}|[-*+>]|\d+[.)])\s+""")
+private val listPreviewMarks = Regex("""\*\*|__|`""")
+private val listPreviewLink = Regex("""\[([^\]]*)\]\([^)]*\)""")
+
+/**
+ * One quiet line of a chat's latest message for the list: Markdown marks flattened away, headings and table rows
+ * dropped when body text follows them, and each line closed as a sentence so lines do not run together.
+ */
+fun chatListPreview(text: String?): String? {
+    val lines = text?.lines().orEmpty().mapNotNull { raw ->
+        var trimmed = raw.trim()
+        // A table row reads as a heading would: kept only when nothing else is said, and its pipes dropped.
+        if (trimmed.startsWith("|")) {
+            val cells = trimmed.split("|").map(String::trim).filter { cell -> cell.isNotEmpty() && cell.any { it !in "-: " } }
+            if (cells.isEmpty()) return@mapNotNull null
+            trimmed = "# " + cells.joinToString(", ")
+        }
+        val line = trimmed.replaceFirst(listPreviewLead, "").replace(listPreviewMarks, "").replace(listPreviewLink, "$1").trim()
+        if (line.isEmpty()) null else line to trimmed.startsWith("#")
+    }
+    val body = if (lines.any { !it.second }) lines.filter { !it.second } else lines
+    if (body.isEmpty()) return null
+    val result = StringBuilder()
+    body.forEachIndexed { index, (line, _) ->
+        result.lastOrNull()?.let { if (!it.isWide()) result.append(' ') }
+        result.append(line)
+        val last = line.last()
+        if (index < body.lastIndex && last !in ".!?:;,。！？：；，…") result.append(if (last.isWide()) '。' else '.')
+    }
+    return result.toString()
+}
+
+/** CJK and full-width text, which runs on without spaces. */
+private fun Char.isWide(): Boolean = code >= 0x2E80

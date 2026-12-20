@@ -21,6 +21,7 @@ const idleVoice: VoiceSession = {
   transcripts: [],
   working: false,
   watchingScreen: false,
+  muted: false,
   desktopAction: null,
   liveCaptions: null,
   errorKey: null,
@@ -31,6 +32,7 @@ const idleVoice: VoiceSession = {
   start: () => {},
   stop: () => {},
   interrupt: () => {},
+  toggleMute: () => {},
   toggleScreenWatch: () => {},
 };
 

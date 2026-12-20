@@ -197,7 +197,7 @@ const ImagePreviewThumbnail: React.FC<{
       }
       src={previewUrl}
       alt={file.name}
-      className="w-16 h-16 object-cover border-3 border-brutal-black cursor-pointer hover:opacity-80 transition-opacity"
+      className="w-16 h-16 object-cover border border-neutral-200 dark:border-zinc-700 cursor-zoom-in transition-colors hover:border-neutral-400 dark:hover:border-zinc-500"
       onClick={() => onImageClick?.(previewUrl)}
     />
   );
@@ -879,7 +879,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           e.preventDefault();
           submit('send');
         }}
-        className="bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-sm p-1.5 flex flex-col gap-1 relative group transition-colors duration-200 z-20 text-left"
+        className="bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 focus-within:border-neutral-400 dark:focus-within:border-zinc-500 shadow-sm p-1.5 flex flex-col gap-1 relative group transition-colors duration-200 z-20 text-left"
       >
         {/* Unified file preview section. Capped height + scroll so a large
                 batch of attachments never inflates the input box; images wrap into
@@ -908,7 +908,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => removeFile(idx)}
-                          className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-brutal-red border-2 border-brutal-black text-white text-xs flex items-center justify-center font-bold shadow-brutal-sm hover:shadow-none transition-all opacity-0 group-hover/image:opacity-100"
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-neutral-900/90 hover:bg-brutal-red text-white text-xs flex items-center justify-center font-semibold shadow-xs transition-all opacity-0 group-hover/image:opacity-100"
                           title={t('chatInput.removeFile')}
                         >
                           ×
@@ -925,7 +925,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                 !file.type.startsWith('image/') && (
                   <div
                     key={idx}
-                    className="flex items-center gap-2 bg-white dark:bg-zinc-700 border-2 border-brutal-black p-2"
+                    className="flex items-center gap-2 bg-neutral-50/80 dark:bg-zinc-900/60 border border-neutral-200 dark:border-zinc-700 p-2"
                   >
                     <FileIcon mimeType={file.type} className="w-5 h-5 shrink-0" />
                     <div className="flex-1 min-w-0">
@@ -939,7 +939,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => removeFile(idx)}
-                      className="shrink-0 w-6 h-6 bg-brutal-red border-2 border-brutal-black text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+                      className="shrink-0 w-6 h-6 text-neutral-400 hover:bg-brutal-red/10 hover:text-brutal-red flex items-center justify-center transition-colors"
                       title={t('chatInput.removeFile')}
                     >
                       <XMarkIcon className="w-4 h-4" />
@@ -953,7 +953,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         {/* Upload progress bar */}
         {isUploading && (
           <div className="p-2">
-            <div className="w-full bg-neutral-200 border-2 border-brutal-black h-6 overflow-hidden">
+            <div className="w-full bg-neutral-200 dark:bg-zinc-700 h-1.5 overflow-hidden">
               <div
                 className="h-full bg-brutal-blue transition-all duration-300 flex items-center justify-center"
                 style={{ width: `${uploadProgress}%` }}
@@ -967,7 +967,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         {/* Error message */}
         {fileError && (
           <div className="p-2">
-            <div className="bg-brutal-red border-2 border-brutal-black p-2 text-white text-sm font-bold">
+            <div className="border border-brutal-red/40 bg-red-50 dark:bg-red-950/30 p-2 text-brutal-red dark:text-red-300 text-xs font-medium">
               {fileError}
             </div>
           </div>
@@ -977,7 +977,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         {suggestions.length > 0 && (
           <div
             ref={suggestionListRef}
-            className="absolute -left-px -right-px bottom-[calc(100%+0.5rem)] border-2 border-brutal-black dark:border-zinc-500 bg-white dark:bg-zinc-800 max-h-72 overflow-y-auto z-30"
+            className="absolute -left-px -right-px bottom-[calc(100%+0.5rem)] border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 shadow-lg max-h-72 overflow-y-auto z-30"
           >
             {suggestions.map((cmd, i) => {
               const showHeader = i === 0 || suggestions[i - 1].category !== cmd.category;
@@ -990,7 +990,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   )}
                   <div
                     data-selected={i === selectedSuggestion}
-                    className={`group flex items-baseline gap-3 px-3 py-2 text-sm ${!input.includes(' ') || cmd.isOption ? 'cursor-pointer ' : ''}${i === selectedSuggestion && (!input.includes(' ') || cmd.isOption) ? 'is-active bg-brutal-yellow dark:bg-yellow-600 text-brutal-black' : 'hover:bg-neutral-100 dark:hover:bg-zinc-700 text-brutal-black dark:text-white'}`}
+                    className={`group flex items-baseline gap-3 px-3 py-2 text-sm ${!input.includes(' ') || cmd.isOption ? 'cursor-pointer ' : ''}${i === selectedSuggestion && (!input.includes(' ') || cmd.isOption) ? 'is-active bg-neutral-100 dark:bg-zinc-700 text-neutral-900 dark:text-white font-semibold' : 'hover:bg-neutral-50 dark:hover:bg-zinc-700/60 text-neutral-800 dark:text-neutral-200'}`}
                     onMouseDown={(e) => {
                       e.preventDefault();
                       if (!input.includes(' ') || cmd.isOption) {
@@ -1019,7 +1019,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         {mentionActive && (
           <div
             ref={mentionListRef}
-            className="absolute -left-px -right-px bottom-[calc(100%+0.5rem)] border-2 border-brutal-black dark:border-zinc-500 bg-white dark:bg-zinc-800 overflow-hidden max-h-60 overflow-y-auto z-40 font-normal"
+            className="absolute -left-px -right-px bottom-[calc(100%+0.5rem)] border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 shadow-lg overflow-hidden max-h-60 overflow-y-auto z-40 font-normal"
           >
             <div className="sticky top-0 z-10 flex gap-1 px-2 py-1.5 bg-white dark:bg-zinc-800 border-b-2 border-neutral-200 dark:border-zinc-600">
               {MENTION_CATEGORIES.map((category) => (
@@ -1027,7 +1027,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   key={category}
                   type="button"
                   aria-pressed={mentionCategory === category}
-                  className={`px-2 py-0.5 text-xs font-bold border focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${mentionCategory === category ? 'border-brutal-black bg-brutal-yellow text-brutal-black' : 'border-transparent text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-zinc-700'}`}
+                  className={`px-2 py-0.5 text-xs font-semibold border focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${mentionCategory === category ? 'border-neutral-900 bg-neutral-900 text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900' : 'border-transparent text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-zinc-700'}`}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setMentionCategory(category)}
                 >
@@ -1046,7 +1046,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   <div
                     data-selected={i === selectedMentionSuggestion}
                     onMouseEnter={() => setSelectedMentionSuggestion(i)}
-                    className={`flex items-center gap-2 border-l-[3px] pl-[9px] pr-3 py-2 text-sm leading-5 cursor-pointer ${i === selectedMentionSuggestion ? 'border-brutal-black dark:border-brutal-yellow bg-brutal-yellow/15 dark:bg-brutal-yellow/10 text-neutral-900 dark:text-neutral-100' : 'border-transparent hover:bg-neutral-100 dark:hover:bg-zinc-700 text-brutal-black dark:text-white'}`}
+                    className={`flex items-center gap-2 border-l-2 pl-2.5 pr-3 py-2 text-sm leading-5 cursor-pointer ${i === selectedMentionSuggestion ? 'border-neutral-900 dark:border-zinc-200 bg-neutral-100 dark:bg-zinc-700/70 text-neutral-900 dark:text-neutral-100' : 'border-transparent hover:bg-neutral-50 dark:hover:bg-zinc-700/50 text-neutral-800 dark:text-white'}`}
                     onMouseDown={(e) => {
                       e.preventDefault();
                       insertMention(suggestion);
@@ -1397,7 +1397,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                     disabled={!configReady || streamingForCurrentChat || !currentChatId}
                     className="inline-block w-auto max-w-full"
                     buttonClassName={TOOLBAR_MODE_SELECT_BUTTON_CLASS}
-                    dropdownClassName="min-w-[216px] max-w-[290px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+                    dropdownClassName="min-w-[216px] max-w-[290px] [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
                   />
                 );
               })()}
@@ -1435,7 +1435,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   disabled={!configReady || streamingForCurrentChat || isSavingPermissionMode}
                   className="inline-block w-auto max-w-full"
                   buttonClassName={TOOLBAR_MODE_SELECT_BUTTON_CLASS}
-                  dropdownClassName="w-[212px]! border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+                  dropdownClassName="w-[212px]! [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
                 />
               </div>
             )
@@ -1504,9 +1504,9 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   ? t('voice.dictation.done')
                   : t('voice.dictation.button')
               }
-              className={`w-9 h-9 inline-flex items-center justify-center shrink-0 duration-100 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue ${
+              className={`w-9 h-9 inline-flex items-center justify-center shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue ${
                 dictation.status === 'recording'
-                  ? 'border-2 border-brutal-black bg-brutal-red text-white hover:bg-red-600'
+                  ? 'bg-brutal-red text-white hover:opacity-90'
                   : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-zinc-700/60 hover:text-brutal-black dark:hover:text-white'
               }`}
             >
@@ -1520,12 +1520,12 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           {stopStreaming && streamingForCurrentChat && hasContent ? (
             <button
               type="submit"
-              className="w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed uppercase shrink-0 bg-brutal-yellow hover:brightness-95 text-brutal-black focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+              className="w-9 h-9 inline-flex items-center justify-center transition-colors p-0 text-sm font-semibold disabled:opacity-35 disabled:cursor-not-allowed shrink-0 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
               disabled={!configReady}
               title={t('chatInput.redirectAgent')}
               aria-label={t('chatInput.redirectAgent')}
             >
-              <ArrowUturnRightIcon className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+              <ArrowUturnRightIcon className="w-4 h-4 stroke-[2]" aria-hidden="true" />
             </button>
           ) : stopStreaming && streamingForCurrentChat ? (
             <button
@@ -1534,29 +1534,29 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                 e.preventDefault();
                 stopStreaming();
               }}
-              className="w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed text-white uppercase shrink-0 bg-brutal-red hover:bg-red-600 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+              className="w-9 h-9 inline-flex items-center justify-center transition-opacity p-0 text-sm font-semibold disabled:opacity-45 disabled:cursor-not-allowed text-white shrink-0 bg-brutal-red hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
               disabled={stopInFlight}
               title={stopInFlight ? t('chatInput.stopping') : t('chatInput.stopGenerating')}
               aria-label={stopInFlight ? t('chatInput.stopping') : t('chatInput.stopGenerating')}
               aria-busy={stopInFlight}
             >
-              <StopIcon className="w-5 h-5 fill-current" aria-hidden="true" />
+              <StopIcon className="w-4 h-4 fill-current" aria-hidden="true" />
             </button>
           ) : isAcpRuntime || hasContent || voice.active ? (
             <button
               type="submit"
-              className="relative w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed text-white uppercase shrink-0 bg-brutal-blue hover:bg-blue-600 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+              className="relative w-9 h-9 inline-flex items-center justify-center transition-colors p-0 text-sm font-semibold disabled:opacity-35 disabled:cursor-not-allowed text-white dark:text-zinc-900 shrink-0 bg-neutral-900 hover:bg-neutral-800 dark:bg-zinc-100 dark:hover:bg-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
               disabled={streamingForCurrentChat || !configReady || !hasContent}
               title={t('chatInput.sendMessage')}
               aria-label={t('chatInput.sendMessage')}
             >
-              <ArrowUpIcon className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+              <ArrowUpIcon className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
             </button>
           ) : (
             <button
               type="button"
               onClick={() => voice.start(currentChatId ?? null)}
-              className="relative w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed text-white uppercase shrink-0 bg-brutal-blue hover:bg-blue-600 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
+              className="relative w-9 h-9 inline-flex items-center justify-center transition-colors p-0 text-sm font-semibold disabled:opacity-35 disabled:cursor-not-allowed text-white dark:text-zinc-900 shrink-0 bg-neutral-900 hover:bg-neutral-800 dark:bg-zinc-100 dark:hover:bg-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
               disabled={streamingForCurrentChat || !configReady || !voice.supported || dictating}
               title={micTitle}
               aria-label={voice.supported ? t('voice.micButton') : t('voice.errors.micUnavailable')}

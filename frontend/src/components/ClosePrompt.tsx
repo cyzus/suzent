@@ -52,10 +52,12 @@ export function ClosePrompt(): React.ReactElement | null {
               type="checkbox"
               checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
-              className="mt-0.5 h-5 w-5 border-2 border-brutal-black accent-brutal-black"
+              className="mt-0.5 h-4 w-4 border border-neutral-300 accent-zinc-900 dark:border-zinc-600 dark:accent-zinc-100"
             />
             <span>
-              <span className="block text-xs font-bold uppercase">{t('closePrompt.remember')}</span>
+              <span className="block text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                {t('closePrompt.remember')}
+              </span>
               <span className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400">
                 {t('closePrompt.rememberHint')}
               </span>

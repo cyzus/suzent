@@ -47,13 +47,21 @@ export function buildOverlayHtml(): string {
     --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, Menlo, Monaco, "Liberation Mono", monospace;
   }
 
+  :root[data-theme="dark"] {
+    --sz-text: #F4F4F5;
+    --sz-muted: #A1A1AA;
+    --sz-rule: rgba(255, 255, 255, 0.14);
+    --sz-card-bg: rgba(20, 20, 24, 0.84);
+    --sz-step-bg: rgba(255, 255, 255, 0.06);
+  }
+
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --sz-text: #F4F4F5;
       --sz-muted: #A1A1AA;
-      --sz-rule: rgba(255, 255, 255, 0.12);
-      --sz-card-bg: rgba(20, 20, 24, 0.80);
-      --sz-step-bg: rgba(255, 255, 255, 0.05);
+      --sz-rule: rgba(255, 255, 255, 0.14);
+      --sz-card-bg: rgba(20, 20, 24, 0.84);
+      --sz-step-bg: rgba(255, 255, 255, 0.06);
     }
   }
 
@@ -271,7 +279,14 @@ export function buildOverlayHtml(): string {
     transform: translate3d(0, -8px, 0);
   }
   #hud.no-companion #voxel-wrap,
-  #hud.no-companion #btn-captions {
+  #hud.no-companion #btn-mute,
+  #hud.no-companion #btn-hangup {
+    display: none;
+  }
+  #hud:not(.no-companion) #btn-close {
+    display: none;
+  }
+  #hud:not(.no-companion):not(.cua-busy) #btn-stop {
     display: none;
   }
   #hud.no-companion #hud-card {
@@ -289,9 +304,9 @@ export function buildOverlayHtml(): string {
     gap: 2px;
     flex-shrink: 0;
     border-radius: 10px;
-    /* Non-zero alpha (~1.2%) prevents Windows 11 DirectComposition per-pixel alpha
+    /* Non-zero alpha (~2.4%) prevents Windows 11 DirectComposition / HDR per-pixel alpha
        hit-testing from treating Bayer-8 dither holes and control gaps as click-through. */
-    background: rgba(128, 128, 128, 0.012);
+    background: rgba(128, 128, 128, 0.024);
     pointer-events: auto;
   }
 
@@ -304,7 +319,7 @@ export function buildOverlayHtml(): string {
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    background: rgba(128, 128, 128, 0.012);
+    background: rgba(128, 128, 128, 0.024);
     pointer-events: auto;
     touch-action: none;
     cursor: grab;
@@ -325,9 +340,9 @@ export function buildOverlayHtml(): string {
     -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--sz-rule);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-    opacity: 0;
-    transform: translate3d(0, -2px, 0);
-    pointer-events: none;
+    opacity: 0.78;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
     transition: opacity 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   #voxel-column.hovered #hud-controls,
@@ -341,7 +356,7 @@ export function buildOverlayHtml(): string {
   .hud-btn {
     appearance: none;
     border: none;
-    background: rgba(128, 128, 128, 0.015);
+    background: rgba(128, 128, 128, 0.03);
     color: var(--sz-muted);
     width: 26px;
     height: 22px;
@@ -362,8 +377,46 @@ export function buildOverlayHtml(): string {
   .hud-btn:active {
     transform: scale(0.91);
   }
-  .hud-btn.captions-muted {
-    opacity: 0.48;
+  .hud-btn.active-mute {
+    background: var(--sz-text);
+    color: var(--sz-card-bg);
+  }
+  .hud-btn.active-mute:hover {
+    background: var(--sz-text);
+    color: var(--sz-card-bg);
+    opacity: 0.88;
+  }
+  .hud-btn.hangup-btn:hover {
+    background: var(--sz-text);
+    color: var(--sz-card-bg);
+  }
+
+  #mute-pill {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    height: 16px;
+    padding: 0 4.5px;
+    border-radius: 4px;
+    background: var(--sz-card-bg);
+    color: var(--sz-text);
+    border: 1px solid var(--sz-rule);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    display: none;
+    align-items: center;
+    gap: 2.5px;
+    z-index: 3;
+  }
+  #mute-pill.visible {
+    display: inline-flex;
+  }
+  #voxel-column.hovered #mute-pill,
+  #hud.hovered #mute-pill {
+    opacity: 0;
   }
 
   #voxel-canvas {
@@ -550,21 +603,35 @@ export function buildOverlayHtml(): string {
             <path d="M12 2L20.5 7V17L12 22L3.5 17V7L12 2Z" />
             <path d="M12 22V12M12 12L20.5 7M12 12L3.5 7" />
           </svg>
+          <div id="mute-pill" aria-hidden="true">
+            <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="4.3" y="1.6" width="3.4" height="5.4" rx="1.7" />
+              <path d="M2.6 5.6C2.6 7.5 4.1 8.9 6 8.9C7.9 8.9 9.4 7.5 9.4 5.6" />
+              <line x1="1.8" y1="1.8" x2="10.2" y2="10.2" />
+            </svg>
+            <span>MUTED</span>
+          </div>
         </div>
         <div id="hud-controls">
+          <button id="btn-mute" class="hud-btn" type="button" title="Mute microphone" aria-label="Mute microphone" aria-pressed="false">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round">
+              <rect x="4.3" y="1.5" width="3.4" height="5.4" rx="1.7" />
+              <path d="M2.6 5.5C2.6 7.4 4.1 8.8 6 8.8C7.9 8.8 9.4 7.4 9.4 5.5" />
+              <line x1="6" y1="8.8" x2="6" y2="10.6" />
+              <line id="mute-slash" x1="1.8" y1="1.8" x2="10.2" y2="10.2" style="display:none" />
+            </svg>
+          </button>
           <button id="btn-stop" class="hud-btn" type="button" title="Stop action (Ctrl+Shift+.)" aria-label="Stop action">
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4">
               <rect x="2.6" y="2.6" width="6.8" height="6.8" rx="1" />
             </svg>
           </button>
-          <button id="btn-captions" class="hud-btn" type="button" title="Toggle live captions" aria-label="Toggle live captions">
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4">
-              <line x1="2" y1="3.6" x2="10" y2="3.6" />
-              <line x1="2" y1="6.4" x2="8.2" y2="6.4" />
-              <line x1="2" y1="9.1" x2="6.4" y2="9.1" />
+          <button id="btn-hangup" class="hud-btn hangup-btn" type="button" title="End voice call" aria-label="End voice call">
+            <svg width="13" height="12" viewBox="0 0 14 12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1.6 7.6C3.5 5.4 10.5 5.4 12.4 7.6L11.2 9.4C10.8 9.9 10.1 10 9.6 9.6L8.7 8.8C8.4 8.5 8.2 8.1 8.2 7.6V6.8C7.4 6.6 6.6 6.6 5.8 6.8V7.6C5.8 8.1 5.6 8.5 5.3 8.8L4.4 9.6C3.9 10 3.2 9.9 2.8 9.4L1.6 7.6Z" />
             </svg>
           </button>
-          <button id="btn-close" class="hud-btn" type="button" title="Dismiss overlay" aria-label="Dismiss overlay">
+          <button id="btn-close" class="hud-btn" type="button" title="Hide overlay" aria-label="Hide overlay">
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4">
               <line x1="3" y1="3" x2="9" y2="9" />
               <line x1="9" y1="3" x2="3" y2="9" />
@@ -624,8 +691,11 @@ export function buildOverlayHtml(): string {
   const voxelFallback = document.getElementById('voxel-fallback');
   const voxelColumn = document.getElementById('voxel-column');
   const voxelWrap = document.getElementById('voxel-wrap');
+  const mutePill = document.getElementById('mute-pill');
+  const muteSlash = document.getElementById('mute-slash');
+  const btnMute = document.getElementById('btn-mute');
   const btnStop = document.getElementById('btn-stop');
-  const btnCaptions = document.getElementById('btn-captions');
+  const btnHangup = document.getElementById('btn-hangup');
   const btnClose = document.getElementById('btn-close');
 
   const ACTION_SVGS = {
@@ -677,6 +747,10 @@ export function buildOverlayHtml(): string {
   let cursorDodged = false;
   let targetDodged = false;
   let captionsMuted = false;
+  let micMuted = false;
+  let explicitThemeDark = null;
+  let latestLumaGrid = null;
+  let voxelLightPolarity = null;
   let isDraggingHud = false;
   let isPointerCaptured = false;
   let customAnchor = null; // { rightRatio, bottomRatio } when user drags HUD
@@ -773,9 +847,115 @@ export function buildOverlayHtml(): string {
     );
   }
 
+  const LUMA_COLS = 12;
+  const LUMA_ROWS = 8;
+  const sysDarkMedia =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+
+  function isUiThemeDark() {
+    if (typeof explicitThemeDark === 'boolean') return explicitThemeDark;
+    return Boolean(sysDarkMedia && sysDarkMedia.matches);
+  }
+
+  function applyUiTheme(darkVal) {
+    if (typeof darkVal === 'boolean') {
+      explicitThemeDark = darkVal;
+    }
+    const dark = isUiThemeDark();
+    if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    }
+  }
+
+  if (sysDarkMedia && typeof sysDarkMedia.addEventListener === 'function') {
+    sysDarkMedia.addEventListener('change', () => {
+      if (explicitThemeDark === null) applyUiTheme(null);
+    });
+  }
+
+  function sampleLocalBackdropLuma() {
+    if (!Array.isArray(latestLumaGrid) || latestLumaGrid.length !== LUMA_COLS * LUMA_ROWS) {
+      return null;
+    }
+    const vw = Math.max(240, window.innerWidth || 1440);
+    const vh = Math.max(200, window.innerHeight || 900);
+    const anchor = currentHudAnchorPx();
+    const cx = Math.min(vw, Math.max(0, vw - anchor.right - 41));
+    const cy = Math.min(vh, Math.max(0, vh - anchor.bottom - 52));
+    const gx = (cx / vw) * (LUMA_COLS - 1);
+    const gy = (cy / vh) * (LUMA_ROWS - 1);
+    const c0 = Math.max(0, Math.min(LUMA_COLS - 1, Math.floor(gx)));
+    const c1 = Math.max(0, Math.min(LUMA_COLS - 1, Math.ceil(gx)));
+    const r0 = Math.max(0, Math.min(LUMA_ROWS - 1, Math.floor(gy)));
+    const r1 = Math.max(0, Math.min(LUMA_ROWS - 1, Math.ceil(gy)));
+    const tx = gx - c0;
+    const ty = gy - r0;
+    const v00 = latestLumaGrid[r0 * LUMA_COLS + c0] ?? 128;
+    const v10 = latestLumaGrid[r0 * LUMA_COLS + c1] ?? 128;
+    const v01 = latestLumaGrid[r1 * LUMA_COLS + c0] ?? 128;
+    const v11 = latestLumaGrid[r1 * LUMA_COLS + c1] ?? 128;
+    const top = v00 + (v10 - v00) * tx;
+    const bot = v01 + (v11 - v01) * tx;
+    return Math.round(top + (bot - top) * ty);
+  }
+
+  function shouldUseLightVoxelMonolith() {
+    const luma = sampleLocalBackdropLuma();
+    if (luma === null) {
+      voxelLightPolarity = isUiThemeDark();
+      return voxelLightPolarity;
+    }
+    if (luma < 112) {
+      voxelLightPolarity = true;
+    } else if (luma > 144) {
+      voxelLightPolarity = false;
+    } else if (voxelLightPolarity === null) {
+      voxelLightPolarity = isUiThemeDark();
+    }
+    return voxelLightPolarity;
+  }
+
+  function applyMuteVisual(nextMuted) {
+    micMuted = Boolean(nextMuted);
+    if (btnMute) {
+      btnMute.classList.toggle('active-mute', micMuted);
+      btnMute.setAttribute('aria-pressed', micMuted ? 'true' : 'false');
+      const label = micMuted ? 'Unmute microphone' : 'Mute microphone';
+      btnMute.setAttribute('title', label);
+      btnMute.setAttribute('aria-label', label);
+    }
+    if (muteSlash && muteSlash.style) {
+      muteSlash.style.display = micMuted ? '' : 'none';
+    }
+    if (mutePill) {
+      mutePill.classList.toggle('visible', micMuted && isCompanionAllowed());
+    }
+  }
+
+  function syncCuaBusyControls() {
+    const busy = Boolean(
+      choreo.working ||
+        choreo.locatingActive ||
+        choreo.phase === 'acting' ||
+        choreo.phase === 'observing' ||
+        hasActivePhysicalCua()
+    );
+    const changed = hudEl.classList.contains('cua-busy') !== busy;
+    hudEl.classList.toggle('cua-busy', busy);
+    if (changed && hudVisible) {
+      reportInteractiveRects();
+    }
+  }
+
   function syncCompanionState() {
     const allowed = isCompanionAllowed();
     hudEl.classList.toggle('no-companion', !allowed);
+    if (mutePill) {
+      mutePill.classList.toggle('visible', micMuted && allowed);
+    }
+    syncCuaBusyControls();
     if (!allowed) {
       voxelWrap.classList.remove('dragging');
       // Keep voxelRaf stopped when 3D companion is hidden
@@ -1023,6 +1203,7 @@ export function buildOverlayHtml(): string {
         transientClearTimer = 0;
         if (forActionSeq !== activeActionSeq) return;
         clearTransientPointerVisuals();
+        syncCuaBusyControls();
         if (!choreo.working && !choreo.locatingActive) {
           hudSummary.textContent = '';
         }
@@ -1240,13 +1421,19 @@ export function buildOverlayHtml(): string {
       vec3 bodyPos = iPos + aPos * iScale;
       gl_Position = uMVP * vec4(bodyPos, 1.0);
       vec3 u = clamp(bodyPos + 0.5, 0.0, 1.0);
-      float base = 0.04;
-      if (aNorm.y > 0.5) base = 0.29 + 0.20 * u.z + 0.12 * u.x;
-      else if (aNorm.z > 0.5) base = 0.14 + 0.16 * u.y + 0.07 * u.x;
-      else if (aNorm.x > 0.5) base = 0.18 + 0.15 * u.y + 0.06 * u.z;
-      else if (aNorm.x < -0.5) base = 0.04 + 0.07 * u.y + 0.04 * u.z;
-      if (uDark > 0.5) base = 0.12 + base * 0.88;
-      vLum = clamp(base + iBoost, 0.0, 0.95);
+      float darkBase = 0.04;
+      if (aNorm.y > 0.5) darkBase = 0.29 + 0.20 * u.z + 0.12 * u.x;
+      else if (aNorm.z > 0.5) darkBase = 0.14 + 0.16 * u.y + 0.07 * u.x;
+      else if (aNorm.x > 0.5) darkBase = 0.18 + 0.15 * u.y + 0.06 * u.z;
+      else if (aNorm.x < -0.5) darkBase = 0.04 + 0.07 * u.y + 0.04 * u.z;
+      float lightBase = 0.46;
+      if (aNorm.y > 0.5) lightBase = 0.80 + 0.11 * u.z + 0.06 * u.x;
+      else if (aNorm.z > 0.5) lightBase = 0.63 + 0.12 * u.y + 0.05 * u.x;
+      else if (aNorm.x > 0.5) lightBase = 0.68 + 0.11 * u.y + 0.05 * u.z;
+      else if (aNorm.x < -0.5) lightBase = 0.46 + 0.08 * u.y + 0.04 * u.z;
+      float darkLum = clamp(darkBase + iBoost, 0.0, 0.95);
+      float lightLum = clamp(lightBase - iBoost * 0.56, 0.08, 0.97);
+      vLum = mix(darkLum, lightLum, clamp(uDark, 0.0, 1.0));
     }\`;
     const VOX_FS = \`#version 300 es
     precision highp float;
@@ -1438,6 +1625,7 @@ export function buildOverlayHtml(): string {
     let smoothYaw = 0;
     let smoothLungeX = 0;
     let smoothLungeY = 0;
+    let smoothLightBody = shouldUseLightVoxelMonolith() ? 1.0 : 0.0;
 
     function drawVoxelFrame(nowMs) {
       if (!hudVisible || !isCompanionAllowed()) {
@@ -1447,7 +1635,9 @@ export function buildOverlayHtml(): string {
       const reduced = Boolean(reduceMedia && reduceMedia.matches);
       const t = reduced ? 0 : nowMs / 1000;
       const realT = nowMs / 1000;
-      const dark = Boolean(darkMedia && darkMedia.matches);
+      const targetLight = shouldUseLightVoxelMonolith() ? 1.0 : 0.0;
+      smoothLightBody += (targetLight - smoothLightBody) * (reduced ? 1.0 : 0.14);
+      const dark = smoothLightBody >= 0.5;
 
       let octSep = 0;
       let coreActive = false;
@@ -1830,7 +2020,7 @@ export function buildOverlayHtml(): string {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(voxProg);
       gl.uniformMatrix4fv(uMVP, false, mvp);
-      gl.uniform1f(uVoxDark, dark ? 1.0 : 0.0);
+      gl.uniform1f(uVoxDark, smoothLightBody);
       gl.bindVertexArray(voxVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, instData);
@@ -1847,7 +2037,7 @@ export function buildOverlayHtml(): string {
       gl.uniform1i(uTex, 0);
       gl.uniform2f(uRes, PX_SIZE, PX_SIZE);
       gl.uniform1f(uPs, 1.0);
-      gl.uniform1f(uDark, dark ? 1.0 : 0.0);
+      gl.uniform1f(uDark, smoothLightBody);
       gl.uniform1f(uShadowScale, (1 - 0.18 * fl) * (1 + shadowBump * 0.28));
       gl.uniform1f(uShadowAlpha, 0.22 + shadowBump * 0.20);
       gl.bindVertexArray(quadVao);
@@ -2018,60 +2208,69 @@ export function buildOverlayHtml(): string {
       });
     }
 
-    // Bind both pointerdown (instant response on WS_EX_NOACTIVATE windows without
-    // requiring down+up stability during hover transitions) and click (with dedup guard).
+    // Bind pointerdown, mousedown, and click (with gesture dedup guard) so micro-buttons
+    // fire reliably on the very first press on WS_EX_NOACTIVATE / WS_EX_LAYERED windows.
     const bindInstantButton = (btn, handler) => {
       if (!btn || typeof btn.addEventListener !== 'function') return;
-      let suppressNextClick = false;
-      const clearSuppressionSoon = () => {
-        if (!suppressNextClick) return;
+      let gestureActive = false;
+      const releaseGestureSoon = () => {
+        if (!gestureActive) return;
         setTimeout(() => {
-          suppressNextClick = false;
+          gestureActive = false;
         }, 0);
       };
-      btn.addEventListener('pointerdown', (ev) => {
+      const onPress = (ev) => {
         if (ev && typeof ev.button === 'number' && ev.button !== 0) return;
         if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-        suppressNextClick = true;
+        if (gestureActive) return;
+        gestureActive = true;
         handler();
-      });
-      btn.addEventListener('pointerup', clearSuppressionSoon);
-      btn.addEventListener('pointercancel', clearSuppressionSoon);
+      };
+      btn.addEventListener('pointerdown', onPress);
+      btn.addEventListener('mousedown', onPress);
+      btn.addEventListener('pointerup', releaseGestureSoon);
+      btn.addEventListener('pointercancel', releaseGestureSoon);
+      btn.addEventListener('mouseup', releaseGestureSoon);
       if (typeof window.addEventListener === 'function') {
-        window.addEventListener('pointerup', clearSuppressionSoon);
-        window.addEventListener('pointercancel', clearSuppressionSoon);
+        window.addEventListener('pointerup', releaseGestureSoon);
+        window.addEventListener('pointercancel', releaseGestureSoon);
+        window.addEventListener('mouseup', releaseGestureSoon);
       }
       btn.addEventListener('click', (ev) => {
         if (ev && typeof ev.button === 'number' && ev.button !== 0) return;
         if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-        if (suppressNextClick) {
-          suppressNextClick = false;
+        if (gestureActive) {
+          gestureActive = false;
           return;
         }
         handler();
       });
     };
 
+    bindInstantButton(btnMute, () => {
+      applyMuteVisual(!micMuted);
+      if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
+        window.suzentOverlay.sendControl('toggle_mute');
+      }
+      reportInteractiveRects();
+    });
+
     bindInstantButton(btnStop, () => {
       if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
         window.suzentOverlay.sendControl('stop');
       }
       applyLocalStopVisual();
+      syncCuaBusyControls();
+      reportInteractiveRects();
     });
 
-    bindInstantButton(btnCaptions, () => {
-      captionsMuted = !captionsMuted;
-      btnCaptions.classList.toggle('captions-muted', captionsMuted);
-      if (captionsMuted) {
-        hudCard.classList.add('quiet-rest');
-        reportInteractiveRects();
-      } else {
-        hudCard.classList.remove('quiet-rest');
-        syncCardVisibility(true);
-        if (sessionPinned) scheduleQuietCardRest();
+    bindInstantButton(btnHangup, () => {
+      if (window.suzentOverlay && typeof window.suzentOverlay.sendControl === 'function') {
+        window.suzentOverlay.sendControl('hangup');
       }
+      hideAllImmediate();
     });
 
     bindInstantButton(btnClose, () => {
@@ -2082,8 +2281,18 @@ export function buildOverlayHtml(): string {
     });
   })();
 
+  applyUiTheme(null);
+
   function dispatchCommand(cmd) {
     if (!cmd || typeof cmd !== 'object') return;
+    if (cmd.type === 'theme') {
+      applyUiTheme(Boolean(cmd.dark));
+      return;
+    }
+    if (cmd.type === 'muted') {
+      applyMuteVisual(Boolean(cmd.muted));
+      return;
+    }
     if (cmd.type === 'dodge') {
       cursorDodged = Boolean(cmd.active);
       updateDodgeClass();
@@ -2130,13 +2339,21 @@ export function buildOverlayHtml(): string {
       return;
     }
 
+    if (typeof cmd.themeDark === 'boolean') {
+      applyUiTheme(cmd.themeDark);
+    }
+    if (typeof cmd.muted === 'boolean') {
+      applyMuteVisual(cmd.muted);
+    }
+    if (Array.isArray(cmd.lumaGrid) && cmd.lumaGrid.length === LUMA_COLS * LUMA_ROWS) {
+      latestLumaGrid = cmd.lumaGrid;
+    }
     if (typeof cmd.sessionActive === 'boolean') {
       sessionPinned = cmd.sessionActive;
     }
     if (typeof cmd.appForeground === 'boolean') {
       appForeground = cmd.appForeground;
     }
-    syncCompanionState();
     if (typeof cmd.watchingScreen === 'boolean') {
       choreo.watchingScreen = cmd.watchingScreen;
       hudWatchPill.classList.toggle('visible', cmd.watchingScreen);
@@ -2144,6 +2361,7 @@ export function buildOverlayHtml(): string {
     if (typeof cmd.working === 'boolean') {
       choreo.working = cmd.working;
     }
+    syncCompanionState();
 
     const nowSec = performance.now() / 1000;
     if (cmd.watchTick) {
@@ -2172,6 +2390,7 @@ export function buildOverlayHtml(): string {
           choreo.locatingActive = false;
         }
       }
+      syncCuaBusyControls();
 
       hudIcon.innerHTML = ACTION_SVGS.status;
       hudTag.textContent = cmd.hudTag || 'LISTENING';
@@ -2256,6 +2475,7 @@ export function buildOverlayHtml(): string {
     clearActionTimers();
     showHudContainer(cmd.hudInset);
     choreo.locatingActive = false;
+    hudEl.classList.add('cua-busy');
 
     hudIcon.innerHTML = ACTION_SVGS[cmd.kind] || ACTION_SVGS.click;
     const actionLabel = cmd.hudTag || cmd.badge || 'ACTION';

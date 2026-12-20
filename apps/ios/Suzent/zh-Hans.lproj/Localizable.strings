@@ -497,6 +497,8 @@
 "%d more" = "还有 %d 项";
 "Sent by %@" = "由 %@ 发送";
 "Sent by %@ via %@" = "由 %1$@ 通过 %2$@ 发送";
+"Your message, passed on by Regent" = "你的原话，由 Regent 转交";
+"Regent: %@" = "Regent 补充：%@";
 "Context shown to the agent · %d KB" = "发给 agent 的背景信息 · %d KB";
 "Continued from %@" = "延续自「%@」";
 "Continued from another conversation" = "延续自另一个对话";
@@ -617,3 +619,24 @@
 "No unread notifications." = "暂无未读通知。";
 "Mark read" = "标为已读";
 "Open inbox" = "打开收件箱";
+"Unread %lld" = "未读 %lld";
+"Three steps" = "三步连接";
+"On your desktop, open Settings → Devices → Mobile access" = "在桌面端打开「设置 → 设备 → 移动端访问」";
+"Choose Pair a phone to show a QR code" = "选择「配对手机」，屏幕上会出现二维码";
+"Scan it with this phone, then choose Allow on the desktop" = "用这台手机扫码，再在电脑上点「允许」";
+"Switch desktop" = "切换桌面端";
+
+"Question %lld of %lld" = "第 %lld 题，共 %lld 题";
+"Previous" = "上一题";
+"Back" = "返回";
+"Skip" = "跳过";
+"Next" = "下一题";
+"Something else" = "其他答案";
+"Something else…" = "其他…";
+"Tasks" = "任务";
+"Tasks, %lld waiting on you" = "任务，%lld 项等你处理";
+"Pair from your desktop: Settings → Devices" = "在桌面端「设置 → 设备」中配对";
+"Paste invitation" = "粘贴邀请";
+"Demo" = "离线演示";
+"Privacy" = "隐私";
+"%lld reminders" = "%lld 条提醒";

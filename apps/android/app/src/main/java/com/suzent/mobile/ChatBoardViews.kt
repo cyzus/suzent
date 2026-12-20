@@ -1,5 +1,6 @@
 package com.suzent.mobile
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -7,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -27,6 +27,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,27 +54,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The desktop's board marks: an outline square while a chat waits on a reply, a yellow one while it needs
- * an answer or approval, blue while it runs, and green once resolved.
+ * The desktop's board marks, as small solid dots: yellow while a chat needs an answer or approval,
+ * blue while it runs, and green once resolved.
  */
 @Composable
 internal fun ChatBoardMark(row: ChatBoardRow, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(2.dp)
+    val shape = androidx.compose.foundation.shape.CircleShape
     val pulse = if (row.state == ChatBoardRow.State.RUNNING && !reduceMotion()) {
         val transition = rememberInfiniteTransition(label = "board-running")
         val value by transition.animateFloat(1f, .35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "board-pulse")
         value
     } else 1f
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (fill, outline, width) = when (row.state) {
-        ChatBoardRow.State.WAITING -> if (row.blocksChat) Triple(suzentYellow(), Color.Black.copy(alpha = .25f), 1.dp)
-            else Triple(Color.Transparent, muted, 2.dp)
-        ChatBoardRow.State.RUNNING -> Triple(suzentLink, Color.Transparent, 0.dp)
-        ChatBoardRow.State.IDLE -> Triple(muted.copy(alpha = .35f), Color.Transparent, 0.dp)
-        ChatBoardRow.State.RESOLVED -> Triple(Color(PresentationTokens.green), Color.Black.copy(alpha = .15f), 1.dp)
+    val fill = when (row.state) {
+        ChatBoardRow.State.WAITING -> suzentYellow()
+        ChatBoardRow.State.RUNNING -> suzentLink
+        ChatBoardRow.State.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f)
+        ChatBoardRow.State.RESOLVED -> Color(PresentationTokens.green)
     }
-    Box(modifier.size(12.dp).alpha(pulse).background(fill, shape).border(width, outline, shape))
+    Box(modifier.size(8.dp).alpha(pulse).background(fill, shape))
 }
+
+/** A chat that only waits on a reply gets no mark: its section heading already says so. */
+internal fun ChatBoardRow.showsMark(): Boolean = !(state == ChatBoardRow.State.WAITING && !blocksChat)
 
 @Composable
 private fun reduceMotion(): Boolean {
@@ -112,11 +117,7 @@ internal fun ChatBoardRowView(
     val reason = (if (waiting) row.waitingReason ?: row.summary ?: label else row.summary)
         ?.replace("**", "")?.replace("`", "")
     val total = row.openTasks + row.doneTasks
-    val meta = listOfNotNull(
-        label.takeIf { waiting },
-        if (total > 0) stringResource(R.string.board_tasks_progress, row.doneTasks, total) else null,
-        row.projectName,
-    ).joinToString(" · ").ifEmpty { null }
+    val tasksLabel = if (total > 0) stringResource(R.string.board_tasks_progress, row.doneTasks, total) else null
     val stateText = when (row.state) {
         ChatBoardRow.State.WAITING -> label ?: stringResource(R.string.board_waiting)
         ChatBoardRow.State.RUNNING -> stringResource(R.string.board_running)
@@ -138,11 +139,11 @@ internal fun ChatBoardRowView(
         Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 8.dp, vertical = 2.dp)) {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-                .background(if (pressed) suzentYellow() else if (selected) selection else Color.Transparent,
-                    RoundedCornerShape(PresentationTokens.radiusControl.dp))
+                .background(if (selected) selection else Color.Transparent,
+                    RoundedCornerShape(MobileRadius.control))
                 .combinedClickable(
                     interactionSource = interaction,
-                    indication = null,
+                    indication = LocalIndication.current,
                     enabled = enabled,
                     role = Role.Button,
                     onClick = open,
@@ -155,18 +156,15 @@ internal fun ChatBoardRowView(
                         if (resolved) CustomAccessibilityAction(reopenLabel) { resolve(false); true } else null,
                     )
                 }
-                .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 13.dp),
-                horizontalArrangement = Arrangement.spacedBy(ChatRowLeadSpacing)) {
-                Box(Modifier.width(ChatRowLeadWidth), contentAlignment = Alignment.TopCenter) {
-                    ChatBoardMark(row, Modifier.padding(top = 5.dp))
-                }
+                .heightIn(min = 58.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(row.title, fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
+                        if (row.showsMark()) ChatBoardMark(row, Modifier.padding(start = 8.dp))
                         row.lastActiveAt?.let {
-                            Text(relativeStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                            Text(chatStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
@@ -174,9 +172,23 @@ internal fun ChatBoardRowView(
                         Text(it, fontSize = 14.5.sp, lineHeight = 20.sp, maxLines = if (waiting) 2 else 1, overflow = TextOverflow.Ellipsis,
                             color = if (waiting) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    meta?.let {
-                        Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Icons instead of dot-joined words: the section heading and the mark already say why it waits.
+                    if (tasksLabel != null || row.projectName != null) Row(Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (tasksLabel != null) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = tasksLabel },
+                            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TaskProgressRing(row.doneTasks, total, muted)
+                            Text("${row.doneTasks}/$total", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = muted,
+                                modifier = Modifier.clearAndSetSemantics {})
+                        }
+                        row.projectName?.let {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(painterResource(R.drawable.ic_chat_folder), null, Modifier.size(12.dp), tint = muted)
+                                Text(it, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = muted,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
@@ -194,10 +206,6 @@ internal fun ChatBoardRowView(
     }
 }
 
-/** Every chat row on the home list shares one leading column, so pins and board marks line up. */
-internal val ChatRowLeadWidth = 12.dp
-internal val ChatRowLeadSpacing = 10.dp
-
 /** A home row's left edge, where its leading column starts: the row's outer and inner padding. Headings line up with it. */
 internal val ChatRowEdge = 8.dp + 12.dp
 
@@ -207,4 +215,17 @@ internal fun ChatListHeading(label: String, count: Int? = null) {
     Text(if (count != null) "$label · $count" else label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(start = ChatRowEdge, top = 14.dp, bottom = 4.dp).semantics { heading() })
+}
+
+/** A small ring that fills as a chat's tasks are done. */
+@Composable
+private fun TaskProgressRing(done: Int, total: Int, color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(11.dp)) {
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        val inset = stroke.width / 2
+        val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke.width, size.height - stroke.width)
+        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+        drawArc(color.copy(alpha = .3f), 0f, 360f, false, topLeft, arcSize, style = stroke)
+        if (total > 0 && done > 0) drawArc(color, -90f, 360f * done / total, false, topLeft, arcSize, style = stroke)
+    }
 }

@@ -33,6 +33,29 @@ class RegentPresentationTest {
         assertNull(regentMessages(listOf(user)).first().reaction)
     }
 
+    @Test fun consecutiveRemindersStackIntoOneRow() {
+        fun reminder(text: String, at: String) = DisplayMessage("system_triggered", listOf(MessagePart("text", text = text)), timestamp = at)
+        val user = DisplayMessage("user", listOf(MessagePart("text", text = "Hi")))
+        val rows = regentMessages(listOf(
+            reminder("[Agent message from A (a)]\none", "t1"),
+            reminder("**Scheduled Task: B**\n\ntwo", "t2"),
+            reminder("[Agent message from C (c)]\nthree", "t3"),
+            user,
+            reminder("[Agent message from A (a)]\nfour", "t4"),
+        ))
+        assertEquals(listOf("system_triggered", "user", "system_triggered"), rows.map { it.role })
+        assertEquals(listOf("A", "B", "C"), rows.first().triggers.map { it.trigger.source })
+        assertEquals("t3", rows.first().timestamp)
+        assertEquals("t4", rows.last().timestamp)
+    }
+
+    @Test fun remindersCitingDifferentSourcesStayApart() {
+        val cited = DisplayMessage("system_triggered", listOf(MessagePart("text", text = "[Agent message from B (b)]\ntwo")),
+            citationSources = listOf(CitationSource("1", "web", "Doc")))
+        val plain = DisplayMessage("system_triggered", listOf(MessagePart("text", text = "[Agent message from A (a)]\none")))
+        assertEquals(2, regentMessages(listOf(plain, cited)).size)
+    }
+
     @Test fun metadataIsOptionalForOlderBackends() {
         val old = Chat.parse(JSONObject("""{"id":"old","title":"Old"}"""))
         assertFalse(old.isRegent)

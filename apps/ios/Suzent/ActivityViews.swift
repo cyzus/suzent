@@ -80,6 +80,8 @@ private let activityDisclosureAnimation = Animation.spring(duration: 0.3, bounce
 /// and removing views instead let removed content fade over siblings that were already sliding up.
 private struct ActivityReveal<Content: View>: View {
     let expanded: Bool
+    /// Shown open from its first frame at its natural height, as when a finished live turn becomes the saved reply.
+    var opensInPlace = false
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var height: CGFloat = 0
@@ -91,12 +93,12 @@ private struct ActivityReveal<Content: View>: View {
                 content().fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured in
                         // The first measurement after opening arrives outside the toggle's transaction.
-                        if expanded && height == 0 && !reduceMotion { withAnimation(activityDisclosureAnimation) { height = measured } }
+                        if expanded && height == 0 && !reduceMotion && !opensInPlace { withAnimation(activityDisclosureAnimation) { height = measured } }
                         else { height = measured }
                     }
             }
         }
-        .frame(height: expanded ? height : 0, alignment: .top)
+        .frame(height: expanded ? (opensInPlace && height == 0 ? nil : height) : 0, alignment: .top)
         .clipped()
         .opacity(expanded ? 1 : 0)
         .accessibilityHidden(!expanded)
@@ -119,8 +121,15 @@ struct ActivityTurn: View {
     var workedSeconds: Int?
     var citationSources: [CitationSource] = []
     var bubbleMenu: AnyView?
-    @State private var expanded = false
+    /// A reply that just finished streaming arrives open, as the live turn looked, and then folds its work away.
+    var foldOnAppear = false
+    @State private var expandedChoice: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railSheet) private var railSheet
+    @Environment(\.railChoices) private var railChoices
+    @Environment(\.railScope) private var railScope
+    private var folding: Bool { foldOnAppear && !reduceMotion && !live }
+    private var expanded: Bool { expandedChoice ?? folding }
 
     var body: some View {
         let start = activityFinalStart(parts)
@@ -130,13 +139,22 @@ struct ActivityTurn: View {
         let pending = work.contains { $0.state == "approval-requested" && ($0.output ?? "").isEmpty }
         let placement = botPlacement(parts, live: live, latest: !compact, regent: regent)
         let showDisclosure = !live && !work.isEmpty
+        // Work that is one run of steps with no words between them opens straight into its steps.
+        let chunks = activityChunks(work)
+        let singleRail = chunks.count == 1 && !["text", "a2ui", "incoming-message"].contains(chunks[0].first?.type ?? "") ? chunks[0] : nil
         VStack(alignment: .leading, spacing: 10) {
             if placement == .assembly {
                 AssemblyBadge(thinking: true).transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
             }
             if showDisclosure {
                 Button {
-                    withAnimation(reduceMotion ? nil : activityDisclosureAnimation) { expanded.toggle() }
+                    if let railSheet, let singleRail, !pending {
+                        let key = railChunkKey(singleRail, index: 0)
+                        railSheet.open(RailSheetTarget(key: railChoices != nil && !railScope.isEmpty ? "\(railScope):\(key)" : key,
+                                                       parts: singleRail, live: false, current: true))
+                    } else {
+                        withAnimation(reduceMotion ? nil : activityDisclosureAnimation) { expandedChoice = !expanded }
+                    }
                 } label: {
                     HStack(spacing: 5) {
                         Text(workedSeconds.map { String(localized: "Worked for \(activityDuration($0))") } ?? String(localized: "Activity"))
@@ -149,7 +167,7 @@ struct ActivityTurn: View {
             else {
                 // The gap below the disclosed work lives inside the reveal, so a collapsed reveal adds no spacing.
                 VStack(alignment: .leading, spacing: 0) {
-                    ActivityReveal(expanded: expanded || pending) {
+                    ActivityReveal(expanded: expanded || pending, opensInPlace: folding) {
                         ActivityContent(parts: work, citationSources: citationSources, regent: regent, showBot: placement == .rail).padding(.bottom, 10)
                     }
                     let media = mediaItems(parts)
@@ -166,7 +184,12 @@ struct ActivityTurn: View {
             if !sent.isEmpty { SentFilesSection(items: sent) }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: placement)
-            .onChange(of: live) { old, new in if old && !new { expanded = false } }
+            .onChange(of: live) { old, new in if old && !new { expandedChoice = false } }
+            .task {
+                guard folding, expandedChoice == nil else { return }
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation(activityDisclosureAnimation) { expandedChoice = false }
+            }
     }
 }
 
@@ -315,7 +338,7 @@ struct ToolActivityBlock: View {
                         .background { RunningSurface(kind: overlaySurface) }
                         .overlay {
                             if surface != nil {
-                                RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
+                                RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
                                     .strokeBorder(Color.suzentText, lineWidth: 2)
                             }
                         }

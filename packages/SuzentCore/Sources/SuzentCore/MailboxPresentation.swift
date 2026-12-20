@@ -93,12 +93,22 @@ public func mailboxVisibleThreads(_ threads: [MailboxThread], scope: MailboxScop
     threads.filter { $0.matches(scope) && !archived.contains($0.latest.id) }
 }
 
+/// The title as plain words: agents often write it in markdown.
+public func mailboxTitle(_ item: MailboxItem) -> String {
+    let plain = mailboxPlainText(item.display.title)
+    return plain.isEmpty ? item.display.title : plain
+}
+
 /// A short plain-text preview of what an event says, beyond its title.
 public func mailboxSnippet(_ item: MailboxItem) -> String? {
-    let title = item.display.title
-    if let body = item.card?.body.map(mailboxPlainText), !body.isEmpty, body != title { return body }
+    let title = mailboxTitle(item)
+    // A body that only restates the title would print the same words twice.
+    func repeats(_ text: String) -> Bool {
+        !title.isEmpty && (text.hasPrefix(String(title.prefix(24))) || title.hasPrefix(String(text.prefix(24))))
+    }
+    if let body = item.card?.body.map(mailboxPlainText), !body.isEmpty, !repeats(body) { return body }
     let summary = mailboxPlainText(item.summary)
-    if !summary.isEmpty, summary != title { return summary }
+    if !summary.isEmpty, !repeats(summary) { return summary }
     let facts = item.card?.facts.prefix(3).map(\.value).filter { !$0.isEmpty } ?? []
     return facts.isEmpty ? nil : facts.joined(separator: " · ")
 }

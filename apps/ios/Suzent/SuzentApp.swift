@@ -29,7 +29,7 @@ private struct SidebarFoldAnchorKey: PreferenceKey {
     }
 }
 
-private extension View {
+extension View {
     /// Keeps the Suzent sidebar look inside a plain List: no separators or row fill, page gutters.
     func sidebarListRow(_ vertical: CGFloat = 6) -> some View {
         listRowInsets(EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16))
@@ -49,17 +49,26 @@ private struct SidebarTreeConnectors: View {
     let visualDepth: Int
     let isLastSibling: Bool
     let ancestorHasNext: [Bool]
+    /// An open parent starts the stem its children hang from, just under its title.
+    var stem = false
 
-    private static let baseLeading: CGFloat = 12
-    private static let step: CGFloat = 14
+    static let baseLeading: CGFloat = 12
+    static let step: CGFloat = 16
     private static let guideOffset: CGFloat = 6
-    private static let armLength: CGFloat = 8
+    private static let armLength: CGFloat = 6
 
     var body: some View {
         Canvas { context, size in
-            guard visualDepth > 0 else { return }
             let strokeColor = Color.suzentMuted.opacity(0.38)
             let strokeStyle = StrokeStyle(lineWidth: 1, lineCap: .square, lineJoin: .miter)
+            if stem {
+                let x = Self.baseLeading + CGFloat(visualDepth) * Self.step + Self.guideOffset + 0.5
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: visualDepth > 0 ? size.height / 2 + 9 : size.height - 10))
+                line.addLine(to: CGPoint(x: x, y: size.height))
+                context.stroke(line, with: .color(strokeColor), style: strokeStyle)
+            }
+            guard visualDepth > 0 else { return }
             let guideCount = max(0, visualDepth - 1)
             for level in 0..<guideCount {
                 guard level < ancestorHasNext.count, ancestorHasNext[level] else { continue }
@@ -93,6 +102,8 @@ private struct SidebarFoldControl: View {
     let count: Int
     var hasForkDescendant: Bool = false
     let expanded: Bool
+    /// Beside a title only the number fits; the full wording stays in the accessibility label.
+    var compact = false
     let toggle: () -> Void
 
     private var accessibilityText: Text {
@@ -103,14 +114,16 @@ private struct SidebarFoldControl: View {
     }
 
     var body: some View {
-        // Inline in the reserved meta slot: compact pill with turn-arrow, tabular count, and chevron.
+        // Turn-arrow, tabular count and chevron; the press area reaches past the glyphs so a thumb finds it.
         Button(action: toggle) {
             HStack(spacing: 3) {
                 Image(systemName: "arrow.turn.down.right")
                     .font(.system(size: 9, weight: .semibold))
                     .opacity(0.8)
                 Group {
-                    if hasForkDescendant {
+                    if compact {
+                        Text(verbatim: "\(count)")
+                    } else if hasForkDescendant {
                         Text("\(count) nested")
                     } else {
                         Text("\(count) sub-agents")
@@ -121,12 +134,8 @@ private struct SidebarFoldControl: View {
                     .rotationEffect(.degrees(expanded ? 90 : 0))
             }.suzentFont(PresentationTokens.typeSidebarSection, weight: .medium)
                 .foregroundStyle(expanded ? Color.suzentText : Color.suzentMuted)
-                .padding(.horizontal, 5)
+                .padding(.horizontal, compact ? 6 : 0)
                 .padding(.vertical, 2)
-                .background(
-                    expanded ? Color.suzentSelection : Color.clear,
-                    in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBadge, style: .continuous)
-                )
                 .frame(minHeight: 20).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel(accessibilityText)
@@ -153,9 +162,9 @@ private struct TextEntrySheet: View {
                     .focused($focused).submitLabel(.done)
                     .onSubmit { if valid { save(); dismiss() } }
                     .padding(PresentationTokens.spaceMedium).frame(minHeight: PresentationTokens.controlHeight)
-                    .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
-                        .stroke(focused ? Color.suzentLink : Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+                    .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
+                        .stroke(focused ? Color.suzentLink : Color.suzentLine, lineWidth: focused ? 1.5 : 1))
                 Spacer()
             }.padding(20)
                 .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
@@ -164,7 +173,7 @@ private struct TextEntrySheet: View {
                     ToolbarItem(placement: .confirmationAction) { Button("Save") { save(); dismiss() }.disabled(!valid) }
                 }
                 .onAppear { focused = true }
-        }.presentationDetents([.medium]).presentationCornerRadius(PresentationTokens.radius)
+        }.presentationDetents([.medium]).presentationCornerRadius(MobileRadius.sheet)
     }
 }
 
@@ -178,6 +187,8 @@ private struct ChatSidebarRow: View {
     let canManage: Bool
     let projects: [Project]
     let manage: (String, String?) -> Void
+    /// Inside a project the project's name would only repeat its heading.
+    var showProject = true
     let open: () -> Void
     @State private var renaming = false
     @State private var deleting = false
@@ -197,12 +208,17 @@ private struct ChatSidebarRow: View {
     private var effectiveStatus: SidebarTreeStatus? { entry.status }
     private var unread: Bool { (chat.unreadCount ?? 0) > 0 && !selected }
     private var swipeable: Bool { enabled && canManage && !running }
-    private var stamp: String? { chat.updatedAt.flatMap(suzentParseDate).map(mailboxRelativeStamp) }
+    private var stamp: String? {
+        chat.updatedAt.flatMap(suzentParseDate).map { chatListStamp($0) }
+    }
     private var showFoldControl: Bool { childCount > 0 && !isSearching }
     private var resolvedParentTitle: String? {
         let candidate = entry.parentTitle ?? parentTitle
         return (candidate ?? "").isEmpty ? nil : candidate
     }
+
+    /// The latest message under the title, as in a messaging app; sub-chats inside a tree stay one line.
+    private var preview: String? { nested ? nil : chatListPreview(chat.lastMessage) }
 
     private var meta: Text? {
         if nested {
@@ -212,99 +228,96 @@ private struct ChatSidebarRow: View {
             return nil
         }
         if chat.isSubagent { return resolvedParentTitle.map { Text("Sub-agent of \($0)") } ?? Text("Sub-agent") }
-        if chat.isFork {
-            if let parent = resolvedParentTitle {
-                if let project = chat.projectName, !project.isEmpty {
-                    return Text("\(project) · ") + Text("Branched from \(parent)")
-                }
-                return Text("Branched from \(parent)")
-            }
-            return chat.projectName.map { Text($0) }
-        }
+        if chat.isFork { return resolvedParentTitle.map { Text("Branched from \($0)") } }
         if chat.isScheduled { return Text("Scheduled task") }
-        return chat.projectName.map { Text($0) }
+        return nil
+    }
+
+    /// The project goes with a folder, as on the board rows above; a branch keeps its own label beside it.
+    private var project: String? {
+        guard showProject, !nested, !chat.isSubagent, !chat.isScheduled, let name = chat.projectName, !name.isEmpty else { return nil }
+        return name
     }
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 6) {
-                if !nested {
-                    // The shared leading column: pin or fork branch mark, blank otherwise, so root titles line up with board rows.
-                    ZStack {
-                        Color.clear
-                        if pinned {
-                            Image(systemName: "pin.fill").font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.suzentMuted).accessibilityLabel("Pinned")
-                        } else if chat.isFork {
-                            Image(systemName: "arrow.triangle.branch").font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Color.suzentMuted).accessibilityHidden(true)
-                        }
-                    }.frame(width: ChatRowLead.width, height: 14).padding(.trailing, ChatRowLead.spacing - 6)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .center, spacing: 6) {
-                        if nested && chat.isFork {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Color.suzentMuted)
-                                .accessibilityHidden(true)
-                        }
-                        if clamped {
-                            Text(verbatim: "L\(logicalDepth + 1)")
-                                .suzentFont(PresentationTokens.typeSidebarSection, weight: .bold)
-                                .monospacedDigit()
-                                .foregroundStyle(Color.suzentMuted)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: PresentationTokens.radiusBadge, style: .continuous)
-                                        .strokeBorder(Color.suzentMuted.opacity(0.45), lineWidth: 1)
-                                )
-                        }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 6) {
+                    if chat.isFork {
+                        Image(systemName: "arrow.triangle.branch")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.suzentMuted)
+                            .accessibilityHidden(true)
+                    }
+                    if clamped {
+                        Text(verbatim: "L\(logicalDepth + 1)")
+                            .suzentFont(PresentationTokens.typeSidebarSection, weight: .bold)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.suzentMuted)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous)
+                                    .strokeBorder(Color.suzentMuted.opacity(0.45), lineWidth: 1)
+                            )
+                    }
+                    HStack(spacing: 5) {
                         Text(chat.title)
-                            .suzentFont(isSubagentChild ? 15 : 16.5, weight: unread ? .heavy : .medium)
+                            .suzentFont(isSubagentChild ? 14.5 : nested ? 15 : 16.5, weight: unread ? .heavy : .medium)
                             .foregroundStyle(isSubagentChild && !selected ? Color.suzentMuted : Color.suzentText)
                             .lineLimit(1).truncationMode(.tail)
-                        Spacer(minLength: 0)
-                        // Desktop parity: active/rolled-up status mark replaces the age stamp.
-                        if let status = effectiveStatus {
-                            ChatStatusMark(kind: status.kind)
-                        } else if let stamp {
-                            Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit()
-                                .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                        if pinned && !nested {
+                            Image(systemName: "pin.fill").font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color.suzentMuted).accessibilityLabel("Pinned")
+                        }
+                        // On the title line, so a chat with children is no taller than one without.
+                        if showFoldControl {
+                            SidebarFoldControl(count: childCount, hasForkDescendant: entry.hasForkDescendant,
+                                               expanded: childrenExpanded, compact: true, toggle: {})
+                                .hidden()
+                                .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
                         }
                     }
-                    if meta != nil || showFoldControl {
-                        HStack(spacing: 0) {
-                            if let meta { meta.lineLimit(1).truncationMode(.tail) }
-                            if meta != nil && showFoldControl { Text(" · ") }
-                            if showFoldControl {
-                                SidebarFoldControl(
-                                    count: childCount,
-                                    hasForkDescendant: entry.hasForkDescendant,
-                                    expanded: childrenExpanded,
-                                    toggle: {}
-                                ).hidden()
-                                    .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
-                            }
-                        }.suzentFont(13, weight: .medium)
-                            .foregroundStyle(Color.suzentMuted)
-                            .frame(minHeight: 20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 0)
+                    // Desktop parity: active/rolled-up status mark replaces the age stamp.
+                    if let status = effectiveStatus {
+                        ChatStatusMark(kind: status.kind)
+                    } else if let stamp {
+                        Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit()
+                            .foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                 }
-            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12)
-                .padding(.vertical, isSubagentChild ? 9 : (nested ? 10 : 13))
-                .frame(maxWidth: .infinity, minHeight: isSubagentChild ? 46 : (nested ? 50 : 60), alignment: .leading)
+                if let preview {
+                    Text(preview).suzentFont(14.5).foregroundStyle(Color.suzentMuted)
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if meta != nil || project != nil {
+                    HStack(spacing: 14) {
+                        if let project {
+                            HStack(spacing: 4) {
+                                Image(systemName: "folder").font(.system(size: 11, weight: .medium)).accessibilityHidden(true)
+                                Text(project).lineLimit(1).truncationMode(.tail)
+                            }
+                        }
+                        if let meta { meta.lineLimit(1).truncationMode(.tail) }
+                    }
+                    .suzentFont(12.5, weight: .medium)
+                    .foregroundStyle(Color.suzentMuted)
+                    .padding(.top, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }.padding(.leading, SidebarTreeConnectors.baseLeading + CGFloat(visualDepth) * SidebarTreeConnectors.step).padding(.trailing, 12)
+                .padding(.vertical, nested ? 8 : 12)
+                .frame(maxWidth: .infinity, minHeight: nested ? 42 : 58, alignment: .leading)
                 .contentShape(Rectangle())
                 .overlay {
-                    if nested {
-                        SidebarTreeConnectors(
-                            visualDepth: visualDepth,
-                            isLastSibling: entry.isLastSibling,
-                            ancestorHasNext: entry.ancestorHasNext
-                        )
-                    }
+                    SidebarTreeConnectors(
+                        visualDepth: visualDepth,
+                        isLastSibling: entry.isLastSibling,
+                        ancestorHasNext: entry.ancestorHasNext,
+                        stem: childrenExpanded && showFoldControl
+                    )
                 }
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
             // The fold control sits over a hidden placeholder so it is not a button nested inside the row button.
@@ -316,6 +329,7 @@ private struct ChatSidebarRow: View {
                             count: childCount,
                             hasForkDescendant: entry.hasForkDescendant,
                             expanded: childrenExpanded,
+                            compact: true,
                             toggle: toggleChildren
                         )
                             .frame(width: rect.width, height: rect.height)
@@ -327,8 +341,8 @@ private struct ChatSidebarRow: View {
             .contextMenu { if enabled { menuItems } }
             .directionalSwipe(enabled: swipeable,
                 leading: SuzentSwipeAction(title: pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin",
-                    tint: pinned ? Color.suzentMuted : Color(presentation: PresentationTokens.blue),
-                    ink: pinned ? Color.suzentText : .white) {
+                    tint: pinned ? Color.suzentMuted : Color.suzentText,
+                    ink: pinned ? Color.suzentText : Color.suzentBackground) {
                     swipedPin += 1
                     manage(pinned ? "unpin" : "pin", nil)
                 },
@@ -398,6 +412,46 @@ private struct TranscriptTaskKey: Equatable {
     let messageCount: Int
     let offset: Int
     let liveTools: Set<String>
+    let liveShown: Bool
+
+    /// The transcript itself, apart from which tools are live.
+    func sameTranscript(_ other: TranscriptTaskKey?) -> Bool {
+        guard let other else { return false }
+        return chatID == other.chatID && version == other.version && messageCount == other.messageCount && offset == other.offset
+    }
+}
+
+/// Holds a finished live turn until the transcript that replaces it has been laid out: clearing it first left a
+/// blank frame, then the reply popped back in. Plain fields read during the body, so the hold starts in the same
+/// frame the live parts clear.
+private final class LiveHandoff {
+    private var held: [MessagePart] = []
+    private var keyWhileLive: TranscriptTaskKey?
+    private(set) var holding = false
+    /// The newest saved reply arrives open and folds its work away, as the live turn did.
+    var foldNewest = false
+
+    func parts(live: [MessagePart], key: TranscriptTaskKey, preparedKey: TranscriptTaskKey?) -> [MessagePart] {
+        if !live.isEmpty {
+            held = live; keyWhileLive = key; holding = false
+            return live
+        }
+        guard !held.isEmpty else { return live }
+        if keyWhileLive?.chatID != key.chatID { release(fold: false); return live }
+        if key.sameTranscript(keyWhileLive) || key.sameTranscript(preparedKey) {
+            release(fold: !key.sameTranscript(keyWhileLive))
+            return live
+        }
+        holding = true
+        return held
+    }
+
+    func giveUp() { release(fold: false) }
+
+    private func release(fold: Bool) {
+        held = []; keyWhileLive = nil; holding = false
+        if fold { foldNewest = true }
+    }
 }
 
 struct ContentView: View {
@@ -408,12 +462,16 @@ struct ContentView: View {
     @State private var preparedChatID = ""
     @State private var preparedOffset = 0
     @State private var preparedRows: [DisplayMessage] = []
+    @State private var preparedKey: TranscriptTaskKey?
+    @State private var handoff = LiveHandoff()
+    @State private var handoffTick = 0
     @State private var prependedAnchorID: String? = nil
     @State private var prependedAnchorVersion = 0
     @State private var positionedOpenedVersion = -1
     @State private var tailPositionVersion = 0
     @State private var showSettings = false
     @State private var repairScanner = false
+    @State private var pickingDesktop = false
     @State private var showConnectionHelp = false
     @State private var confirmForget = false
     @State private var search = ""
@@ -442,6 +500,7 @@ struct ContentView: View {
     @State private var showModelPicker = false
     @State private var showProjectPicker = false
     @State private var showInfo = false
+    @State private var showTasks = false
     @State private var returnToRegent = false
     @State private var sends = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -581,7 +640,9 @@ struct ContentView: View {
         .onChange(of: path) { _, path in
             if path.isEmpty { composing = false; attachmentsExpanded = false }
             if !path.contains(.search) { searchText = "" }
-            if path.last != .conversation { showInfo = false }
+            if path.last != .conversation { showInfo = false; showTasks = false }
+            // Leaving the chat ends the trip from Regent, as on Android: a later chat should not offer the way back.
+            if !path.contains(.conversation) { returnToRegent = false }
         }
         .onChange(of: model.activeDesktopId) { _, _ in
             search = ""; searchText = ""; expandedProject = nil; expandedAgents = []; collapsedAgents = []
@@ -662,6 +723,7 @@ struct ContentView: View {
 
     private func newConversation() {
         composing = false
+        returnToRegent = false
         Task {
             await model.createChat()
             if model.selected != nil { showConversation() }
@@ -706,10 +768,11 @@ struct ContentView: View {
                             .buttonStyle(.plain).frame(minHeight: 44)
                     }
                     Spacer(minLength: 20)
-                    otherDesktops
                     HStack {
-                        Button("Pair another desktop") {
-                            model.cancelReconnect(); model.beginPairing(repairActive: false); repairScanner = true
+                        // Switching and pairing share one picker, so the connecting screen keeps to the one desktop it is trying.
+                        let canSwitch = model.desktops.count > 1
+                        Button(canSwitch ? "Switch desktop" : "Pair another desktop") {
+                            if canSwitch { pickingDesktop = true } else { startPairing() }
                         }.disabled(model.busy && !model.reconnecting)
                         Spacer(minLength: 12)
                         Button("Connection help") { showConnectionHelp = true }
@@ -717,43 +780,25 @@ struct ContentView: View {
                         .frame(minHeight: 44).buttonStyle(.plain)
                 }.padding(.horizontal, 24).padding(.bottom, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .sheet(isPresented: $pickingDesktop) {
+                        DesktopPickerSheet(model: model) { startPairing() }
+                    }
                     .confirmationDialog("Connection help", isPresented: $showConnectionHelp, titleVisibility: .visible) {
                         Button("Pair again") { model.beginPairing(repairActive: true); repairScanner = true }.disabled(model.busy || model.streaming)
                         Button("Forget connection", role: .destructive) { model.forget() }.disabled(model.busy)
                         Button("Cancel", role: .cancel) { }
                     } message: { Text("Check that Suzent is running on your desktop and both devices are online.") }
             } else {
-                Rectangle().fill(Color.suzentOutline).frame(height: PresentationTokens.borderWidth)
                 PairingView(model: model)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.suzentBackground)
     }
 
-    /// Visible on the reconnect screen so an unreachable default desktop never hides the others behind a menu.
-    @ViewBuilder private var otherDesktops: some View {
-        let others = model.desktops.filter { $0.id != model.activeDesktopId }
-        if !others.isEmpty {
-            VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                DesktopListLabel(title: "Other desktops")
-                ViewThatFits(in: .vertical) {
-                    desktopRows(others)
-                    ScrollView { desktopRows(others) }.frame(maxHeight: 240)
-                }
-            }
-        }
-    }
-
-    private func desktopRows(_ desktops: [SavedDesktop]) -> some View {
-        VStack(spacing: PresentationTokens.spaceSmall) {
-            ForEach(desktops) { desktop in
-                // Tappable while the default desktop is still being tried: the switch abandons that attempt.
-                Button { Task { await model.switchDesktop(desktop.id) } } label: {
-                    DesktopSwitchCard(desktop: desktop, checking: model.checkingDesktopId == desktop.id)
-                }.buttonStyle(.plain)
-                    .disabled(model.busy && !model.reconnecting)
-                    .accessibilityLabel("Switch to \(desktop.name)")
-            }
-        }
+    private func startPairing() {
+        model.cancelReconnect()
+        model.error = nil
+        model.beginPairing(repairActive: false)
+        repairScanner = true
     }
 
     @ViewBuilder private var detail: some View {
@@ -783,9 +828,27 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)
             }
         }
+        .fullScreenCover(isPresented: $showTasks) {
+            RegentBoardPage(model: model) { row in
+                showTasks = false
+                openFromRegent(chatID: row.chatId, title: row.title)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
+        .navigationBarBackButtonHidden(backToRegent)
         .toolbar {
+            // Opened from Regent: the one back button leads to Regent, and says so with its mark.
+            if backToRegent {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: returnBackToRegent) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                            RegentMark(size: 17)
+                        }
+                    }.accessibilityLabel("Back to Regent")
+                }
+            }
             if wide && sidebarVisibility == .detailOnly {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { sidebarVisibility = .all } } label: {
@@ -796,12 +859,26 @@ struct ContentView: View {
             if !showSettings {
                 ToolbarItem(placement: .principal) { conversationTitle.dynamicTypeSize(...DynamicTypeSize.accessibility3) }
                 if infoAvailable { ToolbarItem(placement: .topBarTrailing) {
-                    Button { showInfo.toggle() } label: { PanelToggleIcon(open: showInfo, edge: wide ? .trailing : .bottom) }
+                    Button { showInfo.toggle() } label: { PanelToggleIcon(open: showInfo, edge: wide ? .trailing : .bottom, size: 27) }
                         .accessibilityLabel("Conversation info")
                         .accessibilityAddTraits(showInfo ? .isSelected : [])
                 } }
-                if !sidebarShown { ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: newConversation) { Image(systemName: "square.and.pencil") }
+                // Regent is one standing conversation: its chat trades the new-chat button for its tasks.
+                if let regent = model.selected, regent.isRegent, !regent.id.isEmpty, model.boardSupported { ToolbarItem(placement: .topBarTrailing) {
+                    let waiting = regent.regent?.waiting ?? 0
+                    Button { showInfo = false; showTasks = true } label: {
+                        // Same box as the panel icon beside it, so the two glyphs read at one size; the badge rides
+                        // its corner, still inside the bar's glass capsule.
+                        Image(systemName: "list.clipboard").font(.system(size: 16, weight: .medium))
+                            .frame(width: 27, height: 27)
+                            .overlay(alignment: .topTrailing) {
+                                if waiting > 0 { SuzentCountBadge(count: waiting, minSize: 15, ring: Color.suzentBackground).offset(x: 7, y: -3) }
+                            }
+                    }
+                    .accessibilityLabel(waiting > 0 ? Text("Tasks, \(waiting) waiting on you") : Text("Tasks"))
+                } }
+                if !sidebarShown && model.selected?.isRegent != true { ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: newConversation) { Image(systemName: "square.and.pencil").font(.system(size: 20, weight: .medium)) }
                         .accessibilityLabel("New conversation")
                         .disabled(model.busy || model.device?.permissions.createChats != true)
                 } }
@@ -827,12 +904,13 @@ struct ContentView: View {
                     hasBlockingWait: chat.regent?.hasBlockingWait ?? false
                 )
             } else {
-                VStack(spacing: 2) {
-                    if let project = chat.projectName {
-                        Text(project).font(.caption).foregroundStyle(Color.suzentMuted).lineLimit(1)
-                    }
-                    Text(chat.title).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                // Title first, project beneath it in small type: the bar is chrome, so the messages get the room.
+                VStack(spacing: 1) {
+                    Text(chat.title).suzentFont(15.5, weight: .semibold)
                         .lineLimit(1).truncationMode(.tail)
+                    if let project = chat.projectName {
+                        Text(project).suzentFont(11.5).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    }
                 }.padding(.horizontal, 8).multilineTextAlignment(.center)
             }
         } else if !sidebarShown { SuzentWordmark() }
@@ -870,7 +948,6 @@ struct ContentView: View {
                     Button { path = [.search] } label: {
                         Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44)
                     }.buttonStyle(.plain).accessibilityLabel("Search chats")
-                    newConversationIcon
                 } else {
                     HStack(spacing: 2) {
                         Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { sidebarVisibility = .detailOnly } } label: {
@@ -901,8 +978,8 @@ struct ContentView: View {
                             .buttonStyle(.plain).frame(minWidth: 28, minHeight: 36).accessibilityLabel("Clear search")
                     }
                 }.padding(.horizontal, 10).frame(minHeight: 38)
-                    .background(Color.suzentBackground, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
+                    .background(Color.suzentBackground, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
                         .strokeBorder(Color.suzentOutline, lineWidth: 1))
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
             }
@@ -935,7 +1012,8 @@ struct ContentView: View {
                                 pageFooter(ChatPageQuery("pinned"))
                             }
                             boardSections
-                            if !recentRows.isEmpty && (!pinnedRows.isEmpty || !boardIDs.isEmpty) {
+                            // One unbroken run, as in a messaging app; a heading only parts it from the board above.
+                            if !recentRows.isEmpty && model.board.contains(where: { $0.state == .waiting || $0.state == .running }) {
                                 ChatListHeading(title: "Other chats").sidebarListRow()
                             }
                             conversationRows(recentRows, scope: "recent")
@@ -956,6 +1034,8 @@ struct ContentView: View {
                 .scrollContentBackground(.hidden)
                 .environment(\.defaultMinListRowHeight, 0)
                 .refreshable { await model.refresh() }
+                .contentMargins(.bottom, home ? 88 : 0, for: .scrollContent)
+                .overlay(alignment: .bottomTrailing) { if home { newConversationFloatingButton } }
                 .task(id: "\(search):\(model.navigationVersion)") {
                     guard !search.isEmpty else { return }
                     do { try await Task.sleep(for: .milliseconds(300)); try Task.checkCancellation() }
@@ -1055,6 +1135,20 @@ struct ContentView: View {
             .disabled(model.busy || model.device?.permissions.createChats != true)
     }
 
+    /// New chat on the phone home, where the thumb rests; the iPad sidebar keeps the header icon.
+    @ViewBuilder private var newConversationFloatingButton: some View {
+        if model.device?.permissions.createChats == true {
+            Button { if !model.busy { newConversation() } } label: {
+                Image(systemName: "square.and.pencil").font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 56, height: 56)
+                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous))
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+            }.buttonStyle(SuzentPressStyle()).accessibilityLabel("New conversation")
+                .padding(.trailing, 16).padding(.bottom, 16)
+        }
+    }
+
     private var searchPage: some View {
         let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = ChatPageQuery("search", value: term)
@@ -1117,27 +1211,29 @@ struct ContentView: View {
         Button {
             expandedProject = projectOpen ? nil : project.id
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "folder").font(.system(size: 18)).padding(.trailing, 6)
-                Text(project.name).lineLimit(1).truncationMode(.tail)
-                    .fontWeight(!isOpen && project.unread == true ? .heavy : nil)
-                Spacer()
-                if !isOpen, let projectStatus { ChatStatusMark(kind: projectStatus.kind) }
-                Text("\(project.chatCount ?? rows.count)").font(.caption).foregroundStyle(Color.suzentMuted)
-                Image(systemName: isOpen ? "chevron.down" : "chevron.right").font(.system(size: 10)).foregroundStyle(Color.suzentMuted)
+            // A group label like the day headings, so a project never reads as one more chat; unread lifts it to ink.
+            let label = !isOpen && project.unread == true ? Color.suzentText : Color.suzentMuted
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Text(project.name).suzentFont(14, weight: .semibold).lineLimit(1).truncationMode(.tail)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                }.foregroundStyle(label)
+                Spacer(minLength: 0)
+                if let projectStatus { ChatStatusMark(kind: projectStatus.kind) }
+                Text("\(project.chatCount ?? rows.count)").suzentFont(13).monospacedDigit().foregroundStyle(Color.suzentMuted)
             }
-            .suzentFont(PresentationTokens.typeCaption, weight: .semibold)
-            .foregroundStyle(Color.suzentText)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        }.buttonStyle(SuzentRowButtonStyle())
+            .padding(.horizontal, ChatRowLead.edge)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+        }.buttonStyle(ChatRowButtonStyle(selected: false, hairline: projects.first?.id != project.id))
             .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
             .sidebarListRow(1)
             .task(id: "\(isOpen):\(model.navigationVersion)") {
                 if isOpen { await model.loadPage(query) }
             }
         if isOpen {
-            conversationRows(rows, scope: "project:\(project.id)", spacing: 0)
+            conversationRows(rows, scope: "project:\(project.id)", spacing: 0, showProject: false)
             pageFooter(query)
         }
     }
@@ -1154,9 +1250,10 @@ struct ContentView: View {
         }
     }
 
-    private func conversationRows(_ entries: [SidebarChatEntry], scope: String, spacing: CGFloat = 2, isSearching: Bool = false) -> some View {
-        ForEach(entries.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
-            let entry = item.1
+    private func conversationRows(_ entries: [SidebarChatEntry], scope: String, spacing: CGFloat = 2, isSearching: Bool = false,
+                                  showProject: Bool = true) -> some View {
+        ForEach(Array(entries.enumerated()).map { ("\(scope):\($0.element.id)", $0.offset, $0.element) }, id: \.0) { item in
+            let entry = item.2
             let chat = entry.chat
             let fallbackParentTitle = chat.isSubagent
                 ? model.chats.first { $0.id == chat.parentChatId }?.title
@@ -1176,7 +1273,7 @@ struct ContentView: View {
                            enabled: !model.busy, canManage: model.device?.permissions.manageChats == true,
                            projects: model.projects, manage: { action, value in
                 Task { await model.manageChat(chat, action: action, value: value) }
-            }) { openSidebarChat(chat) }
+            }, showProject: showProject) { openSidebarChat(chat) }
                 .sidebarTreeListRow(top: topInset, bottom: bottomInset)
         }
     }
@@ -1195,6 +1292,10 @@ struct ContentView: View {
         if fromRegent && !target.isRegent { returnToRegent = true }
         else if target.isRegent { returnToRegent = false }
         Task { await model.open(target) }
+    }
+
+    private var backToRegent: Bool {
+        returnToRegent && !showSettings && model.selected.map { !$0.isRegent && !$0.id.isEmpty } == true
     }
 
     private func returnBackToRegent() {
@@ -1592,31 +1693,21 @@ struct ContentView: View {
             version: model.transcriptVersion,
             messageCount: (chat.messages ?? []).count,
             offset: chat.messageOffset ?? 0,
-            liveTools: liveToolIDs
+            liveTools: liveToolIDs,
+            liveShown: !model.liveParts.isEmpty
         )
         let savedMessages = preparedChatID == chat.id ? preparedRows : []
+        _ = handoffTick  // read so the hold's timeouts redraw the conversation
+        let liveParts = withoutStoredTriggers(handoff.parts(live: model.liveParts, key: taskKey, preparedKey: preparedKey), messages: chat.messages ?? [])
+        let holding = handoff.holding
+        let foldNewest = handoff.foldNewest
         let preparingHistory = !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
         let loadingHistory = (model.openingChatID == chat.id && (chat.messages ?? []).isEmpty) || preparingHistory
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
-            if returnToRegent && !chat.isRegent {
-                Button(action: returnBackToRegent) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.left").font(.system(size: 12, weight: .bold))
-                        Text("Back to Regent").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(Color.suzentText)
-                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                    .background(Color.suzentSurface)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentLine).frame(height: 1) }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
             FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
-                                   startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
+                                   startsAtBottom: !chat.id.isEmpty, live: model.streaming || !liveParts.isEmpty,
                                    prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,
                                    onReachTop: {
                                        if chat.hasOlderMessages && !loadingHistory && !model.loadingOlderMessages {
@@ -1626,7 +1717,7 @@ struct ContentView: View {
                                    dismissKeyboard: { composing = false; attachmentsExpanded = false }) {
                     LazyVStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                         if chat.id.isEmpty { startPage(chat) }
-                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: model.liveParts) : savedMessages
+                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: liveParts) : savedMessages
                         if loadingHistory { HistoryLoadingIndicator() }
                         if chat.hasOlderMessages && !loadingHistory {
                             HStack {
@@ -1663,7 +1754,8 @@ struct ContentView: View {
                                 }.suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).frame(minHeight: 36)
                             }.buttonStyle(.plain)
                         }
-                        let hasLiveMessage = model.streaming || !model.liveParts.isEmpty
+                        let hasLiveMessage = model.streaming || !liveParts.isEmpty
+                        let liveNow = model.streaming || holding
                         let idle = !model.busy && !hasLiveMessage && chat.isRunning != true
                         let lastUserLocal = (chat.messages ?? []).lastIndex { $0.role == "user" }
                         let lastUser = lastUserLocal.map { (chat.messageOffset ?? 0) + $0 }
@@ -1677,22 +1769,24 @@ struct ContentView: View {
                                 canEdit: canReplay && message.role == "user" && message.messageIndex == lastUser,
                                 canFork: !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions.createChats == true,
                                 onAction: { action, text in Task { await model.messageAction(message, action: action, text: text) } },
-                                onOpenChat: chat.isRegent ? { id, title in openFromRegent(chatID: id, title: title) } : nil)
+                                onOpenChat: chat.isRegent ? { id, title in openFromRegent(chatID: id, title: title) } : nil,
+                                foldOnAppear: foldNewest && index == lastAssistantIndex)
                                 .environment(\.railScope, railScope(chatId: chat.id, messageKey: "m\(message.messageIndex)"))
                                 .id("m-\(message.messageIndex)")
                         }
-                        if hasLiveMessage && !(model.attaching && model.liveParts.isEmpty) {
+                        if hasLiveMessage && !(model.attaching && liveParts.isEmpty) {
                             VStack(alignment: .leading, spacing: 10) {
                                 // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
                                 if chat.isRegent {
                                     let isUserTurn = messages.last?.role == "user"
-                                    RegentReplyRow(live: model.streaming, showHeader: true) {
-                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming, suppressQuietPrefix: !isUserTurn), live: model.streaming, regent: true, citationSources: model.liveCitationSources)
+                                    RegentReplyRow(live: liveNow, showHeader: true) {
+                                        ActivityTurn(parts: regentDisplayParts(liveParts, live: liveNow, suppressQuietPrefix: !isUserTurn), live: liveNow, regent: true, citationSources: model.liveCitationSources)
                                     }
                                 } else {
-                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false, citationSources: model.liveCitationSources)
+                                    ActivityTurn(parts: liveParts, live: liveNow, regent: false, citationSources: model.liveCitationSources)
                                 }
                             }
+                            .modifier(SmoothGrowth())
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -1706,7 +1800,7 @@ struct ContentView: View {
                     RailSheetView(target: target)
                         .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })
                         .presentationDetents([.fraction(0.6), .large]).presentationDragIndicator(.visible)
-                        .presentationCornerRadius(PresentationTokens.radius)
+                        .presentationCornerRadius(MobileRadius.sheet)
                 }
             if !model.pendingApprovals.isEmpty {
                 // Pinned above the composer so a pending decision never scrolls out of reach.
@@ -1734,11 +1828,24 @@ struct ContentView: View {
                 streamGeneration = step.generation
                 sawStreaming = step.streaming
             }
+            .task(id: holding) {
+                guard holding else { return }
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { return }
+                handoff.giveUp(); handoffTick += 1
+            }
+            .task(id: foldNewest) {
+                guard foldNewest else { return }
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled else { return }
+                handoff.foldNewest = false; handoffTick += 1
+            }
             .task(id: taskKey) {
                 let source = chat.messages ?? []
                 let offset = chat.messageOffset ?? 0
                 let id = chat.id
                 let live = liveToolIDs
+                let hideDrafts = taskKey.liveShown
                 let previousChatID = preparedChatID
                 let previousOffset = preparedOffset
                 let previousFirstID = preparedRows.first.map { "m-\($0.messageIndex)" }
@@ -1746,6 +1853,7 @@ struct ContentView: View {
                     preparedRows = []
                     preparedChatID = id
                     preparedOffset = offset
+                    preparedKey = taskKey
                     if model.openingChatID != id && positionedOpenedVersion != model.openedVersion {
                         positionedOpenedVersion = model.openedVersion
                         tailPositionVersion += 1
@@ -1753,12 +1861,13 @@ struct ContentView: View {
                     return
                 }
                 let rows = await Task.detached(priority: .userInitiated) {
-                    presentMessages(source, liveToolIds: live, indexOffset: offset)
+                    presentMessages(source, liveToolIds: live, indexOffset: offset, hideDrafts: hideDrafts)
                 }.value
                 guard !Task.isCancelled else { return }
                 preparedRows = rows
                 preparedChatID = id
                 preparedOffset = offset
+                preparedKey = taskKey
                 if previousChatID == id && offset < previousOffset, let anchor = previousFirstID {
                     prependedAnchorID = anchor
                     prependedAnchorVersion += 1
@@ -1782,7 +1891,7 @@ struct ContentView: View {
         let messages = chat.messages ?? []
         guard let lastUser = messages.lastIndex(where: { $0.role == "user" }) else { return [] }
         return Set(messages.prefix(lastUser).flatMap(\.parts).compactMap { part -> String? in
-            guard let surface = part.surface, case .form(_, _, "submit_question") = surface.component else { return nil }
+            guard let surface = part.surface, case .form(_, _, "submit_question", _) = surface.component else { return nil }
             return surface.id
         })
     }
@@ -1801,6 +1910,11 @@ struct ContentView: View {
 
     private func composer(_ chat: Chat) -> some View {
         let actionWidth: CGFloat = composerAction(chat) == .redirect ? 88 : 44
+        // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
+        // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
+        let fresh = chat.id.isEmpty
+        let inset: CGFloat = fresh ? 10 : 4
+        let radius: CGFloat = 22 + inset
         return VStack(alignment: .leading, spacing: 8) {
             QueuedMessagesView(model: model)
             if model.voice.active {
@@ -1844,14 +1958,16 @@ struct ContentView: View {
                         Text(model.selectedModel ?? chat.model ?? chat.acpAgent ?? String(localized: "Desktop model")).lineLimit(1).truncationMode(.middle)
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                     }.suzentFont(PresentationTokens.typeLabel, weight: .medium).foregroundStyle(Color.suzentMuted).frame(minHeight: 44)
+                        // Inset so the label clears the pill's rounded corner.
+                        .padding(.leading, 12)
                 }.buttonStyle(.plain)
                 .disabled(model.busy || model.streaming || (chat.model == nil && (chat.models ?? []).isEmpty) || model.device?.permissions.send != true)
                 Spacer(minLength: 8)
                 Color.clear.frame(width: actionWidth, height: 44)
             }.transition(.move(edge: .top).combined(with: .opacity)) }
-        }.padding(.horizontal, 10).padding(.vertical, 4)
-            // A light frame, so the conversation above stays the focus; the send button keeps its own colour.
-            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }.padding(inset)
+            // A light pill, so the conversation above stays the focus; the round send button sits concentric in its end.
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             // The keyboard's own spring, so the second row grows with the keyboard instead of racing it.
             .animation(reduceMotion ? nil : .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500), value: composing)
@@ -1860,19 +1976,21 @@ struct ContentView: View {
                     // Redirect is the main action mid-turn, as Enter is on desktop; waiting for the turn to end sits beside it.
                     if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
                     sendAction(chat, action: composerAction(chat))
-                }.padding(.horizontal, 10).padding(.vertical, 4)
+                }.padding(inset)
             }
             .task(id: QueueRelease(chat: chat.id, queued: model.queued.map(\.id), busy: model.busy || model.approvalBusy,
                                    running: model.streaming || chat.isRunning == true, waiting: !model.pendingApprovals.isEmpty)) {
                 model.releaseQueued()
             }
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
     private func startPage(_ chat: Chat) -> some View {
-        VStack(spacing: 28) {
-            GreetingCube(engaged: keyboardVisible).frame(width: keyboardVisible ? 90 : 160, height: keyboardVisible ? 90 : 160)
+        // One size whether or not the keyboard is up: engaging lifts the cube and brings in its orbits, as on desktop.
+        // With the keyboard up only the gaps tighten, leaving room above for the orbits.
+        VStack(spacing: keyboardVisible ? 10 : 20) {
+            GreetingCube(engaged: keyboardVisible).frame(width: 160, height: 160)
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let hour = Calendar.current.component(.hour, from: context.date)
                 let greeting: LocalizedStringKey = hour < 5 ? "Night owl?" : hour < 12 ? "Good morning." : hour < 17 ? "Keep building." : hour < 21 ? "Good evening." : "Bed time? Or maybe late night coding?"
@@ -1888,7 +2006,8 @@ struct ContentView: View {
                         .buttonStyle(SuzentButtonStyle()).disabled(model.busy || model.streaming)
                 }
             }
-        }.frame(maxWidth: .infinity).padding(.horizontal, 8).padding(.vertical, keyboardVisible ? 12 : 40)
+        }.frame(maxWidth: .infinity).padding(.horizontal, 8).padding(.top, keyboardVisible ? 20 : 32).padding(.bottom, 12)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: keyboardVisible)
     }
 
     private func composerAction(_ chat: Chat) -> ComposerAction {
@@ -1924,9 +2043,9 @@ struct ContentView: View {
         case .stop, .hangUp: Color(presentation: PresentationTokens.danger)
         case .redirect: Color(presentation: PresentationTokens.yellow)
         case .queue: Color.suzentSurface
-        default: Color(presentation: PresentationTokens.blue)
+        default: Color.suzentText
         }
-        let tint: Color = action == .redirect ? .black : action == .queue ? Color.suzentText : .white
+        let tint: Color = action == .redirect ? .black : action == .queue ? Color.suzentText : Color.suzentBackground
         return Button {
             switch action {
             case .voice: composing = false; model.startVoice()
@@ -1957,9 +2076,9 @@ struct ContentView: View {
                 if loading || action == .connecting { ProgressView().tint(tint) }
                 else { Image(systemName: symbol).font(.system(size: action == .stop ? 14 : 20, weight: .bold)) }
             }.foregroundStyle(tint).frame(width: 36, height: 36)
-                // Rounded like the composer frame around it; only the pale queue button needs a line to stand out.
-                .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                // Round, concentric with the pill around it; only the pale queue button needs a line to stand out.
+                .background(fill, in: Circle())
+                .overlay(Circle()
                     .strokeBorder(action == .queue ? Color.suzentLine : .clear, lineWidth: 1))
                 .padding(4).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(loading).accessibilityLabel(label)
@@ -1998,7 +2117,7 @@ private struct SearchPageField: View {
                 }.buttonStyle(.plain).frame(minWidth: 32, minHeight: 42).accessibilityLabel("Clear search")
             }
         }.padding(.horizontal, 12).frame(minHeight: 42)
-            .background(Color.suzentText.opacity(0.04), in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
+            .background(Color.suzentText.opacity(0.04), in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
             // Only on the way in: coming back from a result should not raise the keyboard again. Focus set
             // during the push transition is dropped, so it waits for the page to settle.
             .task {
@@ -2033,7 +2152,7 @@ private struct HistoryLoadingIndicator: View {
     }
 
     private func bar(_ fraction: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: PresentationTokens.radiusBadge, style: .continuous)
+        RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous)
             .fill(Color.suzentLine)
             .frame(height: 12)
             .frame(maxWidth: .infinity, alignment: .leading)

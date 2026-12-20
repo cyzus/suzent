@@ -65,7 +65,7 @@ import { BrutalIconButton } from '../BrutalButton';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { BrutalSelect } from '../BrutalSelect';
 import { RefreshButton } from '../RefreshButton';
-import { CountBadge } from '../CountBadge';
+import { CountBadge, UnreadDot } from '../CountBadge';
 
 interface RuleInstructionsProps {
   value: string | null;
@@ -109,7 +109,7 @@ function RuleInstructions({ value, onSave }: RuleInstructionsProps): React.React
           placeholder={t('mailboxRules.instructionsPlaceholder')}
           aria-label={t('mailboxRules.instructions')}
           rows={3}
-          className="w-full border-2 border-brutal-black bg-white p-2 text-xs leading-relaxed focus:outline-hidden dark:border-zinc-400 dark:bg-zinc-900"
+          className="w-full border border-neutral-300 bg-white p-2 text-xs leading-relaxed focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:focus:border-zinc-400"
         />
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10px] text-neutral-400">
@@ -127,7 +127,7 @@ function RuleInstructions({ value, onSave }: RuleInstructionsProps): React.React
               type="button"
               disabled={saving}
               onClick={() => void save()}
-              className="h-7 border-2 border-brutal-black bg-brutal-black px-3 font-mono text-[11px] font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900"
+              className="h-7 border border-neutral-900 bg-neutral-900 px-3 font-sans text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900"
             >
               {t('mailboxRules.save')}
             </button>
@@ -183,14 +183,12 @@ function SourceMark({ item, muted }: { item: MailboxItem; muted: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className={`flex h-8 w-8 shrink-0 items-center justify-center border ${
-        muted
-          ? 'border-neutral-200 text-neutral-300 dark:border-zinc-700 dark:text-zinc-600'
-          : 'border-brutal-black bg-white text-brutal-black dark:border-zinc-400 dark:bg-zinc-900 dark:text-neutral-100'
+      className={`flex h-8 w-8 shrink-0 items-center justify-center ${
+        muted ? 'text-neutral-300 dark:text-zinc-600' : 'text-neutral-600 dark:text-neutral-300'
       }`}
     >
       {KindIcon ? (
-        <KindIcon className="h-4 w-4 stroke-2" />
+        <KindIcon className="h-4 w-4 stroke-[1.75]" />
       ) : item.source_name === 'github' ? (
         <svg viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor">
           <path d={GITHUB_MARK} />
@@ -208,19 +206,29 @@ interface StatusPillProps {
   status: MailboxItem['route_status'];
   isUnrouted: boolean;
   targetLabel: string;
+  unread?: boolean;
+  unreadLabel?: string;
   onOpen?: () => void;
 }
 
 const PILL = 'flex h-7 w-full items-center gap-1.5 px-2 font-mono text-[11px]';
 
 /** Where an inbox thread went, styled by what happened to it. */
-function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps) {
+export function StatusPill({
+  status,
+  isUnrouted,
+  targetLabel,
+  unread = false,
+  unreadLabel,
+  onOpen,
+}: StatusPillProps) {
   const { t } = useI18n();
   if (status === 'error') {
     return (
       <span className={`${PILL} border border-brutal-red text-brutal-red`}>
         <span className="h-1.5 w-1.5 shrink-0 bg-brutal-red" />
         <span className="truncate">{t('mailboxView.status.error')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
@@ -231,16 +239,22 @@ function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps
       >
         <QueueListIcon className="h-3 w-3 shrink-0 stroke-2" />
         <span className="truncate">{t('mailboxRules.queued')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
   if (status === 'notified') {
     return (
       <span
-        className={`${PILL} border border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-500/60 dark:bg-sky-500/10 dark:text-sky-200`}
+        className={`${PILL} border ${
+          unread
+            ? 'border-neutral-300 bg-neutral-100 font-semibold text-brutal-black dark:border-zinc-500 dark:bg-zinc-800 dark:text-white'
+            : 'border-neutral-300 bg-white text-neutral-500 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-400'
+        }`}
       >
         <BellIcon className="h-3 w-3 shrink-0 stroke-2" />
         <span className="truncate">{t('mailboxRules.notified')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
@@ -250,6 +264,7 @@ function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps
         className={`${PILL} border border-dashed border-neutral-300 text-neutral-400 dark:border-zinc-600 dark:text-zinc-500`}
       >
         <span className="truncate">{t('mailboxView.status.unrouted')}</span>
+        {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
       </span>
     );
   }
@@ -258,21 +273,26 @@ function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps
       type="button"
       onClick={onOpen}
       title={targetLabel}
-      className={`${PILL} border border-neutral-300 bg-white text-neutral-700 transition-colors hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300`}
+      className={`${PILL} border border-neutral-300 bg-white text-neutral-700 transition-colors hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300`}
     >
       <span
         className={`h-1.5 w-1.5 shrink-0 ${
-          targetLabel === 'Regent' ? 'bg-brutal-yellow' : 'bg-neutral-400 dark:bg-zinc-500'
+          targetLabel === 'Regent'
+            ? 'bg-neutral-900 dark:bg-neutral-100'
+            : 'bg-neutral-400 dark:bg-zinc-500'
         }`}
       />
       <span className="truncate">{targetLabel}</span>
-      <ArrowTopRightOnSquareIcon className="ml-auto h-3 w-3 shrink-0 text-neutral-400" />
+      {unread && <UnreadDot className="ml-auto" aria-label={unreadLabel} />}
+      <ArrowTopRightOnSquareIcon
+        className={`${unread ? '' : 'ml-auto'} h-3 w-3 shrink-0 text-neutral-400`}
+      />
     </button>
   );
 }
 
 const COMPACT_SELECT =
-  'h-7! gap-1! px-2! py-0! text-[11px]! font-medium! font-mono border border-neutral-300 bg-white hover:border-brutal-black! dark:border-zinc-600 dark:bg-zinc-900 [&>svg]:h-3! [&>svg]:w-3! [&>svg]:shrink-0 [&>svg]:text-neutral-400';
+  'h-7! gap-1! px-2! py-0! text-[11px]! font-medium! font-mono border border-neutral-300 bg-white hover:border-neutral-400! hover:bg-neutral-50! dark:border-zinc-600 dark:bg-zinc-900 dark:hover:border-zinc-500! [&>svg]:h-3! [&>svg]:w-3! [&>svg]:shrink-0 [&>svg]:text-neutral-400';
 
 export type MailboxTabId = 'inbox' | 'rules' | 'schedules';
 export type { InboxCategory };
@@ -488,7 +508,7 @@ function MailboxPayload({ item }: { item: MailboxItem }): React.ReactElement | n
               <button
                 type="button"
                 onClick={() => void openUrl(parsed.externalUrl!)}
-                className="inline-flex h-6 items-center gap-1 border border-neutral-300 bg-white px-2 text-[11px] font-medium text-neutral-700 transition-colors hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300"
+                className="inline-flex h-6 items-center gap-1 border border-neutral-300 bg-white px-2 text-[11px] font-medium text-neutral-700 transition-colors hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300"
               >
                 {parsed.isGithub
                   ? t('mailboxView.payload.openOnGithub')
@@ -504,7 +524,7 @@ function MailboxPayload({ item }: { item: MailboxItem }): React.ReactElement | n
                 className={`inline-flex h-6 items-center gap-1 border px-2 text-[11px] transition-colors ${
                   showRaw
                     ? 'border-brutal-black bg-brutal-black text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
-                    : 'border-neutral-300 bg-white text-neutral-600 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-300 dark:hover:border-zinc-300'
+                    : 'border-neutral-300 bg-white text-neutral-600 hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-300 dark:hover:border-zinc-300'
                 }`}
               >
                 <CodeBracketIcon className="h-3 w-3 shrink-0" />
@@ -1102,7 +1122,7 @@ export function MailboxView({
       item.route_status === 'routed' && item.target_chat_id === FOCAL_CHAT_ID;
     const isReadNotification = item.route_status === 'notified' && item.read_at !== null;
     const actionBtn =
-      'inline-flex h-7 items-center gap-1 border border-neutral-300 bg-white px-2 text-neutral-700 transition-colors hover:border-brutal-black hover:text-brutal-black disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300';
+      'inline-flex h-7 items-center gap-1 border border-neutral-300 bg-white px-2 text-neutral-700 transition-colors hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300';
 
     return (
       <div className="space-y-2.5">
@@ -1356,7 +1376,7 @@ export function MailboxView({
     <div className="mx-auto h-full w-full max-w-5xl space-y-5 overflow-y-auto px-4 py-8 scrollbar-thin md:px-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-yellow">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center border border-neutral-200 bg-neutral-100 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200">
             <InboxStackIcon className="h-6 w-6 stroke-2 text-brutal-black" />
           </span>
           <div>
@@ -1431,13 +1451,12 @@ export function MailboxView({
         ]}
         value={activeTab}
         onChange={setActiveTab}
-        containerClassName="border-2 border-brutal-black bg-white dark:bg-zinc-800"
         tabClassName="flex-1 gap-1.5 px-3 py-2 text-xs font-semibold"
       />
 
       {activeTab === 'inbox' && (
-        <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-brutal-black bg-neutral-100 px-3.5 py-2 dark:bg-zinc-900">
+        <section className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800">
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50/90 px-3.5 py-2 dark:bg-zinc-900">
             <h3 className="font-brutal text-xs uppercase tracking-tight">
               {t('mailboxView.messages')}
             </h3>
@@ -1461,7 +1480,7 @@ export function MailboxView({
                   className={`flex h-6 items-center gap-1.5 border px-2 font-mono text-[11px] transition-colors ${
                     category === id
                       ? 'border-brutal-black bg-brutal-black text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
-                      : 'border-neutral-300 bg-white text-neutral-600 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-800 dark:text-neutral-300 dark:hover:border-zinc-300 dark:hover:text-white'
+                      : 'border-neutral-300 bg-white text-neutral-600 hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-800 dark:text-neutral-300 dark:hover:border-zinc-300 dark:hover:text-white'
                   }`}
                 >
                   {t(`mailboxView.filter.${id}`)}
@@ -1501,7 +1520,7 @@ export function MailboxView({
                     }}
                     className={
                       isHighlighted
-                        ? 'bg-brutal-yellow/20 dark:bg-amber-500/15 transition-colors'
+                        ? 'bg-neutral-100 shadow-[inset_3px_0_0_#171717] transition-colors dark:bg-zinc-700/50 dark:shadow-[inset_3px_0_0_#f5f5f5]'
                         : ''
                     }
                   >
@@ -1525,19 +1544,13 @@ export function MailboxView({
                       <div className="min-w-0">
                         <div
                           className={`flex items-center gap-1.5 truncate text-[13px] leading-snug ${
-                            thread.unreadIds.length > 0 ? 'font-semibold' : ''
-                          } ${
                             thread.isUnrouted
                               ? 'text-neutral-500 dark:text-neutral-400'
-                              : 'font-medium text-brutal-black dark:text-neutral-100'
+                              : thread.unreadIds.length > 0
+                                ? 'font-semibold text-brutal-black dark:text-white'
+                                : 'font-medium text-brutal-black dark:text-neutral-100'
                           }`}
                         >
-                          {thread.unreadIds.length > 0 && (
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 border border-brutal-black bg-brutal-yellow dark:border-zinc-300"
-                              aria-label={t('mailboxView.unread')}
-                            />
-                          )}
                           <span className="truncate">
                             {plainPreview(latest.presentation?.title || latest.summary)}
                           </span>
@@ -1564,6 +1577,8 @@ export function MailboxView({
                           status={latest.route_status}
                           isUnrouted={thread.isUnrouted || !thread.primaryChatId}
                           targetLabel={thread.targetLabel}
+                          unread={thread.unreadIds.length > 0}
+                          unreadLabel={t('mailboxView.unread')}
                           onOpen={
                             thread.primaryChatId
                               ? () => onOpenChat(thread.primaryChatId!)
@@ -1599,11 +1614,11 @@ export function MailboxView({
                                       aria-hidden="true"
                                       className={`absolute left-[-1.1rem] top-2 h-2 w-2 border ${
                                         stepUnread
-                                          ? 'border-brutal-black bg-brutal-yellow dark:border-zinc-200'
+                                          ? 'rounded-[2px] border-neutral-900 bg-neutral-900 dark:border-neutral-100 dark:bg-neutral-100'
                                           : step.route_status === 'error'
                                             ? 'border-brutal-red bg-brutal-red'
                                             : index === 0
-                                              ? 'border-brutal-black bg-brutal-black dark:border-zinc-200 dark:bg-zinc-200'
+                                              ? 'border-brutal-black bg-white dark:border-zinc-200 dark:bg-zinc-900'
                                               : 'border-neutral-400 bg-white dark:border-zinc-500 dark:bg-zinc-900'
                                       }`}
                                     />
@@ -1620,7 +1635,13 @@ export function MailboxView({
                                             : ''
                                         }`}
                                       />
-                                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-neutral-800 dark:text-neutral-200">
+                                      <span
+                                        className={`min-w-0 flex-1 truncate text-xs ${
+                                          stepUnread
+                                            ? 'font-semibold text-brutal-black dark:text-white'
+                                            : 'font-medium text-neutral-800 dark:text-neutral-200'
+                                        }`}
+                                      >
                                         {step.presentation?.activity
                                           ? t(`mailboxView.activity.${step.presentation.activity}`)
                                           : plainPreview(step.presentation?.title || step.summary)}
@@ -1662,7 +1683,7 @@ export function MailboxView({
                                   <button
                                     type="button"
                                     onClick={() => void markUnread(readNotifiedIds, thread.key)}
-                                    className="inline-flex h-7 items-center gap-1 border border-neutral-300 bg-white px-2 text-neutral-700 transition-colors hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300"
+                                    className="inline-flex h-7 items-center gap-1 border border-neutral-300 bg-white px-2 text-neutral-700 transition-colors hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300"
                                   >
                                     <EnvelopeIcon className="h-3 w-3" />{' '}
                                     {t('mailboxView.actions.markUnread')}
@@ -1697,7 +1718,7 @@ export function MailboxView({
                     type="button"
                     disabled={loadingMore}
                     onClick={() => void handleLoadMore()}
-                    className="border border-neutral-300 bg-white px-3 py-1 font-mono text-[11px] text-neutral-700 hover:border-brutal-black hover:text-brutal-black disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300"
+                    className="border border-neutral-300 bg-white px-3 py-1 font-mono text-[11px] text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 hover:text-brutal-black disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:border-zinc-300"
                   >
                     {loadingMore ? t('mailboxView.loading') : t('mailboxView.loadMore')}
                   </button>
@@ -1709,8 +1730,8 @@ export function MailboxView({
       )}
 
       {activeTab === 'rules' && (
-        <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
-          <header className="flex items-center justify-between border-b-2 border-brutal-black bg-neutral-100 px-3.5 py-2 dark:bg-zinc-900">
+        <section className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800">
+          <header className="flex items-center justify-between border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50/90 px-3.5 py-2 dark:bg-zinc-900">
             <h3 className="font-brutal text-xs uppercase tracking-tight">Routing Rules</h3>
             <span className="font-mono text-[10px] text-neutral-500">{rules.length}</span>
           </header>
@@ -1806,8 +1827,8 @@ export function MailboxView({
       )}
 
       {activeTab === 'schedules' && (
-        <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
-          <header className="flex items-center justify-between border-b-2 border-brutal-black bg-neutral-100 px-3.5 py-2 dark:bg-zinc-900">
+        <section className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800">
+          <header className="flex items-center justify-between border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50/90 px-3.5 py-2 dark:bg-zinc-900">
             <h3 className="font-brutal text-xs uppercase tracking-tight">Scheduled Chats</h3>
             <span className="font-mono text-[10px] text-neutral-500">{totalScheduledChats}</span>
           </header>
@@ -1844,11 +1865,7 @@ export function MailboxView({
                         <span className="font-mono text-xs font-semibold group-hover:underline">
                           {job.name}
                         </span>
-                        {job.unread_count > 0 && (
-                          <span className="border border-brutal-black bg-brutal-yellow px-1 font-mono text-[10px] text-brutal-black">
-                            {job.unread_count}
-                          </span>
-                        )}
+                        {job.unread_count > 0 && <CountBadge count={job.unread_count} />}
                         {job.is_running && (
                           <span className="h-2 w-2 rounded-full bg-brutal-blue animate-pulse" />
                         )}
@@ -1913,11 +1930,7 @@ export function MailboxView({
                     <span className="truncate font-mono text-xs font-semibold group-hover:underline">
                       {session.title || session.chat_id}
                     </span>
-                    {session.unread_count > 0 && (
-                      <span className="border border-brutal-black bg-brutal-yellow px-1 font-mono text-[10px] text-brutal-black">
-                        {session.unread_count}
-                      </span>
-                    )}
+                    {session.unread_count > 0 && <CountBadge count={session.unread_count} />}
                     {session.is_running && (
                       <span className="h-2 w-2 rounded-full bg-brutal-blue animate-pulse" />
                     )}

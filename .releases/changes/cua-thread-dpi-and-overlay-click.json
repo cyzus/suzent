@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Fix Win32 Python thread Per-Monitor DPI v2 cursor scaling, multi-frame SendInput game/canvas click delivery, fast DWM game capture, Steam InstallLocation app discovery, and desktop overlay micro-button hit-testing."
+}

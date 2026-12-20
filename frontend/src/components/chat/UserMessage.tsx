@@ -60,8 +60,8 @@ function LazyImage({
     img.onload = () => {
       if (cancelled) return;
       const scale = Math.min(1, IMG_MAX_W / img.naturalWidth, IMG_MAX_H / img.naturalHeight);
-      const w = Math.round(img.naturalWidth * scale);
-      const h = Math.round(img.naturalHeight * scale);
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
 
       const canvas = document.createElement('canvas');
       canvas.width = w;
@@ -103,9 +103,7 @@ function LazyImage({
   }, [data, mimeType]);
 
   if (!src) {
-    return (
-      <div className="w-24 h-16 bg-neutral-200 dark:bg-zinc-700 border-2 border-brutal-black animate-pulse" />
-    );
+    return <div className="w-24 h-16 bg-neutral-200 dark:bg-zinc-700 animate-pulse" />;
   }
 
   return (
@@ -161,7 +159,7 @@ interface UserImage {
  * Renders a user's image attachment(s). A single image shows as one thumbnail;
  * multiple images become a slideshow with prev/next controls and a counter.
  */
-function UserImageGallery({
+export function UserImageGallery({
   images,
   onImageClick,
 }: {
@@ -192,19 +190,19 @@ function UserImageGallery({
         data={img.data}
         mimeType={img.mimeType}
         alt={img.filename}
-        className="max-w-sm max-h-64 border-2 border-brutal-black object-contain bg-white"
+        className="block max-w-full max-h-64 object-contain"
         title={img.filename}
         onClick={() => openImage?.(img.fullSrc)}
-        style={{ cursor: onImageClick ? 'pointer' : 'default' }}
+        style={{ cursor: openImage ? 'zoom-in' : 'default' }}
       />
     ) : (
       <img
         src={img.fullSrc}
         alt={img.filename}
-        className="max-w-sm max-h-64 border-2 border-brutal-black object-contain bg-white"
+        className="block max-w-full max-h-64 object-contain"
         title={img.filename}
         onClick={() => openImage?.(img.fullSrc)}
-        style={{ cursor: onImageClick ? 'pointer' : 'default' }}
+        style={{ cursor: openImage ? 'zoom-in' : 'default' }}
         loading="lazy"
         decoding="async"
       />
@@ -215,13 +213,13 @@ function UserImageGallery({
   if (images.length === 1) {
     return (
       <div ref={gallery.ref} className="flex flex-wrap gap-3 justify-end">
-        <div onContextMenu={imageMenu} className="relative group animate-brutal-pop">
-          {renderThumb(current)}
-          {current.filename && (
-            <div className="absolute bottom-0 left-0 right-0 bg-brutal-black text-brutal-white text-xs px-2 py-1 font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-100">
-              {current.filename}
-            </div>
-          )}
+        <div
+          onContextMenu={imageMenu}
+          className="inline-flex max-w-sm flex-col overflow-hidden border border-neutral-200 bg-white transition-colors hover:border-neutral-400 animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500"
+        >
+          <div className="flex min-h-[56px] min-w-[96px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60">
+            {renderThumb(current)}
+          </div>
         </div>
       </div>
     );
@@ -229,49 +227,40 @@ function UserImageGallery({
 
   return (
     <div ref={gallery.ref} className="flex justify-end">
-      <div className="relative group animate-brutal-pop inline-block">
-        <div onContextMenu={imageMenu}>{renderThumb(current)}</div>
-
-        {/* Prev / next controls */}
-        <button
-          type="button"
-          onClick={go(-1)}
-          className="absolute left-1 top-1/2 -translate-y-1/2 w-7 h-7 bg-brutal-white border-2 border-brutal-black text-brutal-black flex items-center justify-center shadow-brutal-sm hover:bg-brutal-yellow opacity-0 group-hover:opacity-100 transition-opacity"
-          aria-label="Previous image"
+      <div className="inline-flex max-w-sm min-w-[220px] flex-col overflow-hidden border border-neutral-200 bg-white transition-colors hover:border-neutral-400 animate-brutal-pop dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500">
+        <div
+          onContextMenu={imageMenu}
+          className="flex min-h-[72px] items-center justify-center bg-neutral-50 dark:bg-zinc-950/60"
         >
-          <ChevronLeftIcon className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={go(1)}
-          className="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 bg-brutal-white border-2 border-brutal-black text-brutal-black flex items-center justify-center shadow-brutal-sm hover:bg-brutal-yellow opacity-0 group-hover:opacity-100 transition-opacity"
-          aria-label="Next image"
-        >
-          <ChevronRightIcon className="w-4 h-4" />
-        </button>
-
-        {/* Counter + filename */}
-        <div className="absolute bottom-0 left-0 right-0 bg-brutal-black text-brutal-white text-xs px-2 py-1 font-bold flex items-center justify-between gap-2">
-          <span className="truncate">{current.filename}</span>
-          <span className="shrink-0">
-            {safeIndex + 1} / {images.length}
-          </span>
+          {renderThumb(current)}
         </div>
 
-        {/* Dot indicators */}
-        <div className="absolute top-1 left-1/2 -translate-x-1/2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          {images.map((img, i) => (
+        {/* Caption & navigation sit below the image so slim/tall images are never obscured. */}
+        <div className="flex items-center justify-between gap-2 border-t border-neutral-200 bg-white px-2 py-1 font-mono text-[11px] text-neutral-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-neutral-200">
+          <span className="min-w-0 truncate" title={current.filename}>
+            {current.filename}
+          </span>
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
-              key={img.key}
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setIndex(i);
-              }}
-              className={`w-2 h-2 border border-brutal-black ${i === safeIndex ? 'bg-brutal-yellow' : 'bg-brutal-white'}`}
-              aria-label={`Go to image ${i + 1}`}
-            />
-          ))}
+              onClick={go(-1)}
+              className="flex h-5 w-5 items-center justify-center text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+              aria-label="Previous image"
+            >
+              <ChevronLeftIcon className="h-3.5 w-3.5 stroke-2" />
+            </button>
+            <span className="px-1 text-[10px] font-bold tabular-nums text-neutral-600 dark:text-neutral-300">
+              {safeIndex + 1} / {images.length}
+            </span>
+            <button
+              type="button"
+              onClick={go(1)}
+              className="flex h-5 w-5 items-center justify-center text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+              aria-label="Next image"
+            >
+              <ChevronRightIcon className="h-3.5 w-3.5 stroke-2" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -442,7 +431,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                     size: Math.max(0.1, new Blob([promptContext]).size / 1024).toFixed(1),
                   })}
                 </summary>
-                <pre className="mt-2 max-h-80 w-full overflow-auto whitespace-pre-wrap wrap-break-word border-2 border-brutal-black bg-white px-3 py-2 text-left font-mono text-[11px] leading-relaxed text-neutral-600 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
+                <pre className="mt-2 max-h-80 w-full overflow-auto whitespace-pre-wrap wrap-break-word border border-neutral-200 bg-white px-3 py-2 text-left font-mono text-[11px] leading-relaxed text-neutral-600 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
                   {promptContext}
                 </pre>
               </details>
@@ -461,22 +450,23 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
               return (
                 <div
                   key={fileIdx}
-                  className="bg-white dark:bg-zinc-800 border-3 border-brutal-black px-4 py-3 flex items-center gap-3 max-w-md w-full animate-brutal-pop"
+                  className="bg-white dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-700 px-3.5 py-2.5 flex items-center gap-3 max-w-md w-full animate-brutal-pop"
                 >
-                  <FileIcon mimeType={file.mime_type} className="w-6 h-6 shrink-0" />
+                  <FileIcon mimeType={file.mime_type} className="w-5 h-5 shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-bold text-brutal-black dark:text-white truncate">
+                    <div className="text-xs font-semibold text-brutal-black dark:text-white truncate">
                       {file.filename}
                     </div>
-                    <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                    <div className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
                       {file.size > 0 ? `${(file.size / 1024).toFixed(1)} KB` : file.mime_type}
                     </div>
                   </div>
                   {chatId && (
-                    <div className="flex gap-2">
+                    <div className="flex gap-1.5">
                       <button
+                        type="button"
                         onClick={(e) => onFileClick?.(file.path, file.filename, e.shiftKey)}
-                        className="shrink-0 p-2 bg-brutal-yellow border-2 border-brutal-black text-brutal-black hover:translate-x-px hover:translate-y-px transition-all"
+                        className="shrink-0 flex h-7 w-7 items-center justify-center border border-neutral-200 bg-transparent text-neutral-500 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-brutal-black dark:border-zinc-700 dark:text-neutral-400 dark:hover:border-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white"
                         title={t('chatMessage.viewFile')}
                       >
                         <EyeIcon className="w-4 h-4" />
@@ -484,7 +474,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                       <a
                         href={downloadUrl}
                         download={file.filename}
-                        className="shrink-0 p-2 bg-brutal-blue border-2 border-brutal-black text-white hover:translate-x-px hover:translate-y-px transition-all"
+                        className="shrink-0 flex h-7 w-7 items-center justify-center border border-neutral-200 bg-transparent text-neutral-500 transition-colors hover:border-neutral-300 hover:bg-neutral-100 hover:text-brutal-black dark:border-zinc-700 dark:text-neutral-400 dark:hover:border-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white"
                         title={t('chatMessage.downloadFile')}
                       >
                         <ArrowDownTrayIcon className="w-4 h-4" />
@@ -499,9 +489,9 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
 
         {/* Text content — edit mode swaps the bubble for a textarea */}
         {message.content && !isEditing && (
-          <div className="flex justify-end pr-1 pb-1">
+          <div className="flex justify-end">
             <div
-              className={`relative min-w-0 max-w-full border-2 border-brutal-black bg-neutral-100 px-4 py-2.5 shadow-brutal-sm select-text dark:border-white/10 dark:bg-zinc-800 ${chatId === FOCAL_CHAT_ID ? 'regent-user-bubble' : ''}`}
+              className={`relative min-w-0 max-w-full bg-[#ececec] px-3.5 py-2 select-text dark:bg-zinc-800 ${chatId === FOCAL_CHAT_ID ? 'regent-user-bubble' : ''}`}
             >
               <div className="prose prose-sm max-w-none wrap-break-word text-brutal-black dark:text-zinc-200 font-sans font-normal leading-relaxed whitespace-pre-wrap">
                 {splitQuotes(content).map((part, idx) =>

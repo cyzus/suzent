@@ -667,7 +667,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     <div
       className={`
       w-full h-8 flex items-center px-3 md:px-5
-      border-b-3 border-brutal-black
+      border-b border-neutral-200 dark:border-zinc-700
       font-mono text-[10px] md:text-xs font-bold uppercase tracking-wider
       transition-colors duration-200
       bg-neutral-200 dark:bg-zinc-800 text-neutral-500 dark:text-neutral-400
