@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.16.0] - 2026-12-19
+## [mobile-v0.16.0] - 2026-12-20
 
 <!-- highlights -->
 ### Highlights
@@ -26,6 +26,7 @@
 - Speed up mobile Files and Inbox loading with cached O(1) artifact lookup, ETag/304, server-side image thumbnails, slimmed mailbox pages with on-demand raw payloads, inlined chat statuses, composite SQLite indexes, and lighter background polling.
 - On Android, the card shown while Suzent is thinking drops its square black shadow for a thin rounded outline, matching iOS.
 - Align mobile iOS and Android chat lists with desktop ChatList sub-agent and fork hierarchy presentation: tree guide/elbow connectors, fork branch icons, boxed L4+ depth badges, semantic nested vs sub-agent fold chips, recursive collapsed subtree and project status rollup, and live fork title / ACP summary metadata.
+- While a reply streams on the phone, its saved draft no longer shows as a second, empty reply with its sources above the live activity.
 - The phone's Me page has a clearer layout: your avatar and name head the page, and the computer, preferences and about rows sit in tidy Connection and App groups.
 - Stream Regent send_message bubbles live across desktop, iOS, and Android, fix desktop/mobile Regent thinking indicators and reconnect sync, align mobile Regent chat UI to desktop borderless prose with attachment support, dispatch links, and one-tap return navigation, and streamline the mobile Regent sheet with project filtering, swipe-to-resolve, and conditional swipe-to-cancel wake-ups.
 - Phone apps stream replies more smoothly, open a single step list in one tap, and gather back-to-back Regent reminders into one line whose full text opens in a sheet.
