@@ -1780,7 +1780,7 @@ private fun ColumnScope.Conversation(
     // frame or two, then the reply popped back in. The saved reply then folds its work away from there.
     val handoff = remember(chat.id) { LiveHandoff() }
     var handoffTick by remember(chat.id) { mutableIntStateOf(0) }
-    val liveParts = handoff.parts(model.liveParts, chat.messages, activePrepared?.source, handoffTick)
+    val liveParts = withoutStoredTriggers(handoff.parts(model.liveParts, chat.messages, activePrepared?.source, handoffTick), chat.messages)
     val handoffHolding = handoff.holding
     LaunchedEffect(handoffHolding) {
         if (!handoffHolding) return@LaunchedEffect

@@ -15,6 +15,8 @@ data class MessagePart(
     val media: List<MediaItem> = emptyList(),
     /** The history shortened this call's input or output; the whole call is fetched when opened. */
     val truncated: Boolean = false,
+    /** An incoming message the backend already stored as a row of its own. */
+    val persisted: Boolean = false,
 )
 
 /** An image, video or audio file a tool made, fetched from the desktop by its opaque id. */
@@ -280,6 +282,18 @@ fun regentRequestText(content: String): String? {
     return raw.replace(regentRequestHeader, "").replace(inboxMarker, "").trim().ifEmpty { null }
 }
 
+/**
+ * Drop a live message the transcript already shows: a message that starts a turn is stored as its own row
+ * before the run, and the run announces it too in case the transcript has not loaded it yet.
+ */
+fun withoutStoredTriggers(parts: List<MessagePart>, messages: List<ChatMessage>): List<MessagePart> {
+    if (parts.none { it.type == "incoming-message" && it.persisted }) return parts
+    // Only this turn's rows: an earlier turn with the same text (a recurring task) keeps its own.
+    val stored = messages.takeLastWhile { it.role in listOf("system_triggered", "trigger") || it.streamingDraft }
+        .filter { !it.streamingDraft }.map { it.content }.toMutableList()
+    return parts.filterNot { it.type == "incoming-message" && it.persisted && stored.remove(it.text) }
+}
+
 // Parts are normalized at the history or live-publication boundary.
 fun activityChunks(parts: List<MessagePart>): List<List<MessagePart>> {
     val chunks = mutableListOf<MutableList<MessagePart>>()
@@ -452,7 +466,7 @@ class LiveActivityBuffer {
                     }
                     "incoming_message" -> {
                         val content = value.optString("content")
-                        if (content.isNotEmpty()) parts.add(MessagePart("incoming-message", text = content)) else return
+                        if (content.isNotEmpty()) parts.add(MessagePart("incoming-message", text = content, persisted = value.optBoolean("persisted"))) else return
                     }
                     "heartbeat_ok" -> parts.removeAll { it.type == "text" }
                     "citation_sources" -> {

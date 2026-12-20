@@ -134,6 +134,21 @@ class ChatPresentationTest {
         assertEquals(emptyList<MessagePart>(), buffer.drain())
     }
 
+    @Test fun hidesALiveTriggerTheTranscriptAlreadyStores() {
+        val buffer = LiveActivityBuffer()
+        fun incoming(content: String, persisted: Boolean) = buffer.consume(JSONObject().put("type", "CUSTOM").put("name", "incoming_message")
+            .put("value", JSONObject().put("content", content).put("persisted", persisted)))
+        incoming("[Agent message from Regent (focal-suzent)] Fix it", persisted = true)
+        incoming("[Agent message from Regent (focal-suzent)] Also this", persisted = false)
+        val parts = buffer.drain()!!
+        assertEquals(listOf(true, false), parts.map { it.persisted })
+        val stored = listOf(ChatMessage("user", "earlier"), ChatMessage("system_triggered", "[Agent message from Regent (focal-suzent)] Fix it"))
+        assertEquals(listOf("[Agent message from Regent (focal-suzent)] Also this"), withoutStoredTriggers(parts, stored).map { it.text })
+        assertEquals(parts, withoutStoredTriggers(parts, listOf(ChatMessage("user", "earlier"))))
+        val earlierTurn = listOf(ChatMessage("system_triggered", "[Agent message from Regent (focal-suzent)] Fix it"), ChatMessage("assistant", "done"))
+        assertEquals(parts, withoutStoredTriggers(parts, earlierTurn))
+    }
+
     @Test fun rendersCitationMarkersAsLinksAndKeepsMetadata() {
         val source = CitationSource("t0_src_1", "webpage", "Example", "https://example.com/a", "A source")
         assertEquals("Fact [Example](<https://example.com/a>).", markdownWithCitationLinks("Fact [[cite:t0_src_1]].", listOf(source)))

@@ -64,6 +64,21 @@ import Testing
     #expect(reset == [])
 }
 
+@Test func hidesALiveTriggerTheTranscriptAlreadyStores() throws {
+    var buffer = LiveActivityBuffer()
+    for (content, persisted) in [("Fix it", true), ("Also this", false)] {
+        let json = #"{"type":"CUSTOM","name":"incoming_message","value":{"content":"[Agent message from Regent (focal-suzent)] "#
+            + content + #"","persisted":"# + String(persisted) + "}}"
+        buffer.consume(try JSONDecoder().decode(StreamEvent.self, from: Data(json.utf8)))
+    }
+    let parts = try #require(buffer.drain())
+    #expect(parts.map { $0.persisted ?? false } == [true, false])
+    let stored = try JSONDecoder().decode([ChatMessage].self, from: Data(#"[{"role":"user","content":"earlier"},{"role":"system_triggered","content":"[Agent message from Regent (focal-suzent)] Fix it"}]"#.utf8))
+    #expect(withoutStoredTriggers(parts, messages: stored).map(\.text) == ["[Agent message from Regent (focal-suzent)] Also this"])
+    let earlierTurn = try JSONDecoder().decode([ChatMessage].self, from: Data(#"[{"role":"system_triggered","content":"[Agent message from Regent (focal-suzent)] Fix it"},{"role":"assistant","content":"done"}]"#.utf8))
+    #expect(withoutStoredTriggers(parts, messages: earlierTurn) == parts)
+}
+
 @Test func resolvesCitationSourcesStoredInAnotherMessage() throws {
     let data = Data(#"[{"role":"assistant","parts":[{"type":"text","text":"Weather \uE200cite\uE202t0_src_1\uE201"}]},{"role":"assistant","parts":[{"type":"citation-sources","citationSources":[{"id":"t0_src_1","type":"webpage","title":"Forecast","url":"https://example.com/weather"}]}]}]"#.utf8)
     let messages = try JSONDecoder().decode([ChatMessage].self, from: data)

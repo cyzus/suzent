@@ -26,6 +26,8 @@ public struct MessagePart: Decodable, Sendable, Equatable {
     public var media: [MediaItem]? = nil
     /// The history shortened this call's input or output; the whole call is fetched when opened.
     public var truncated: Bool? = nil
+    /// An incoming message the backend already stored as a row of its own.
+    public var persisted: Bool? = nil
     public init(type: String, text: String? = nil, toolName: String? = nil, args: String? = nil,
                 output: String? = nil, toolCallId: String? = nil, state: String? = nil, messageId: String? = nil,
                 citationSources: [CitationSource]? = nil) {
@@ -154,6 +156,21 @@ private func prefixGroups(_ pattern: String, in text: String) -> [String]? {
 private let blockTypes: Set<String> = ["text", "a2ui", "incoming-message"]
 
 public let regentName = "Regent"
+
+/// Drop a live message the transcript already shows: a message that starts a turn is stored as its own row
+/// before the run, and the run announces it too in case the transcript has not loaded it yet.
+public func withoutStoredTriggers(_ parts: [MessagePart], messages: [ChatMessage]) -> [MessagePart] {
+    guard parts.contains(where: { $0.type == "incoming-message" && $0.persisted == true }) else { return parts }
+    // Only this turn's rows: an earlier turn with the same text (a recurring task) keeps its own.
+    var stored = messages.reversed().prefix { ["system_triggered", "trigger"].contains($0.role) || $0.streamingDraft }
+        .filter { !$0.streamingDraft }.map(\.content)
+    return parts.filter { part in
+        guard part.type == "incoming-message", part.persisted == true, let text = part.text,
+              let index = stored.firstIndex(of: text) else { return true }
+        stored.remove(at: index)
+        return false
+    }
+}
 
 /// The words Regent sent a session, which the session shows as the person's own request (desktop `focalRequestText`).
 public func regentRequestText(_ content: String) -> String? {
@@ -526,7 +543,9 @@ public struct LiveActivityBuffer: Sendable {
                 dirty = true; return
             case "incoming_message":
                 if let content = value["content"]?.text, !content.isEmpty {
-                    parts.append(MessagePart(type: "incoming-message", text: content))
+                    var part = MessagePart(type: "incoming-message", text: content)
+                    if case .bool(true)? = value["persisted"] { part.persisted = true }
+                    parts.append(part)
                     dirty = true
                 }
                 return
