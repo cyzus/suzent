@@ -12,9 +12,11 @@ from suzent.core.agent_deps import AgentDeps
 from suzent.desktop import (
     DesktopSession,
     DesktopUnavailableError,
+    get_or_create_desktop_session,
     parse_command_line,
+    reset_desktop_sessions as _reset_shared_desktop_sessions,
 )
-from suzent.desktop.session import ACT_LINE_LIMIT
+from suzent.desktop.session import ACT_LINE_LIMIT, _CHAT_DESKTOP_SESSIONS
 from suzent.logger import get_logger
 from suzent.permissions.models import PermissionMode
 from suzent.tools.base import RememberAs, Tool, ToolErrorCode, ToolResult
@@ -28,7 +30,7 @@ logger = get_logger(__name__)
 DesktopAction = Literal["observe", "windows", "find", "check", "act"]
 _READONLY_ACTIONS: frozenset[str] = frozenset({"observe", "windows", "find", "check"})
 
-_SESSIONS: dict[str, DesktopSession] = {}
+_SESSIONS: dict[str, DesktopSession] = _CHAT_DESKTOP_SESSIONS
 
 
 def _resolve_deps_permission_mode(deps: Any) -> PermissionMode:
@@ -60,16 +62,8 @@ def _context_supports_vision(ctx: Any) -> bool:
         return False
 
 
-def get_or_create_desktop_session(chat_id: str) -> DesktopSession:
-    session = _SESSIONS.get(chat_id)
-    if session is None:
-        session = DesktopSession(chat_id)
-        _SESSIONS[chat_id] = session
-    return session
-
-
 def reset_desktop_sessions() -> None:
-    _SESSIONS.clear()
+    _reset_shared_desktop_sessions()
 
 
 class DesktopTool(Tool):

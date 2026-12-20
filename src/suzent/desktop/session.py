@@ -791,6 +791,30 @@ async def default_screen_verifier(
 
 
 _ACTIVE_DESKTOP_SESSIONS: weakref.WeakSet[DesktopSession] = weakref.WeakSet()
+_CHAT_DESKTOP_SESSIONS: dict[str, DesktopSession] = {}
+
+
+def get_or_create_desktop_session(chat_id: str) -> DesktopSession:
+    """Return the shared per-chat ``DesktopSession`` used across VoiceBridge and DesktopTool."""
+    key = str(chat_id or "default")
+    session = _CHAT_DESKTOP_SESSIONS.get(key)
+    if session is None:
+        session = DesktopSession(key)
+        _CHAT_DESKTOP_SESSIONS[key] = session
+    return session
+
+
+def evict_desktop_session(chat_id: str, expected: DesktopSession | None = None) -> None:
+    """Remove a per-chat ``DesktopSession`` from the shared registry before closing it."""
+    key = str(chat_id or "default")
+    cur = _CHAT_DESKTOP_SESSIONS.get(key)
+    if cur is not None and (expected is None or cur is expected):
+        _CHAT_DESKTOP_SESSIONS.pop(key, None)
+
+
+def reset_desktop_sessions() -> None:
+    """Clear all cached per-chat ``DesktopSession`` entries."""
+    _CHAT_DESKTOP_SESSIONS.clear()
 
 
 def abort_all_active_desktop_sessions(reason: str = "Stopped by user") -> int:
