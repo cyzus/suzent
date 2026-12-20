@@ -271,7 +271,7 @@ export function AppearanceTab(): React.ReactElement {
               variant="ghost"
               showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[168px] [&_button]:normal-case!"
+              dropdownClassName="min-w-[140px] [&_button]:normal-case!"
               onChange={(val) => setTextScale(val as TextSizeScale)}
               options={TEXT_SIZE_SCALE_OPTIONS.map((scale) => ({
                 value: scale,

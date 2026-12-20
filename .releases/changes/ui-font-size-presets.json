@@ -2,5 +2,5 @@
   "products": {
     "desktop": "minor"
   },
-  "summary": "Add a unified 3-preset Text size dropdown (100% / 108% / 116%) in Appearance settings, consolidating chat text size into a single global control."
+  "summary": "Add a unified 3-preset Text size setting (Small / Default / Large) in Appearance settings, consolidating chat text size into a single global control."
 }

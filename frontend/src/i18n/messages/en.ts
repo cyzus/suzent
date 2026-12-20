@@ -2216,9 +2216,9 @@ export const en = {
       },
       textSize: 'Text size',
       textSizes: {
-        '100': 'Compact · 100%',
-        '108': 'Default · 108%',
-        '116': 'Large · 116%',
+        '100': 'Small',
+        '108': 'Default',
+        '116': 'Large',
       },
       replyFont: 'Reply font',
       replyFonts: {

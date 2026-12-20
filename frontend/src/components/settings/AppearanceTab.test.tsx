@@ -60,7 +60,7 @@ describe('AppearanceTab', () => {
     expect(html).toContain('界面字体');
     expect(html).toContain('系统默认');
     expect(html).toContain('文字大小');
-    expect(html).toContain('默认 · 108%');
+    expect(html).toContain('默认');
     expect(html).toContain('回复字体');
     expect(html).toContain('与界面一致');
     expect(html).not.toContain('对话记录文字大小');
@@ -75,7 +75,7 @@ describe('AppearanceTab', () => {
     expect(html).toContain('Interface font');
     expect(html).toContain('System default');
     expect(html).toContain('Text size');
-    expect(html).toContain('Default · 108%');
+    expect(html).toContain('Default');
     expect(html).toContain('Reply font');
     expect(html).toContain('Same as interface');
     expect(html).not.toContain('Chat history text size');
@@ -99,7 +99,7 @@ describe('AppearanceTab', () => {
     const html = renderAppearance('zh-CN');
 
     expect(html).toContain('HarmonyOS Sans SC · 无衬线');
-    expect(html).toContain('大号 · 116%');
+    expect(html).toContain('大');
     expect(html).toContain('衬线');
     expect(html).toContain('窄');
     expect(html).toContain('减弱');
