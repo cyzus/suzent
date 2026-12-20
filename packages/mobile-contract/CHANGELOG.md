@@ -23,6 +23,7 @@
 - Unify Suzent desktop UI into a calm Neo-Brutalist style across tokens, primitives, chat, sidebars, browser, memory, and settings; prevent ask_question forms from entering the Canvas sidebar; fix duplicate sub-agent user rows with image attachments.
 - The demo inbox keeps its today, yesterday and earlier sections when opened just after midnight.
 - Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
+- A long reason on a tool approval card now scrolls with the details, so the command preview is no longer squeezed to a clipped line.
 - Speed up mobile Files and Inbox loading with cached O(1) artifact lookup, ETag/304, server-side image thumbnails, slimmed mailbox pages with on-demand raw payloads, inlined chat statuses, composite SQLite indexes, and lighter background polling.
 - On Android, the card shown while Suzent is thinking drops its square black shadow for a thin rounded outline, matching iOS.
 - Align mobile iOS and Android chat lists with desktop ChatList sub-agent and fork hierarchy presentation: tree guide/elbow connectors, fork branch icons, boxed L4+ depth badges, semantic nested vs sub-agent fold chips, recursive collapsed subtree and project status rollup, and live fork title / ACP summary metadata.
