@@ -10,7 +10,6 @@ import { useEffect, useState } from 'react';
 export type UiFontPreset = 'system' | 'sans' | 'mono';
 export type ReplyFontPreset = 'match-ui' | 'serif' | 'mono';
 export type TextSizeScale = '100' | '108' | '116';
-export type ChatFontSize = 'small' | 'medium' | 'large';
 export type ChatWidth = 'narrow' | 'medium' | 'wide';
 export type MotionMode = 'system' | 'reduced';
 
@@ -20,7 +19,6 @@ export interface AppearancePreferences {
   customUiFontFamily: string | null;
   replyFont: ReplyFontPreset;
   textScale: TextSizeScale;
-  chatFontSize: ChatFontSize;
   chatWidth: ChatWidth;
   motion: MotionMode;
 }
@@ -28,7 +26,6 @@ export interface AppearancePreferences {
 export const UI_FONT_OPTIONS: readonly UiFontPreset[] = ['system', 'sans', 'mono'];
 export const REPLY_FONT_OPTIONS: readonly ReplyFontPreset[] = ['match-ui', 'serif', 'mono'];
 export const TEXT_SIZE_SCALE_OPTIONS: readonly TextSizeScale[] = ['100', '108', '116'];
-export const CHAT_FONT_SIZE_OPTIONS: readonly ChatFontSize[] = ['small', 'medium', 'large'];
 export const CHAT_WIDTH_OPTIONS: readonly ChatWidth[] = ['narrow', 'medium', 'wide'];
 export const MOTION_OPTIONS: readonly MotionMode[] = ['system', 'reduced'];
 
@@ -43,7 +40,6 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   customUiFontFamily: null,
   replyFont: 'match-ui',
   textScale: '108',
-  chatFontSize: 'medium',
   chatWidth: 'medium',
   motion: 'system',
 };
@@ -62,30 +58,6 @@ export const UI_FONT_STACKS: Record<UiFontPreset, string> = {
 
 export const REPLY_SERIF_FONT_STACK =
   'Georgia, "Songti SC", "SimSun", "Source Han Serif SC", "Noto Serif CJK SC", "Times New Roman", serif';
-
-export const CHAT_FONT_METRICS: Record<
-  ChatFontSize,
-  { fontSize: string; lineHeight: string; codeFontSize: string; codeLineHeight: string }
-> = {
-  small: {
-    fontSize: '0.8125rem',
-    lineHeight: '1.65',
-    codeFontSize: '0.75rem',
-    codeLineHeight: '1.5',
-  },
-  medium: {
-    fontSize: '0.875rem',
-    lineHeight: '1.75',
-    codeFontSize: '0.75rem',
-    codeLineHeight: '1.55',
-  },
-  large: {
-    fontSize: '1rem',
-    lineHeight: '1.85',
-    codeFontSize: '0.84375rem',
-    codeLineHeight: '1.6',
-  },
-};
 
 export const CHAT_WIDTH_VALUES: Record<ChatWidth, { assistant: string; user: string }> = {
   narrow: {
@@ -118,8 +90,21 @@ function isTextSizeScale(value: unknown): value is TextSizeScale {
   );
 }
 
-function isChatFontSize(value: unknown): value is ChatFontSize {
-  return typeof value === 'string' && (CHAT_FONT_SIZE_OPTIONS as readonly string[]).includes(value);
+const LEGACY_CHAT_FONT_SIZE_TO_SCALE: Record<string, TextSizeScale> = {
+  small: '100',
+  medium: '108',
+  large: '116',
+};
+
+function resolveTextScale(textScale: unknown, legacyChatFontSize: unknown): TextSizeScale {
+  if (isTextSizeScale(textScale)) return textScale;
+  if (
+    typeof legacyChatFontSize === 'string' &&
+    Object.prototype.hasOwnProperty.call(LEGACY_CHAT_FONT_SIZE_TO_SCALE, legacyChatFontSize)
+  ) {
+    return LEGACY_CHAT_FONT_SIZE_TO_SCALE[legacyChatFontSize];
+  }
+  return DEFAULT_APPEARANCE_PREFERENCES.textScale;
 }
 
 function isChatWidth(value: unknown): value is ChatWidth {
@@ -156,19 +141,14 @@ export function readAppearancePreferences(): AppearancePreferences {
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (parsed && typeof parsed === 'object') {
-        const obj = parsed as Partial<AppearancePreferences>;
+        const obj = parsed as Partial<AppearancePreferences> & { chatFontSize?: unknown };
         return {
           uiFont: isUiFont(obj.uiFont) ? obj.uiFont : DEFAULT_APPEARANCE_PREFERENCES.uiFont,
           customUiFontFamily: sanitizeFontFamilyName(obj.customUiFontFamily),
           replyFont: isReplyFont(obj.replyFont)
             ? obj.replyFont
             : DEFAULT_APPEARANCE_PREFERENCES.replyFont,
-          textScale: isTextSizeScale(obj.textScale)
-            ? obj.textScale
-            : DEFAULT_APPEARANCE_PREFERENCES.textScale,
-          chatFontSize: isChatFontSize(obj.chatFontSize)
-            ? obj.chatFontSize
-            : DEFAULT_APPEARANCE_PREFERENCES.chatFontSize,
+          textScale: resolveTextScale(obj.textScale, obj.chatFontSize),
           chatWidth: isChatWidth(obj.chatWidth)
             ? obj.chatWidth
             : DEFAULT_APPEARANCE_PREFERENCES.chatWidth,
@@ -225,7 +205,6 @@ export function applyAppearancePreferencesToDocument(
   const textScaleFactor =
     TEXT_SIZE_SCALE_FACTORS[preferences.textScale] ??
     TEXT_SIZE_SCALE_FACTORS[DEFAULT_APPEARANCE_PREFERENCES.textScale];
-  const fontMetrics = CHAT_FONT_METRICS[preferences.chatFontSize] ?? CHAT_FONT_METRICS.medium;
   const widthMetrics = CHAT_WIDTH_VALUES[preferences.chatWidth] ?? CHAT_WIDTH_VALUES.medium;
   const effectiveMotion: MotionMode = isReducedMotionActive(preferences) ? 'reduced' : 'system';
 
@@ -237,7 +216,6 @@ export function applyAppearancePreferencesToDocument(
   }
   root.dataset.replyFont = preferences.replyFont;
   root.dataset.textScale = preferences.textScale;
-  root.dataset.chatFontSize = preferences.chatFontSize;
   root.dataset.chatWidth = preferences.chatWidth;
   root.dataset.motionPreference = preferences.motion;
   root.dataset.motion = effectiveMotion;
@@ -245,10 +223,6 @@ export function applyAppearancePreferencesToDocument(
   root.style.setProperty('--suzent-font-ui', uiStack);
   root.style.setProperty('--suzent-font-reply', replyStack);
   root.style.setProperty('--suzent-text-scale', String(textScaleFactor));
-  root.style.setProperty('--suzent-chat-font-size', fontMetrics.fontSize);
-  root.style.setProperty('--suzent-chat-line-height', fontMetrics.lineHeight);
-  root.style.setProperty('--suzent-chat-code-font-size', fontMetrics.codeFontSize);
-  root.style.setProperty('--suzent-chat-code-line-height', fontMetrics.codeLineHeight);
   root.style.setProperty('--suzent-chat-max-width', widthMetrics.assistant);
   root.style.setProperty('--suzent-chat-user-max-width', widthMetrics.user);
 }
@@ -339,7 +313,6 @@ export interface AppearancePreferencesApi {
   setUiFont: (uiFont: UiFontPreset, customUiFontFamily?: string | null) => void;
   setReplyFont: (replyFont: ReplyFontPreset) => void;
   setTextScale: (textScale: TextSizeScale) => void;
-  setChatFontSize: (chatFontSize: ChatFontSize) => void;
   setChatWidth: (chatWidth: ChatWidth) => void;
   setMotion: (motion: MotionMode) => void;
 }
@@ -381,7 +354,6 @@ export function useAppearancePreferences(): AppearancePreferencesApi {
       }),
     setReplyFont: (replyFont) => updateAppearancePreferences({ replyFont }),
     setTextScale: (textScale) => updateAppearancePreferences({ textScale }),
-    setChatFontSize: (chatFontSize) => updateAppearancePreferences({ chatFontSize }),
     setChatWidth: (chatWidth) => updateAppearancePreferences({ chatWidth }),
     setMotion: (motion) => updateAppearancePreferences({ motion }),
   };

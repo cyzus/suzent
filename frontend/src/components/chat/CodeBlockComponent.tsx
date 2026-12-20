@@ -180,8 +180,8 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
           <pre
             ref={preRef}
             style={{
-              fontSize: 'var(--suzent-chat-code-font-size, 0.75rem)',
-              lineHeight: 'var(--suzent-chat-code-line-height, 1.55)',
+              fontSize: '0.75rem',
+              lineHeight: '1.55',
             }}
             className={`max-w-full text-[12px] text-neutral-800 dark:text-neutral-200 px-3 py-2.5 leading-5 scrollbar-thin bg-transparent! font-mono m-0 ${
               wrapped

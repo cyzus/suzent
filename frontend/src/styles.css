@@ -4648,26 +4648,26 @@
 
   .chat-msg-row-assistant > div > .group {
     max-width: var(--suzent-chat-max-width, min(100%, 56rem));
-    font-size: var(--suzent-chat-font-size, 0.875rem);
-    line-height: var(--suzent-chat-line-height, 1.75);
+    font-size: 0.875rem;
+    line-height: 1.75;
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) {
     font-family: var(--suzent-font-reply, var(--suzent-font-ui));
-    font-size: var(--suzent-chat-font-size, 0.875rem);
-    line-height: var(--suzent-chat-line-height, 1.75);
+    font-size: 0.875rem;
+    line-height: 1.75;
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) p,
   .chat-msg-row-assistant .prose:not(.markdown-compact) li,
   .chat-msg-row-assistant .prose:not(.markdown-compact) blockquote {
-    line-height: var(--suzent-chat-line-height, 1.75);
+    line-height: 1.75;
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre,
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre code {
-    font-size: var(--suzent-chat-code-font-size, 0.75rem);
-    line-height: var(--suzent-chat-code-line-height, 1.55);
+    font-size: 0.75rem;
+    line-height: 1.55;
   }
 
   .chat-msg-row-user > div > div,
@@ -4677,8 +4677,8 @@
 
   .chat-msg-row-user .prose {
     font-family: var(--suzent-font-ui);
-    font-size: var(--suzent-chat-font-size, 0.875rem);
-    line-height: var(--suzent-chat-line-height, 1.75);
+    font-size: 0.875rem;
+    line-height: 1.75;
   }
 
   /* ── Reduced motion mode (explicit setting or OS preference when on system) ─ */

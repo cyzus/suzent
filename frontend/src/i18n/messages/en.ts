@@ -2214,7 +2214,7 @@ export const en = {
         localGroup: 'Device fonts',
         presetGroup: 'Presets',
       },
-      textSize: 'Interface text size',
+      textSize: 'Text size',
       textSizes: {
         '100': 'Compact · 100%',
         '108': 'Default · 108%',
@@ -2225,12 +2225,6 @@ export const en = {
         'match-ui': 'Same as interface',
         serif: 'Serif',
         mono: 'Monospace',
-      },
-      chatFontSize: 'Chat history text size',
-      chatFontSizes: {
-        small: 'Small',
-        medium: 'Medium',
-        large: 'Large',
       },
       chatWidth: 'Chat history width',
       chatWidths: {

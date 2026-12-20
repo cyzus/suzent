@@ -2242,7 +2242,7 @@ export const zhCN = {
         localGroup: '本机字体',
         presetGroup: '预设',
       },
-      textSize: '界面文字大小',
+      textSize: '文字大小',
       textSizes: {
         '100': '紧凑 · 100%',
         '108': '默认 · 108%',
@@ -2253,12 +2253,6 @@ export const zhCN = {
         'match-ui': '与界面一致',
         serif: '衬线',
         mono: '等宽',
-      },
-      chatFontSize: '对话记录文字大小',
-      chatFontSizes: {
-        small: '小',
-        medium: '中',
-        large: '大',
       },
       chatWidth: '对话记录宽度',
       chatWidths: {

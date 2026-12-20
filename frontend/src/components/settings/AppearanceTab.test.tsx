@@ -54,33 +54,33 @@ describe('AppearanceTab', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders all 6 typography, text size, width, and motion rows with default Chinese labels', () => {
+  it('renders all 5 typography, text size, width, and motion rows with default Chinese labels', () => {
     const html = renderAppearance('zh-CN');
 
     expect(html).toContain('界面字体');
     expect(html).toContain('系统默认');
-    expect(html).toContain('界面文字大小');
+    expect(html).toContain('文字大小');
     expect(html).toContain('默认 · 108%');
     expect(html).toContain('回复字体');
     expect(html).toContain('与界面一致');
-    expect(html).toContain('对话记录文字大小');
+    expect(html).not.toContain('对话记录文字大小');
     expect(html).toContain('对话记录宽度');
     expect(html).toContain('动效');
     expect(html).toContain('跟随系统');
   });
 
-  it('renders all 6 typography, text size, width, and motion rows with English labels', () => {
+  it('renders all 5 typography, text size, width, and motion rows with English labels', () => {
     const html = renderAppearance('en');
 
     expect(html).toContain('Interface font');
     expect(html).toContain('System default');
-    expect(html).toContain('Interface text size');
+    expect(html).toContain('Text size');
     expect(html).toContain('Default · 108%');
     expect(html).toContain('Reply font');
     expect(html).toContain('Same as interface');
-    expect(html).toContain('Chat history text size');
-    expect(html).toContain('Medium');
+    expect(html).not.toContain('Chat history text size');
     expect(html).toContain('Chat history width');
+    expect(html).toContain('Medium');
     expect(html).toContain('Motion');
     expect(html).toContain('Follow system');
   });
@@ -92,7 +92,6 @@ describe('AppearanceTab', () => {
       customUiFontFamily: 'HarmonyOS Sans SC',
       replyFont: 'serif',
       textScale: '116',
-      chatFontSize: 'large',
       chatWidth: 'narrow',
       motion: 'reduced',
     });
@@ -102,7 +101,6 @@ describe('AppearanceTab', () => {
     expect(html).toContain('HarmonyOS Sans SC · 无衬线');
     expect(html).toContain('大号 · 116%');
     expect(html).toContain('衬线');
-    expect(html).toContain('大');
     expect(html).toContain('窄');
     expect(html).toContain('减弱');
   });

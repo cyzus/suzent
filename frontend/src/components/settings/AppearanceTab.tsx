@@ -7,7 +7,6 @@ import {
   type ThemeMode,
 } from '../../hooks/useTheme';
 import {
-  CHAT_FONT_SIZE_OPTIONS,
   CHAT_WIDTH_OPTIONS,
   MOTION_OPTIONS,
   REPLY_FONT_OPTIONS,
@@ -16,7 +15,6 @@ import {
   isLocalFontPickerSupported,
   queryAvailableLocalFonts,
   useAppearancePreferences,
-  type ChatFontSize,
   type ChatWidth,
   type MotionMode,
   type ReplyFontPreset,
@@ -115,15 +113,8 @@ function AppearanceRow({ label, children }: AppearanceRowProps): React.ReactElem
 export function AppearanceTab(): React.ReactElement {
   const { scheme, setScheme, mode, setMode } = useTheme();
   const { locale, setLocale, t } = useI18n();
-  const {
-    preferences,
-    setUiFont,
-    setReplyFont,
-    setTextScale,
-    setChatFontSize,
-    setChatWidth,
-    setMotion,
-  } = useAppearancePreferences();
+  const { preferences, setUiFont, setReplyFont, setTextScale, setChatWidth, setMotion } =
+    useAppearancePreferences();
 
   const [localFonts, setLocalFonts] = useState<string[] | null>(null);
   const [loadingLocalFonts, setLoadingLocalFonts] = useState(false);
@@ -302,23 +293,6 @@ export function AppearanceTab(): React.ReactElement {
               options={REPLY_FONT_OPTIONS.map((key) => ({
                 value: key,
                 label: t(`settings.appearance.replyFonts.${key}`),
-              }))}
-            />
-          </AppearanceRow>
-
-          <AppearanceRow label={t('settings.appearance.chatFontSize')}>
-            <BrutalSelect
-              ariaLabel={t('settings.appearance.chatFontSize')}
-              value={preferences.chatFontSize}
-              menuAlign="end"
-              variant="ghost"
-              showCheckmark
-              buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[140px] [&_button]:normal-case!"
-              onChange={(val) => setChatFontSize(val as ChatFontSize)}
-              options={CHAT_FONT_SIZE_OPTIONS.map((key) => ({
-                value: key,
-                label: t(`settings.appearance.chatFontSizes.${key}`),
               }))}
             />
           </AppearanceRow>
