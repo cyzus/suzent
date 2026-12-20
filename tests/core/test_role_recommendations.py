@@ -61,6 +61,32 @@ def test_unknown_prices_do_not_beat_known_prices() -> None:
     assert roles["dream"] == ["p/main"]
 
 
+def test_vision_role_prefers_stronger_model_when_primary_is_text_only() -> None:
+    models = {
+        "p/text-main": ModelCapabilities(
+            max_input_tokens=128_000, supports_vision=False, input_cost_per_token=0.01
+        ),
+        "p/vision-mini": ModelCapabilities(
+            max_input_tokens=128_000, supports_vision=True, input_cost_per_token=0.001
+        ),
+        "p/vision-pro": ModelCapabilities(
+            max_input_tokens=200_000, supports_vision=True, input_cost_per_token=0.015
+        ),
+        "p/o1-pro": ModelCapabilities(
+            max_input_tokens=200_000, supports_vision=True, input_cost_per_token=0.15
+        ),
+        "p/decisions-vision": ModelCapabilities(
+            max_input_tokens=200_000,
+            supports_vision=True,
+            supported_endpoints=("/v1/decisions",),
+            input_cost_per_token=0.05,
+        ),
+    }
+    roles = recommend_roles(registry(**models), list(models), {"p"}, "p/text-main")
+    assert roles["vision"] == ["p/vision-pro"]
+    assert roles["cheap"] == ["p/vision-mini"]
+
+
 def test_single_unknown_chat_model_can_be_explicit_primary() -> None:
     roles = recommend_roles(registry(), ["custom/model"], {"custom"}, "custom/model")
     assert roles["cheap"] == ["custom/model"]
