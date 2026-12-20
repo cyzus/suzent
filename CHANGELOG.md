@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.33.3] - 2026-12-20
+## [v0.34.0] - 2026-12-20
 
 ### Release notes
 - Keep multi-approval turns unified in a single assistant message across chat switches and slow reloads, restore missed pending approvals, and mark approved calls as user-allowed immediately.
@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Desktop control can open apps that aren't running yet on macOS and Linux again, using the same app list as the desktop driver.
 - Fix Win32 Python thread Per-Monitor DPI v2 cursor scaling, multi-frame SendInput game/canvas click delivery, fast DWM game capture, Steam InstallLocation app discovery, and desktop overlay micro-button hit-testing.
 - Replace voice overlay buttons with bidirectional mic mute, dynamic stop, and call hangup, and add live Light/Dark theme plus screen-backdrop luminance contrast adaptation.
+- Return resized single images directly to vision-capable main models via multimodal ToolReturn in read_file and analyze_visual (with automatic independent-model fallback for text-only models), update independent vision model routing to explicit vision role -> active model -> strong vision fallback, and add non-mutating sliding-window reclamation for historical tool-returned images.
 - Keep the vision role inheriting the primary model by default during provider model discovery unless the primary role has no vision-capable model.
 
 ## [v0.33.2] - 2026-12-19
