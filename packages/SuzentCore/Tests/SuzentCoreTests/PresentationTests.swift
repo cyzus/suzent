@@ -71,7 +71,8 @@ import Testing
             + content + #"","persisted":"# + String(persisted) + "}}"
         buffer.consume(try JSONDecoder().decode(StreamEvent.self, from: Data(json.utf8)))
     }
-    let parts = try #require(buffer.drain())
+    let snapshot = buffer.drain()
+    let parts = try #require(snapshot)
     #expect(parts.map { $0.persisted ?? false } == [true, false])
     let stored = try JSONDecoder().decode([ChatMessage].self, from: Data(#"[{"role":"user","content":"earlier"},{"role":"system_triggered","content":"[Agent message from Regent (focal-suzent)] Fix it"}]"#.utf8))
     #expect(withoutStoredTriggers(parts, messages: stored).map(\.text) == ["[Agent message from Regent (focal-suzent)] Also this"])
