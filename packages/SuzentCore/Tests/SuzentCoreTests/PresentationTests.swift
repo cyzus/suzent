@@ -64,6 +64,34 @@ import Testing
     #expect(reset == [])
 }
 
+@Test func splitsARegentHandOffIntoTheWordsAndRegentsNote() throws {
+    let header = "[Agent message from Regent (focal-suzent)]\n"
+    #expect(parseRegentRequest(header + "[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first")
+            == RegentRequest(text: "Ship it", quoted: true, note: "Open a PR first"))
+    #expect(parseRegentRequest(header + "[The user's own words to Regent]\nShip it") == RegentRequest(text: "Ship it", quoted: true, note: nil))
+    #expect(parseRegentRequest(header + "Check CI") == RegentRequest(text: "Check CI", quoted: false, note: nil))
+    #expect(parseRegentRequest("[Agent message from Helper (chat-1)] hi") == nil)
+    let messages = try JSONDecoder().decode([ChatMessage].self, from: Data(#"[{"role":"system_triggered","content":"[Agent message from Regent (focal-suzent)]\n[The user's own words to Regent]\nShip it\n\n[Regent's note]\nOpen a PR first"}]"#.utf8))
+    let row = try #require(presentMessages(messages).first)
+    #expect(row.role == "user" && row.text == "Ship it" && row.regentNote == "Open a PR first" && row.forwarded)
+}
+
+@Test func hidesALiveTriggerTheTranscriptAlreadyStores() throws {
+    var buffer = LiveActivityBuffer()
+    for (content, persisted) in [("Fix it", true), ("Also this", false)] {
+        let json = #"{"type":"CUSTOM","name":"incoming_message","value":{"content":"[Agent message from Regent (focal-suzent)] "#
+            + content + #"","persisted":"# + String(persisted) + "}}"
+        buffer.consume(try JSONDecoder().decode(StreamEvent.self, from: Data(json.utf8)))
+    }
+    let snapshot = buffer.drain()
+    let parts = try #require(snapshot)
+    #expect(parts.map { $0.persisted ?? false } == [true, false])
+    let stored = try JSONDecoder().decode([ChatMessage].self, from: Data(#"[{"role":"user","content":"earlier"},{"role":"system_triggered","content":"[Agent message from Regent (focal-suzent)] Fix it"}]"#.utf8))
+    #expect(withoutStoredTriggers(parts, messages: stored).map(\.text) == ["[Agent message from Regent (focal-suzent)] Also this"])
+    let earlierTurn = try JSONDecoder().decode([ChatMessage].self, from: Data(#"[{"role":"system_triggered","content":"[Agent message from Regent (focal-suzent)] Fix it"},{"role":"assistant","content":"done"}]"#.utf8))
+    #expect(withoutStoredTriggers(parts, messages: earlierTurn) == parts)
+}
+
 @Test func resolvesCitationSourcesStoredInAnotherMessage() throws {
     let data = Data(#"[{"role":"assistant","parts":[{"type":"text","text":"Weather \uE200cite\uE202t0_src_1\uE201"}]},{"role":"assistant","parts":[{"type":"citation-sources","citationSources":[{"id":"t0_src_1","type":"webpage","title":"Forecast","url":"https://example.com/weather"}]}]}]"#.utf8)
     let messages = try JSONDecoder().decode([ChatMessage].self, from: data)

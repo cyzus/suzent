@@ -497,6 +497,8 @@
 "%d more" = "还有 %d 项";
 "Sent by %@" = "由 %@ 发送";
 "Sent by %@ via %@" = "由 %1$@ 通过 %2$@ 发送";
+"Your message, passed on by Regent" = "你的原话，由 Regent 转交";
+"Regent: %@" = "Regent 补充：%@";
 "Context shown to the agent · %d KB" = "发给 agent 的背景信息 · %d KB";
 "Continued from %@" = "延续自「%@」";
 "Continued from another conversation" = "延续自另一个对话";
