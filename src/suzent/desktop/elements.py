@@ -9,6 +9,9 @@ for zero-drift execution.
 
 from __future__ import annotations
 
+import asyncio
+from collections import deque
+from collections.abc import Callable
 import re
 import time
 import unicodedata
@@ -444,11 +447,106 @@ class ElementTable:
         return hits[0][2]
 
 
+class FrameRing:
+    """Lock-free-readable bounded ring buffer of recent ``DesktopFrame`` captures.
+
+    Producers (background ``Screen Watch`` or ``driver.observe``) push frames and wake
+    async consumers awaiting a newer frame, while readers call ``newest()`` in O(1)
+    without acquiring ``DesktopSession._lock``.
+    """
+
+    def __init__(self, *, capacity: int = 8) -> None:
+        self.capacity = max(1, int(capacity))
+        self._frames: deque[DesktopFrame] = deque(maxlen=self.capacity)
+        self._cond: asyncio.Condition | None = None
+        self._cond_loop: asyncio.AbstractEventLoop | None = None
+
+    def _get_condition(self) -> asyncio.Condition:
+        loop = asyncio.get_running_loop()
+        if self._cond is None or self._cond_loop is not loop:
+            self._cond = asyncio.Condition()
+            self._cond_loop = loop
+        return self._cond
+
+    @property
+    def seq(self) -> int:
+        return self._frames[-1].seq if self._frames else 0
+
+    def push(self, frame: DesktopFrame) -> DesktopFrame:
+        self._frames.append(frame)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if loop is not None and self._cond is not None and self._cond_loop is loop:
+            cond = self._cond
+
+            async def _notify() -> None:
+                async with cond:
+                    cond.notify_all()
+
+            loop.create_task(_notify())
+        return frame
+
+    def newest(
+        self,
+        *,
+        max_age_s: float | None = None,
+        captured_after: float | None = None,
+        window_id: int | None = None,
+    ) -> DesktopFrame | None:
+        if not self._frames:
+            return None
+        now = time.monotonic()
+        for frame in reversed(self._frames):
+            if captured_after is not None and frame.captured_at < captured_after:
+                return None
+            if max_age_s is not None and (now - frame.captured_at) > max_age_s:
+                return None
+            if window_id is not None and frame.window_id not in (None, window_id):
+                continue
+            return frame
+        return None
+
+    async def wait_for(
+        self,
+        predicate: Callable[[DesktopFrame], bool],
+        *,
+        timeout_s: float,
+    ) -> DesktopFrame | None:
+        for frame in reversed(self._frames):
+            if predicate(frame):
+                return frame
+        if timeout_s <= 0:
+            return None
+        cond = self._get_condition()
+        deadline = time.monotonic() + timeout_s
+        async with cond:
+            while True:
+                for frame in reversed(self._frames):
+                    if predicate(frame):
+                        return frame
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                try:
+                    await asyncio.wait_for(cond.wait(), timeout=remaining)
+                except TimeoutError:
+                    for frame in reversed(self._frames):
+                        if predicate(frame):
+                            return frame
+                    return None
+
+    def clear(self) -> None:
+        self._frames.clear()
+
+
 class ElementStore:
-    """In-memory per-session cache holding the newest DesktopFrame and ElementTable."""
+    """In-memory per-session cache holding the newest DesktopFrame, FrameRing, and ElementTable."""
 
     def __init__(self) -> None:
         self.latest_frame: DesktopFrame | None = None
+        self.ring: FrameRing = FrameRing()
         self.latest_table: ElementTable | None = None
         # Snapshot whose ``#N`` numbering was most recently returned to the caller.
         # Internal mid-turn refreshes update ``latest_table`` without overwriting
@@ -470,6 +568,7 @@ class ElementStore:
     ) -> None:
         if frame is not None:
             self.latest_frame = frame
+            self.ring.push(frame)
         elif (
             table is not None
             and self.latest_frame is not None
@@ -517,6 +616,7 @@ class ElementStore:
 
     def clear(self) -> None:
         self.latest_frame = None
+        self.ring.clear()
         self.latest_table = None
         self.exposed_table = None
         self._tables_by_window.clear()

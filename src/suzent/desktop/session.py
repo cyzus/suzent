@@ -848,6 +848,9 @@ class DesktopSession:
         self._last_action_finished_at: float = 0.0
         self._last_action_abort_epoch: int = 0
         self._post_action_evaluated: bool = True
+        self._watch_last_pushed_at: float = 0.0
+        self.last_post_action_frame: DesktopFrame | None = None
+        self.last_action_timings: dict[str, Any] = {}
         _ACTIVE_DESKTOP_SESSIONS.add(self)
 
     def request_abort(self, reason: str = "Stopped by user") -> None:
@@ -923,13 +926,30 @@ class DesktopSession:
     async def capture_watch_frame(
         self, *, app: str | None = None
     ) -> tuple[DesktopFrame | None, ElementTable | None]:
-        """Capture full-desktop live frame + current foreground window ElementTable for ~1fps streaming.
+        """Capture a lightweight live screenshot frame into ``store.ring`` for ~1fps streaming.
 
-        When ``app`` is None (unscoped screen watch), always inspect the actual current
-        foreground window rather than pinning to an older ``_active_app_hint``.
+        Runs lock-free and screenshot-only when the driver implements ``capture_frame_only``,
+        avoiding UIA tree polling waste and ``DesktopSession._lock`` contention with ``execute_lines``.
         """
         if self.denial_reason(action="observe", args={"action": "observe", "app": app}):
             return None, None
+        can_frame_only = hasattr(self.driver, "capture_frame_only") and (
+            not isinstance(self.driver, CuaDesktopDriver)
+            or (
+                self.driver._owns_driver
+                and type(self.driver).observe is CuaDesktopDriver.observe
+            )
+        )
+        if can_frame_only:
+            frame = await self.driver.capture_frame_only(
+                self.store,
+                app=app,
+                full_desktop_frame=True,
+                exclude_suzent_when_unscoped=True,
+            )
+            if frame is not None:
+                self._watch_last_pushed_at = time.monotonic()
+            return frame, None
         async with self._lock:
             prev_exposed = self.store.exposed_table
             frame, table = await self.driver.observe(
@@ -942,7 +962,47 @@ class DesktopSession:
             # Background screen-watch streams only the JPEG frame and discards `table`;
             # never overwrite `exposed_table` with #N numbering the model has not seen.
             self.store.exposed_table = prev_exposed
+            if frame is not None:
+                self._watch_last_pushed_at = time.monotonic()
             return frame, table
+
+    def _reusable_ring_frame(
+        self,
+        scoped_win: Any | None,
+        *,
+        max_age_s: float = 1.25,
+        min_captured_at: float | None = None,
+    ) -> DesktopFrame | None:
+        """Return a fresh ``FrameRing`` screenshot matching ``scoped_win`` when geometry aligns."""
+        floor_ts = (
+            min_captured_at
+            if min_captured_at is not None
+            else self._last_action_finished_at
+        )
+        cand = self.store.ring.newest(
+            max_age_s=max_age_s,
+            captured_after=floor_ts if floor_ts > 0 else None,
+        )
+        if cand is None or not cand.jpeg:
+            return None
+        if scoped_win is None:
+            return cand
+        if cand.window_id == getattr(scoped_win, "window_id", None):
+            reg = cand.region
+            wx = float(getattr(scoped_win, "x", 0.0) or 0.0)
+            wy = float(getattr(scoped_win, "y", 0.0) or 0.0)
+            ww = float(getattr(scoped_win, "width", 0.0) or 0.0)
+            wh = float(getattr(scoped_win, "height", 0.0) or 0.0)
+            if (
+                ww > 0
+                and wh > 0
+                and abs(reg.x - wx) <= 6.0
+                and abs(reg.y - wy) <= 6.0
+                and abs(reg.width - ww) <= 6.0
+                and abs(reg.height - wh) <= 6.0
+            ):
+                return cand
+        return None
 
     async def _build_post_action_notices(
         self,
@@ -1062,12 +1122,57 @@ class DesktopSession:
     ) -> tuple[DesktopFrame | None, ElementTable | None, str]:
         """Wait boundedly for UI reaction after a mutating action, re-observe, and diagnose `[NO_CHANGE]`."""
         t0 = time.perf_counter()
-        if settle_s > 0:
-            await asyncio.sleep(settle_s)
+        min_post_ts = max(self._last_action_finished_at, time.monotonic()) + max(
+            0.0, settle_s
+        )
+        watch_active = (time.monotonic() - self._watch_last_pushed_at) <= 2.5
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
         expected_luma = THUMB_WIDTH * THUMB_HEIGHT
+        zero_uia_set = getattr(self.driver, "_zero_uia_windows", set())
+        last_tbl = self.store.latest_table
+        active_is_zero_uia = bool(
+            last_tbl is not None and (last_tbl.pid, last_tbl.window_id) in zero_uia_set
+        )
+
+        # When background Screen Watch is streaming and the active window is a 0-UIA canvas,
+        # await the next post-settle frame from FrameRing directly instead of running a full observe!
+        ring_post_frame: DesktopFrame | None = None
+        if (
+            watch_active
+            and active_is_zero_uia
+            and not explicit_app
+            and window_id is None
+        ):
+            ring_post_frame = await self.store.ring.wait_for(
+                lambda f: (
+                    f.captured_at >= min_post_ts
+                    and last_tbl is not None
+                    and abs(f.region.x - last_tbl.region.x) <= 6.0
+                    and abs(f.region.y - last_tbl.region.y) <= 6.0
+                    and abs(f.region.width - last_tbl.region.width) <= 6.0
+                    and abs(f.region.height - last_tbl.region.height) <= 6.0
+                ),
+                timeout_s=min(max_settle_s, max(0.28, settle_s + 0.20)),
+            )
+        if ring_post_frame is None and settle_s > 0:
+            elapsed_wait = time.perf_counter() - t0
+            if elapsed_wait < settle_s:
+                await asyncio.sleep(settle_s - elapsed_wait)
 
         async with self._lock:
+            if ring_post_frame is not None and last_tbl is not None:
+                notices = await self._build_post_action_notices(
+                    ring_post_frame, last_tbl
+                )
+                if len(ring_post_frame.thumb_luma) == expected_luma:
+                    self._last_settled_frame = ring_post_frame
+                head = (
+                    f"[Updated window: {last_tbl.app_name} — {last_tbl.window_title} "
+                    f"({len(last_tbl)} controls)]"
+                )
+                preview = last_tbl.format_lines(limit=max_lines)
+                return ring_post_frame, last_tbl, "\n".join([*notices, head, *preview])
+
             target_wid = (
                 window_id
                 if window_id is not None
@@ -1542,6 +1647,7 @@ class DesktopSession:
                 and live_table.captured_at > 0.0
                 and live_table.snapshot_id == orig_el.snapshot_id
                 and live_table.window_id == orig_el.window_id
+                and self.store.ring.seq <= live_table.frame_seq
                 and not window_mismatch
                 and ref_age <= 2.2
             ):
@@ -1646,12 +1752,38 @@ class DesktopSession:
 
         # 2. Refresh co-captured frame + ElementTable once before escalating to L2 / L3 Vision!
         cached_frame = self.store.latest_frame
+        zero_uia_set = getattr(self.driver, "_zero_uia_windows", set())
+        known_zero_uia = bool(
+            scoped_win is not None
+            and (scoped_win.pid, scoped_win.window_id) in zero_uia_set
+            and table is not None
+            and not window_mismatch
+        )
+        if known_zero_uia and (
+            cached_frame is None
+            or (time.monotonic() - cached_frame.captured_at) > 1.25
+            or cached_frame.captured_at < self._last_action_finished_at
+        ):
+            ring_hit = self._reusable_ring_frame(scoped_win)
+            if ring_hit is not None:
+                self.store.latest_frame = ring_hit
+                cached_frame = ring_hit
+
         frame_stale_or_mismatched = (
             cached_frame is None
-            or (table is not None and cached_frame.seq != table.frame_seq)
+            or (
+                table is not None
+                and not known_zero_uia
+                and cached_frame.seq != table.frame_seq
+            )
             or (time.monotonic() - cached_frame.captured_at) > 2.2
         )
-        if table is None or age > 1.0 or window_mismatch or frame_stale_or_mismatched:
+        if (
+            table is None
+            or (age > 1.0 and not known_zero_uia)
+            or window_mismatch
+            or frame_stale_or_mismatched
+        ):
             obs_wid = scoped_win.window_id if scoped_win is not None else None
             fire_desktop_overlay(
                 "status",
@@ -1745,6 +1877,10 @@ class DesktopSession:
             ):
                 candidate_indices.append(idx)
                 continue
+            # Allow short inter-click settle pauses (e.g. `click @"A" -> wait 150 -> click @"B"`),
+            # while keeping a leading `wait` (idx == 0) as an explicit observation barrier.
+            if candidate_indices and cmd.verb == "wait" and cmd.wait_ms <= 450:
+                continue
             break
 
         if len(candidate_indices) < 2:
@@ -1775,12 +1911,38 @@ class DesktopSession:
             and scoped_win.window_id != table.window_id
         )
         cached_frame = self.store.latest_frame
+        zero_uia_set = getattr(self.driver, "_zero_uia_windows", set())
+        known_zero_uia = bool(
+            scoped_win is not None
+            and (scoped_win.pid, scoped_win.window_id) in zero_uia_set
+            and table is not None
+            and not window_mismatch
+        )
+        if known_zero_uia and (
+            cached_frame is None
+            or (time.monotonic() - cached_frame.captured_at) > 1.25
+            or cached_frame.captured_at < self._last_action_finished_at
+        ):
+            ring_hit = self._reusable_ring_frame(scoped_win)
+            if ring_hit is not None:
+                self.store.latest_frame = ring_hit
+                cached_frame = ring_hit
+
         frame_stale = (
             cached_frame is None
-            or (table is not None and cached_frame.seq != table.frame_seq)
+            or (
+                table is not None
+                and not known_zero_uia
+                and cached_frame.seq != table.frame_seq
+            )
             or (time.monotonic() - cached_frame.captured_at) > 2.2
         )
-        if table is None or age > 1.0 or window_mismatch or frame_stale:
+        if (
+            table is None
+            or (age > 1.0 and not known_zero_uia)
+            or window_mismatch
+            or frame_stale
+        ):
             obs_wid = scoped_win.window_id if scoped_win is not None else None
             fire_desktop_overlay(
                 "status",
@@ -2515,9 +2677,12 @@ class DesktopSession:
         approved_by_tool_gate: bool = False,
         mode_override: PermissionMode | None = None,
         observe_after: bool = False,
+        return_post_screenshot: bool = False,
     ) -> str:
         """Validate, ground, gate, and execute a batch of Freefall-style command lines."""
         t_batch = time.perf_counter()
+        self.last_post_action_frame = None
+        self.last_action_timings = {}
         if isinstance(lines, str):
             raw_lines = [ln.strip() for ln in lines.splitlines() if ln.strip()]
         else:
@@ -2558,7 +2723,17 @@ class DesktopSession:
         batch_abort_epoch = self._abort_epoch
 
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
+        t_lock_req = time.perf_counter()
         async with self._lock, acquire_physical_input_lock():
+            lock_ms = (time.perf_counter() - t_lock_req) * 1000.0
+            observe_ms = 0.0
+            ground_ms = 0.0
+            gate_ms = 0.0
+            dispatch_ms = 0.0
+            wait_ms = 0.0
+            verify_ms = 0.0
+            via_counts: dict[str, int] = {}
+
             if self._aborted_since(batch_abort_epoch):
                 return f"stopped: {self._abort_reason or 'Interrupted by user'}"
             self._abort_event.clear()
@@ -2652,6 +2827,7 @@ class DesktopSession:
                         self.store.latest_table.captured_at = 0.0
                     self.store.latest_frame = None
 
+                t_pg0 = time.perf_counter()
                 (
                     pre_grounded,
                     pre_grounded_base_frame,
@@ -2661,6 +2837,7 @@ class DesktopSession:
                     window_id=batch_window_id,
                     mode=mode,
                 )
+                ground_ms += (time.perf_counter() - t_pg0) * 1000.0
                 if (
                     pre_frame is None
                     and pre_grounded_base_frame is not None
@@ -2668,6 +2845,38 @@ class DesktopSession:
                     == THUMB_WIDTH * THUMB_HEIGHT
                 ):
                     pre_frame = pre_grounded_base_frame
+
+                # Refresh baseline frame right after slow Vision inference so multi-second background
+                # shader drift during LLM inference is not misattributed to Click #1!
+                if (
+                    pre_grounded
+                    and pre_grounded_base_frame is not None
+                    and (time.monotonic() - pre_grounded_base_frame.captured_at) > 0.75
+                ):
+                    ring_after_pg = self.store.ring.newest(
+                        max_age_s=0.75,
+                        captured_after=pre_grounded_base_frame.captured_at,
+                    )
+                    if (
+                        ring_after_pg is not None
+                        and ring_after_pg.window_id == pre_grounded_base_frame.window_id
+                        and (
+                            ring_after_pg.region.x,
+                            ring_after_pg.region.y,
+                            ring_after_pg.region.width,
+                            ring_after_pg.region.height,
+                        )
+                        == (
+                            pre_grounded_base_frame.region.x,
+                            pre_grounded_base_frame.region.y,
+                            pre_grounded_base_frame.region.width,
+                            pre_grounded_base_frame.region.height,
+                        )
+                    ):
+                        pre_grounded_base_frame = ring_after_pg
+
+                cached_scoped_explicit: Any | None = None
+                has_cached_scoped_explicit = False
 
                 for step_idx, cmd in enumerate(parsed):
                     if self._aborted_since(batch_abort_epoch):
@@ -2748,9 +2957,16 @@ class DesktopSession:
                         batch_app is not None
                         and cmd.verb not in {"wait", "open", "focus"}
                     ):
-                        scoped_explicit = await self._require_explicit_app_window(
-                            batch_app, batch_window_id
-                        )
+                        if not has_cached_scoped_explicit:
+                            t_obs0 = time.perf_counter()
+                            cached_scoped_explicit = (
+                                await self._require_explicit_app_window(
+                                    batch_app, batch_window_id
+                                )
+                            )
+                            observe_ms += (time.perf_counter() - t_obs0) * 1000.0
+                            has_cached_scoped_explicit = True
+                        scoped_explicit = cached_scoped_explicit
                         if (
                             scoped_explicit is not None
                             and self.store.latest_table is not None
@@ -2780,26 +2996,39 @@ class DesktopSession:
                                 if step_idx in pre_grounded and hasattr(
                                     self.driver, "observe"
                                 ):
-                                    await asyncio.sleep(0.08)
+                                    t_obs1 = time.perf_counter()
+                                    await asyncio.sleep(0.06)
+                                    pre_full_desktop = bool(
+                                        pre_grounded_base_frame is not None
+                                        and pre_grounded_base_frame.window_id is None
+                                    )
                                     chk_wid = (
-                                        batch_window_id
-                                        if batch_window_id is not None
+                                        None
+                                        if pre_full_desktop
                                         else (
-                                            pre_grounded_base_frame.window_id
-                                            if pre_grounded_base_frame is not None
-                                            else self._active_window_id
+                                            batch_window_id
+                                            if batch_window_id is not None
+                                            else (
+                                                pre_grounded_base_frame.window_id
+                                                if pre_grounded_base_frame is not None
+                                                else self._active_window_id
+                                            )
                                         )
                                     )
                                     chk_eff_app = (
-                                        batch_app
-                                        or (
-                                            pre_grounded_base_frame.app_name
-                                            if pre_grounded_base_frame is not None
-                                            and pre_grounded_base_frame.app_name
-                                            != "desktop"
-                                            else None
+                                        None
+                                        if pre_full_desktop
+                                        else (
+                                            batch_app
+                                            or (
+                                                pre_grounded_base_frame.app_name
+                                                if pre_grounded_base_frame is not None
+                                                and pre_grounded_base_frame.app_name
+                                                != "desktop"
+                                                else None
+                                            )
+                                            or self._active_app_hint
                                         )
-                                        or self._active_app_hint
                                     )
                                     chk_frame, _chk_table = await self.driver.observe(
                                         self.store,
@@ -2807,32 +3036,55 @@ class DesktopSession:
                                         if chk_wid is not None
                                         else chk_eff_app,
                                         window_id=chk_wid,
-                                        full_desktop_frame=not bool(
-                                            chk_wid is not None or chk_eff_app
-                                        ),
+                                        full_desktop_frame=pre_full_desktop
+                                        or not bool(chk_wid is not None or chk_eff_app),
                                         include_screenshot=True,
                                     )
+                                    observe_ms += (
+                                        time.perf_counter() - t_obs1
+                                    ) * 1000.0
                                     ui_mutated_since_observe = False
                                     if frame_has_major_layout_shift(
                                         pre_grounded_base_frame, chk_frame
                                     ):
                                         pre_grounded.clear()
-                                else:
-                                    await asyncio.sleep(0.12)
+                                    elif chk_frame is not None:
+                                        # Advance incremental baseline so multi-card pops + idle animations
+                                        # do not accumulate across 5-7 clicks to false-trigger a layout shift!
+                                        pre_grounded_base_frame = chk_frame
+                                elif cmd.coords is not None and not cmd.target:
+                                    # Raw grid coordinates do not read ElementTable or Vision frames;
+                                    # skip the 120ms inter-step observation settle sleep!
                                     if self.store.latest_table is not None:
                                         self.store.latest_table.captured_at = 0.0
                                     self.store.latest_frame = None
+                                    ui_mutated_since_observe = False
+                                else:
+                                    t_obs2 = time.perf_counter()
+                                    await asyncio.sleep(0.10)
+                                    if self.store.latest_table is not None:
+                                        self.store.latest_table.captured_at = 0.0
+                                    self.store.latest_frame = None
+                                    observe_ms += (
+                                        time.perf_counter() - t_obs2
+                                    ) * 1000.0
                                     ui_mutated_since_observe = False
 
                             if step_idx in pre_grounded:
                                 resolved = pre_grounded.pop(step_idx)
                             else:
+                                t_g0 = time.perf_counter()
                                 resolved = await self._resolve_cmd_endpoint(
                                     cmd.target,
                                     cmd.coords,
                                     app=batch_app,
                                     window_id=batch_window_id,
                                 )
+                                ground_ms += (time.perf_counter() - t_g0) * 1000.0
+                        if resolved is not None:
+                            via_counts[resolved.via] = (
+                                via_counts.get(resolved.via, 0) + 1
+                            )
                         if resolved is None:
                             is_stale_num = bool(
                                 cmd.target
@@ -2874,12 +3126,18 @@ class DesktopSession:
                             return self._summarize_partial(done_steps, msg)
 
                     if cmd.verb == "drag":
+                        t_g_drag = time.perf_counter()
                         resolved_to = await self._resolve_cmd_endpoint(
                             cmd.to_target,
                             cmd.to_coords,
                             app=batch_app,
                             window_id=batch_window_id,
                         )
+                        ground_ms += (time.perf_counter() - t_g_drag) * 1000.0
+                        if resolved_to is not None:
+                            via_counts[resolved_to.via] = (
+                                via_counts.get(resolved_to.via, 0) + 1
+                            )
                         if resolved_to is None:
                             safe_dest = redact_sensitive_text(
                                 str(cmd.to_target or cmd.to_coords)
@@ -2902,6 +3160,7 @@ class DesktopSession:
                         )
                         else None
                     )
+                    t_gate0 = time.perf_counter()
                     verdict = await self._evaluate_safety(
                         cmd,
                         resolved,
@@ -2913,6 +3172,7 @@ class DesktopSession:
                         explicit_window_id=batch_window_id,
                         focused_endpoint=prior_click_focus,
                     )
+                    gate_ms += (time.perf_counter() - t_gate0) * 1000.0
                     if verdict.status == "deny":
                         msg = f"denied: {verdict.reason}"
                         await emit_desktop_overlay(
@@ -2970,6 +3230,7 @@ class DesktopSession:
                         and resolved is None
                         and (focused_target is not None or window_focused_in_batch)
                     )
+                    t_disp0 = time.perf_counter()
                     step_out = await self._run_single(
                         cmd,
                         resolved,
@@ -2978,6 +3239,11 @@ class DesktopSession:
                         explicit_app=batch_app,
                         explicit_window_id=batch_window_id,
                     )
+                    step_disp_ms = (time.perf_counter() - t_disp0) * 1000.0
+                    if cmd.verb == "wait":
+                        wait_ms += step_disp_ms
+                    else:
+                        dispatch_ms += step_disp_ms
                     done_steps.append(step_out)
 
                     if cmd.verb == "click":
@@ -3011,6 +3277,8 @@ class DesktopSession:
                         window_focused_in_batch = True
                         batch_app = None
                         batch_window_id = None
+                        cached_scoped_explicit = None
+                        has_cached_scoped_explicit = False
                         ui_mutated_since_observe = (
                             False  # open/focus already re-observed
                         )
@@ -3074,7 +3342,16 @@ class DesktopSession:
 
                 tail = ""
                 if observe_after:
+                    t_ver0 = time.perf_counter()
                     post_wid = self._active_window_id
+                    expected_luma = THUMB_WIDTH * THUMB_HEIGHT
+                    will_poll_pixels = (
+                        self._last_mutating_cmd is not None
+                        and self._last_mutating_cmd.verb
+                        not in {"hover", "open", "focus"}
+                        and pre_frame is not None
+                        and len(pre_frame.thumb_luma) == expected_luma
+                    )
                     frame, table = await self.driver.observe(
                         self.store,
                         app=None if post_wid is not None else self._active_app_hint,
@@ -3082,25 +3359,26 @@ class DesktopSession:
                         full_desktop_frame=not bool(
                             post_wid is not None or self._active_app_hint
                         ),
-                        include_screenshot=False,
+                        include_screenshot=bool(
+                            return_post_screenshot and not will_poll_pixels
+                        ),
                     )
                     verify_frame = frame
-                    expected_luma = THUMB_WIDTH * THUMB_HEIGHT
                     # If AX signature did not change and we have a real pre-action luma baseline,
                     # sample post-action pixels (with bounded settle) before declaring [NO_CHANGE],
                     # while keeping `self.store.latest_frame = None` so subsequent Vision calls recapture.
-                    if (
-                        self._last_mutating_cmd is not None
-                        and self._last_mutating_cmd.verb
-                        not in {"hover", "open", "focus"}
-                        and pre_frame is not None
-                        and len(pre_frame.thumb_luma) == expected_luma
-                        and (
-                            pre_sig is None or element_table_signature(table) == pre_sig
-                        )
+                    if will_poll_pixels and (
+                        pre_sig is None or element_table_signature(table) == pre_sig
                     ):
                         t_vis0 = time.perf_counter()
-                        await asyncio.sleep(0.14)
+                        # Skip redundant 140ms sleep if the batch just ended with an explicit `wait >= 140ms`.
+                        trailing_wait_ms = (
+                            parsed[-1].wait_ms
+                            if (parsed and parsed[-1].verb == "wait")
+                            else 0
+                        )
+                        if trailing_wait_ms < 140:
+                            await asyncio.sleep((140 - trailing_wait_ms) / 1000.0)
                         while not self._aborted_since(batch_abort_epoch):
                             vis_f, vis_t = await self.driver.observe(
                                 self.store,
@@ -3128,24 +3406,56 @@ class DesktopSession:
                             ):
                                 break
                             await asyncio.sleep(0.20)
-                        if (
-                            verify_frame is not None
-                            and len(verify_frame.thumb_luma) == expected_luma
-                        ):
-                            self._last_settled_frame = verify_frame
-                        self.store.latest_frame = None
+                    elif return_post_screenshot and verify_frame is None:
+                        vis_f, vis_t = await self.driver.observe(
+                            self.store,
+                            app=None if post_wid is not None else self._active_app_hint,
+                            window_id=post_wid,
+                            full_desktop_frame=not bool(
+                                post_wid is not None or self._active_app_hint
+                            ),
+                            include_screenshot=True,
+                        )
+                        verify_frame = vis_f
+                        if vis_t is not None:
+                            table = vis_t
+
+                    if (
+                        verify_frame is not None
+                        and len(verify_frame.thumb_luma) == expected_luma
+                    ):
+                        self._last_settled_frame = verify_frame
+                    if return_post_screenshot and verify_frame is not None:
+                        self.last_post_action_frame = verify_frame
+                    self.store.latest_frame = None
 
                     notices = await self._build_post_action_notices(verify_frame, table)
                     parts_tail: list[str] = list(notices)
                     if table is not None:
                         self.store.mark_exposed(table, limit=120)
                         parts_tail.append(
-                            self._format_observation_text(frame, table, limit=120)
+                            self._format_observation_text(
+                                verify_frame if return_post_screenshot else frame,
+                                table,
+                                limit=120,
+                            )
                         )
                     if parts_tail:
                         tail = "\n" + "\n".join(parts_tail)
+                    verify_ms += (time.perf_counter() - t_ver0) * 1000.0
 
                 total_ms = (time.perf_counter() - t_batch) * 1000.0
+                self.last_action_timings = {
+                    "total_ms": round(total_ms, 1),
+                    "lock_ms": round(lock_ms, 1),
+                    "observe_ms": round(observe_ms, 1),
+                    "ground_ms": round(ground_ms, 1),
+                    "gate_ms": round(gate_ms, 1),
+                    "dispatch_ms": round(dispatch_ms, 1),
+                    "wait_ms": round(wait_ms, 1),
+                    "verify_ms": round(verify_ms, 1),
+                    "via": dict(via_counts),
+                }
                 summary = "; ".join(done_steps) + f" ({total_ms:.0f}ms)" + tail
                 verbs_meta = ",".join(c.verb for c in parsed)
                 obs_count = (
@@ -3153,12 +3463,26 @@ class DesktopSession:
                     if (observe_after and self.store.exposed_table is not None)
                     else None
                 )
+                via_meta = (
+                    ",".join(f"{k}:{v}" for k, v in sorted(via_counts.items()))
+                    if via_counts
+                    else "-"
+                )
                 logger.info(
-                    "DesktopSession act ok: steps={} verbs=[{}] elapsed_ms={:.0f} observed_controls={}",
+                    "DesktopSession act ok: steps={} verbs=[{}] elapsed_ms={:.0f} observed_controls={} "
+                    "stages={{lock={:.0f},obs={:.0f},ground={:.0f},gate={:.0f},dispatch={:.0f},wait={:.0f},verify={:.0f}}} via=[{}]",
                     len(done_steps),
                     verbs_meta,
                     total_ms,
                     obs_count,
+                    lock_ms,
+                    observe_ms,
+                    ground_ms,
+                    gate_ms,
+                    dispatch_ms,
+                    wait_ms,
+                    verify_ms,
+                    via_meta,
                 )
                 return summary
             except PermissionError as exc:

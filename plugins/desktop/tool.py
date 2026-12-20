@@ -417,6 +417,7 @@ class DesktopTool(Tool):
                 )
 
             effective_mode = _resolve_deps_permission_mode(ctx.deps)
+            wants_post_shot = bool(observe_after and _context_supports_vision(ctx))
             # DesktopTool has requires_approval=True, so non-readonly planner calls only reach
             # forward() after PermissionEngine authorizes them (interactive user approval,
             # saved allow rule, AutoPermissionClassifier, or FULL_ACCESS). Connect that
@@ -429,6 +430,7 @@ class DesktopTool(Tool):
                 approved_by_tool_gate=True,
                 mode_override=effective_mode,
                 observe_after=observe_after,
+                return_post_screenshot=wants_post_shot,
             )
             failed_prefixes = (
                 "invalid_argument:",
@@ -453,7 +455,16 @@ class DesktopTool(Tool):
                 return ToolResult.error_result(code, result_text)
 
             Tool.audit_operation("desktop", "act", "ok")
-            return ToolResult.success_result(result_text)
+            post_frame = session.last_post_action_frame if wants_post_shot else None
+            res = ToolResult.success_result(result_text)
+            if post_frame is not None and post_frame.jpeg:
+                return ToolReturn(
+                    return_value=res,
+                    content=[
+                        BinaryContent(data=post_frame.jpeg, media_type="image/jpeg")
+                    ],
+                )
+            return res
 
         except DesktopUnavailableError as exc:
             Tool.audit_operation("desktop", action, "unavailable")

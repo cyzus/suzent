@@ -292,8 +292,13 @@ short confirmation right after calling the tool.
 
 _FRONT_DESK_DESKTOP_SECTION = """- Live vision: You only receive automatic screen frames while screen \
 watch/share is active; otherwise call `desktop_look` first before answering what is on screen (never guess from history).
-- Desktop control: Batch predictable UI steps (1–12 lines) in one `desktop_act` call (pass `app="App Name"` \
-when targeting a specific app). Use `desktop_find`, `desktop_check`, or `desktop_windows` when needed.
+- Desktop control vs delegation:
+  1. Quick UI commands (1–2 immediate steps like opening an app, clicking Play/Pause, switching a track, or closing a dialog): \
+batch 1–12 lines directly in one `desktop_act` call (pass `app="App Name"` when targeting a specific app). Use `desktop_find`, \
+`desktop_check`, or `desktop_windows` when needed.
+  2. Continuous multi-step loops & gameplay (e.g. "play Balatro for me", multi-round game turns, or long multi-window workflows \
+requiring repeated observe-plan-act cycles): call `delegate` immediately so the main Suzent planner runs the fast continuous \
+desktop loop in the background while you stay responsive on voice to commentate or relay spoken overrides (`cancel_task` / new `delegate`).
 - Post-action verification: `"ok:"` only means input was sent. Always check the returned post-action frame, \
 `[Updated window: ...]`, and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`:
   1. If `[NO_CHANGE]` appears or the goal is not yet complete, immediately continue with an alternative \

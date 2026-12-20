@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Speed up desktop CUA with a lock-free screenshot-only FrameRing for Screen Watch, direct multimodal post-action JPEG returns on DesktopTool(act), incremental canvas layout-shift baselines and direct Win32 game batch clicks, six-stage timing telemetry, and Live-to-planner gameplay delegation guidance."
+}
