@@ -141,9 +141,18 @@ def configure_write_queue(engine: Engine, db_path: Path) -> None:
     ) -> None:
         if _WRITER_KEY in conn.info:
             return
-        verb = statement.lstrip().split(None, 1)[0].upper() if statement.strip() else ""
+        parts = statement.split(None, 2)
+        verb = parts[0].upper() if parts else ""
+        # Inbox claims take SQLite's write lock at BEGIN. Waiting for the
+        # first UPDATE would invert the lock order against ordinary writers.
+        write_begin = (
+            verb == "BEGIN"
+            and len(parts) > 1
+            and parts[1].rstrip(";").upper() in {"IMMEDIATE", "EXCLUSIVE"}
+        )
         if not (
-            context.isinsert
+            write_begin
+            or context.isinsert
             or context.isupdate
             or context.isdelete
             or context.isddl

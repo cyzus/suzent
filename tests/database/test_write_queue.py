@@ -72,6 +72,34 @@ def test_slow_save_queues_other_writers_but_not_readers(
         other.engine.dispose()
 
 
+@pytest.mark.parametrize("mode", ["IMMEDIATE", "EXCLUSIVE"])
+def test_write_transaction_queues_before_sqlite_lock(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setattr(write_queue, "_NOTICE_SECONDS", 0.02)
+    queued = threading.Event()
+
+    def warning(message: str, *args: object) -> None:
+        if "queued" in message:
+            queued.set()
+
+    def competing_write() -> None:
+        with temp_db.engine.begin() as other:
+            other.exec_driver_sql("PRAGMA busy_timeout=100")
+            other.exec_driver_sql("UPDATE chats SET title = title WHERE 0")
+
+    monkeypatch.setattr(write_queue.logger, "warning", warning)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with temp_db.engine.begin() as claim:
+            claim.exec_driver_sql(f"BEGIN {mode}")
+            writer = executor.submit(competing_write)
+            # An inbox claim reads before its first UPDATE. A competing writer
+            # must not take the queue while the claim holds SQLite's lock.
+            assert queued.wait(2)
+            claim.exec_driver_sql("UPDATE chats SET title = title WHERE 0")
+        writer.result(timeout=3)
+
+
 @pytest.mark.parametrize("invalidate", [False, True])
 def test_failed_writer_releases_queue(temp_db: ChatDatabase, invalidate: bool) -> None:
     with temp_db.engine.connect() as conn:

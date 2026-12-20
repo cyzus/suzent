@@ -13,6 +13,7 @@ Endpoints:
 - ``GET    /artifacts``              every project's deliverables
 """
 
+import asyncio
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -141,11 +142,12 @@ def _heartbeat_conflict_payload(existing) -> dict:
 
 async def list_projects(request: Request) -> JSONResponse:
     """Return all non-archived projects with chat counts."""
-    try:
+    include_archived = (
+        request.query_params.get("include_archived", "").lower() == "true"
+    )
+
+    def load_projects() -> JSONResponse:
         db = get_database()
-        include_archived = (
-            request.query_params.get("include_archived", "").lower() == "true"
-        )
         projects = db.list_projects(include_archived=include_archived)
         unread_counts = db.get_project_unread_counts()
         last_activity = db.get_project_last_activity()
@@ -165,6 +167,9 @@ async def list_projects(request: Request) -> JSONResponse:
             for p in projects
         ]
         return JSONResponse(payload)
+
+    try:
+        return await asyncio.to_thread(load_projects)
     except Exception as e:
         logger.error(f"list_projects failed: {e}")
         return JSONResponse({"error": str(e)}, status_code=500)

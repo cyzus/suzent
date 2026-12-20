@@ -388,9 +388,10 @@ async def navigation(request: Request) -> JSONResponse:
         for project_id, _ in db.get_chat_projects(running).values()
         if project_id
     }
+    unread_counts = await asyncio.to_thread(db.get_project_unread_counts)
     unread_projects = {
         project_id
-        for project_id, unread in db.get_project_unread_counts().items()
+        for project_id, unread in unread_counts.items()
         if any(grant.permissions.permits_chat(chat_id) for chat_id in unread)
     }
     return reply(
