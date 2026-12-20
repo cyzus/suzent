@@ -340,6 +340,21 @@ export function getBackendCompatibilityIssue(
   return null;
 }
 
+export async function saveChatMetadata(
+  chatId: string,
+  changes: { config: ChatConfig } | { title: string }
+): Promise<Response> {
+  const response = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify(changes),
+  });
+  // Older servers echo the entire conversation. An unread large body can
+  // occupy a Chromium connection indefinitely, even after fetch resolves.
+  await response.body?.cancel().catch(() => {});
+  return response;
+}
+
 export interface PermissionModeState {
   mode: PermissionMode;
   prePlanMode?: PermissionMode | null;
