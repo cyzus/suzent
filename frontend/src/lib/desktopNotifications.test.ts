@@ -458,6 +458,15 @@ describe('notification targets', () => {
     expect(events[1].resolved).toBe(true);
     expect(summarizeAcpPermission(events[0].request)).toBe('Run shell command: pytest -q');
     expect(selectAcpAllowOnceOptionId(events[0].request)).toBe('opt-once');
+    expect(
+      selectAcpAllowOnceOptionId({
+        ...events[0].request,
+        options: [
+          { optionId: 'opt-always', name: 'Allow always', kind: 'allow_always' },
+          { optionId: 'opt-deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      })
+    ).toBeUndefined();
     expect(buildAcpApprovalNotificationId('acp-req-1')).toBe('acp-approval:acp-req-1');
   });
 });

@@ -330,10 +330,10 @@ export function summarizeAcpPermission(request: AcpPermissionRequest): string {
 }
 
 export function selectAcpAllowOnceOptionId(request: AcpPermissionRequest): string | undefined {
+  // Strictly select a once-scoped allow option; never silently escalate a
+  // notification's plain "Allow" click into an `allow_always` persistent grant.
   const allowOnce = request.options.find((opt) => opt.kind === 'allow_once');
-  if (allowOnce?.optionId) return allowOnce.optionId;
-  const allowAny = request.options.find((opt) => opt.kind.startsWith('allow'));
-  return allowAny?.optionId;
+  return allowOnce?.optionId || undefined;
 }
 
 export function formatApprovalNotificationBody(

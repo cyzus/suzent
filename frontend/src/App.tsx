@@ -589,6 +589,7 @@ function AppInner(): React.ReactElement {
         });
       return;
     }
+    if (approved && !entry.allowOptionId) return;
     void resolveAcpPermissionIfPending(
       entry.requestId,
       approved,
@@ -691,22 +692,26 @@ function AppInner(): React.ReactElement {
               ],
               tr
             );
+            const allowOptionId = selectAcpAllowOnceOptionId(request);
             trackPendingNotificationAction(notificationId, {
               kind: 'acp',
               chatId: msg.chat_id,
               requestId: request.requestId,
-              allowOptionId: selectAcpAllowOnceOptionId(request),
+              allowOptionId,
             });
+            const actions = [
+              ...(allowOptionId
+                ? [{ id: 'allow', label: tr('backgroundNotifications.allow') }]
+                : []),
+              { id: 'deny', label: tr('backgroundNotifications.deny') },
+            ];
             void notifyDesktop(
               title,
               body,
               { chatId: msg.chat_id },
               {
                 id: notificationId,
-                actions: [
-                  { id: 'allow', label: tr('backgroundNotifications.allow') },
-                  { id: 'deny', label: tr('backgroundNotifications.deny') },
-                ],
+                actions,
               }
             );
             playNotificationSound(preferences.sound, 'approval');
