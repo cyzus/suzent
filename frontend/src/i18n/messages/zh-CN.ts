@@ -2242,17 +2242,17 @@ export const zhCN = {
         localGroup: '本机字体',
         presetGroup: '预设',
       },
+      textSize: '文字大小',
+      textSizes: {
+        '100': '小',
+        '108': '默认',
+        '116': '大',
+      },
       replyFont: '回复字体',
       replyFonts: {
         'match-ui': '与界面一致',
         serif: '衬线',
         mono: '等宽',
-      },
-      chatFontSize: '对话记录文字大小',
-      chatFontSizes: {
-        small: '小',
-        medium: '中',
-        large: '大',
       },
       chatWidth: '对话记录宽度',
       chatWidths: {

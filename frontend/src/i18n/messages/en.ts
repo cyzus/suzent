@@ -2214,17 +2214,17 @@ export const en = {
         localGroup: 'Device fonts',
         presetGroup: 'Presets',
       },
+      textSize: 'Text size',
+      textSizes: {
+        '100': 'Small',
+        '108': 'Default',
+        '116': 'Large',
+      },
       replyFont: 'Reply font',
       replyFonts: {
         'match-ui': 'Same as interface',
         serif: 'Serif',
         mono: 'Monospace',
-      },
-      chatFontSize: 'Chat history text size',
-      chatFontSizes: {
-        small: 'Small',
-        medium: 'Medium',
-        large: 'Large',
       },
       chatWidth: 'Chat history width',
       chatWidths: {

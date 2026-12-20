@@ -7,18 +7,18 @@ import {
   type ThemeMode,
 } from '../../hooks/useTheme';
 import {
-  CHAT_FONT_SIZE_OPTIONS,
   CHAT_WIDTH_OPTIONS,
   MOTION_OPTIONS,
   REPLY_FONT_OPTIONS,
+  TEXT_SIZE_SCALE_OPTIONS,
   UI_FONT_OPTIONS,
   isLocalFontPickerSupported,
   queryAvailableLocalFonts,
   useAppearancePreferences,
-  type ChatFontSize,
   type ChatWidth,
   type MotionMode,
   type ReplyFontPreset,
+  type TextSizeScale,
   type UiFontPreset,
 } from '../../lib/appearancePreferences';
 import { useI18n, type Locale } from '../../i18n';
@@ -113,7 +113,7 @@ function AppearanceRow({ label, children }: AppearanceRowProps): React.ReactElem
 export function AppearanceTab(): React.ReactElement {
   const { scheme, setScheme, mode, setMode } = useTheme();
   const { locale, setLocale, t } = useI18n();
-  const { preferences, setUiFont, setReplyFont, setChatFontSize, setChatWidth, setMotion } =
+  const { preferences, setUiFont, setReplyFont, setTextScale, setChatWidth, setMotion } =
     useAppearancePreferences();
 
   const [localFonts, setLocalFonts] = useState<string[] | null>(null);
@@ -254,11 +254,29 @@ export function AppearanceTab(): React.ReactElement {
               selectedLabel={uiFontSelectedLabel}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[200px] [&_button]:normal-case!"
               keepOpenOnSelect={(val) => val === LOCAL_FONT_ACTION_VALUE}
               onChange={handleUiFontChange}
               options={uiFontOptions}
+            />
+          </AppearanceRow>
+
+          <AppearanceRow label={t('settings.appearance.textSize')}>
+            <BrutalSelect
+              ariaLabel={t('settings.appearance.textSize')}
+              value={preferences.textScale}
+              menuAlign="end"
+              variant="ghost"
+              showCheckmark
+              buttonClassName={ROW_SELECT_BUTTON_CLASS}
+              dropdownClassName="min-w-[140px] [&_button]:normal-case!"
+              onChange={(val) => setTextScale(val as TextSizeScale)}
+              options={TEXT_SIZE_SCALE_OPTIONS.map((scale) => ({
+                value: scale,
+                label: t(`settings.appearance.textSizes.${scale}`),
+              }))}
             />
           </AppearanceRow>
 
@@ -268,6 +286,7 @@ export function AppearanceTab(): React.ReactElement {
               value={preferences.replyFont}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[160px] [&_button]:normal-case!"
               onChange={(val) => setReplyFont(val as ReplyFontPreset)}
@@ -278,28 +297,13 @@ export function AppearanceTab(): React.ReactElement {
             />
           </AppearanceRow>
 
-          <AppearanceRow label={t('settings.appearance.chatFontSize')}>
-            <BrutalSelect
-              ariaLabel={t('settings.appearance.chatFontSize')}
-              value={preferences.chatFontSize}
-              menuAlign="end"
-              variant="ghost"
-              buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[140px] [&_button]:normal-case!"
-              onChange={(val) => setChatFontSize(val as ChatFontSize)}
-              options={CHAT_FONT_SIZE_OPTIONS.map((key) => ({
-                value: key,
-                label: t(`settings.appearance.chatFontSizes.${key}`),
-              }))}
-            />
-          </AppearanceRow>
-
           <AppearanceRow label={t('settings.appearance.chatWidth')}>
             <BrutalSelect
               ariaLabel={t('settings.appearance.chatWidth')}
               value={preferences.chatWidth}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[140px] [&_button]:normal-case!"
               onChange={(val) => setChatWidth(val as ChatWidth)}
@@ -316,6 +320,7 @@ export function AppearanceTab(): React.ReactElement {
               value={preferences.motion}
               menuAlign="end"
               variant="ghost"
+              showCheckmark
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
               dropdownClassName="min-w-[150px] [&_button]:normal-case!"
               onChange={(val) => setMotion(val as MotionMode)}

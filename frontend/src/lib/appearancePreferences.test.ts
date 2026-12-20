@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   APPEARANCE_STORAGE_KEY,
-  CHAT_FONT_METRICS,
   CHAT_WIDTH_VALUES,
   DEFAULT_APPEARANCE_PREFERENCES,
   REPLY_SERIF_FONT_STACK,
+  TEXT_SIZE_SCALE_FACTORS,
+  TEXT_SIZE_SCALE_OPTIONS,
   UI_FONT_STACKS,
   applyAppearancePreferencesToDocument,
   isLocalFontPickerSupported,
@@ -57,18 +58,42 @@ describe('appearancePreferences', () => {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, '{not-json');
     expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
 
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, 'null');
+    expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
+
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
       JSON.stringify({
-        uiFont: 'invalid',
+        uiFont: 'toString',
         customUiFontFamily: '@SimSun',
         replyFont: 'unknown',
+        textScale: 'constructor',
         chatFontSize: 'huge',
         chatWidth: 'ultra',
         motion: 'off',
       })
     );
     expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
+    expect(TEXT_SIZE_SCALE_OPTIONS).toEqual(['100', '108', '116']);
+    expect(DEFAULT_APPEARANCE_PREFERENCES.textScale).toBe('108');
+  });
+
+  it('migrates legacy chatFontSize values into textScale when textScale is absent', () => {
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ chatFontSize: 'small' }));
+    expect(readAppearancePreferences().textScale).toBe('100');
+
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ chatFontSize: 'medium' }));
+    expect(readAppearancePreferences().textScale).toBe('108');
+
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ chatFontSize: 'large' }));
+    expect(readAppearancePreferences().textScale).toBe('116');
+
+    // Explicit textScale always takes precedence over legacy chatFontSize.
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ textScale: '100', chatFontSize: 'large' })
+    );
+    expect(readAppearancePreferences().textScale).toBe('100');
   });
 
   it('resolves interface font stacks and appends the preset stack after a local font', () => {
@@ -158,7 +183,7 @@ describe('appearancePreferences', () => {
       uiFont: 'sans' as const,
       customUiFontFamily: 'MiSans',
       replyFont: 'serif' as const,
-      chatFontSize: 'large' as const,
+      textScale: '116' as const,
       chatWidth: 'narrow' as const,
       motion: 'reduced' as const,
     };
@@ -168,19 +193,14 @@ describe('appearancePreferences', () => {
     expect(fakeRoot.dataset.uiFont).toBe('sans');
     expect(fakeRoot.dataset.customUiFont).toBe('MiSans');
     expect(fakeRoot.dataset.replyFont).toBe('serif');
-    expect(fakeRoot.dataset.chatFontSize).toBe('large');
+    expect(fakeRoot.dataset.textScale).toBe('116');
     expect(fakeRoot.dataset.chatWidth).toBe('narrow');
     expect(fakeRoot.dataset.motionPreference).toBe('reduced');
     expect(fakeRoot.dataset.motion).toBe('reduced');
 
     expect(styleMap.get('--suzent-font-ui')).toBe(`"MiSans", ${UI_FONT_STACKS.sans}`);
     expect(styleMap.get('--suzent-font-reply')).toBe(REPLY_SERIF_FONT_STACK);
-    expect(styleMap.get('--suzent-chat-font-size')).toBe(CHAT_FONT_METRICS.large.fontSize);
-    expect(styleMap.get('--suzent-chat-line-height')).toBe(CHAT_FONT_METRICS.large.lineHeight);
-    expect(styleMap.get('--suzent-chat-code-font-size')).toBe(CHAT_FONT_METRICS.large.codeFontSize);
-    expect(styleMap.get('--suzent-chat-code-line-height')).toBe(
-      CHAT_FONT_METRICS.large.codeLineHeight
-    );
+    expect(styleMap.get('--suzent-text-scale')).toBe(String(TEXT_SIZE_SCALE_FACTORS['116']));
     expect(styleMap.get('--suzent-chat-max-width')).toBe(CHAT_WIDTH_VALUES.narrow.assistant);
     expect(styleMap.get('--suzent-chat-user-max-width')).toBe(CHAT_WIDTH_VALUES.narrow.user);
 
@@ -197,12 +217,12 @@ describe('appearancePreferences', () => {
   it('persists updates and resolves reduced motion from either explicit setting or system media query', () => {
     writeAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES);
     const updated = updateAppearancePreferences({
-      chatFontSize: 'small',
+      textScale: '100',
       chatWidth: 'wide',
       motion: 'reduced',
     });
 
-    expect(updated.chatFontSize).toBe('small');
+    expect(updated.textScale).toBe('100');
     expect(updated.chatWidth).toBe('wide');
     expect(updated.motion).toBe('reduced');
     expect(readAppearancePreferences()).toEqual(updated);

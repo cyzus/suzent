@@ -12,6 +12,7 @@
  */
 @source not inline('border-current/50');
 @source not inline('scrollbar-{thin,none}');
+@source not inline('text-[{5,7,8,8.5,9,9.5,10,10.5,11,11.5,12,12.5,13,13.5,14,15}px]');
 
 @layer base {
   /* Suppress browser-default thin black focus outlines on pointer clicks, and
@@ -47,6 +48,59 @@
 }
 
 @layer components {
+  /* Scale Tailwind arbitrary-pixel font-size utilities alongside rem typography so
+     sidebar cards, badges, and compact labels honor the Interface text size setting.
+     Lives in @layer components while @source not inline omits Tailwind's unscaled
+     base rules, so responsive utilities like `md:text-sm` in @layer utilities still win. */
+  .text-\[5px\] {
+    font-size: calc(5px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[7px\] {
+    font-size: calc(7px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[8px\] {
+    font-size: calc(8px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[8\.5px\] {
+    font-size: calc(8.5px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[9px\] {
+    font-size: calc(9px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[9\.5px\] {
+    font-size: calc(9.5px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[10px\] {
+    font-size: calc(10px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[10\.5px\] {
+    font-size: calc(10.5px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[11px\] {
+    font-size: calc(11px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[11\.5px\] {
+    font-size: calc(11.5px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[12px\] {
+    font-size: calc(12px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[12\.5px\] {
+    font-size: calc(12.5px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[13px\] {
+    font-size: calc(13px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[13\.5px\] {
+    font-size: calc(13.5px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[14px\] {
+    font-size: calc(14px * var(--suzent-text-scale, 1.08));
+  }
+  .text-\[15px\] {
+    font-size: calc(15px * var(--suzent-text-scale, 1.08));
+  }
+
   /* Canonical neo-brutalist press: the button settles into its own drop
      shadow on click. Single source of truth for the press animation —
      prefer this (or the BrutalButton component) over hand-written
@@ -441,6 +495,10 @@
   }
 
   /* Keep scrolling inside app panels and prevent viewport rubber-banding. */
+  html {
+    font-size: calc(100% * var(--suzent-text-scale, 1.08));
+  }
+
   html,
   body,
   #root {
@@ -480,6 +538,7 @@
   }
 
   :root {
+    --suzent-text-scale: 1.08;
     --scrollbar-track: #f1f5f9;
     --scrollbar-thumb: #000000;
     --scrollbar-thumb-hover: #333333;
@@ -4589,26 +4648,26 @@
 
   .chat-msg-row-assistant > div > .group {
     max-width: var(--suzent-chat-max-width, min(100%, 56rem));
-    font-size: var(--suzent-chat-font-size, 0.875rem);
-    line-height: var(--suzent-chat-line-height, 1.75);
+    font-size: 0.875rem;
+    line-height: 1.75;
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) {
     font-family: var(--suzent-font-reply, var(--suzent-font-ui));
-    font-size: var(--suzent-chat-font-size, 0.875rem);
-    line-height: var(--suzent-chat-line-height, 1.75);
+    font-size: 0.875rem;
+    line-height: 1.75;
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) p,
   .chat-msg-row-assistant .prose:not(.markdown-compact) li,
   .chat-msg-row-assistant .prose:not(.markdown-compact) blockquote {
-    line-height: var(--suzent-chat-line-height, 1.75);
+    line-height: 1.75;
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre,
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre code {
-    font-size: var(--suzent-chat-code-font-size, 0.75rem);
-    line-height: var(--suzent-chat-code-line-height, 1.55);
+    font-size: 0.75rem;
+    line-height: 1.55;
   }
 
   .chat-msg-row-user > div > div,
@@ -4618,8 +4677,8 @@
 
   .chat-msg-row-user .prose {
     font-family: var(--suzent-font-ui);
-    font-size: var(--suzent-chat-font-size, 0.875rem);
-    line-height: var(--suzent-chat-line-height, 1.75);
+    font-size: 0.875rem;
+    line-height: 1.75;
   }
 
   /* ── Reduced motion mode (explicit setting or OS preference when on system) ─ */
