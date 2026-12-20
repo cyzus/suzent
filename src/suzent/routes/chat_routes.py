@@ -2105,7 +2105,7 @@ class ChatFlagsUpdate(BaseModel):
     archived: StrictBool | None = None
 
 
-async def update_chat(request: Request) -> JSONResponse:
+async def update_chat(request: Request) -> Response:
     """Update an existing chat."""
     try:
         chat_id = request.path_params["chat_id"]
@@ -2126,7 +2126,9 @@ async def update_chat(request: Request) -> JSONResponse:
                 {"error": "'pinned' and 'archived' must be booleans"}, status_code=400
             )
 
-        def apply() -> JSONResponse:
+        minimal = request.headers.get("prefer", "").strip().lower() == "return=minimal"
+
+        def apply() -> Response:
             db = get_database()
             updated_config = config
             renamed = isinstance(title, str) and bool(title.strip())
@@ -2160,6 +2162,11 @@ async def update_chat(request: Request) -> JSONResponse:
                     hb_path.write_text(instructions, encoding="utf-8")
                 except Exception as e:
                     logger.error(f"Failed to write heartbeat.md during update: {e}")
+
+            if minimal:
+                return Response(
+                    status_code=204, headers={"Preference-Applied": "return=minimal"}
+                )
 
             if title is None and config is None and messages is None:
                 # Echoing the whole conversation back for a pin or archive

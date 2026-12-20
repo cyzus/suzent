@@ -21,7 +21,7 @@ import {
   type ChatKindCounts,
   type ThinkingEffort,
 } from '../types/api';
-import { getApiBase, type AdoptAcpSessionResponse } from '../lib/api';
+import { getApiBase, saveChatMetadata, type AdoptAcpSessionResponse } from '../lib/api';
 import { abortAfter, type AbortDeadline } from '../lib/abortAfter';
 import type { CitationSource } from '../lib/streamEvents';
 import { hideStreamingDrafts, isStreamingDraftMessage } from '../lib/streamingDrafts';
@@ -1564,12 +1564,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       }
 
       try {
-        const payload: any = { config: stripDenyApprovalPolicies(chatConfig) };
-
-        const res = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+        const res = await saveChatMetadata(chatId, {
+          config: stripDenyApprovalPolicies(chatConfig),
         });
 
         if (res.ok) {
@@ -1726,10 +1722,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           : chat
       )
     );
-    const res = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ config: stripDenyApprovalPolicies(nextConfig) }),
+    const res = await saveChatMetadata(chatId, {
+      config: stripDenyApprovalPolicies(nextConfig),
     });
     if (!res.ok) throw new Error(`Failed to save ACP chat config: ${res.status}`);
   }, []);
@@ -3114,11 +3108,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       const prev = chats.find((c) => c.id === chatId) ?? pinnedChats.find((c) => c.id === chatId);
       updateChatTitleLocally(chatId, title);
       try {
-        const res = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title }),
-        });
+        const res = await saveChatMetadata(chatId, { title });
         if (!res.ok) throw new Error(`Failed to rename chat: ${res.status}`);
       } catch (error) {
         console.error('Error renaming chat:', error);
