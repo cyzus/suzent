@@ -8,6 +8,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatPresentationTest {
+    @Test fun liveTurnHidesItsSavedDraft() {
+        val draft = Chat.parse(JSONObject("""{"id":"c","messages":[
+            {"role":"user","content":"why argon?"},
+            {"role":"assistant","content":"","_streaming_draft":true,"_streaming_run_id":"r1","parts":[
+                {"type":"reasoning","text":"Checking"},
+                {"type":"tool","toolName":"grep","toolCallId":"t1","state":"running"},
+                {"type":"citation-sources","citationSources":[{"id":"t1_src_1","type":"web","title":"A","url":"https://a.example"}]}]}]}""")).messages
+        assertTrue(draft.last().streamingDraft)
+        assertEquals(listOf("user"), presentMessages(draft, setOf("t1"), hideDrafts = true).map { it.role })
+        assertEquals(listOf("user", "assistant"), presentMessages(draft).map { it.role })
+    }
+
     @Test fun railSummaryMatchesDesktopCategoriesAndDeduplicatesFiles() {
         val parts = listOf(
             MessagePart("tool", toolName = "Read", args = """{"file_path":"./src/main.py"}"""),
