@@ -38,6 +38,12 @@ export class VoiceClient {
       const message = parseVoiceServerMessage(event.data);
       if (!message) return;
       if (message.type === 'ready') this.ready = true;
+      if (
+        message.type === 'closed' ||
+        (message.type === 'voice_control' && message.action === 'hangup')
+      ) {
+        this.stopping = true;
+      }
       this.callbacks.onMessage?.(message);
     };
     socket.onerror = () => this.callbacks.onError?.();
