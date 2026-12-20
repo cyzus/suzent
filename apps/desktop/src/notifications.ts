@@ -237,10 +237,10 @@ export class NotificationCenter {
     notification.on('close', (details) => {
       if (entry.settled || this.byTag.get(tag) !== entry) return;
       // On Windows, a toast moving into Action Center emits `close` with
-      // reason='timedOut'. Keep actionable notifications alive so clicking
-      // Allow/Deny from Action Center still dispatches and dismiss() still
-      // clears them from Action Center.
-      if (details?.reason === 'timedOut' && entry.actions.length > 0) {
+      // reason='timedOut'. Keep it retained (bounded by capacity and TTL) so
+      // clicking the body or Allow/Deny from Action Center still routes and
+      // dismiss() still removes it from Action Center.
+      if (details?.reason === 'timedOut') {
         return;
       }
       this.removeEntry(entry, false);

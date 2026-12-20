@@ -194,7 +194,7 @@ test('Windows timedOut retains actionable notifications for Action Center clicks
   assert.equal(center.activeCount, 0);
 });
 
-test('non-actionable notifications clean up on timedOut and body click reveals target', () => {
+test('timedOut notifications without actions preserve Action Center body-click routing', () => {
   const created: FakeNotification[] = [];
   const clicks: Array<NotificationTarget | null> = [];
 
@@ -216,6 +216,10 @@ test('non-actionable notifications clean up on timedOut and body click reveals t
     target: { chatId: 'chat-3' },
   });
   created[0].emit('close', { reason: 'timedOut' });
+  assert.equal(center.activeCount, 1);
+
+  created[0].emit('click');
+  assert.deepEqual(clicks, [{ chatId: 'chat-3' }]);
   assert.equal(center.activeCount, 0);
 
   center.show({
@@ -223,8 +227,7 @@ test('non-actionable notifications clean up on timedOut and body click reveals t
     body: 'Reply completed 2',
     target: { chatId: 'chat-4' },
   });
-  created[1].emit('click');
-  assert.deepEqual(clicks, [{ chatId: 'chat-4' }]);
+  created[1].emit('close', { reason: 'userCanceled' });
   assert.equal(center.activeCount, 0);
 });
 
