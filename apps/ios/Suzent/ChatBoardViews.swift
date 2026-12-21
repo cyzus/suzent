@@ -148,6 +148,86 @@ struct ChatBoardRowView: View {
     private var hasMeta: Bool { taskTotal > 0 || row.projectName != nil }
 }
 
+/// A chat waiting on you, as a card at the top of the phone home: why it waits, a button that takes you to answer
+/// it, and resolve where nothing in the chat blocks it, so the common next step is one tap from home.
+struct ChatBoardWaitingCard: View {
+    let row: ChatBoardRow
+    var selected = false
+    let enabled: Bool
+    let canManage: Bool
+    let resolve: () -> Void
+    let open: () -> Void
+    @State private var resolved = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(row.title).suzentFont(16, weight: .semibold)
+                            .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                        if ChatBoardMark.shows(row) { ChatBoardMark(row: row) }
+                        if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
+                    }
+                    if let reason {
+                        Text(reason).suzentFont(14).foregroundStyle(Color.suzentMuted)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            HStack(spacing: 8) {
+                Button(action: open) {
+                    Text(actionTitle).suzentFont(14, weight: .semibold).foregroundStyle(Color.black)
+                        .padding(.horizontal, 16).frame(minHeight: 40)
+                        .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.control))
+                }.buttonStyle(.plain)
+                // Desktop parity: a pending question or approval has to be answered in the chat first.
+                if canManage && !row.blocksChat {
+                    Button { resolved += 1; resolve() } label: {
+                        Text("Mark resolved").suzentFont(14).foregroundStyle(Color.suzentText)
+                            .padding(.horizontal, 16).frame(minHeight: 40)
+                            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control).stroke(Color.suzentLine, lineWidth: 1))
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.top, 8)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(selected ? Color.suzentText.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: MobileRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.card).stroke(Color.suzentLine, lineWidth: 1))
+        .padding(.vertical, 4)
+        .disabled(!enabled)
+        .suzentFeedback(.success, trigger: resolved)
+        .accessibilityElement(children: .contain)
+        .accessibilityValue(Text(waitingLabel ?? String(localized: "Waiting on you")))
+    }
+
+    private var stamp: String? { row.lastActiveAt.flatMap(suzentParseDate).map { chatListStamp($0) } }
+
+    private var reason: String? {
+        (row.waitingReason ?? row.summary ?? waitingLabel)
+            .map { $0.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
+    }
+
+    private var actionTitle: String {
+        switch row.waitingKind {
+        case "question": String(localized: "Answer")
+        case "approval": String(localized: "Review")
+        default: String(localized: "Reply")
+        }
+    }
+
+    private var waitingLabel: String? {
+        switch row.waitingKind {
+        case "question": String(localized: "Asked you")
+        case "approval": String(localized: "Needs approval")
+        case "task": String(localized: "Blocked")
+        case "reply": String(localized: "Your turn")
+        default: nil
+        }
+    }
+}
+
 /// A small ring that fills as a chat's tasks are done.
 struct TaskProgressRing: View {
     let done: Int

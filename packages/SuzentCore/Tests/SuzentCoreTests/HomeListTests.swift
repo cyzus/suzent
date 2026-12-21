@@ -48,3 +48,9 @@ private func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
     #expect(regentPreview(raw) == "内容补充与完善 · 已完成三项口径统一")
     #expect(regentPreview("**All clear**") == "All clear")
 }
+
+@Test func regentPreviewHidesTheQuietToken() {
+    #expect(regentPreview("HEARTBEAT_OK") == "")
+    #expect(regentPreview("Nothing new. HEARTBEAT_OK") == "")
+    #expect(regentPreview("Deploy failed on main") == "Deploy failed on main")
+}

@@ -595,6 +595,9 @@
 "%lld/%lld tasks" = "%1$lld/%2$lld 任务";
 "%lld more" = "还有 %lld 条";
 "Mark resolved" = "标记已解决";
+"Answer" = "去回答";
+"Review" = "去批准";
+"Reply" = "去回复";
 "Reopen" = "重新打开";
 "Resolve" = "解决";
 "Open chat" = "打开会话";

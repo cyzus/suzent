@@ -188,7 +188,8 @@ struct RegentIdentity: View {
     }
 }
 
-/// The home list's Regent entry: a centred mark with the name, live counts, and latest preview beneath it.
+/// The home list's Regent entry: one quiet row with the live mark, its name and age, and either the unread message or
+/// its status, so the chats below get the screen.
 struct RegentHero: View {
     var working = false
     var waiting = 0
@@ -210,27 +211,33 @@ struct RegentHero: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        HStack(spacing: 10) {
+            // As in the chat title, the stage's top margin is room for a tossed crown the row has no height for.
             RegentStage(activity: RegentActivity(working: working, waiting: waiting > 0, unread: unread > 0),
-                        unread: unread, pressed: coronation == true)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("Regent").suzentFont(17, weight: .bold)
-                if let stamp {
-                    Text(stamp).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
-                        .foregroundStyle(Color.suzentMuted)
+                        unread: unread, pressed: coronation == true, size: 30)
+                .frame(height: 48, alignment: .bottom).clipped()
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Regent").suzentFont(16, weight: .bold)
+                    if let stamp {
+                        Text(stamp).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                            .foregroundStyle(Color.suzentMuted)
+                    }
+                }
+                if unread > 0, let previewText {
+                    Text(previewText).suzentFont(PresentationTokens.typeLabel)
+                        .lineLimit(1).truncationMode(.tail)
+                } else {
+                    RegentStatusLine(working: working, waiting: waiting, running: running, hasBlockingWait: hasBlockingWait)
                 }
             }
-            RegentStatusLine(working: working, waiting: waiting, running: running, hasBlockingWait: hasBlockingWait)
-                .multilineTextAlignment(.center)
-            if let previewText {
-                Text(previewText)
-                    .suzentFont(PresentationTokens.typeCaption)
-                    .foregroundStyle(unread > 0 ? Color.suzentText : Color.suzentMuted)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.horizontal, 12)
-            }
-        }.foregroundStyle(Color.suzentText)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 6)
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.card).stroke(Color.suzentLine, lineWidth: 1))
+        .foregroundStyle(Color.suzentText)
     }
 }
 
