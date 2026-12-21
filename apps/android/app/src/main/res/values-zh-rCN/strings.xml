@@ -549,7 +549,7 @@
     <string name="device_offline">离线</string>
     <string name="demo_identity_footer">这是示例身份和示例设备。轻点星图或列表中的设备，查看它能做什么。</string>
     <string name="board_waiting">等待你处理</string>
-    <string name="board_running">进行中</string>
+    <string name="board_running">运行中</string>
     <string name="board_idle">空闲</string>
     <string name="board_resolved">已解决</string>
     <string name="board_reason_question">在问你</string>
