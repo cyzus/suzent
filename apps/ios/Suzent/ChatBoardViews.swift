@@ -1,35 +1,9 @@
 import SwiftUI
 import SuzentCore
 
-/// The desktop's board marks, drawn as small solid dots on the phone: yellow while a chat needs an answer or approval,
-/// blue while it runs, and green once resolved. A chat that only waits on a reply gets none: its section heading says so.
-struct ChatBoardMark: View {
-    let row: ChatBoardRow
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
-
-    static func shows(_ row: ChatBoardRow) -> Bool { !(row.state == .waiting && !row.blocksChat) }
-
-    var body: some View {
-        Circle()
-            .fill(fill)
-            .frame(width: 8, height: 8)
-            .opacity(row.state == .running && dim ? 0.35 : 1)
-            .onAppear {
-                guard row.state == .running, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
-            }
-            .accessibilityHidden(true)
-    }
-
-    private var fill: Color {
-        switch row.state {
-        case .waiting: Color.suzentYellow
-        case .running: Color.suzentLink
-        case .idle: Color.suzentMuted.opacity(0.35)
-        case .resolved: Color(presentation: PresentationTokens.green)
-        }
-    }
+extension ChatBoardRow {
+    /// The mark beside the title, or nil for a chat that only waits on a reply: its section heading says so.
+    var markKind: String? { state == .waiting ? (blocksChat ? waitingKind : nil) : state.rawValue }
 }
 
 /// One chat on the home board, drawn like every other chat row: its mark in the shared leading column,
@@ -55,7 +29,7 @@ struct ChatBoardRowView: View {
                         Text(row.title).suzentFont(16.5, weight: .medium)
                             .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
-                        if ChatBoardMark.shows(row) { ChatBoardMark(row: row) }
+                        if let kind = row.markKind { ChatStatusMark(kind: kind) }
                         if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
                     }
                     if let reason {
@@ -164,7 +138,7 @@ struct ChatBoardWaitingCard: View {
                         Text(row.title).suzentFont(16, weight: .semibold)
                             .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
-                        if ChatBoardMark.shows(row) { ChatBoardMark(row: row) }
+                        if let kind = row.markKind { ChatStatusMark(kind: kind) }
                         if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
                     }
                     if let reason {

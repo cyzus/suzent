@@ -1,11 +1,6 @@
 package com.suzent.mobile
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,37 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * The desktop's board marks, as small solid dots: yellow while a chat needs an answer or approval,
- * blue while it runs, and green once resolved.
- */
-@Composable
-internal fun ChatBoardMark(row: ChatBoardRow, modifier: Modifier = Modifier) {
-    val shape = androidx.compose.foundation.shape.CircleShape
-    val pulse = if (row.state == ChatBoardRow.State.RUNNING && !reduceMotion()) {
-        val transition = rememberInfiniteTransition(label = "board-running")
-        val value by transition.animateFloat(1f, .35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "board-pulse")
-        value
-    } else 1f
-    val fill = when (row.state) {
-        ChatBoardRow.State.WAITING -> suzentYellow()
-        ChatBoardRow.State.RUNNING -> suzentLink
-        ChatBoardRow.State.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f)
-        ChatBoardRow.State.RESOLVED -> Color(PresentationTokens.green)
-    }
-    Box(modifier.size(8.dp).alpha(pulse).background(fill, shape))
-}
-
-/** A chat that only waits on a reply gets no mark: its section heading already says so. */
-internal fun ChatBoardRow.showsMark(): Boolean = !(state == ChatBoardRow.State.WAITING && !blocksChat)
-
-@Composable
-private fun reduceMotion(): Boolean {
-    val context = LocalView.current.context
-    return remember(context) {
-        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
-}
+/** The mark beside the title, or null for a chat that only waits on a reply: its section heading says so. */
+private val ChatBoardRow.markKind: String?
+    get() = if (state == ChatBoardRow.State.WAITING) waitingKind.takeIf { blocksChat } else state.name.lowercase()
 
 @Composable
 private fun waitingLabel(row: ChatBoardRow): String? = when (row.waitingKind) {
@@ -168,7 +135,7 @@ internal fun ChatBoardRowView(
                         Text(row.title, fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
-                        if (row.showsMark()) ChatBoardMark(row, Modifier.padding(start = 8.dp))
+                        row.markKind?.let { Box(Modifier.padding(start = 8.dp)) { ChatStatusMark(it) } }
                         row.lastActiveAt?.let {
                             Text(chatStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
@@ -241,7 +208,7 @@ internal fun ChatBoardWaitingCard(
             Text(row.title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
-            if (row.showsMark()) ChatBoardMark(row, Modifier.padding(start = 8.dp))
+            row.markKind?.let { Box(Modifier.padding(start = 8.dp)) { ChatStatusMark(it) } }
             row.lastActiveAt?.let {
                 Text(chatStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
