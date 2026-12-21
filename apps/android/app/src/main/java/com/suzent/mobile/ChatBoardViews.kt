@@ -7,7 +7,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,9 +27,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -39,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -201,6 +209,68 @@ internal fun ChatBoardRowView(
                         DropdownMenuItem(text = { Text(resolveLabel) }, enabled = resolvable, onClick = { menuOpen = false; resolve(true) })
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * A chat waiting on you, as a card at the top of the phone home: why it waits, a button that takes you to answer it,
+ * and resolve where nothing in the chat blocks it, so the common next step is one tap from home.
+ */
+@Composable
+internal fun ChatBoardWaitingCard(
+    row: ChatBoardRow,
+    selected: Boolean,
+    enabled: Boolean,
+    canManage: Boolean,
+    resolve: () -> Unit,
+    open: () -> Unit,
+) {
+    val view = LocalView.current
+    val label = waitingLabel(row)
+    val reason = (row.waitingReason ?: row.summary ?: label)?.replace("**", "")?.replace("`", "")
+    val shape = RoundedCornerShape(MobileRadius.card)
+    val controlShape = RoundedCornerShape(MobileRadius.control)
+    val action = stringResource(when (row.waitingKind) {
+        "question" -> R.string.board_action_answer
+        "approval" -> R.string.board_action_review
+        else -> R.string.board_action_reply
+    })
+    val stateText = label ?: stringResource(R.string.board_waiting)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        .clip(shape)
+        .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else MaterialTheme.colorScheme.surface)
+        .border(1.dp, suzentLine, shape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = open)
+        .semantics { stateDescription = stateText }
+        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(row.title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            if (row.showsMark()) ChatBoardMark(row, Modifier.padding(start = 8.dp))
+            row.lastActiveAt?.let {
+                Text(chatStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        reason?.let {
+            Text(it, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = open, enabled = enabled, shape = controlShape,
+                colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black),
+                contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.heightIn(min = 40.dp)) {
+                Text(action, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            // Desktop parity: a pending question or approval has to be answered in the chat first.
+            if (canManage && !row.blocksChat) OutlinedButton(onClick = { view.suzentHaptic(SuzentHaptic.Confirm); resolve() },
+                enabled = enabled, shape = controlShape, border = BorderStroke(1.dp, suzentLine),
+                contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.heightIn(min = 40.dp)) {
+                Text(stringResource(R.string.board_mark_resolved), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

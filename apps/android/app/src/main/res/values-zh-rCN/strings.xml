@@ -564,6 +564,9 @@
     <string name="board_resolve">解决</string>
     <string name="board_reopen">重新打开</string>
     <string name="board_open_chat">打开会话</string>
+    <string name="board_action_answer">去回答</string>
+    <string name="board_action_review">去批准</string>
+    <string name="board_action_reply">去回复</string>
     <string name="back_to_regent">返回 Regent</string>
     <string name="regent_waiting_count">%1$d 待处理</string>
     <string name="regent_running_count">%1$d 运行中</string>

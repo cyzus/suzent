@@ -81,12 +81,26 @@ fun parseTrigger(text: String): ParsedTrigger {
 
 /** Regent's last message as one readable line: a relayed agent message reads as its sender and first line, never its raw header. */
 fun regentPreview(text: String): String {
+    if (isQuietReply(text)) return ""
     val trigger = parseTrigger(text)
     return when (trigger.kind) {
         TriggerKind.Agent -> listOf(trigger.source, triggerPreview(trigger.body)).filter(String::isNotEmpty).joinToString(" · ")
         TriggerKind.Scheduled, TriggerKind.Goal -> triggerPreview(trigger.body).ifEmpty { trigger.source }
         else -> triggerPreview(text.replace(inboxMarker, "").trim())
     }
+}
+
+private const val QUIET_TOKEN = "HEARTBEAT_OK"
+
+/** Mirrors the backend's is_quiet_reply: Regent's "nothing to report" token, alone or with a short aside, is no preview. */
+fun isQuietReply(text: String): Boolean {
+    val trimmed = text.trim().removeSuffix("...")
+    val aside = when {
+        trimmed.startsWith(QUIET_TOKEN) -> trimmed.removePrefix(QUIET_TOKEN)
+        trimmed.endsWith(QUIET_TOKEN) -> trimmed.removeSuffix(QUIET_TOKEN)
+        else -> return false
+    }
+    return aside.trim().length <= 300
 }
 
 /** The body's first line as plain text. Headings often repeat the sender, so prose wins over them. */

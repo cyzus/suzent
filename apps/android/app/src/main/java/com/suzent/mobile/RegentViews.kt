@@ -228,7 +228,10 @@ fun RegentGreeting(onQuickPrompt: ((String) -> Unit)? = null) {
     }
 }
 
-/** The home list's Regent entry: a centred, tappable mark with exact counts and latest preview beneath it. */
+/**
+ * The home list's Regent entry: one quiet row with the live mark, its name and age, and either the unread message or
+ * its status, so the chats below get the screen.
+ */
 @Composable
 fun RegentHero(
     working: Boolean,
@@ -242,22 +245,32 @@ fun RegentHero(
     lastMessage: String? = null,
 ) {
     val preview = lastMessage?.let(::regentPreview)?.takeIf(String::isNotEmpty)
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.regent_name), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            lastMessageAt?.let {
-                Text(relativeStamp(it), fontSize = PresentationTokens.typeMeta.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card)
+    Row(modifier.border(1.dp, suzentLine, shape).padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // As in the chat title, the stage's top margin is room for a tossed crown the row has no height for.
+        Box(Modifier.height(48.dp).clipToBounds(), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true)) {
+                RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation, size = 30.dp)
             }
         }
-        RegentStatusLine(working, waiting, running, hasBlockingWait)
-        preview?.let {
-            Text(it, fontSize = PresentationTokens.typeCaption.sp,
-                color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.regent_name), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                lastMessageAt?.let {
+                    Text(relativeStamp(it), fontSize = PresentationTokens.typeMeta.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            if (unread > 0 && preview != null) {
+                Text(preview, fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                RegentStatusLine(working, waiting, running, hasBlockingWait)
+            }
         }
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

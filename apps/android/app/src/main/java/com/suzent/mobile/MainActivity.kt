@@ -86,6 +86,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -739,7 +740,6 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         val phone = openSearch != null
         if (!phone) {
             RegentEntry(model, hideSelection, open, Modifier.padding(horizontal = 16.dp))
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         }
         if (openSearch == null) Button(onClick = { create(null) },
             enabled = !model.busy && model.device?.permissions?.createChats == true,
@@ -765,12 +765,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = if (phone) 88.dp else 12.dp)) {
             if (phone) {
-                item(key = "regent") {
-                    Column {
-                        RegentEntry(model, hideSelection, open)
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
-                    }
-                }
+                item(key = "regent") { RegentEntry(model, hideSelection, open) }
                 if (search.isEmpty()) item(key = "list-picker") { HomeListPicker(listMode, { listMode = it }, Modifier.padding(top = 4.dp)) }
             }
             if (search.isNotEmpty()) {
@@ -796,7 +791,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 if (boardWaiting.isNotEmpty()) {
                     item(key = "board-waiting-heading") { ChatListHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
                     items(if (boardWaitingExpanded) boardWaiting else boardWaiting.take(boardPreview), key = { "board-waiting:${it.chatId}" }) { row ->
-                        BoardEntry(row, model, open, hideSelection, canManage)
+                        WaitingEntry(row, model, open, hideSelection, canManage)
                     }
                     if (boardWaiting.size > boardPreview) item(key = "board-waiting-more") {
                         SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = ChatRowEdge - 12.dp)) {
@@ -936,6 +931,14 @@ private fun BoardEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Un
     }
 }
 
+@Composable
+private fun WaitingEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Unit, hideSelection: Boolean, canManage: Boolean) {
+    ChatBoardWaitingCard(row, selected = model.selected?.id == row.chatId && !hideSelection, enabled = !model.busy,
+        canManage = canManage, resolve = { model.resolveBoardChat(row.chatId, true) }) {
+        open(model.chats.firstOrNull { it.id == row.chatId } ?: Chat(row.chatId, row.title, false, emptyList()))
+    }
+}
+
 /** Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows cannot unfold them. */
 private fun withoutBoardChats(entries: List<SidebarChatEntry>, ids: Set<String>): List<SidebarChatEntry> =
     if (ids.isEmpty()) entries else entries.filter { it.depth > 0 || it.childCount > 0 || it.chat.id !in ids }
@@ -966,9 +969,11 @@ private fun RegentEntry(model: MobileModel, hideSelection: Boolean, open: (Chat)
         unread = if (selected) 0 else regent.regent?.unread ?: 0,
         lastMessageAt = regent.regent?.lastMessageAt,
         coronation = regentPressed,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
+            .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent)
             .clickable(interactionSource = regentInteraction, indication = null,
-                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp),
+                enabled = !model.busy, role = Role.Button) { open(regent) },
         running = regent.regent?.running ?: 0,
         hasBlockingWait = regent.regent?.hasBlockingWait == true,
         lastMessage = regent.regent?.lastMessage,
