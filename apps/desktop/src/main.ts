@@ -96,6 +96,13 @@ keepShellLog(layout.dataDir);
 console.log(`Suzent ${appVersion} (${layout.mode}) starting from ${process.execPath}`);
 
 let mainWindow: BrowserWindow | null = null;
+const chatWindows = new Set<BrowserWindow>();
+
+function notifyMainWindowVisibility(visible: boolean): void {
+  for (const win of chatWindows) {
+    if (!win.isDestroyed()) win.webContents.send('suzent:event', 'main-window-visible', visible);
+  }
+}
 const embedded = new WeakMap<BrowserWindow, EmbeddedPages>();
 
 function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
@@ -567,6 +574,8 @@ const commands: Record<string, Handler> = {
   },
   window_close: (_, event) => senderWindow(event).close(),
   window_show: (_, event) => reveal(senderWindow(event)),
+  main_window_visible: () => mainWindow?.isVisible() ?? false,
+  show_main_window: () => reveal(),
   open_external: async (args) => {
     const url = stringArg(args, 'url');
     if (!safeExternal(url)) throw new Error(`Refusing to open ${url}`);
@@ -677,7 +686,8 @@ function onClose(event: Electron.Event): void {
     host,
     tray?.ready ?? false,
     exiting,
-    loadCloseAction(layout.dataDir, host)
+    loadCloseAction(layout.dataDir, host),
+    chatWindows.size > 0
   );
   if (decision === 'allow') return;
   event.preventDefault();
@@ -741,9 +751,21 @@ function createWindow(chatId?: string): BrowserWindow {
     console.error(`Page process gone: ${details.reason} (${details.exitCode})`);
   });
   embedded.set(window, new EmbeddedPages(window));
-  if (!chatId) window.on('close', onClose);
+  if (chatId) {
+    chatWindows.add(window);
+  } else {
+    window.on('close', onClose);
+    window.on('hide', () => notifyMainWindowVisibility(false));
+    window.on('show', () => notifyMainWindowVisibility(true));
+  }
   window.on('closed', () => {
-    if (window !== mainWindow) return;
+    if (chatWindows.delete(window)) {
+      if (!exiting && !chatWindows.size && (!tray?.ready || !supportsTray(host)) &&
+          mainWindow && !mainWindow.isVisible()) {
+        mainWindow.close();
+      }
+      return;
+    }
     mainWindow = null;
     agentLink?.stop();
     agentLink = null;

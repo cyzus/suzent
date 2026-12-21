@@ -31,6 +31,7 @@ import { MigrationNoticeBanner } from './components/MigrationNoticeBanner';
 import { ModelKeyNotice } from './components/ModelKeyNotice';
 import { RobotAvatar } from './components/chat/RobotAvatar';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
+import { BrutalButton } from './components/BrutalButton';
 import { SuzentLogo } from './components/SuzentLogo';
 import { RobotShowcase } from './components/chat/RobotShowcase';
 import { MemoryView, type MemoryTab } from './components/memory/MemoryView';
@@ -461,12 +462,32 @@ function AppInner(): React.ReactElement {
   const nativeWindowsControls = hasNativeWindowsControls();
   const showWindowsWindowControls = isWindowsDesktop && !nativeWindowsControls;
   const showMacWindowControls = desktop && desktopPlatform === 'macos';
-  const windowLabel = t(layout.secondary ? 'titlebar.chatWindow' : 'titlebar.mainWindow');
+  const [mainWindowHidden, setMainWindowHidden] = useState(false);
+  React.useEffect(() => {
+    if (!layout.secondary || desktopShell() !== 'electron') return;
+    let active = true;
+    let changed = false;
+    const subscription = listen<boolean>('main-window-visible', (visible) => {
+      changed = true;
+      if (active) setMainWindowHidden(!visible);
+    });
+    void invoke<boolean>('main_window_visible')
+      .then((visible) => {
+        if (active && !changed) setMainWindowHidden(!visible);
+      })
+      .catch(() => {
+        // Older desktop shells do not expose main window visibility.
+      });
+    return () => {
+      active = false;
+      void subscription.then((stop) => stop());
+    };
+  }, [layout.secondary]);
   const chatTitle = chats.find((chat) => chat.id === currentChatId)?.title;
   React.useEffect(() => {
     if (!desktop && !layout.secondary) return;
-    document.title = [windowLabel, layout.secondary && chatTitle, 'Suzent'].filter(Boolean).join(' · ');
-  }, [desktop, layout.secondary, windowLabel, chatTitle]);
+    document.title = layout.secondary && chatTitle ? `${chatTitle} · Suzent` : 'Suzent';
+  }, [desktop, layout.secondary, chatTitle]);
 
   // Use refs so the interval callback always sees the latest values without re-creating the interval.
   const refreshChatListRef = React.useRef(refreshChatList);
@@ -954,10 +975,15 @@ function AppInner(): React.ReactElement {
                     )}
                   </button>
                 )}
-                {!mobile && (desktop || layout.secondary) && (
-                  <span className="mr-2 shrink-0 rounded-md bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-600 dark:bg-zinc-700 dark:text-zinc-200">
-                    {windowLabel}
-                  </span>
+                {mainWindowHidden && (
+                  <BrutalButton
+                    variant="ghost"
+                    size="xs"
+                    className="mr-2 shrink-0"
+                    onClick={() => void invoke('show_main_window')}
+                  >
+                    {t('titlebar.openMainWindow')}
+                  </BrutalButton>
                 )}
                 {isSettingsOpen ? (
                   <HeaderTitle text={t('settings.title')} />
