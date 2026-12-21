@@ -86,7 +86,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -740,6 +739,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         val phone = openSearch != null
         if (!phone) {
             RegentEntry(model, hideSelection, open, Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         }
         if (openSearch == null) Button(onClick = { create(null) },
             enabled = !model.busy && model.device?.permissions?.createChats == true,
@@ -765,7 +765,12 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = if (phone) 88.dp else 12.dp)) {
             if (phone) {
-                item(key = "regent") { RegentEntry(model, hideSelection, open) }
+                item(key = "regent") {
+                    Column {
+                        RegentEntry(model, hideSelection, open)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                    }
+                }
                 if (search.isEmpty()) item(key = "list-picker") { HomeListPicker(listMode, { listMode = it }, Modifier.padding(top = 4.dp)) }
             }
             if (search.isNotEmpty()) {
@@ -965,11 +970,9 @@ private fun RegentEntry(model: MobileModel, hideSelection: Boolean, open: (Chat)
         unread = if (selected) 0 else regent.regent?.unread ?: 0,
         lastMessageAt = regent.regent?.lastMessageAt,
         coronation = regentPressed,
-        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card))
-            .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent)
+        modifier = modifier.fillMaxWidth()
             .clickable(interactionSource = regentInteraction, indication = null,
-                enabled = !model.busy, role = Role.Button) { open(regent) },
+                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp),
         running = regent.regent?.running ?: 0,
         hasBlockingWait = regent.regent?.hasBlockingWait == true,
         lastMessage = regent.regent?.lastMessage,
