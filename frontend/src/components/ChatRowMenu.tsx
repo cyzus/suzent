@@ -71,8 +71,18 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
             onClose();
           }}
         >
-          <svg aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 3l6 6-3 1-4 5v4l-9-9h4l5-4 1-3ZM9.5 14.5 3 21" />
+          <svg
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M15 3l6 6-3 1-4 5v4l-9-9h4l5-4 1-3ZM9.5 14.5 3 21"
+            />
           </svg>
           {t(pinned ? 'chatList.unpinChat' : 'chatList.pinChat')}
         </button>
@@ -93,8 +103,18 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
             onClose();
           }}
         >
-          <svg aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M14 3h7v7m0-7L11 13m-1-8H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+          <svg
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M14 3h7v7m0-7L11 13m-1-8H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"
+            />
           </svg>
           {t('chatList.menu.openInNewWindow')}
         </button>

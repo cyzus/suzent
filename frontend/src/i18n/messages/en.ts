@@ -2980,7 +2980,8 @@ export const en = {
       settings: 'Settings',
       rename: 'Rename',
       openInNewWindow: 'Open in new window',
-      windowOpenFailed: 'Could not open a new window. Quit Suzent completely, then reopen it and try again.',
+      windowOpenFailed:
+        'Could not open a new window. Quit Suzent completely, then reopen it and try again.',
       moveToProject: 'Move to project',
       delete: 'Delete',
       deleteFailed: 'Could not delete project',
