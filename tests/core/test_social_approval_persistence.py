@@ -17,6 +17,10 @@ class FakeDatabase:
         assert chat_id == "social-wechat-user-1"
         return self.chat
 
+    def get_chat_config(self, chat_id: str):
+        assert chat_id == "social-wechat-user-1"
+        return self.chat.config
+
     def merge_chat_config(self, chat_id: str, updates: dict) -> bool:
         assert chat_id == "social-wechat-user-1"
         self.chat.config = {**self.chat.config, **updates}
