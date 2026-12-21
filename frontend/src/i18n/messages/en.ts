@@ -3739,6 +3739,13 @@ export const en = {
     gitPrReviewRequired: 'Review required',
     gitPrConflict: 'Conflicts',
     gitPrBlocked: 'Blocked',
+    gitPrMenuLabel: 'Pull request actions',
+    gitPrOpenOnGitHub: 'Open on GitHub',
+    gitPrOpenFilesChanged: 'Open files changed',
+    gitPrCopyLink: 'Copy PR link',
+    gitPrCopyRef: 'Copy PR reference',
+    gitPrCopyBranch: 'Copy branch name',
+    gitPrRefreshStatus: 'Refresh PR status',
   },
   codeBlock: {
     copyText: 'Copy text',
