@@ -417,6 +417,7 @@
     ".releases/changes/omit-default-temperature.json",
     ".releases/changes/onboarding-model-roles.json",
     ".releases/changes/online-skills-mcp-registry.json",
+    ".releases/changes/open-chat-window.json",
     ".releases/changes/overlay-voice-controls-and-adaptive-contrast.json",
     ".releases/changes/page-loading-skeletons.json",
     ".releases/changes/parallel-approval-review-and-nonblocking-inbox.json",

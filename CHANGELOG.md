@@ -5,13 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.35.0] - 2026-12-20
+## [v0.35.0] - 2026-12-21
 
 ### Release notes
 - Prevent long chats from freezing the desktop app after repeated settings changes or renames.
 - Speed up desktop CUA and Live-to-agent delegation with a lock-free screenshot-only FrameRing, direct multimodal post-action JPEG returns on DesktopTool(act), incremental canvas layout-shift baselines and direct Win32 game batch clicks, six-stage timing telemetry, and shared per-chat DesktopSession + live screen/action context handoff.
 - Prevent database write timeouts when agent inbox delivery overlaps with chat or task updates.
 - Add an end_call tool for realtime Live Voice sessions that gracefully finishes the goodbye audio before disconnecting while keeping delegated background tasks running.
+- Open a conversation in a new window from its sidebar menu.
 - Keep Suzent responsive while loading project unread counts on large chat histories.
 - Add a unified 3-preset Text size setting (Small / Default / Large) in Appearance settings, consolidating chat text size into a single global control.
 
