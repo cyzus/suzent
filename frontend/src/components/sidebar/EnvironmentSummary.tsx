@@ -23,232 +23,23 @@ import {
 import { openUrl } from '../../lib/desktop';
 import { FOCAL_CHAT_ID } from '../../lib/focalAgent';
 import { pollWhileVisible } from '../../lib/visiblePolling';
+import {
+  isPrClosedOrMerged,
+  prCiBadge,
+  prIdentityKey,
+  prMergeBadge,
+  prReviewBadge,
+  prStateMeta,
+  setActivePullRequestChatId,
+  syncGitStatusPullRequests,
+} from '../../lib/pullRequestStatus';
+import { PrStateIcon } from '../chat/PullRequestChip';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { HeartbeatPulse } from '../HeartbeatPulse';
 import { ProjectSettingsDialog, SYSTEM_PROJECT_SLUGS } from '../ProjectSettingsDialog';
 
 const GIT_STATUS_POLL_MS = 20_000;
 export const GIT_STATUS_SWITCH_DEBOUNCE_MS = 180;
-
-type PrStateKind = 'merged' | 'closed' | 'draft' | 'open';
-
-function prStateMeta(
-  t: ReturnType<typeof useI18n>['t'],
-  pr: GitPullRequestStatus
-): { kind: PrStateKind; label: string; className: string } | null {
-  const upper = (pr.state || '').toUpperCase();
-  if (!upper) return null;
-  if (upper === 'MERGED') {
-    return {
-      kind: 'merged',
-      label: t('status.gitPrMerged'),
-      className: 'text-purple-600 dark:text-purple-400',
-    };
-  }
-  if (upper === 'CLOSED') {
-    return {
-      kind: 'closed',
-      label: t('status.gitPrClosed'),
-      className: 'text-brutal-red',
-    };
-  }
-  if (pr.is_draft) {
-    return {
-      kind: 'draft',
-      label: t('status.gitPrDraft'),
-      className: 'text-neutral-400 dark:text-neutral-500',
-    };
-  }
-  return {
-    kind: 'open',
-    label: t('status.gitPrOpen'),
-    className: 'text-emerald-600 dark:text-emerald-400',
-  };
-}
-
-function PrStateIcon({
-  pr,
-  className = 'h-3.5 w-3.5 shrink-0',
-}: {
-  pr: GitPullRequestStatus;
-  className?: string;
-}): JSX.Element | null {
-  const { t } = useI18n();
-  const meta = prStateMeta(t, pr);
-  if (!meta) return null;
-
-  if (meta.kind === 'merged') {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        role="img"
-        aria-label={meta.label}
-        className={`${className} ${meta.className}`}
-      >
-        <title>{meta.label}</title>
-        <circle cx="4.5" cy="3.5" r="1.75" />
-        <circle cx="4.5" cy="12.5" r="1.75" />
-        <circle cx="11.5" cy="11.5" r="1.75" />
-        <path d="M4.5 5.25v5.5" />
-        <path d="M4.5 5.25c0 2.5 2 4.5 5.25 4.5" />
-      </svg>
-    );
-  }
-
-  if (meta.kind === 'closed') {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        role="img"
-        aria-label={meta.label}
-        className={`${className} ${meta.className}`}
-      >
-        <title>{meta.label}</title>
-        <circle cx="4.5" cy="3.5" r="1.75" />
-        <circle cx="4.5" cy="12.5" r="1.75" />
-        <circle cx="11.5" cy="12.5" r="1.75" />
-        <path d="M4.5 5.25v5.5" />
-        <path d="M11.5 7.5v3.25" />
-        <path d="M10 2.5l3 3M13 2.5l-3 3" />
-      </svg>
-    );
-  }
-
-  if (meta.kind === 'draft') {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        role="img"
-        aria-label={meta.label}
-        className={`${className} ${meta.className}`}
-      >
-        <title>{meta.label}</title>
-        <circle cx="4.5" cy="3.5" r="1.75" />
-        <circle cx="4.5" cy="12.5" r="1.75" />
-        <circle cx="11.5" cy="12.5" r="1.75" />
-        <path d="M4.5 5.25v5.5" />
-        <path d="M11.5 6.5v.5M11.5 9v.5" />
-      </svg>
-    );
-  }
-
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      role="img"
-      aria-label={meta.label}
-      className={`${className} ${meta.className}`}
-    >
-      <title>{meta.label}</title>
-      <circle cx="4.5" cy="3.5" r="1.75" />
-      <circle cx="4.5" cy="12.5" r="1.75" />
-      <circle cx="11.5" cy="12.5" r="1.75" />
-      <path d="M4.5 5.25v5.5" />
-      <path d="M8.5 3.5h1.5a1.5 1.5 0 0 1 1.5 1.5v5.75" />
-    </svg>
-  );
-}
-
-function prIdentityKey(pr: GitPullRequestStatus): string {
-  const owner = (pr.owner || '').trim().toLowerCase();
-  const repo = (pr.repo || '').trim().toLowerCase();
-  if (owner && repo) return `${owner}/${repo}#${pr.number}`;
-  return `${(pr.url || '').trim().toLowerCase()}#${pr.number}`;
-}
-
-function prCiBadge(
-  t: ReturnType<typeof useI18n>['t'],
-  pr: GitPullRequestStatus
-): { label: string; className: string } | null {
-  const total = pr.ci_total ?? 0;
-  const status = (pr.ci_status || '').toUpperCase();
-  if (total <= 0 || !status || status === 'NONE') return null;
-  const passed = pr.ci_passed ?? 0;
-  const failed = pr.ci_failed ?? 0;
-  if (status === 'FAILING') {
-    return {
-      label: t('status.gitPrCiFailing', { failed: String(failed || 1), total: String(total) }),
-      className: 'text-rose-700 dark:text-rose-400',
-    };
-  }
-  if (status === 'PENDING') {
-    return {
-      label: t('status.gitPrCiPending', { passed: String(passed), total: String(total) }),
-      className: 'text-amber-700 dark:text-amber-300',
-    };
-  }
-  return {
-    label: t('status.gitPrCiPassing', { passed: String(passed), total: String(total) }),
-    className: 'text-emerald-700 dark:text-emerald-400',
-  };
-}
-
-function prReviewBadge(
-  t: ReturnType<typeof useI18n>['t'],
-  pr: GitPullRequestStatus
-): { label: string; className: string } | null {
-  const status = (pr.review_status || '').toUpperCase();
-  if (!status || status === 'NONE') return null;
-  if (status === 'APPROVED') {
-    return {
-      label: t('status.gitPrApproved'),
-      className: 'text-emerald-700 dark:text-emerald-400',
-    };
-  }
-  if (status === 'CHANGES_REQUESTED') {
-    return {
-      label: t('status.gitPrChangesRequested'),
-      className: 'text-rose-700 dark:text-rose-400',
-    };
-  }
-  if (status === 'REVIEW_REQUIRED' && (pr.state || '').toUpperCase() === 'OPEN') {
-    return {
-      label: t('status.gitPrReviewRequired'),
-      className: 'text-neutral-500 dark:text-neutral-400',
-    };
-  }
-  return null;
-}
-
-function prMergeBadge(
-  t: ReturnType<typeof useI18n>['t'],
-  pr: GitPullRequestStatus
-): { label: string; className: string } | null {
-  if ((pr.state || '').toUpperCase() !== 'OPEN') return null;
-  const mergeState = (pr.merge_state || '').toUpperCase();
-  if (mergeState === 'DIRTY') {
-    return { label: t('status.gitPrConflict'), className: 'text-rose-700 dark:text-rose-400' };
-  }
-  if (mergeState === 'BLOCKED') {
-    return { label: t('status.gitPrBlocked'), className: 'text-amber-700 dark:text-amber-300' };
-  }
-  return null;
-}
-
-function isPrClosedOrMerged(pr: GitPullRequestStatus): boolean {
-  const upper = (pr.state || '').toUpperCase();
-  return upper === 'MERGED' || upper === 'CLOSED';
-}
 
 function PrStatusContent({
   pr,
@@ -400,8 +191,11 @@ export function startDebouncedGitStatusWatch(options: {
         signal: controller.signal,
       });
       if (!active || controller.signal.aborted) return;
-      onRepositories(res.repositories || []);
-      onPullRequests?.(res.pull_requests || []);
+      const nextRepos = res.repositories || [];
+      const nextPrs = res.pull_requests || [];
+      syncGitStatusPullRequests(nextRepos, nextPrs);
+      onRepositories(nextRepos);
+      onPullRequests?.(nextPrs);
     } catch {
       if (!active || controller.signal.aborted) return;
       onRepositories([]);
@@ -465,18 +259,29 @@ export function useChatGitStatus(enabled = true): {
   ].join('|');
 
   useEffect(() => {
-    if (!enabled || !currentChatId || currentChatId === FOCAL_CHAT_ID) {
+    if (!enabled) {
       setRepositories([]);
       setPullRequests([]);
       return;
     }
 
-    return startDebouncedGitStatusWatch({
+    if (!currentChatId || currentChatId === FOCAL_CHAT_ID) {
+      setActivePullRequestChatId(null);
+      setRepositories([]);
+      setPullRequests([]);
+      return;
+    }
+
+    setActivePullRequestChatId(currentChatId);
+    const stopWatch = startDebouncedGitStatusWatch({
       chatId: currentChatId,
       fetchStatus: fetchChatGitStatus,
       onRepositories: setRepositories,
       onPullRequests: setPullRequests,
     });
+    return () => {
+      stopWatch();
+    };
   }, [enabled, currentChatId, volumesKey, worktreeKey, projectFoldersKey]);
 
   return { repositories, pullRequests };

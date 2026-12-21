@@ -22,16 +22,13 @@ import { ImageViewer } from '../ImageViewer';
 import { FilePreview } from './FilePreview';
 import { FileTreeContextMenu } from './FileTreeContextMenu';
 import { requestComposerInsert, writeFileReference } from '../../lib/composerInsert';
-import { isImageFile, isMarkdownFile, isCodeFile } from '../../lib/fileUtils';
+import { FileExtensionIcon } from '../FileIcon';
+import { isImageFile } from '../../lib/fileUtils';
 import {
   FolderIcon,
   FolderOpenIcon,
-  DocumentIcon,
   ChevronRightIcon,
   ChevronDownIcon,
-  DocumentTextIcon,
-  CodeBracketIcon,
-  PhotoIcon,
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
   ArrowTopRightOnSquareIcon,
@@ -127,23 +124,12 @@ const FileTreeNode: React.FC<FileTreeNodeProps> = ({
     const cls = 'w-3.5 h-3.5 shrink-0 stroke-[1.75]';
     if (isDir) {
       return isExpanded ? (
-        <FolderOpenIcon className={`${cls} text-neutral-700 dark:text-zinc-300`} />
+        <FolderOpenIcon className={`${cls} text-amber-600 dark:text-amber-400`} />
       ) : (
-        <FolderIcon className={`${cls} text-neutral-600 dark:text-zinc-400`} />
+        <FolderIcon className={`${cls} text-amber-600/90 dark:text-amber-400/90`} />
       );
     }
-    const activeTone = isSelected
-      ? 'text-neutral-900 dark:text-zinc-100'
-      : 'text-neutral-500 dark:text-zinc-400';
-    if (isImageFile(name)) return <PhotoIcon className={`${cls} ${activeTone}`} />;
-    if (isMarkdownFile(name) || name.endsWith('.txt') || name.endsWith('.log'))
-      return <DocumentTextIcon className={`${cls} ${activeTone}`} />;
-    if (isCodeFile(name)) return <CodeBracketIcon className={`${cls} ${activeTone}`} />;
-    return (
-      <DocumentIcon
-        className={`${cls} ${isSelected ? 'text-neutral-900 dark:text-zinc-100' : 'text-neutral-400 dark:text-zinc-500'}`}
-      />
-    );
+    return <FileExtensionIcon path={name} className="w-3.5 h-3.5 shrink-0" />;
   };
 
   return (

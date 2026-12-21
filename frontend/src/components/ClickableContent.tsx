@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
 import { useI18n } from '../i18n';
+import { FileExtensionIcon } from './FileIcon';
+import { isKnownExtensionlessFile } from '../lib/fileUtils';
 import {
   MENTION_CHIP_CLASS,
   MENTION_LABEL_CLASS,
@@ -118,6 +120,8 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({ content, onF
             );
           }
           const fileName = basename(segment.path);
+          const isFolder =
+            mentionKind(segment.path) === 'folder' && !isKnownExtensionlessFile(segment.path);
 
           return (
             <button
@@ -131,7 +135,11 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({ content, onF
               className={`${MENTION_CHIP_CLASS} ${MENTION_CHIP_INTERACTIVE_CLASS}`}
               title={t('fileLink.clickToView', { path: segment.path })}
             >
-              <MentionIcon kind={mentionKind(segment.path)} />
+              <FileExtensionIcon
+                path={segment.path}
+                isFolder={isFolder}
+                className="h-[1.05em] w-[1.05em] shrink-0"
+              />
               <span className={MENTION_LABEL_CLASS}>{fileName || segment.path}</span>
             </button>
           );

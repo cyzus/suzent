@@ -341,3 +341,20 @@ it('streams partial send_message arguments as live Regent bubbles before tool co
   expect(html).toContain('regent-message-bubble');
   expect(html).not.toContain('grid-rows-[0fr]');
 });
+
+it('uses word-boundary wrapping instead of break-all on assistant message containers', () => {
+  const partsHtml = response(false);
+  expect(partsHtml).toContain('wrap-break-word');
+  expect(partsHtml).not.toContain('break-all');
+
+  const legacyHtml = renderToStaticMarkup(
+    <AssistantMessage
+      message={{ role: 'assistant', content: 'Updated `antigravity` dialect support.' }}
+      messageIndex={1}
+      isStreaming={false}
+      isLastMessage={true}
+    />
+  );
+  expect(legacyHtml).toContain('wrap-break-word');
+  expect(legacyHtml).not.toContain('break-all');
+});
