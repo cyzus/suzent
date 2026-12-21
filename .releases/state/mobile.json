@@ -1,9 +1,10 @@
 {
-  "version": "0.16.0",
+  "version": "0.16.1",
   "consumed": [
     ".releases/changes/activity-rail-narrow-layout.json",
     ".releases/changes/activity-rail-streaming.json",
     ".releases/changes/anchor-long-press-menus.json",
+    ".releases/changes/android-approval-show-all-link.json",
     ".releases/changes/android-chat-entry-smoothness.json",
     ".releases/changes/android-composer-motion.json",
     ".releases/changes/android-context-menu-polish.json",
@@ -30,6 +31,7 @@
     ".releases/changes/demo-inbox-midnight.json",
     ".releases/changes/deterministic-connection-upgrade-tests.json",
     ".releases/changes/edit-workspace-files.json",
+    ".releases/changes/faster-mobile-approval.json",
     ".releases/changes/faster-mobile-chat-open.json",
     ".releases/changes/ios-app-store-orientations.json",
     ".releases/changes/ios-app-store-privacy.json",

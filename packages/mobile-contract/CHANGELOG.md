@@ -1,5 +1,11 @@
 # Mobile changelog
 
+## [mobile-v0.16.1] - 2026-12-21
+
+### Release notes
+- The approval card's Show all link now sits flush with the details instead of floating in a tall gap.
+- Allowing a tool from your phone responds faster on long chats, and the button you tapped shows a spinner while it is sent.
+
 ## [mobile-v0.16.0] - 2026-12-20
 
 <!-- highlights -->
