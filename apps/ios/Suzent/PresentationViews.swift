@@ -1474,8 +1474,10 @@ private struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             details(input)
             if long || input != nil {
+                // An inline link flush with the details: a 32pt minimum height left it floating in its own band.
                 Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
-                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
+                    .suzentFont(PresentationTokens.typeLabel, weight: .semibold).foregroundStyle(Color.suzentLink)
+                    .buttonStyle(.plain).padding(.vertical, 2).contentShape(Rectangle())
             }
             if !request.reason.isEmpty {
                 HStack(spacing: 8) {
@@ -1545,7 +1547,10 @@ private struct ApprovalCard: View {
         } label: {
             let allow = action.behavior == "allow"
             HStack(spacing: 6) {
-                if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark").font(.footnote.bold()) }
+                if model.approvalChoices[request.id] == action.id {
+                    if model.approvalBusy { ProgressView().controlSize(.small).tint(allow ? Color.suzentBackground : Color.suzentText) }
+                    else { Image(systemName: "checkmark").font(.footnote.bold()) }
+                }
                 Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (allow ? String(localized: "Allow once") : String(localized: "Reject")))
                     .lineLimit(2)
             }.suzentFont(PresentationTokens.typeControl, weight: .semibold)
@@ -1555,7 +1560,10 @@ private struct ApprovalCard: View {
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(allow ? Color.clear : Color.suzentLine, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }.buttonStyle(.plain).opacity(model.approvalBusy ? PresentationTokens.disabledAlpha : 1).disabled(model.approvalBusy)
+        // The tapped choice stays lit with a spinner while it is sent; the others step back.
+        }.buttonStyle(.plain)
+            .opacity(model.approvalBusy && model.approvalChoices[request.id] != action.id ? PresentationTokens.disabledAlpha : 1)
+            .disabled(model.approvalBusy)
     }
 }
 
