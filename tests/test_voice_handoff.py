@@ -774,3 +774,180 @@ async def test_default_start_turn_forwards_live_screen_jpeg_as_model_image(monke
     assert len(images) == 1
     assert images[0].media_type == "image/jpeg"
     assert images[0].data == b"\xff\xd8\xff\xe0handoffjpeg\xff\xd9"
+
+
+async def test_observe_streams_reasoning_plan_tool_args_and_tool_results_to_front_desk():
+    import json
+
+    args_payload = json.dumps(
+        {
+            "action": "act",
+            "app": "Balatro",
+            "lines": ["click @433,680", "click @430,860", "wait 1200"],
+        }
+    )
+    res_payload = json.dumps(
+        {
+            "success": True,
+            "message": (
+                "ok: clicked @433,680 [grid]; ok: clicked @430,860 [grid]\n"
+                "Active window: Balatro.exe — Balatro (window_id=10161648, elements=0)"
+            ),
+        }
+    )
+    h = Harness(
+        chunks=[
+            sse('{"type":"REASONING_START"}'),
+            sse(
+                json.dumps(
+                    {
+                        "type": "REASONING_MESSAGE_CONTENT",
+                        "delta": (
+                            "**Defeating The Pillar Blind**\n\n"
+                            "Feeding Ceremonial Dagger with Credit Card for permanent Mult boost."
+                        ),
+                    }
+                )
+            ),
+            sse('{"type":"REASONING_END"}'),
+            sse(
+                '{"type":"TOOL_CALL_START","toolCallId":"c1","toolCallName":"desktop"}'
+            ),
+            sse(
+                json.dumps(
+                    {
+                        "type": "TOOL_CALL_ARGS",
+                        "toolCallId": "c1",
+                        "delta": args_payload,
+                    }
+                )
+            ),
+            sse('{"type":"TOOL_CALL_END","toolCallId":"c1"}'),
+            sse(
+                json.dumps(
+                    {
+                        "type": "TOOL_CALL_RESULT",
+                        "toolCallId": "c1",
+                        "content": res_payload,
+                    }
+                )
+            ),
+        ]
+    )
+    await h.router.delegate("play out The Pillar boss blind")
+    await _settle(h.router)
+
+    joined_ctx = "\n".join(h.context)
+    assert (
+        "[BACKEND] Plan: Defeating The Pillar Blind — Feeding Ceremonial Dagger"
+        in joined_ctx
+    )
+    assert (
+        "[BACKEND] Action: desktop act [Balatro]: click @433,680; click @430,860; wait 1200"
+        in joined_ctx
+    )
+    assert "[BACKEND] Result: desktop -> ok: clicked @433,680 [grid]" in joined_ctx
+
+    status_dump = h.router.describe_status()
+    assert "task: play out The Pillar boss blind" in status_dump
+    assert "Plan: Defeating The Pillar Blind" in status_dump
+    assert "Action: desktop act [Balatro]:" in status_dump
+    assert "Result: desktop -> ok: clicked @433,680" in status_dump
+
+    # Even when a tool-heavy turn finishes with no final prose text, completion
+    # reports the latest tactical steps instead of a blind "(no text answer)".
+    assert len(h.spoken) == 1
+    assert "latest steps:" in h.spoken[0]
+    assert "Defeating The Pillar Blind" in h.spoken[0]
+
+
+async def test_live_commentary_mode_narrates_milestones_with_idle_gate():
+    import json
+
+    can_speak = False
+    spoken: list[str] = []
+    context: list[str] = []
+    hold = asyncio.Event()
+
+    async def send_ctx(t: str) -> None:
+        context.append(t)
+
+    chunk_queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def stream_turn(_msg: str, _rem: list[str], on_chunk) -> None:
+        while True:
+            item = await chunk_queue.get()
+            if item is None:
+                break
+            await on_chunk(item)
+        await hold.wait()
+
+    router = HandoffRouter(
+        "commentary-chat",
+        send_context=send_ctx,
+        enqueue_spoken=spoken.append,
+        start_turn=stream_turn,
+        can_speak_commentary=lambda: can_speak,
+        progress_interval=0.0,
+        commentary_interval=0.02,
+        transcript_grace=0.01,
+    )
+
+    ack_on = router.set_commentary(True)
+    assert ack_on.startswith("commentary_on:")
+    assert router.commentary_enabled is True
+
+    await router.delegate("keep playing Balatro")
+    await asyncio.sleep(0.02)
+
+    await chunk_queue.put(sse('{"type":"REASONING_START"}'))
+    await chunk_queue.put(
+        sse(
+            json.dumps(
+                {
+                    "type": "REASONING_MESSAGE_CONTENT",
+                    "delta": "**Securing sixth diamond**\n\nKeeping Glass Ace safe while discarding off-suit cards.",
+                }
+            )
+        )
+    )
+    await chunk_queue.put(sse('{"type":"REASONING_END"}'))
+    await asyncio.sleep(0.05)
+    # Blocked while front-desk is replying / muted (can_speak is False)
+    assert spoken == []
+
+    can_speak = True
+    # Trigger retry / next milestone
+    router._flush_commentary()
+    assert len(spoken) == 1
+    assert "Live commentary update while Suzent works:" in spoken[0]
+    assert "Securing sixth diamond" in spoken[0]
+
+    ack_off = router.set_commentary(False)
+    assert ack_off.startswith("commentary_off:")
+    assert router.commentary_enabled is False
+
+    await chunk_queue.put(
+        sse('{"type":"TEXT_MESSAGE_CONTENT","delta":"Cleared Ante 3!"}')
+    )
+    await chunk_queue.put(None)
+    hold.set()
+    await _settle(router)
+    assert any("Cleared Ante 3!" in s for s in spoken)
+
+
+async def test_front_desk_agent_exposes_task_status_and_set_commentary():
+    from suzent.voice.realtime import build_front_desk_agent
+
+    h = Harness()
+    ag = build_front_desk_agent(h.router, desktop_enabled=lambda: False)
+    tools = ag._function_toolset.tools
+    assert "task_status" in tools
+    assert "set_commentary" in tools
+
+    res_on = await tools["set_commentary"].function(True)
+    assert "commentary_on:" in res_on
+    st = await tools["task_status"].function()
+    assert "live_commentary: on" in st
+    res_off = await tools["set_commentary"].function(False)
+    assert "commentary_off:" in res_off

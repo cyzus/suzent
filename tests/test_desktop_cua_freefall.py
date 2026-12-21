@@ -3168,6 +3168,8 @@ async def test_voice_gates_desktop_tools_and_live_screen_watch_on_plugin_enablem
     assert set(ag_disabled._function_toolset.tools.keys()) == {
         "delegate",
         "cancel_task",
+        "task_status",
+        "set_commentary",
         "end_call",
     }
 

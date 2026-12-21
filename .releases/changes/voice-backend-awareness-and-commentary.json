@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Stream backend agent reasoning digests, tool intents, and action outcomes to the realtime voice front desk with on-demand task_status inspection and optional live spoken play-by-play commentary."
+}
