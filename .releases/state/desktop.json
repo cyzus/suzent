@@ -282,6 +282,7 @@
     ".releases/changes/inbox-write-order.json",
     ".releases/changes/inchat-task-navigation.json",
     ".releases/changes/inline-canvas-default.json",
+    ".releases/changes/inline-file-and-pr-chips.json",
     ".releases/changes/input-suggestion-persist.json",
     ".releases/changes/input-suggestion.json",
     ".releases/changes/install-dir-verbatim-path.json",

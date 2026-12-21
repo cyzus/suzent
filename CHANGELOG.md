@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Speed up desktop CUA and Live-to-agent delegation with a lock-free screenshot-only FrameRing, direct multimodal post-action JPEG returns on DesktopTool(act), incremental canvas layout-shift baselines and direct Win32 game batch clicks, six-stage timing telemetry, and shared per-chat DesktopSession + live screen/action context handoff.
 - Allowing a tool from your phone responds faster on long chats, and the button you tapped shows a spinner while it is sent.
 - Prevent database write timeouts when agent inbox delivery overlaps with chat or task updates.
+- Refine inline file chips with extension-specific icons, add status-aware GitHub pull request chips with hover cards and context menus, and fix mid-word wrapping in chat replies.
 - Add an end_call tool for realtime Live Voice sessions that gracefully finishes the goodbye audio before disconnecting while keeping delegated background tasks running.
 - Open a conversation in a new window from its sidebar menu.
 - Keep Suzent responsive while loading project unread counts on large chat histories.
