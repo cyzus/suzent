@@ -211,11 +211,11 @@ struct RegentHero: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            // As in the chat title, the stage's top margin is room for a tossed crown the row has no height for.
+        HStack(spacing: 14) {
+            // The stage's top margin and the unread badge may spill past this frame, so it must not clip.
             RegentStage(activity: RegentActivity(working: working, waiting: waiting > 0, unread: unread > 0),
                         unread: unread, pressed: coronation == true, size: 30)
-                .frame(height: 48, alignment: .bottom).clipped()
+                .frame(height: 48, alignment: .bottom)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("Regent").suzentFont(16, weight: .bold)

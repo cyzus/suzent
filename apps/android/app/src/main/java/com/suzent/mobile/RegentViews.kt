@@ -247,9 +247,9 @@ fun RegentHero(
     val preview = lastMessage?.let(::regentPreview)?.takeIf(String::isNotEmpty)
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.card)
     Row(modifier.border(1.dp, suzentLine, shape).padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        // As in the chat title, the stage's top margin is room for a tossed crown the row has no height for.
-        Box(Modifier.height(48.dp).clipToBounds(), contentAlignment = Alignment.BottomCenter) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        // The stage's top margin and the unread badge may spill past this box, so it must not clip.
+        Box(Modifier.height(48.dp), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true)) {
                 RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation, size = 30.dp)
             }
