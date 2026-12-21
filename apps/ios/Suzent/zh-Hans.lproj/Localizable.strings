@@ -258,7 +258,6 @@
 "Show full details" = "显示完整详情";
 
 "Recent" = "最近对话";
-"Other chats" = "其他对话";
 
 "View all" = "查看全部";
 
@@ -595,6 +594,8 @@
 "%lld/%lld tasks" = "%1$lld/%2$lld 任务";
 "%lld more" = "还有 %lld 条";
 "Mark resolved" = "标记已解决";
+"Answer" = "去回答";
+"Review" = "去批准";
 "Reopen" = "重新打开";
 "Resolve" = "解决";
 "Open chat" = "打开会话";

@@ -1,13 +1,10 @@
 package com.suzent.mobile
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -53,37 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * The desktop's board marks, as small solid dots: yellow while a chat needs an answer or approval,
- * blue while it runs, and green once resolved.
- */
-@Composable
-internal fun ChatBoardMark(row: ChatBoardRow, modifier: Modifier = Modifier) {
-    val shape = androidx.compose.foundation.shape.CircleShape
-    val pulse = if (row.state == ChatBoardRow.State.RUNNING && !reduceMotion()) {
-        val transition = rememberInfiniteTransition(label = "board-running")
-        val value by transition.animateFloat(1f, .35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "board-pulse")
-        value
-    } else 1f
-    val fill = when (row.state) {
-        ChatBoardRow.State.WAITING -> suzentYellow()
-        ChatBoardRow.State.RUNNING -> suzentLink
-        ChatBoardRow.State.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f)
-        ChatBoardRow.State.RESOLVED -> Color(PresentationTokens.green)
-    }
-    Box(modifier.size(8.dp).alpha(pulse).background(fill, shape))
-}
-
-/** A chat that only waits on a reply gets no mark: its section heading already says so. */
-internal fun ChatBoardRow.showsMark(): Boolean = !(state == ChatBoardRow.State.WAITING && !blocksChat)
-
-@Composable
-private fun reduceMotion(): Boolean {
-    val context = LocalView.current.context
-    return remember(context) {
-        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
-}
+/** The mark beside the title, or null for a chat that only waits on a reply: its section heading says so. */
+private val ChatBoardRow.markKind: String?
+    get() = if (state == ChatBoardRow.State.WAITING) waitingKind.takeIf { blocksChat } else state.name.lowercase()
 
 @Composable
 private fun waitingLabel(row: ChatBoardRow): String? = when (row.waitingKind) {
@@ -162,7 +135,7 @@ internal fun ChatBoardRowView(
                         Text(row.title, fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
-                        if (row.showsMark()) ChatBoardMark(row, Modifier.padding(start = 8.dp))
+                        row.markKind?.let { Box(Modifier.padding(start = 8.dp)) { ChatStatusMark(it) } }
                         row.lastActiveAt?.let {
                             Text(chatStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
@@ -202,6 +175,54 @@ internal fun ChatBoardRowView(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A chat stopped on a question or a tool approval, as a card at the top of the home list: what it asks, and a button
+ * that takes you to answer it. It has no resolve, since the answer has to be given in the chat.
+ */
+@Composable
+internal fun ChatBoardWaitingCard(
+    row: ChatBoardRow,
+    selected: Boolean,
+    enabled: Boolean,
+    open: () -> Unit,
+) {
+    val label = waitingLabel(row)
+    val reason = (row.waitingReason ?: row.summary ?: label)?.replace("**", "")?.replace("`", "")
+    val shape = RoundedCornerShape(MobileRadius.card)
+    val controlShape = RoundedCornerShape(MobileRadius.control)
+    val action = stringResource(if (row.waitingKind == "approval") R.string.board_action_review else R.string.board_action_answer)
+    val stateText = label ?: stringResource(R.string.board_waiting)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        .clip(shape)
+        .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent)
+        .border(1.dp, suzentLine, shape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = open)
+        .semantics { stateDescription = stateText }
+        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(row.title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            row.markKind?.let { Box(Modifier.padding(start = 8.dp)) { ChatStatusMark(it) } }
+            row.lastActiveAt?.let {
+                Text(chatStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        reason?.let {
+            Text(it, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Smaller than Material's default minimum; its touch target still pads out to the full size.
+        Button(onClick = open, enabled = enabled, shape = controlShape,
+            colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black),
+            contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.padding(top = 6.dp).height(32.dp)) {
+            Text(action, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

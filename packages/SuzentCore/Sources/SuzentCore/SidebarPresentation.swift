@@ -211,14 +211,33 @@ public func sidebarAncestorIDs(for chatID: String, in chats: [Chat]) -> Set<Stri
     return ancestors
 }
 
+/// Drops `hidden` chats and the sub-agents beneath them. A hidden chat's forks stay, as rows of their own.
+private func sidebarChatsLeft(_ chats: [Chat], hiding hidden: Set<String>) -> [Chat] {
+    guard !hidden.isEmpty else { return chats }
+    let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    return chats.filter { chat in
+        var current: Chat? = chat
+        var seen = Set<String>()
+        while let item = current, seen.insert(item.id).inserted {
+            if hidden.contains(item.id) { return false }
+            current = item.isSubagent ? byID[item.parentChatId ?? ""] : nil
+        }
+        return true
+    }
+}
+
+/// `hidden` names chats another section already shows, so the same chat is never listed twice.
 public func sidebarChats(
-    _ chats: [Chat],
+    _ allChats: [Chat],
     search: String,
     expanded: Set<String>,
     collapsed: Set<String> = [],
-    boardStatuses: [String: SidebarTreeStatus] = [:]
+    boardStatuses: [String: SidebarTreeStatus] = [:],
+    hiding hidden: Set<String> = []
 ) -> [SidebarChatEntry] {
-    let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let chats = sidebarChatsLeft(allChats, hiding: hidden)
+    // Every chat, so a fork of a hidden one can still name it.
+    let byID = Dictionary(allChats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let order = Dictionary(chats.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
     let parents = resolveSidebarParents(chats)
     var childrenByParent: [String: [Chat]] = [:]
