@@ -2807,6 +2807,7 @@ export const zhCN = {
       settings: '设置',
       rename: '重命名',
       openInNewWindow: '在新窗口打开',
+      windowOpenFailed: '无法打开新窗口。请完全退出 Suzent，重新启动后再试。',
       moveToProject: '移动到项目',
       delete: '删除',
       deleteFailed: '无法删除项目',

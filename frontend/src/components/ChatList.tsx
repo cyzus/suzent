@@ -3374,6 +3374,13 @@ export const ChatList: React.FC<ChatListProps> = ({
             <ChatRowMenu
               anchor={openMenu.anchor}
               chatId={chat.id}
+              onWindowOpenError={() =>
+                setDialog({
+                  title: t('chatList.menu.openInNewWindow'),
+                  message: t('chatList.menu.windowOpenFailed'),
+                  actions: [{ label: t('common.close') }],
+                })
+              }
               boundary={sidebarBoundsRef.current?.getBoundingClientRect() ?? null}
               projects={projects}
               currentProjectId={chat.projectId ?? undefined}
