@@ -372,7 +372,7 @@ struct ChatStatusMark: View {
         Group {
             switch kind {
             case "approval", "question":
-                shape.fill(Color.suzentYellow).overlay(shape.strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                shape.fill(Color.suzentYellow)
             case "running":
                 shape.fill(Color.suzentLink).opacity(dimmed ? 0.5 : 1)
                     .onAppear {

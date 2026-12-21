@@ -409,7 +409,7 @@ fun ChatStatusMark(kind: String) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val base = Modifier.size(8.dp)
     when (kind) {
-        "approval", "question" -> Box(base.background(suzentYellow(), shape).border(1.dp, Color.Black.copy(alpha = .25f), shape))
+        "approval", "question" -> Box(base.background(suzentYellow(), shape))
         "running" -> {
             val alpha = if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 val pulse by rememberInfiniteTransition(label = "status mark")
