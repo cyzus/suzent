@@ -3551,6 +3551,13 @@ export const zhCN = {
     gitPrReviewRequired: '待审核',
     gitPrConflict: '冲突',
     gitPrBlocked: '阻塞',
+    gitPrMenuLabel: 'Pull Request 操作',
+    gitPrOpenOnGitHub: '在 GitHub 打开',
+    gitPrOpenFilesChanged: '查看变更文件',
+    gitPrCopyLink: '复制 PR 链接',
+    gitPrCopyRef: '复制 PR 编号',
+    gitPrCopyBranch: '复制分支名',
+    gitPrRefreshStatus: '刷新 PR 状态',
   },
   codeBlock: {
     copyText: '复制文本',

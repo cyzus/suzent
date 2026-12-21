@@ -1,7 +1,8 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n';
+import { usePullRequestStatusStore } from '../../lib/pullRequestStatus';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 function render(
@@ -134,6 +135,10 @@ describe('MarkdownRenderer', () => {
     expect(render(content)).toContain('<strong>Preview</strong>');
   });
 
+  afterEach(() => {
+    usePullRequestStatusStore.getState().clear();
+  });
+
   it('stops bare GFM autolinks before trailing CJK punctuation and attached Chinese prose', () => {
     const html = render(
       '- **PR**：https://github.com/cyzus/suzent/pull/907（分支 `fix/composer-bottom-spacing`）\n' +
@@ -143,10 +148,10 @@ describe('MarkdownRenderer', () => {
     );
 
     expect(html).toMatch(
-      /href="https:\/\/github\.com\/cyzus\/suzent\/pull\/907"[^>]*>https:\/\/github\.com\/cyzus\/suzent\/pull\/907<\/a>（分支/
+      /href="https:\/\/github\.com\/cyzus\/suzent\/pull\/907"[^>]*>.*?suzent#907.*?<\/a>（分支/
     );
     expect(html).toMatch(
-      /href="https:\/\/github\.com\/cyzus\/suzent\/pull\/907"[^>]*>https:\/\/github\.com\/cyzus\/suzent\/pull\/907<\/a>的说明/
+      /href="https:\/\/github\.com\/cyzus\/suzent\/pull\/907"[^>]*>.*?suzent#907.*?<\/a>的说明/
     );
     expect(html).toMatch(
       /href="https:\/\/zh\.wikipedia\.org\/wiki\/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD"[^>]*>https:\/\/zh\.wikipedia\.org\/wiki\/人工智能<\/a>（简介）/
@@ -156,6 +161,69 @@ describe('MarkdownRenderer', () => {
     );
     expect(html).toMatch(/<code[^>]*>https:\/\/example\.com\/code（不变）<\/code>/);
     expect(html).not.toContain('%EF%BC%88');
+  });
+
+  it('renders GitHub pull request links as inline chips enriched with existing PR status', () => {
+    usePullRequestStatusStore.getState().upsertPullRequests([
+      {
+        number: 1182,
+        title: 'feat(acp): add Antigravity ACP agent',
+        state: 'MERGED',
+        url: 'https://github.com/cyzus/suzent/pull/1182',
+        owner: 'cyzus',
+        repo: 'suzent',
+      },
+      {
+        number: 1190,
+        title: 'fix: polish inline file chips',
+        state: 'OPEN',
+        url: 'https://github.com/cyzus/suzent/pull/1190',
+        owner: 'cyzus',
+        repo: 'suzent',
+        ci_status: 'PASSING',
+        ci_passed: 4,
+        ci_total: 4,
+      },
+      {
+        number: 1191,
+        title: 'chore: superseded experiment',
+        state: 'CLOSED',
+        url: 'https://github.com/cyzus/suzent/pull/1191',
+        owner: 'cyzus',
+        repo: 'suzent',
+      },
+    ]);
+
+    const html = render(
+      '- 已合入：https://github.com/cyzus/suzent/pull/1182\n' +
+        '- 进行中：[查看 PR #1190](https://github.com/cyzus/suzent/pull/1190)\n' +
+        '- 已关闭：https://github.com/cyzus/suzent/pull/1191\n' +
+        '- 未知状态：https://github.com/cyzus/suzent/pull/9999/files\n' +
+        '- 行内代码：`https://github.com/cyzus/suzent/pull/1182`'
+    );
+
+    expect(html).toContain('data-pr-chip="cyzus/suzent#1182"');
+    expect(html).toContain('data-pr-state="merged"');
+    expect(html).toContain('data-pr-icon="merged"');
+    expect(html).toContain('bg-purple-50/75');
+    expect(html).toContain('#1182');
+    expect(html).toContain('feat(acp): add Antigravity ACP agent');
+
+    expect(html).toContain('data-pr-chip="cyzus/suzent#1190"');
+    expect(html).toContain('data-pr-state="open"');
+    expect(html).toContain('bg-emerald-50/75');
+    expect(html).toContain('查看 PR #1190');
+    expect(html).toContain('bg-emerald-600');
+
+    expect(html).toContain('data-pr-chip="cyzus/suzent#1191"');
+    expect(html).toContain('data-pr-state="closed"');
+    expect(html).toContain('bg-rose-50/75');
+
+    expect(html).toContain('data-pr-chip="cyzus/suzent#9999"');
+    expect(html).toContain('data-pr-state="unknown"');
+    expect(html).toContain('suzent#9999/files');
+
+    expect(html).toMatch(/<code[^>]*>https:\/\/github\.com\/cyzus\/suzent\/pull\/1182<\/code>/);
   });
 
   it('handles non-BMP Unicode characters (emoji and CJK Extension B) in bare URLs before CJK punctuation', () => {
@@ -175,12 +243,42 @@ describe('MarkdownRenderer', () => {
     const html = render('Use `session_search` in `context_injection.py`.');
 
     expect(html).toContain('<code');
-    expect(html).toContain('bg-neutral-200/70');
-    expect(html).toContain('dark:bg-zinc-800');
+    expect(html).toContain('bg-neutral-200/55');
+    expect(html).toContain('dark:bg-zinc-800/90');
     expect(html).toContain('before:content-none');
     expect(html).toContain('after:content-none');
     expect(html).not.toContain('bg-brutal-yellow');
     expect(html).not.toContain('break-all');
+  });
+
+  it('renders inline file and folder links as calm hairline chips with extension-specific icons', () => {
+    const html = render(
+      '修改了 [registry.py](file:///d:/workspace/suzent/src/suzent/acp/registry.py)、[McpServeCard.tsx](file:///d:/workspace/suzent/frontend/src/McpServeCard.tsx)、[en.ts](file:///d:/workspace/suzent/frontend/src/en.ts) 和 [acp](file:///d:/workspace/suzent/src/suzent/acp/)。'
+    );
+
+    expect(html).toContain('<button type="button"');
+    expect(html).toContain('registry.py');
+    expect(html).toContain('data-file-icon="python"');
+    expect(html).toContain('data-file-icon="react"');
+    expect(html).toContain('data-file-icon="typescript"');
+    expect(html).toContain('data-file-icon="folder"');
+    expect(html).toContain('align-[-0.18em]');
+    expect(html).not.toContain('bg-brutal-yellow');
+    expect(html).not.toContain('border-brutal-black');
+    expect(html).not.toContain('shadow-brutal-sm');
+  });
+
+  it('keeps external links calm and preserves original heading casing', () => {
+    const html = render(
+      '## 2. 外部 CLI 对话支持（本地 transcript 导入）\n\n查看 [文档](https://example.com/docs)。\n\n> 引用说明'
+    );
+
+    expect(html).toContain('<h2');
+    expect(html).not.toContain('uppercase');
+    expect(html).not.toContain('font-brutal');
+    expect(html).toContain('dark:text-sky-400');
+    expect(html).not.toContain('hover:bg-brutal-yellow');
+    expect(html).toContain('border-l-2 border-neutral-300 dark:border-zinc-600');
   });
 
   it('renders markdown tables with subdued headers, subtle zebra rows, and preserved alignment', () => {
