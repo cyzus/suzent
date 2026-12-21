@@ -12,6 +12,7 @@ describe('MCP serve card', () => {
       </I18nProvider>
     );
     expect(html).toContain('claude mcp add suzent -- suzent mcp serve');
+    expect(html).toContain('agy mcp add suzent -- suzent mcp serve');
     for (const label of [
       'Search your memory',
       'Save memories',

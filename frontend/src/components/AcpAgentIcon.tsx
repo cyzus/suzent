@@ -102,6 +102,15 @@ function GeminiIcon({ className }: IconProps) {
   );
 }
 
+/** Google Antigravity — official monogram mark. */
+function AntigravityIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+      <path d="M12.006 3.02q1.736-.02 2.682 1.303q.945 1.323 1.648 2.985q.612 1.46 1.212 3.288q.6 1.829 1.256 3.683q.65 1.779 1.387 3.342q.736 1.564 1.703 2.643q.123.148.118.323t-.13.284q-.142.129-.31.135t-.31-.117q-1.745-1.627-2.933-3.434q-1.189-1.807-2.296-3.02q-.85-.95-1.823-1.51q-.972-.56-2.204-.54q-1.233-.02-2.205.54t-1.822 1.51q-1.108 1.213-2.296 3.02T2.75 20.889q-.14.123-.31.117t-.311-.135q-.123-.11-.129-.284t.117-.323q.967-1.06 1.704-2.633t1.387-3.352q.655-1.854 1.255-3.683t1.212-3.288q.704-1.662 1.649-2.985t2.682-1.304" />
+    </svg>
+  );
+}
+
 /** GitHub Copilot — official ACP registry github-copilot-cli.svg. */
 function CopilotIcon({ className }: IconProps) {
   return (
@@ -250,6 +259,8 @@ export function AcpAgentIcon({
   if (id === 'hermes') return <HermesIcon className={className} />;
   if (id === 'openclaw') return <OpenClawIcon className={className} />;
   if (id === 'gemini') return <GeminiIcon className={className} />;
+  if (id === 'antigravity' || id === 'antigravity-acp' || id === 'agy')
+    return <AntigravityIcon className={className} />;
   if (id === 'github-copilot-cli') return <CopilotIcon className={className} />;
   if (id === 'qwen-code') return <QwenIcon className={className} />;
   if (id === 'kimi-code' || id === 'kimi') return <KimiIcon className={className} />;

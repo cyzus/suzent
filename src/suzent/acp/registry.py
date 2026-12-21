@@ -451,6 +451,17 @@ _BUILTINS = (
         docs_url="https://github.com/google-gemini/gemini-cli",
         login_command=["gemini"],
     ),
+    # ── Antigravity ──────────────────────────────────────────────────
+    # Google's Antigravity CLI (`agy`) with built-in ACP server (`agy acp`).
+    ACPAgent(
+        id="antigravity",
+        name="Antigravity",
+        command=["agy", "acp"],
+        builtin=True,
+        description="Google's Antigravity coding agent CLI with native ACP support.",
+        docs_url="https://antigravity.google/docs/cli/acp",
+        login_command=["agy", "login"],
+    ),
     # ── GitHub Copilot CLI ───────────────────────────────────────────
     ACPAgent(
         id="github-copilot-cli",
@@ -560,6 +571,8 @@ _RENAMED_IDS = {
     "claude-acp": "claude-code",
     "claude-code-api": "claude-code",
     "grok-build": "grok",
+    "antigravity-acp": "antigravity",
+    "agy": "antigravity",
 }
 
 

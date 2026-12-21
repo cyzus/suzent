@@ -61,9 +61,11 @@ export function decideClose(
   host: TrayHost,
   trayReady: boolean,
   exiting: boolean,
-  action: CloseAction
+  action: CloseAction,
+  hasChatWindows = false
 ): CloseDecision {
-  if (exiting || !trayReady || !supportsTray(host)) return 'allow';
+  if (exiting) return 'allow';
+  if (!trayReady || !supportsTray(host)) return hasChatWindows ? 'hide' : 'allow';
   if (action === 'quit') return 'quit';
   if (action === 'ask') return 'ask';
   return 'hide';

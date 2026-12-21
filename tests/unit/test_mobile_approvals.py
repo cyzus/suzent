@@ -31,10 +31,15 @@ def approval_client(tmp_path, monkeypatch):
     chat = SimpleNamespace(config={"_pending_approvals": records}, agent_state=None)
     monkeypatch.setattr(
         "suzent.routes.permission_routes.get_database",
-        lambda: SimpleNamespace(get_chat=lambda _: chat),
+        lambda: SimpleNamespace(
+            get_chat=lambda _: chat, get_chat_config=lambda _: chat.config
+        ),
     )
     monkeypatch.setattr(
-        "suzent.database.get_database", lambda: SimpleNamespace(get_chat=lambda _: chat)
+        "suzent.database.get_database",
+        lambda: SimpleNamespace(
+            get_chat=lambda _: chat, get_chat_config=lambda _: chat.config
+        ),
     )
     from suzent.acp.permissions import ACPPermissionBroker
 
@@ -299,11 +304,15 @@ def test_decide_forwards_chat_config_without_internal_keys(
     )
     monkeypatch.setattr(
         "suzent.routes.permission_routes.get_database",
-        lambda: SimpleNamespace(get_chat=lambda _: chat),
+        lambda: SimpleNamespace(
+            get_chat=lambda _: chat, get_chat_config=lambda _: chat.config
+        ),
     )
     monkeypatch.setattr(
         "suzent.database.get_database",
-        lambda: SimpleNamespace(get_chat=lambda _: chat),
+        lambda: SimpleNamespace(
+            get_chat=lambda _: chat, get_chat_config=lambda _: chat.config
+        ),
     )
     assert (
         f.client.post(

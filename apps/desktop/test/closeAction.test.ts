@@ -22,7 +22,13 @@ test('Windows asks and macOS hides until the user picks', () => {
   assert.equal(loadCloseAction(dir, 'windows'), 'ask');
 });
 
-test('explicit exits and a missing tray always let the window close', () => {
+test('a chat window can restore the main window even without a tray', () => {
+  assert.equal(decideClose('unsupported', false, false, 'tray', true), 'hide');
+  assert.equal(decideClose('windows', false, true, 'tray', true), 'allow');
+  assert.equal(decideClose('windows', true, false, 'quit', true), 'quit');
+});
+
+test('explicit exits and a missing tray with no chat windows allow closing', () => {
   assert.equal(decideClose('windows', true, true, 'tray'), 'allow');
   assert.equal(decideClose('windows', false, false, 'tray'), 'allow');
   assert.equal(decideClose('unsupported', true, false, 'tray'), 'allow');

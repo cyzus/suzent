@@ -1,4 +1,4 @@
-"""Zero-wakeup local JSONL transcript importer for Claude Code and Codex.
+"""Zero-wakeup local JSONL transcript importer for Claude Code, Codex, and Antigravity.
 
 Reads on-disk session transcripts directly instead of spawning an ACP adapter
 subprocess and running ``initialize`` + ``session/load`` replay just to view or
@@ -7,6 +7,7 @@ adopt a historical session in Suzent.
 
 from __future__ import annotations
 
+from collections import deque
 import glob
 import json
 import re
@@ -16,7 +17,26 @@ from pathlib import Path
 from typing import Any
 
 CLAUDE_AGENT_IDS = frozenset({"claude-code", "claude-code-api", "claude-acp"})
+ANTIGRAVITY_AGENT_IDS = frozenset({"antigravity", "antigravity-acp", "agy"})
 MAX_TOOL_OUTPUT_CHARS = 65_536
+
+_ANTIGRAVITY_USER_REQUEST_RE = re.compile(
+    r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>",
+    re.IGNORECASE | re.DOTALL,
+)
+_ANTIGRAVITY_METADATA_BLOCK_RE = re.compile(
+    r"<(?P<tag>"
+    r"ADDITIONAL_METADATA"
+    r"|USER_SETTINGS_CHANGE"
+    r"|SYSTEM_REMINDER"
+    r"|ADDITIONAL_CONTEXT"
+    r"|EPHEMERAL_MESSAGE"
+    r")\b[^>]*>.*?</(?P=tag)>",
+    re.IGNORECASE | re.DOTALL,
+)
+_ANTIGRAVITY_GENERIC_HEADER_RE = re.compile(
+    r"^(?:Created At: [^\n]*\n)?(?:Completed At: [^\n]*\n)?",
+)
 
 # Known Codex system-injected XML/markdown wrappers that appear inside
 # ``role == "user"`` message items and should not be shown as user prompts.
@@ -853,6 +873,324 @@ def _load_codex_transcript(
     return None
 
 
+def _clean_antigravity_user_text(raw: Any) -> str:
+    if isinstance(raw, list):
+        parts: list[str] = []
+        for item in raw:
+            if isinstance(item, str) and item.strip():
+                parts.append(item.strip())
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                txt = item["text"].strip()
+                if txt:
+                    parts.append(txt)
+        text = "\n\n".join(parts)
+    elif isinstance(raw, str):
+        text = raw
+    else:
+        return ""
+    if not text.strip():
+        return ""
+    match = _ANTIGRAVITY_USER_REQUEST_RE.search(text)
+    if match:
+        return match.group(1).strip()
+    return _ANTIGRAVITY_METADATA_BLOCK_RE.sub("", text).strip()
+
+
+def _normalize_antigravity_tool_args(raw: Any) -> str:
+    if isinstance(raw, dict):
+        unwrapped: dict[str, Any] = {}
+        for key, value in raw.items():
+            if isinstance(value, str):
+                stripped = value.strip()
+                if stripped and (
+                    (stripped.startswith('"') and stripped.endswith('"'))
+                    or stripped in ("true", "false", "null")
+                    or (
+                        stripped.startswith(("{", "["))
+                        and stripped.endswith(("}", "]"))
+                    )
+                ):
+                    try:
+                        unwrapped[key] = json.loads(stripped)
+                        continue
+                    except Exception:
+                        pass
+            unwrapped[key] = value
+        return _serialize_tool_args(unwrapped)
+    return _serialize_tool_args(raw)
+
+
+def _lookup_antigravity_history_meta(root: Path, session_id: str) -> tuple[str, str]:
+    """Return ``(title, cwd)`` from ``<root>/history.jsonl`` for *session_id*."""
+    history_file = root / "history.jsonl"
+    if not history_file.is_file():
+        return "", ""
+    title = ""
+    cwd = ""
+    try:
+        with history_file.open("r", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or session_id not in line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                sid = str(
+                    obj.get("conversationId")
+                    or obj.get("conversation_id")
+                    or obj.get("sessionId")
+                    or obj.get("session_id")
+                    or obj.get("id")
+                    or ""
+                ).strip()
+                if sid != session_id:
+                    continue
+                raw_title = obj.get("title") or obj.get("display") or obj.get("prompt")
+                cleaned = _clean_session_title(_clean_antigravity_user_text(raw_title))
+                if cleaned and (not title or isinstance(obj.get("title"), str)):
+                    title = cleaned
+                ws = str(
+                    obj.get("workspace") or obj.get("cwd") or obj.get("project") or ""
+                ).strip()
+                if ws:
+                    cwd = ws
+    except OSError:
+        return "", ""
+    return title, cwd
+
+
+def _find_antigravity_transcript_file(
+    home: Path, session_id: str
+) -> tuple[Path, Path] | None:
+    """Return ``(root_dir, transcript_path)`` preferring ``transcript_full.jsonl``."""
+    roots = (
+        home / ".gemini" / "antigravity-cli",
+        home / ".gemini" / "antigravity",
+    )
+    for root in roots:
+        logs_dir = root / "brain" / session_id / ".system_generated" / "logs"
+        for fname in ("transcript_full.jsonl", "transcript.jsonl"):
+            candidate = logs_dir / fname
+            try:
+                if candidate.is_file() and candidate.stat().st_size > 0:
+                    return root, candidate
+            except OSError:
+                continue
+    return None
+
+
+def _load_antigravity_transcript(
+    agent_id: str,
+    session_id: str,
+    *,
+    cwd: str | None = None,
+    home: Path,
+) -> LocalTranscriptResult | None:
+    found = _find_antigravity_transcript_file(home, session_id)
+    if found is None:
+        return None
+    root_dir, fpath = found
+
+    messages: list[dict[str, Any]] = []
+    assistant_parts: list[dict[str, Any]] = []
+    assistant_ts = ""
+    tool_parts_by_id: dict[str, dict[str, Any]] = {}
+    pending_tool_parts: deque[dict[str, Any]] = deque()
+    tool_seq = 0
+
+    meta_title = ""
+    session_cwd = ""
+    last_timestamp = ""
+
+    def _flush_assistant() -> None:
+        nonlocal assistant_parts, assistant_ts
+        pending_tool_parts.clear()
+        if not assistant_parts:
+            assistant_ts = ""
+            return
+        text_blocks = [
+            str(p.get("text") or "")
+            for p in assistant_parts
+            if p.get("type") == "text" and p.get("text")
+        ]
+        content = "\n\n".join(text_blocks)
+        if content.strip() or assistant_parts:
+            row: dict[str, Any] = {
+                "role": "assistant",
+                "content": content,
+                "parts": list(assistant_parts),
+                "model": f"acp/{agent_id}",
+            }
+            if assistant_ts:
+                row["timestamp"] = assistant_ts
+            messages.append(row)
+        assistant_parts = []
+        assistant_ts = ""
+
+    try:
+        with fpath.open("r", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+
+                if not session_cwd:
+                    for key in ("workspace", "cwd"):
+                        val = obj.get(key)
+                        if isinstance(val, str) and val.strip():
+                            session_cwd = val.strip()
+                            break
+
+                ts_str = ""
+                for key in ("created_at", "timestamp", "updated_at"):
+                    val = obj.get(key)
+                    if isinstance(val, str) and val.strip():
+                        ts_str = val.strip()
+                        last_timestamp = ts_str
+                        break
+
+                ltype = str(obj.get("type") or "").upper()
+                role = str(obj.get("role") or "").lower()
+
+                if ltype in ("SESSION_META", "METADATA", "SUMMARY"):
+                    raw_t = obj.get("title") or obj.get("summary")
+                    if isinstance(raw_t, str) and raw_t.strip():
+                        meta_title = _clean_session_title(raw_t)
+                    continue
+
+                if ltype == "USER_INPUT" or role == "user":
+                    cleaned = _clean_antigravity_user_text(
+                        obj.get("content")
+                        if obj.get("content") is not None
+                        else obj.get("text")
+                    )
+                    if cleaned:
+                        _flush_assistant()
+                        row: dict[str, Any] = {"role": "user", "content": cleaned}
+                        if ts_str:
+                            row["timestamp"] = ts_str
+                        messages.append(row)
+                    continue
+
+                if ltype == "PLANNER_RESPONSE" or role == "assistant":
+                    if ts_str:
+                        assistant_ts = ts_str
+                    thinking = obj.get("thinking")
+                    if isinstance(thinking, str) and thinking.strip():
+                        _append_merged_part(
+                            assistant_parts, "reasoning", thinking.strip()
+                        )
+                    raw_calls = obj.get("tool_calls")
+                    if isinstance(raw_calls, list):
+                        for call in raw_calls:
+                            if not isinstance(call, dict):
+                                continue
+                            tool_seq += 1
+                            call_id = str(
+                                call.get("id")
+                                or call.get("call_id")
+                                or f"ag-tool-{tool_seq}"
+                            ).strip()
+                            tool_name = str(
+                                call.get("name") or call.get("tool_name") or "tool"
+                            ).strip()
+                            raw_args = (
+                                call.get("args")
+                                if call.get("args") is not None
+                                else call.get("arguments")
+                            )
+                            args_str = _normalize_antigravity_tool_args(raw_args)
+                            part: dict[str, Any] = {
+                                "type": "tool",
+                                "toolCallId": call_id,
+                                "toolName": tool_name,
+                                "args": args_str,
+                                "state": "completed",
+                            }
+                            assistant_parts.append(part)
+                            tool_parts_by_id[call_id] = part
+                            pending_tool_parts.append(part)
+                    raw_text = (
+                        obj.get("content")
+                        if isinstance(obj.get("content"), str)
+                        else (
+                            obj.get("response")
+                            if isinstance(obj.get("response"), str)
+                            else obj.get("text")
+                        )
+                    )
+                    if isinstance(raw_text, str) and raw_text.strip():
+                        _append_merged_part(assistant_parts, "text", raw_text.strip())
+                    continue
+
+                if ltype == "GENERIC" or ltype == "TOOL_RESULT":
+                    raw_out = obj.get("content")
+                    if raw_out is None:
+                        raw_out = obj.get("output")
+                    out_text = (
+                        _ANTIGRAVITY_GENERIC_HEADER_RE.sub("", raw_out).strip()
+                        if isinstance(raw_out, str)
+                        else _serialize_tool_args(raw_out)
+                    )
+                    out_text = _cap_tool_output(out_text)
+                    call_id = str(
+                        obj.get("call_id") or obj.get("tool_call_id") or ""
+                    ).strip()
+                    target_part: dict[str, Any] | None = None
+                    if call_id and call_id in tool_parts_by_id:
+                        target_part = tool_parts_by_id[call_id]
+                    elif pending_tool_parts:
+                        target_part = pending_tool_parts.popleft()
+                    if target_part is not None:
+                        target_part["output"] = out_text
+                        target_part["state"] = "output-available"
+                        exit_code = obj.get("exit_code")
+                        status_upper = str(obj.get("status") or "").upper()
+                        if (
+                            (isinstance(exit_code, int) and exit_code != 0)
+                            or status_upper in ("ERROR", "FAILED", "CANCELLED")
+                            or obj.get("is_error") is True
+                        ):
+                            target_part["outcome"] = "failed"
+                    continue
+
+                if ltype in ("ASSISTANT_MESSAGE", "AGENT_RESPONSE", "FINAL_RESPONSE"):
+                    raw_text = (
+                        obj.get("content") or obj.get("response") or obj.get("text")
+                    )
+                    if isinstance(raw_text, str) and raw_text.strip():
+                        if ts_str:
+                            assistant_ts = ts_str
+                        _append_merged_part(assistant_parts, "text", raw_text.strip())
+    except OSError:
+        return None
+
+    _flush_assistant()
+    if not messages:
+        return None
+
+    hist_title, hist_cwd = _lookup_antigravity_history_meta(root_dir, session_id)
+    title = hist_title or meta_title or _first_user_title(messages)
+    updated_at = last_timestamp or _mtime_iso(fpath)
+    return LocalTranscriptResult(
+        messages=messages,
+        title=title,
+        cwd=session_cwd or hist_cwd or cwd or "",
+        updated_at=updated_at,
+        source_path=fpath,
+    )
+
+
 def load_local_agent_transcript(
     agent_id: str,
     session_id: str,
@@ -860,7 +1198,7 @@ def load_local_agent_transcript(
     cwd: str | None = None,
     home: Path | None = None,
 ) -> LocalTranscriptResult | None:
-    """Directly read a local Claude Code or Codex JSONL session transcript.
+    """Directly read a local Claude Code, Codex, or Antigravity JSONL transcript.
 
     Returns ``None`` when ``agent_id`` is unsupported, no matching transcript
     file exists on disk, or no displayable messages can be parsed (signaling
@@ -879,6 +1217,10 @@ def load_local_agent_transcript(
         )
     if aid == "codex":
         return _load_codex_transcript(
+            clean_agent, clean_session, cwd=cwd, home=base_home
+        )
+    if aid in ANTIGRAVITY_AGENT_IDS:
+        return _load_antigravity_transcript(
             clean_agent, clean_session, cwd=cwd, home=base_home
         )
     return None
