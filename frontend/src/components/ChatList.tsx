@@ -3373,6 +3373,7 @@ export const ChatList: React.FC<ChatListProps> = ({
           return (
             <ChatRowMenu
               anchor={openMenu.anchor}
+              chatId={chat.id}
               boundary={sidebarBoundsRef.current?.getBoundingClientRect() ?? null}
               projects={projects}
               currentProjectId={chat.projectId ?? undefined}

@@ -2806,6 +2806,7 @@ export const zhCN = {
       title: '操作',
       settings: '设置',
       rename: '重命名',
+      openInNewWindow: '在新窗口打开',
       moveToProject: '移动到项目',
       delete: '删除',
       deleteFailed: '无法删除项目',

@@ -96,7 +96,13 @@ keepShellLog(layout.dataDir);
 console.log(`Suzent ${appVersion} (${layout.mode}) starting from ${process.execPath}`);
 
 let mainWindow: BrowserWindow | null = null;
-let embedded: EmbeddedPages | null = null;
+const embedded = new WeakMap<BrowserWindow, EmbeddedPages>();
+
+function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) throw new Error('Window has closed');
+  return win;
+}
 let agentBrowser: AgentBrowser | null = null;
 let agentLink: AgentBrowserLink | null = null;
 let desktopOverlay: DesktopOverlay | null = null;
@@ -179,8 +185,7 @@ function syncOverlayForeground(): void {
   desktopOverlay?.setAppForeground(isMainWindowForeground());
 }
 
-function reveal(): void {
-  const window = mainWindow;
+function reveal(window = mainWindow): void {
   if (!window) return;
   window.show();
   if (window.isMinimized()) window.restore();
@@ -469,7 +474,7 @@ const commands: Record<string, Handler> = {
     void startBackend();
   },
   is_backend_starting: () => startup !== null,
-  frontend_ready: () => reveal(),
+  frontend_ready: (_, event) => reveal(senderWindow(event)),
   bootstrap_status: () => ({
     required: false,
     workspace_dir: layout.sourceRoot ?? layout.dataDir,
@@ -535,7 +540,7 @@ const commands: Record<string, Handler> = {
     if (choice === 'quit') quit();
     else mainWindow?.hide();
   },
-  window_set_titlebar_theme: (args) => {
+  window_set_titlebar_theme: (args, event) => {
     if (typeof args.dark !== 'boolean') return;
     const themeSource = resolveNativeThemeSource(args.dark, args.mode);
     if (nativeTheme.themeSource !== themeSource) {
@@ -544,19 +549,24 @@ const commands: Record<string, Handler> = {
     desktopOverlay?.setThemeDark(args.dark);
     if (process.platform === 'win32') {
       const color = typeof args.color === 'string' ? args.color : undefined;
-      mainWindow?.setTitleBarOverlay(windowsTitleBarOverlay(args.dark, color));
+      senderWindow(event).setTitleBarOverlay(windowsTitleBarOverlay(args.dark, color));
     }
   },
-  window_minimize: () => mainWindow?.minimize(),
-  window_is_maximized: () => mainWindow?.isMaximized() ?? false,
-  window_toggle_maximize: () => {
-    if (!mainWindow) return false;
-    if (mainWindow.isMaximized()) mainWindow.unmaximize();
-    else mainWindow.maximize();
-    return mainWindow.isMaximized();
+  open_chat_window: (args) => {
+    const chatId = stringArg(args, 'chatId');
+    if (!chatId) throw new Error('Missing chat ID');
+    createWindow(chatId);
   },
-  window_close: () => mainWindow?.close(),
-  window_show: () => reveal(),
+  window_minimize: (_, event) => senderWindow(event).minimize(),
+  window_is_maximized: (_, event) => senderWindow(event).isMaximized(),
+  window_toggle_maximize: (_, event) => {
+    const win = senderWindow(event);
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return win.isMaximized();
+  },
+  window_close: (_, event) => senderWindow(event).close(),
+  window_show: (_, event) => reveal(senderWindow(event)),
   open_external: async (args) => {
     const url = stringArg(args, 'url');
     if (!safeExternal(url)) throw new Error(`Refusing to open ${url}`);
@@ -584,15 +594,15 @@ const commands: Record<string, Handler> = {
     const accelerator = stringArg(args, 'accelerator');
     if (shortcuts.delete(accelerator)) globalShortcut.unregister(accelerator);
   },
-  embedded_page_open: (args) =>
-    embedded?.open(
+  embedded_page_open: (args, event) =>
+    embedded.get(senderWindow(event))?.open(
       stringArg(args, 'id'),
       stringArg(args, 'url'),
       args.bounds as Record<string, number> | undefined
     ),
-  embedded_page_bounds: (args) =>
-    embedded?.setBounds(stringArg(args, 'id'), args.bounds as Record<string, number> | undefined),
-  embedded_page_close: (args) => embedded?.close(stringArg(args, 'id')),
+  embedded_page_bounds: (args, event) =>
+    embedded.get(senderWindow(event))?.setBounds(stringArg(args, 'id'), args.bounds as Record<string, number> | undefined),
+  embedded_page_close: (args, event) => embedded.get(senderWindow(event))?.close(stringArg(args, 'id')),
   agent_browser_show: (args) =>
     agentBrowser?.show(args.bounds as Record<string, number> | undefined) ?? false,
   agent_browser_hide: () => agentBrowser?.hide(),
@@ -696,7 +706,7 @@ function windowIcon(): string | undefined {
   return undefined;
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(chatId?: string): BrowserWindow {
   const mac = process.platform === 'darwin';
   const windows = process.platform === 'win32';
   const window = new BrowserWindow({
@@ -730,10 +740,11 @@ function createWindow(): BrowserWindow {
   window.webContents.on('render-process-gone', (_event, details) => {
     console.error(`Page process gone: ${details.reason} (${details.exitCode})`);
   });
-  window.on('close', onClose);
+  embedded.set(window, new EmbeddedPages(window));
+  if (!chatId) window.on('close', onClose);
   window.on('closed', () => {
+    if (window !== mainWindow) return;
     mainWindow = null;
-    embedded = null;
     agentLink?.stop();
     agentLink = null;
     agentBrowser = null;
@@ -751,7 +762,9 @@ function createWindow(): BrowserWindow {
     if (isWebUrl(url)) void shell.openExternal(url);
   });
   const devUrl = process.env.SUZENT_DEV_URL;
-  void window.loadURL(devUrl || `${APP_ORIGIN}/index.html`);
+  const url = new URL(devUrl || `${APP_ORIGIN}/index.html`);
+  if (chatId) url.searchParams.set('openChat', chatId);
+  void window.loadURL(url.href);
   return window;
 }
 
@@ -788,7 +801,6 @@ if (!app.requestSingleInstanceLock()) {
     if (!app.isPackaged) app.dock?.setIcon(iconPath('icon-macos.png'));
     serveFrontend();
     mainWindow = createWindow();
-    embedded = new EmbeddedPages(mainWindow);
     agentBrowser = new AgentBrowser(mainWindow, reveal);
     desktopOverlay = new DesktopOverlay({
       onControl: (action) => agentLink?.emit('overlay.control', { action }),

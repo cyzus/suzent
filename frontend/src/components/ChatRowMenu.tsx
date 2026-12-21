@@ -3,8 +3,10 @@ import { ContextMenu } from './ContextMenu';
 import { itemBase, itemDefault, itemDanger } from './contextMenuStyles';
 import type { Project } from '../types/api';
 import { useI18n } from '../i18n';
+import { desktopShell, invoke } from '../lib/desktop';
 
 interface ChatRowMenuProps {
+  chatId?: string;
   /** Screen-space anchor: usually the right-click point or the dots-button rect. */
   anchor: { x: number; y: number } | { rect: DOMRect };
   /** Optional screen-space bounds the menu should stay inside. */
@@ -35,6 +37,7 @@ export type View = 'root' | 'move';
  */
 export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
   anchor,
+  chatId,
   boundary,
   projects,
   currentProjectId,
@@ -56,6 +59,25 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
 
   const singleChatItems = (
     <>
+      {chatId && desktopShell() !== 'tauri' && (
+        <button
+          type="button"
+          role="menuitem"
+          className={`${itemBase} ${itemDefault}`}
+          onClick={() => {
+            if (desktopShell() === 'electron') {
+              void invoke('open_chat_window', { chatId });
+            } else {
+              const url = new URL(window.location.href);
+              url.searchParams.set('openChat', chatId);
+              window.open(url.href, '_blank', 'noopener');
+            }
+            onClose();
+          }}
+        >
+          {t('chatList.menu.openInNewWindow')}
+        </button>
+      )}
       {!archived && (
         <button
           type="button"

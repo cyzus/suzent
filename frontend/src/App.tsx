@@ -508,6 +508,14 @@ function AppInner(): React.ReactElement {
     handleSidebarNavigate();
   };
   const openChatFromTrayRef = React.useRef(openChatFromTray);
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    const chatId = url.searchParams.get('openChat');
+    if (!chatId) return;
+    url.searchParams.delete('openChat');
+    window.history.replaceState(window.history.state, '', url.href);
+    openChatFromTrayRef.current(chatId);
+  }, []);
   const openFromNotificationRef = React.useRef(openFromNotification);
   React.useEffect(() => {
     openChatFromTrayRef.current = openChatFromTray;

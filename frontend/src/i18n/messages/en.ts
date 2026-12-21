@@ -2978,6 +2978,7 @@ export const en = {
       title: 'Actions',
       settings: 'Settings',
       rename: 'Rename',
+      openInNewWindow: 'Open in new window',
       moveToProject: 'Move to project',
       delete: 'Delete',
       deleteFailed: 'Could not delete project',
