@@ -9,6 +9,7 @@ vi.stubGlobal('document', {
   removeEventListener() {},
 });
 import { ProjectRowMenu } from './ProjectRowMenu';
+import { ChatRowMenu } from './ChatRowMenu';
 import { FileTreeContextMenu } from './sidebar/FileTreeContextMenu';
 import { HeartbeatRowMenu, ScheduledTaskMenu } from './sidebar/AutomationRowMenu';
 import { MessageActionMenu } from './chat/MessageActionMenu';
@@ -24,6 +25,24 @@ vi.mock('react-dom', async () => {
 const anchor = { x: 12, y: 16 };
 
 describe('context menus', () => {
+  it('offers a new window only for a single conversation', () => {
+    const props = {
+      anchor,
+      chatId: 'chat-1',
+      projects: [],
+      pinned: false,
+      onTogglePin: vi.fn(),
+      onToggleArchive: vi.fn(),
+      onRename: vi.fn(),
+      onDelete: vi.fn(),
+      onMoveToProject: vi.fn(),
+      onClose: vi.fn(),
+    };
+    const action = 'chatList.menu.openInNewWindow';
+    expect(renderToStaticMarkup(<ChatRowMenu {...props} />)).toContain(action);
+    expect(renderToStaticMarkup(<ChatRowMenu {...props} bulkCount={2} />)).not.toContain(action);
+  });
+
   it('offers a new chat on every project, including ones that cannot be renamed', () => {
     const system = renderToStaticMarkup(
       <ProjectRowMenu

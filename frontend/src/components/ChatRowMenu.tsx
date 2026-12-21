@@ -3,8 +3,11 @@ import { ContextMenu } from './ContextMenu';
 import { itemBase, itemDefault, itemDanger } from './contextMenuStyles';
 import type { Project } from '../types/api';
 import { useI18n } from '../i18n';
+import { desktopShell, invoke } from '../lib/desktop';
 
 interface ChatRowMenuProps {
+  chatId?: string;
+  onWindowOpenError?: () => void;
   /** Screen-space anchor: usually the right-click point or the dots-button rect. */
   anchor: { x: number; y: number } | { rect: DOMRect };
   /** Optional screen-space bounds the menu should stay inside. */
@@ -35,6 +38,8 @@ export type View = 'root' | 'move';
  */
 export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
   anchor,
+  chatId,
+  onWindowOpenError,
   boundary,
   projects,
   currentProjectId,
@@ -66,7 +71,52 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
             onClose();
           }}
         >
+          <svg
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M15 3l6 6-3 1-4 5v4l-9-9h4l5-4 1-3ZM9.5 14.5 3 21"
+            />
+          </svg>
           {t(pinned ? 'chatList.unpinChat' : 'chatList.pinChat')}
+        </button>
+      )}
+      {chatId && desktopShell() !== 'tauri' && (
+        <button
+          type="button"
+          role="menuitem"
+          className={`${itemBase} ${itemDefault}`}
+          onClick={() => {
+            if (desktopShell() === 'electron') {
+              void invoke('open_chat_window', { chatId }).catch(() => onWindowOpenError?.());
+            } else {
+              const url = new URL(window.location.href);
+              url.searchParams.set('openChat', chatId);
+              window.open(url.href, '_blank', 'noopener');
+            }
+            onClose();
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M14 3h7v7m0-7L11 13m-1-8H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"
+            />
+          </svg>
+          {t('chatList.menu.openInNewWindow')}
         </button>
       )}
       <button
@@ -83,7 +133,7 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path
             strokeLinecap="round"
@@ -111,7 +161,7 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path
             strokeLinecap="round"
@@ -129,7 +179,7 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
         </svg>
@@ -149,7 +199,7 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path
             strokeLinecap="round"
@@ -163,8 +213,6 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
             })
           : t(archived ? 'chatList.unarchiveChat' : 'chatList.archiveChat')}
       </button>
-
-      <div role="separator" className="h-0.5 bg-brutal-black my-0.5" />
 
       <button
         type="button"
@@ -180,7 +228,7 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path
             strokeLinecap="round"
@@ -209,7 +257,7 @@ export const ChatRowMenu: React.FC<ChatRowMenuProps> = ({
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
         </svg>
