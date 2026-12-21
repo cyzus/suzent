@@ -1674,13 +1674,15 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
                 Row(modifier.heightIn(min = 40.dp).clip(buttonShape)
                     .background(if (allow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                     .then(if (allow) Modifier else Modifier.border(1.dp, suzentLine, buttonShape))
-                    .alpha(if (model.approvalBusy) DisabledAlpha else 1f)
+                    // The tapped choice stays lit with a spinner while it is sent; the others step back.
+                    .alpha(if (model.approvalBusy && chosen != action.id) DisabledAlpha else 1f)
                     .clickable(enabled = !model.approvalBusy, role = androidx.compose.ui.semantics.Role.Button) {
                         view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
                         model.chooseApproval(request, action)
                     }.padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    if (chosen == action.id) Icon(painterResource(R.drawable.ic_message_check), null, Modifier.padding(end = 6.dp).size(16.dp), tint = ink)
+                    if (chosen == action.id && model.approvalBusy) CircularProgressIndicator(Modifier.padding(end = 6.dp).size(14.dp), color = ink, strokeWidth = 2.dp)
+                    else if (chosen == action.id) Icon(painterResource(R.drawable.ic_message_check), null, Modifier.padding(end = 6.dp).size(16.dp), tint = ink)
                     Text(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) },
                         color = ink, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

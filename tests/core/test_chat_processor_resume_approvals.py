@@ -238,9 +238,9 @@ def test_resolve_resume_action_from_persisted_contract(monkeypatch) -> None:
         }
 
     class Database:
-        def get_chat(self, chat_id: str):
+        def get_chat_config(self, chat_id: str):
             assert chat_id == "chat-1"
-            return Chat()
+            return Chat.config
 
     monkeypatch.setattr(
         "suzent.core.chat_processor.get_database",
@@ -285,8 +285,8 @@ def test_resume_action_uses_persisted_args_not_client_args(monkeypatch) -> None:
         }
 
     class Database:
-        def get_chat(self, _chat_id: str):
-            return Chat()
+        def get_chat_config(self, _chat_id: str):
+            return Chat.config
 
     monkeypatch.setattr(
         "suzent.core.chat_processor.get_database",
@@ -311,7 +311,7 @@ def test_resume_action_uses_persisted_args_not_client_args(monkeypatch) -> None:
 
 def test_legacy_resume_cannot_persist_permission(monkeypatch) -> None:
     class Database:
-        def get_chat(self, _chat_id: str):
+        def get_chat_config(self, _chat_id: str):
             return None
 
     monkeypatch.setattr(

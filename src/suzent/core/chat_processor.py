@@ -266,13 +266,8 @@ def _resolve_resume_approval_actions(
 ) -> list[dict[str, Any]]:
     """Resolve backend-offered action IDs while retaining legacy payloads."""
 
-    db = get_database()
-    chat = db.get_chat(chat_id)
-    pending = (
-        dict(chat.config or {}).get("_pending_approvals", [])
-        if chat is not None
-        else []
-    )
+    config = get_database().get_chat_config(chat_id)
+    pending = (config or {}).get("_pending_approvals", [])
     pending_by_id: dict[str, dict[str, Any]] = {}
     for item in pending:
         if not isinstance(item, dict):
