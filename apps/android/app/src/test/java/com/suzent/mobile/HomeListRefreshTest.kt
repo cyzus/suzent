@@ -51,6 +51,12 @@ class HomeListRefreshTest {
         assertEquals("All clear", regentPreview("**All clear**"))
     }
 
+    @Test fun regentPreviewHidesTheQuietToken() {
+        assertEquals("", regentPreview("HEARTBEAT_OK"))
+        assertEquals("", regentPreview("Nothing new. HEARTBEAT_OK"))
+        assertEquals("Deploy failed on main", regentPreview("Deploy failed on main"))
+    }
+
     @Test fun chatStampsReadLikeAMessagingApp() {
         val now = java.time.ZonedDateTime.of(2026, 10, 29, 15, 0, 0, 0, java.time.ZoneOffset.UTC)
         fun stamp(raw: String) = chatListStamp(raw, now, Locale.US, true, "Yesterday") { if (it == "Hm") "HH:mm" else "MMM d" }
