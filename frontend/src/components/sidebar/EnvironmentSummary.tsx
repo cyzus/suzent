@@ -259,7 +259,13 @@ export function useChatGitStatus(enabled = true): {
   ].join('|');
 
   useEffect(() => {
-    if (!enabled || !currentChatId || currentChatId === FOCAL_CHAT_ID) {
+    if (!enabled) {
+      setRepositories([]);
+      setPullRequests([]);
+      return;
+    }
+
+    if (!currentChatId || currentChatId === FOCAL_CHAT_ID) {
       setActivePullRequestChatId(null);
       setRepositories([]);
       setPullRequests([]);
@@ -267,12 +273,15 @@ export function useChatGitStatus(enabled = true): {
     }
 
     setActivePullRequestChatId(currentChatId);
-    return startDebouncedGitStatusWatch({
+    const stopWatch = startDebouncedGitStatusWatch({
       chatId: currentChatId,
       fetchStatus: fetchChatGitStatus,
       onRepositories: setRepositories,
       onPullRequests: setPullRequests,
     });
+    return () => {
+      stopWatch();
+    };
   }, [enabled, currentChatId, volumesKey, worktreeKey, projectFoldersKey]);
 
   return { repositories, pullRequests };
