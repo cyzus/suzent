@@ -231,7 +231,7 @@ internal fun ChatBoardWaitingCard(
     val stateText = label ?: stringResource(R.string.board_waiting)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)
         .clip(shape)
-        .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else MaterialTheme.colorScheme.surface)
+        .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent)
         .border(1.dp, suzentLine, shape)
         .clickable(enabled = enabled, role = Role.Button, onClick = open)
         .semantics { stateDescription = stateText }
@@ -254,7 +254,7 @@ internal fun ChatBoardWaitingCard(
         // Smaller than Material's default minimum; its touch target still pads out to the full size.
         Button(onClick = open, enabled = enabled, shape = controlShape,
             colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black),
-            contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp)) {
+            contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.padding(top = 6.dp).height(32.dp)) {
             Text(action, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
