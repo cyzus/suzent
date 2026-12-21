@@ -935,8 +935,11 @@ struct ContentView: View {
         let boardStatuses = sidebarBoardStatuses(model.board)
         // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
         let boardIDs = Set(model.board.filter { $0.state != .idle }.map(\.chatId))
-        let recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses), boardIDs)
-        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses)
+        let recentRows = sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: boardIDs)
+        // A pinned chat shows once: under Waiting while it needs you, otherwise in its pinned place.
+        let waitingIDs = Set(model.board.filter { $0.state == .waiting }.map(\.chatId))
+        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: waitingIDs)
+        let board = model.board.filter { row in row.state == .waiting || !pinnedRows.contains { $0.id == row.chatId } }
         let mode = listMode
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -1011,15 +1014,15 @@ struct ContentView: View {
                                 conversationRows(pinnedRows, scope: "pinned")
                                 pageFooter(ChatPageQuery("pinned"))
                             }
-                            boardSections
+                            boardSections(board)
                             // One unbroken run, as in a messaging app; a hairline only parts it from the board above.
-                            if !recentRows.isEmpty && model.board.contains(where: { $0.state == .waiting || $0.state == .running }) {
+                            if !recentRows.isEmpty && board.contains(where: { $0.state == .waiting || $0.state == .running }) {
                                 Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1).padding(.vertical, 10)
                                     .sidebarListRow().accessibilityHidden(true)
                             }
                             conversationRows(recentRows, scope: "recent")
                             pageFooter(ChatPageQuery())
-                            resolvedFold
+                            resolvedFold(board)
                             if pinnedRows.isEmpty && recentRows.isEmpty && boardIDs.isEmpty {
                                 SuzentEmptyState(systemImage: "bubble.left.and.bubble.right", message: "No chats yet").sidebarListRow()
                             }
@@ -1059,10 +1062,10 @@ struct ContentView: View {
 
     /// What waits on you first, then what is running: the desktop Regent board's order, above the
     /// ordinary Recent list. Resolved chats fold away at the bottom of the list.
-    @ViewBuilder private var boardSections: some View {
-        let waiting = model.board.filter { $0.state == .waiting }.enumerated()
+    @ViewBuilder private func boardSections(_ board: [ChatBoardRow]) -> some View {
+        let waiting = board.filter { $0.state == .waiting }.enumerated()
             .sorted { ($0.element.blocksChat ? 0 : 1, $0.offset) < ($1.element.blocksChat ? 0 : 1, $1.offset) }.map(\.element)
-        let running = model.board.filter { $0.state == .running }
+        let running = board.filter { $0.state == .running }
         let preview = 4
         if !waiting.isEmpty {
             ChatListHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
@@ -1087,8 +1090,8 @@ struct ContentView: View {
     }
 
     /// Resolved board chats, folded behind a quiet link at the end of the list.
-    @ViewBuilder private var resolvedFold: some View {
-        let resolved = model.board.filter { $0.state == .resolved }
+    @ViewBuilder private func resolvedFold(_ board: [ChatBoardRow]) -> some View {
+        let resolved = board.filter { $0.state == .resolved }
         if !resolved.isEmpty {
             Button {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { boardResolvedOpen.toggle() }
@@ -1125,13 +1128,6 @@ struct ContentView: View {
                 }
             }.sidebarListRow(2)
         }
-    }
-
-    /// Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows
-    /// cannot unfold what sits beneath it.
-    private func withoutBoardChats(_ entries: [SidebarChatEntry], _ ids: Set<String>) -> [SidebarChatEntry] {
-        guard !ids.isEmpty else { return entries }
-        return entries.filter { $0.depth > 0 || $0.childCount > 0 || !ids.contains($0.chat.id) }
     }
 
     /// The sidebar header's create button, shared by the phone home and the iPad sidebar; drawn like the

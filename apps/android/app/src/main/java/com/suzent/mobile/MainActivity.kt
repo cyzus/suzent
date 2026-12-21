@@ -686,14 +686,17 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     val boardStatuses = sidebarBoardStatuses(model.board)
     // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
     val boardIds = model.board.filter { it.state != ChatBoardRow.State.IDLE }.map { it.chatId }.toSet()
-    val recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents, boardStatuses), boardIds)
+    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents, boardStatuses, hidden = boardIds)
     val boardWaiting = model.board.withIndex().filter { it.value.state == ChatBoardRow.State.WAITING }
         .sortedWith(compareBy({ if (it.value.blocksChat) 0 else 1 }, { it.index })).map { it.value }
-    val boardRunning = model.board.filter { it.state == ChatBoardRow.State.RUNNING }
-    val boardResolved = model.board.filter { it.state == ChatBoardRow.State.RESOLVED }
+    // A pinned chat shows once: under Waiting while it needs you, otherwise in its pinned place.
+    val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents, boardStatuses,
+        hidden = boardWaiting.map { it.chatId }.toSet())
+    val pinnedIds = pinnedRows.map { it.chat.id }.toSet()
+    val boardRunning = model.board.filter { it.state == ChatBoardRow.State.RUNNING && it.chatId !in pinnedIds }
+    val boardResolved = model.board.filter { it.state == ChatBoardRow.State.RESOLVED && it.chatId !in pinnedIds }
     val boardPreview = 4
     val canManage = model.device?.permissions?.manageChats == true
-    val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents, boardStatuses)
     LaunchedEffect(search, model.navigationVersion) {
         if (search.isNotEmpty()) { kotlinx.coroutines.delay(300); model.loadPage(searchQuery) }
     }
@@ -941,10 +944,6 @@ private fun BoardEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Un
     else ChatBoardRowView(row, selected, enabled = !model.busy, canManage = canManage,
         resolve = { model.resolveBoardChat(row.chatId, it) }, open = openRow)
 }
-
-/** Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows cannot unfold them. */
-private fun withoutBoardChats(entries: List<SidebarChatEntry>, ids: Set<String>): List<SidebarChatEntry> =
-    if (ids.isEmpty()) entries else entries.filter { it.depth > 0 || it.childCount > 0 || it.chat.id !in ids }
 
 @Composable
 private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {
