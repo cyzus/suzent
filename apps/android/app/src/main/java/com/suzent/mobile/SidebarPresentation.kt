@@ -157,14 +157,33 @@ fun sidebarAncestorIds(chatId: String, chats: List<Chat>): Set<String> {
     return result
 }
 
+/** Drops [hidden] chats and the sub-agents beneath them. A hidden chat's forks stay, as rows of their own. */
+private fun sidebarChatsLeft(chats: List<Chat>, hidden: Set<String>): List<Chat> {
+    if (hidden.isEmpty()) return chats
+    val byId = chats.associateBy { it.id }
+    return chats.filter { chat ->
+        var current: Chat? = chat
+        val seen = mutableSetOf<String>()
+        while (current != null && seen.add(current.id)) {
+            if (current.id in hidden) return@filter false
+            current = if (current.isSubagent) byId[current.parentChatId] else null
+        }
+        true
+    }
+}
+
+/** [hidden] names chats another section already shows, so the same chat is never listed twice. */
 fun sidebarChats(
-    chats: List<Chat>,
+    allChats: List<Chat>,
     search: String,
     expanded: Set<String>,
     collapsed: Set<String> = emptySet(),
     boardStatuses: Map<String, SidebarTreeStatus> = emptyMap(),
+    hidden: Set<String> = emptySet(),
 ): List<SidebarChatEntry> {
-    val byId = chats.associateBy { it.id }
+    val chats = sidebarChatsLeft(allChats, hidden)
+    // Every chat, so a fork of a hidden one can still name it.
+    val byId = allChats.associateBy { it.id }
     val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
     val parents = resolveSidebarParents(chats)
     val childrenByParent = mutableMapOf<String, MutableList<Chat>>()

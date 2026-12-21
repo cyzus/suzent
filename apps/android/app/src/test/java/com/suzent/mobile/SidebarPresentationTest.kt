@@ -52,6 +52,24 @@ class SidebarPresentationTest {
         assertEquals(listOf("a", "b"), sidebarChats(chats, "", setOf("a", "b")).map { it.chat.id })
     }
 
+    @Test fun hiddenChatsLeaveTheListButTheirForksStay() {
+        fun chat(id: String, json: String) = Chat.parse(JSONObject(json).put("id", id))
+        val chats = listOf(
+            chat("board", """{"title":"On the board"}"""),
+            chat("fork", """{"title":"Fork","forkedFromChatId":"board"}"""),
+            chat("fork-sub", """{"title":"Fork's agent","platform":"subagent","parentChatId":"fork"}"""),
+            chat("sub", """{"title":"Agent","platform":"subagent","parentChatId":"board"}"""),
+            chat("sub-sub", """{"title":"Deeper agent","platform":"subagent","parentChatId":"sub"}"""),
+            chat("other", """{"title":"Other"}"""),
+            chat("other-fork", """{"title":"Running fork","forkedFromChatId":"other"}"""),
+        )
+        val rows = sidebarChats(chats, "", setOf("fork"), hidden = setOf("board", "other-fork"))
+        assertEquals(listOf("fork", "fork-sub", "other"), rows.map { it.chat.id })
+        assertEquals(listOf(0, 1, 0), rows.map { it.depth })
+        assertEquals("On the board", rows.first().parentTitle)
+        assertEquals(0, rows.last().childCount)
+    }
+
     @Test fun taskWithoutConversationIsNotOpenable() {
         val task = ScheduledTask.parse(JSONObject("""{"id":"7","name":"Report","active":true,"chatId":null,"nextRunAt":null,"isRunning":false,"hasError":false}"""))
         assertNull(task.chatId)

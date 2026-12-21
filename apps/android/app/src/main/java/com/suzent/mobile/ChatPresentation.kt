@@ -81,6 +81,7 @@ fun parseTrigger(text: String): ParsedTrigger {
 
 /** Regent's last message as one readable line: a relayed agent message reads as its sender and first line, never its raw header. */
 fun regentPreview(text: String): String {
+    if (isQuietReply(text.removeSuffix("..."))) return ""
     val trigger = parseTrigger(text)
     return when (trigger.kind) {
         TriggerKind.Agent -> listOf(trigger.source, triggerPreview(trigger.body)).filter(String::isNotEmpty).joinToString(" · ")

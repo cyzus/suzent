@@ -228,6 +228,10 @@ public func parseTrigger(_ text: String) -> ParsedTrigger {
 
 /// Regent's last message as one readable line: a relayed agent message reads as its sender and first line, never its raw header.
 public func regentPreview(_ text: String) -> String {
+    // The backend cuts long previews with "...", which would hide a quiet token at the end.
+    var visible = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if visible.hasSuffix("...") { visible.removeLast(3) }
+    if isQuietReply(visible) { return "" }
     let trigger = parseTrigger(text)
     switch trigger.kind {
     case .agent:

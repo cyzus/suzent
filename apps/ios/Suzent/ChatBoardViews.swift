@@ -1,35 +1,9 @@
 import SwiftUI
 import SuzentCore
 
-/// The desktop's board marks, drawn as small solid dots on the phone: yellow while a chat needs an answer or approval,
-/// blue while it runs, and green once resolved. A chat that only waits on a reply gets none: its section heading says so.
-struct ChatBoardMark: View {
-    let row: ChatBoardRow
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
-
-    static func shows(_ row: ChatBoardRow) -> Bool { !(row.state == .waiting && !row.blocksChat) }
-
-    var body: some View {
-        Circle()
-            .fill(fill)
-            .frame(width: 8, height: 8)
-            .opacity(row.state == .running && dim ? 0.35 : 1)
-            .onAppear {
-                guard row.state == .running, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
-            }
-            .accessibilityHidden(true)
-    }
-
-    private var fill: Color {
-        switch row.state {
-        case .waiting: Color.suzentYellow
-        case .running: Color.suzentLink
-        case .idle: Color.suzentMuted.opacity(0.35)
-        case .resolved: Color(presentation: PresentationTokens.green)
-        }
-    }
+extension ChatBoardRow {
+    /// The mark beside the title, or nil for a chat that only waits on a reply: its section heading says so.
+    var markKind: String? { state == .waiting ? (blocksChat ? waitingKind : nil) : state.rawValue }
 }
 
 /// One chat on the home board, drawn like every other chat row: its mark in the shared leading column,
@@ -55,7 +29,7 @@ struct ChatBoardRowView: View {
                         Text(row.title).suzentFont(16.5, weight: .medium)
                             .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
-                        if ChatBoardMark.shows(row) { ChatBoardMark(row: row) }
+                        if let kind = row.markKind { ChatStatusMark(kind: kind) }
                         if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
                     }
                     if let reason {
@@ -146,6 +120,60 @@ struct ChatBoardRowView: View {
     private var taskTotal: Int { row.openTasks + row.doneTasks }
 
     private var hasMeta: Bool { taskTotal > 0 || row.projectName != nil }
+}
+
+/// A chat stopped on a question or a tool approval, as a card at the top of the home list: what it asks, and a button
+/// that takes you to answer it. It has no resolve, since the answer has to be given in the chat.
+struct ChatBoardWaitingCard: View {
+    let row: ChatBoardRow
+    var selected = false
+    let enabled: Bool
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(row.title).suzentFont(16, weight: .semibold)
+                            .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                        if let kind = row.markKind { ChatStatusMark(kind: kind) }
+                        if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
+                    }
+                    if let reason {
+                        Text(reason).suzentFont(14).foregroundStyle(Color.suzentMuted)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button(action: open) {
+                Text(row.waitingKind == "approval" ? "Review" : "Answer")
+                    .suzentFont(13, weight: .semibold).foregroundStyle(Color.black)
+                    .padding(.horizontal, 12).frame(minHeight: 32)
+                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.control))
+                    .padding(.vertical, 6).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+        .background(selected ? Color.suzentText.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: MobileRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.card).stroke(Color.suzentLine, lineWidth: 1))
+        .padding(.vertical, 4)
+        .disabled(!enabled)
+        .accessibilityElement(children: .contain)
+        .accessibilityValue(Text(waitingLabel))
+    }
+
+    private var stamp: String? { row.lastActiveAt.flatMap(suzentParseDate).map { chatListStamp($0) } }
+
+    private var reason: String? {
+        (row.waitingReason ?? row.summary ?? waitingLabel)
+            .map { $0.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
+    }
+
+    private var waitingLabel: String {
+        row.waitingKind == "approval" ? String(localized: "Needs approval") : String(localized: "Asked you")
+    }
 }
 
 /// A small ring that fills as a chat's tasks are done.
