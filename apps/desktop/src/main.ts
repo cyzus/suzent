@@ -111,6 +111,26 @@ function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
   return win;
 }
 let agentBrowser: AgentBrowser | null = null;
+const browserPanels = new Map<BrowserWindow, Record<string, number> | undefined>();
+let browserOwner: BrowserWindow | null = null;
+
+function activateBrowserPanel(win: BrowserWindow): boolean {
+  if (!agentBrowser || !browserPanels.has(win) || win.isDestroyed()) return false;
+  browserOwner = win;
+  agentBrowser.attachTo(win);
+  return agentBrowser.show(browserPanels.get(win));
+}
+
+function releaseBrowserPanel(win: BrowserWindow): void {
+  browserPanels.delete(win);
+  if (browserOwner !== win) return;
+  browserOwner = null;
+  agentBrowser?.hide();
+  if (!mainWindow || mainWindow.isDestroyed() || exiting) return;
+  const next = [...browserPanels.keys()].find((candidate) => !candidate.isDestroyed());
+  if (next) activateBrowserPanel(next);
+  else agentBrowser?.attachTo(mainWindow);
+}
 let agentLink: AgentBrowserLink | null = null;
 let desktopOverlay: DesktopOverlay | null = null;
 let tray: SuzentTray | null = null;
@@ -507,7 +527,11 @@ const commands: Record<string, Handler> = {
     if (!updater) throw new Error(noUpdaterReason());
     await updater.installNow();
   },
-  apply_staged_update_now: async () => {
+  apply_staged_update_now: async (args, event) => {
+    // Only the single remaining renderer can establish app-wide inactivity.
+    if (args.automatic && (chatWindows.size || senderWindow(event) !== mainWindow)) {
+      throw new Error('Automatic restart deferred while chat windows are open');
+    }
     if (!updater) throw new Error('No update is ready to install');
     await updater.applyStaged();
   },
@@ -612,9 +636,13 @@ const commands: Record<string, Handler> = {
   embedded_page_bounds: (args, event) =>
     embedded.get(senderWindow(event))?.setBounds(stringArg(args, 'id'), args.bounds as Record<string, number> | undefined),
   embedded_page_close: (args, event) => embedded.get(senderWindow(event))?.close(stringArg(args, 'id')),
-  agent_browser_show: (args) =>
-    agentBrowser?.show(args.bounds as Record<string, number> | undefined) ?? false,
-  agent_browser_hide: () => agentBrowser?.hide(),
+  agent_browser_show: (args, event) => {
+    const win = senderWindow(event);
+    browserPanels.set(win, args.bounds as Record<string, number> | undefined);
+    if (browserOwner && browserOwner !== win && !win.isFocused()) return false;
+    return activateBrowserPanel(win);
+  },
+  agent_browser_hide: (_, event) => releaseBrowserPanel(senderWindow(event)),
   agent_browser_state: () => agentBrowser?.state() ?? { tabs: [], selected: null },
   agent_browser_command: (args) =>
     agentBrowser?.command(stringArg(args, 'action'), {
@@ -751,6 +779,10 @@ function createWindow(chatId?: string): BrowserWindow {
     console.error(`Page process gone: ${details.reason} (${details.exitCode})`);
   });
   embedded.set(window, new EmbeddedPages(window));
+  window.on('focus', () => activateBrowserPanel(window));
+  window.on('close', () => {
+    if (chatId) releaseBrowserPanel(window);
+  });
   if (chatId) {
     chatWindows.add(window);
   } else {
@@ -854,7 +886,12 @@ if (!app.requestSingleInstanceLock()) {
     });
     const link = agentLink;
     agentBrowser.emit = (method, params) => link.emit(method, params);
-    agentBrowser.onState = (state) => emit('agent-browser:state', state);
+    agentBrowser.onState = (state) => {
+      emit('agent-browser:state', state);
+      for (const win of chatWindows) {
+        if (!win.isDestroyed()) win.webContents.send('suzent:event', 'agent-browser:state', state);
+      }
+    };
     agentLink.start();
     tray = new SuzentTray(
       host,

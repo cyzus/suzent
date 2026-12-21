@@ -266,7 +266,7 @@ function UpdateButton(): React.ReactElement | null {
         if (!tag || !userAway()) return;
         if (!(await fetchAgentsIdle()) || cancelled || !userAway()) return;
         applyingRef.current = true;
-        await applyStagedUpdateNow();
+        await applyStagedUpdateNow(true);
       } catch {
         applyingRef.current = false;
       }
