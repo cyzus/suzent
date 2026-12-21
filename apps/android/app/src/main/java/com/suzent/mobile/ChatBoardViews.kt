@@ -7,7 +7,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +31,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -215,28 +213,21 @@ internal fun ChatBoardRowView(
 }
 
 /**
- * A chat waiting on you, as a card at the top of the phone home: why it waits, a button that takes you to answer it,
- * and resolve where nothing in the chat blocks it, so the common next step is one tap from home.
+ * A chat stopped on a question or a tool approval, as a card at the top of the home list: what it asks, and a button
+ * that takes you to answer it. It has no resolve, since the answer has to be given in the chat.
  */
 @Composable
 internal fun ChatBoardWaitingCard(
     row: ChatBoardRow,
     selected: Boolean,
     enabled: Boolean,
-    canManage: Boolean,
-    resolve: () -> Unit,
     open: () -> Unit,
 ) {
-    val view = LocalView.current
     val label = waitingLabel(row)
     val reason = (row.waitingReason ?: row.summary ?: label)?.replace("**", "")?.replace("`", "")
     val shape = RoundedCornerShape(MobileRadius.card)
     val controlShape = RoundedCornerShape(MobileRadius.control)
-    val action = stringResource(when (row.waitingKind) {
-        "question" -> R.string.board_action_answer
-        "approval" -> R.string.board_action_review
-        else -> R.string.board_action_reply
-    })
+    val action = stringResource(if (row.waitingKind == "approval") R.string.board_action_review else R.string.board_action_answer)
     val stateText = label ?: stringResource(R.string.board_waiting)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)
         .clip(shape)
@@ -260,18 +251,11 @@ internal fun ChatBoardWaitingCard(
             Text(it, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = open, enabled = enabled, shape = controlShape,
-                colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black),
-                contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.heightIn(min = 40.dp)) {
-                Text(action, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            // Desktop parity: a pending question or approval has to be answered in the chat first.
-            if (canManage && !row.blocksChat) OutlinedButton(onClick = { view.suzentHaptic(SuzentHaptic.Confirm); resolve() },
-                enabled = enabled, shape = controlShape, border = BorderStroke(1.dp, suzentLine),
-                contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.heightIn(min = 40.dp)) {
-                Text(stringResource(R.string.board_mark_resolved), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
+        // Smaller than Material's default minimum; its touch target still pads out to the full size.
+        Button(onClick = open, enabled = enabled, shape = controlShape,
+            colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black),
+            contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp)) {
+            Text(action, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

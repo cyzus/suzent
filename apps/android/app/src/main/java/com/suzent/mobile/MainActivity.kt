@@ -791,7 +791,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 if (boardWaiting.isNotEmpty()) {
                     item(key = "board-waiting-heading") { ChatListHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
                     items(if (boardWaitingExpanded) boardWaiting else boardWaiting.take(boardPreview), key = { "board-waiting:${it.chatId}" }) { row ->
-                        WaitingEntry(row, model, open, hideSelection, canManage)
+                        BoardEntry(row, model, open, hideSelection, canManage)
                     }
                     if (boardWaiting.size > boardPreview) item(key = "board-waiting-more") {
                         SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = ChatRowEdge - 12.dp)) {
@@ -923,20 +923,16 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     }
 }
 
+/** Only a chat stopped on a question or an approval gets a card; the rest stay plain rows, resolved by swipe. */
 @Composable
 private fun BoardEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Unit, hideSelection: Boolean, canManage: Boolean) {
-    ChatBoardRowView(row, selected = model.selected?.id == row.chatId && !hideSelection, enabled = !model.busy,
-        canManage = canManage, resolve = { model.resolveBoardChat(row.chatId, it) }) {
+    val selected = model.selected?.id == row.chatId && !hideSelection
+    val openRow = {
         open(model.chats.firstOrNull { it.id == row.chatId } ?: Chat(row.chatId, row.title, row.state == ChatBoardRow.State.RUNNING, emptyList()))
     }
-}
-
-@Composable
-private fun WaitingEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Unit, hideSelection: Boolean, canManage: Boolean) {
-    ChatBoardWaitingCard(row, selected = model.selected?.id == row.chatId && !hideSelection, enabled = !model.busy,
-        canManage = canManage, resolve = { model.resolveBoardChat(row.chatId, true) }) {
-        open(model.chats.firstOrNull { it.id == row.chatId } ?: Chat(row.chatId, row.title, false, emptyList()))
-    }
+    if (row.state == ChatBoardRow.State.WAITING && row.blocksChat) ChatBoardWaitingCard(row, selected, enabled = !model.busy, open = openRow)
+    else ChatBoardRowView(row, selected, enabled = !model.busy, canManage = canManage,
+        resolve = { model.resolveBoardChat(row.chatId, it) }, open = openRow)
 }
 
 /** Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows cannot unfold them. */

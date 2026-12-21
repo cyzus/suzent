@@ -148,16 +148,13 @@ struct ChatBoardRowView: View {
     private var hasMeta: Bool { taskTotal > 0 || row.projectName != nil }
 }
 
-/// A chat waiting on you, as a card at the top of the phone home: why it waits, a button that takes you to answer
-/// it, and resolve where nothing in the chat blocks it, so the common next step is one tap from home.
+/// A chat stopped on a question or a tool approval, as a card at the top of the home list: what it asks, and a button
+/// that takes you to answer it. It has no resolve, since the answer has to be given in the chat.
 struct ChatBoardWaitingCard: View {
     let row: ChatBoardRow
     var selected = false
     let enabled: Bool
-    let canManage: Bool
-    let resolve: () -> Void
     let open: () -> Void
-    @State private var resolved = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -176,30 +173,21 @@ struct ChatBoardWaitingCard: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
-            HStack(spacing: 8) {
-                Button(action: open) {
-                    Text(actionTitle).suzentFont(14, weight: .semibold).foregroundStyle(Color.black)
-                        .padding(.horizontal, 16).frame(minHeight: 40)
-                        .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.control))
-                }.buttonStyle(.plain)
-                // Desktop parity: a pending question or approval has to be answered in the chat first.
-                if canManage && !row.blocksChat {
-                    Button { resolved += 1; resolve() } label: {
-                        Text("Mark resolved").suzentFont(14).foregroundStyle(Color.suzentText)
-                            .padding(.horizontal, 16).frame(minHeight: 40)
-                            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control).stroke(Color.suzentLine, lineWidth: 1))
-                    }.buttonStyle(.plain)
-                }
-            }.padding(.top, 8)
+            Button(action: open) {
+                Text(row.waitingKind == "approval" ? "Review" : "Answer")
+                    .suzentFont(13, weight: .semibold).foregroundStyle(Color.black)
+                    .padding(.horizontal, 12).frame(minHeight: 32)
+                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: MobileRadius.control))
+                    .padding(.vertical, 6).contentShape(Rectangle())
+            }.buttonStyle(.plain)
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
         .background(selected ? Color.suzentText.opacity(0.07) : Color.clear, in: RoundedRectangle(cornerRadius: MobileRadius.card))
         .overlay(RoundedRectangle(cornerRadius: MobileRadius.card).stroke(Color.suzentLine, lineWidth: 1))
         .padding(.vertical, 4)
         .disabled(!enabled)
-        .suzentFeedback(.success, trigger: resolved)
         .accessibilityElement(children: .contain)
-        .accessibilityValue(Text(waitingLabel ?? String(localized: "Waiting on you")))
+        .accessibilityValue(Text(waitingLabel))
     }
 
     private var stamp: String? { row.lastActiveAt.flatMap(suzentParseDate).map { chatListStamp($0) } }
@@ -209,22 +197,8 @@ struct ChatBoardWaitingCard: View {
             .map { $0.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
     }
 
-    private var actionTitle: String {
-        switch row.waitingKind {
-        case "question": String(localized: "Answer")
-        case "approval": String(localized: "Review")
-        default: String(localized: "Reply")
-        }
-    }
-
-    private var waitingLabel: String? {
-        switch row.waitingKind {
-        case "question": String(localized: "Asked you")
-        case "approval": String(localized: "Needs approval")
-        case "task": String(localized: "Blocked")
-        case "reply": String(localized: "Your turn")
-        default: nil
-        }
+    private var waitingLabel: String {
+        row.waitingKind == "approval" ? String(localized: "Needs approval") : String(localized: "Asked you")
     }
 }
 

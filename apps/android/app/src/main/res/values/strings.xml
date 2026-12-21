@@ -569,7 +569,6 @@
     <string name="board_open_chat">Open chat</string>
     <string name="board_action_answer">Answer</string>
     <string name="board_action_review">Review</string>
-    <string name="board_action_reply">Reply</string>
     <string name="back_to_regent">Back to Regent</string>
     <string name="regent_waiting_count">%1$d waiting</string>
     <string name="regent_running_count">%1$d running</string>

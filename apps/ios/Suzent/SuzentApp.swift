@@ -926,7 +926,7 @@ struct ContentView: View {
                        lastMessage: regent.regent?.lastMessage,
                        lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
                 .frame(maxWidth: .infinity)
-                .background(model.selected?.isRegent == true ? Color.suzentText.opacity(0.07) : Color.clear,
+                .background(wide && model.selected?.isRegent == true && !showSettings ? Color.suzentText.opacity(0.07) : Color.clear,
                             in: RoundedRectangle(cornerRadius: MobileRadius.card))
                 .contentShape(RoundedRectangle(cornerRadius: MobileRadius.card)).padding(.vertical, 10)
         }.buttonStyle(PressReportingButtonStyle(pressed: $regentPressed)).disabled(model.busy)
@@ -1067,7 +1067,7 @@ struct ContentView: View {
         let preview = 4
         if !waiting.isEmpty {
             ChatListHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
-            waitingCards(boardWaitingExpanded ? waiting : Array(waiting.prefix(preview)))
+            boardRows(boardWaitingExpanded ? waiting : Array(waiting.prefix(preview)), scope: "board-waiting")
             if waiting.count > preview {
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { boardWaitingExpanded.toggle() }
@@ -1109,24 +1109,21 @@ struct ContentView: View {
         }
     }
 
+    /// Only a chat stopped on a question or an approval gets a card; the rest stay plain rows, resolved by swipe.
     private func boardRows(_ rows: [ChatBoardRow], scope: String) -> some View {
         ForEach(rows.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
             let row = item.1
-            ChatBoardRowView(row: row, selected: wide && model.selected?.id == row.chatId && !showSettings,
-                             enabled: !model.busy, canManage: model.device?.permissions.manageChats == true,
-                             resolve: { resolved in Task { await model.resolveBoardChat(row.chatId, resolved: resolved) } }) {
-                openSidebarChat(model.chats.first { $0.id == row.chatId } ?? Chat(id: row.chatId, title: row.title))
-            }.sidebarListRow(2)
-        }
-    }
-
-    private func waitingCards(_ rows: [ChatBoardRow]) -> some View {
-        ForEach(rows.map { ("board-waiting:\($0.id)", $0) }, id: \.0) { item in
-            let row = item.1
-            ChatBoardWaitingCard(row: row, selected: wide && model.selected?.id == row.chatId && !showSettings,
-                                 enabled: !model.busy, canManage: model.device?.permissions.manageChats == true,
-                                 resolve: { Task { await model.resolveBoardChat(row.chatId, resolved: true) } }) {
-                openSidebarChat(model.chats.first { $0.id == row.chatId } ?? Chat(id: row.chatId, title: row.title))
+            let selected = wide && model.selected?.id == row.chatId && !showSettings
+            let open = { openSidebarChat(model.chats.first { $0.id == row.chatId } ?? Chat(id: row.chatId, title: row.title)) }
+            Group {
+                if row.state == .waiting && row.blocksChat {
+                    ChatBoardWaitingCard(row: row, selected: selected, enabled: !model.busy, open: open)
+                } else {
+                    ChatBoardRowView(row: row, selected: selected, enabled: !model.busy,
+                                     canManage: model.device?.permissions.manageChats == true,
+                                     resolve: { resolved in Task { await model.resolveBoardChat(row.chatId, resolved: resolved) } },
+                                     open: open)
+                }
             }.sidebarListRow(2)
         }
     }
