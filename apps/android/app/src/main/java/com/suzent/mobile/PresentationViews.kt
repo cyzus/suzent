@@ -1652,10 +1652,11 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
                     fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp)
             }
         }
-        if (input != null || overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 2.dp)) {
-            Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
-                fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
-        }
+        // An inline link flush with the details: a TextButton's 40dp minimum height and centred label left it floating off the left edge.
+        if (input != null || overflowing || showAll) Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
+            fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink,
+            modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { showAll = !showAll }.padding(vertical = 2.dp))
         // A long reason scrolls with the details; held outside, it took the height and left the command a clipped sliver.
         if (request.reason.isNotEmpty()) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(suzentYellow()))
