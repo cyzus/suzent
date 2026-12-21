@@ -83,11 +83,21 @@ export class AgentBrowser implements BrowserHost {
   onState: (state: BrowserState) => void = () => undefined;
 
   constructor(
-    private readonly window: BrowserWindow,
-    private readonly focus: () => void
+    private window: BrowserWindow,
+    private readonly focus: (window: BrowserWindow) => void
   ) {
     lockDown(this.partition);
     window.on('closed', () => this.tabs.clear());
+  }
+
+  attachTo(window: BrowserWindow): void {
+    if (this.window === window) return;
+    for (const { view } of this.tabs.values()) {
+      if (!this.window.isDestroyed()) this.window.contentView.removeChildView(view);
+      window.contentView.addChildView(view);
+    }
+    this.window = window;
+    this.hide();
   }
 
   /** Lays the selected page over the browser panel. */
@@ -203,7 +213,7 @@ export class AgentBrowser implements BrowserHost {
       }
       case 'focus':
         if (!this.current()) throw new Error('Open a page first.');
-        this.focus();
+        this.focus(this.window);
         return {};
       case 'configure':
         this.configure(params.persistent !== false);
