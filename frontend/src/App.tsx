@@ -104,6 +104,7 @@ import { MacTrafficLightsSpacer, TitleBar, WindowControls } from './components/T
 import { detectDesktopPlatform } from './lib/titleBarPlatform';
 import { useI18n, getInitialLocale, tForLocale } from './i18n';
 import { isWeb } from './lib/runtime';
+import { readWindowLayout, rememberSidebar, rememberWindowChat } from './lib/windowLayout';
 import { ALL_PROJECTS_KANBAN_ID, FOCAL_CHAT_ID, writeFocalBoardOpen } from './lib/focalAgent';
 import {
   CHAT_PATH,
@@ -361,8 +362,9 @@ function AppInner(): React.ReactElement {
     }
     closeSettingsPanel();
   };
+  const [layout] = useState(readWindowLayout);
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState(
-    window.innerWidth >= DESKTOP_BREAKPOINT_PX
+    window.innerWidth >= DESKTOP_BREAKPOINT_PX && layout.sidebarOpen
   );
   const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(false);
   const [rightSidebarHeaderSlot, setRightSidebarHeaderSlot] = useState<HTMLDivElement | null>(null);
@@ -459,6 +461,12 @@ function AppInner(): React.ReactElement {
   const nativeWindowsControls = hasNativeWindowsControls();
   const showWindowsWindowControls = isWindowsDesktop && !nativeWindowsControls;
   const showMacWindowControls = desktop && desktopPlatform === 'macos';
+  const windowLabel = t(layout.secondary ? 'titlebar.chatWindow' : 'titlebar.mainWindow');
+  const chatTitle = chats.find((chat) => chat.id === currentChatId)?.title;
+  React.useEffect(() => {
+    if (!desktop && !layout.secondary) return;
+    document.title = [windowLabel, layout.secondary && chatTitle, 'Suzent'].filter(Boolean).join(' · ');
+  }, [desktop, layout.secondary, windowLabel, chatTitle]);
 
   // Use refs so the interval callback always sees the latest values without re-creating the interval.
   const refreshChatListRef = React.useRef(refreshChatList);
@@ -510,12 +518,18 @@ function AppInner(): React.ReactElement {
   const openChatFromTrayRef = React.useRef(openChatFromTray);
   React.useEffect(() => {
     const url = new URL(window.location.href);
-    const chatId = url.searchParams.get('openChat');
+    const chatId = layout.chatId;
     if (!chatId) return;
+    rememberWindowChat(chatId);
     url.searchParams.delete('openChat');
     window.history.replaceState(window.history.state, '', url.href);
     openChatFromTrayRef.current(chatId);
-  }, []);
+  }, [layout]);
+  React.useEffect(() => {
+    if (layout.secondary && currentChatId) {
+      rememberWindowChat(currentChatId);
+    }
+  }, [layout.secondary, currentChatId]);
   const openFromNotificationRef = React.useRef(openFromNotification);
   React.useEffect(() => {
     openChatFromTrayRef.current = openChatFromTray;
@@ -707,6 +721,7 @@ function AppInner(): React.ReactElement {
   }
 
   function closeLeftSidebar(): void {
+    if (isDockedSidebar && !isSettingsOpen) rememberSidebar(false);
     // Closing it by hand settles the question -- nothing to restore later.
     leftCollapsedByLayoutRef.current = false;
     setIsLeftSidebarOpen(false);
@@ -719,6 +734,7 @@ function AppInner(): React.ReactElement {
     }
 
     // Opening it by hand likewise: this is the user's choice now, not a loan.
+    if (isDockedSidebar && !isSettingsOpen) rememberSidebar(true);
     leftCollapsedByLayoutRef.current = false;
     setIsLeftSidebarOpen(true);
   }
@@ -938,7 +954,11 @@ function AppInner(): React.ReactElement {
                     )}
                   </button>
                 )}
-                {/* The header names the conversation; secondary views get a clear back button. */}
+                {!mobile && (desktop || layout.secondary) && (
+                  <span className="mr-2 shrink-0 rounded-md bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-600 dark:bg-zinc-700 dark:text-zinc-200">
+                    {windowLabel}
+                  </span>
+                )}
                 {isSettingsOpen ? (
                   <HeaderTitle text={t('settings.title')} />
                 ) : mainView !== 'chat' ? (

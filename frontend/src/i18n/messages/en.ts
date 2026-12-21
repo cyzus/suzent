@@ -1298,6 +1298,8 @@ export const en = {
     },
   },
   titlebar: {
+    mainWindow: 'Main window',
+    chatWindow: 'Chat window',
     minimize: 'Minimize',
     maximize: 'Maximize',
     restore: 'Restore',

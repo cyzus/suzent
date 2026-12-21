@@ -1230,6 +1230,8 @@ export const zhCN = {
     },
   },
   titlebar: {
+    mainWindow: '主窗口',
+    chatWindow: '会话窗口',
     minimize: '最小化',
     maximize: '最大化',
     restore: '还原',
