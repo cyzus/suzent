@@ -925,10 +925,8 @@ struct ContentView: View {
                        unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
                        lastMessage: regent.regent?.lastMessage,
                        lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
-                .frame(maxWidth: .infinity)
-                .background(wide && model.selected?.isRegent == true && !showSettings ? Color.suzentText.opacity(0.07) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: MobileRadius.card))
-                .contentShape(RoundedRectangle(cornerRadius: MobileRadius.card)).padding(.vertical, 10)
+                .frame(maxWidth: .infinity).padding(.vertical, 18).contentShape(Rectangle())
+                .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1) }
         }.buttonStyle(PressReportingButtonStyle(pressed: $regentPressed)).disabled(model.busy)
     }
 
