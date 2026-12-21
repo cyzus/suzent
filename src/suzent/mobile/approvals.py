@@ -156,16 +156,16 @@ async def decide(request: Request) -> JSONResponse:
     from suzent.database import get_database
     from suzent.routes.chat_routes import chat_send
 
-    chat = await asyncio.to_thread(get_database().get_chat, body.chat_id)
-    stored = (
-        {
-            item.get("approvalId"): item
-            for item in (chat.config or {}).get("_pending_approvals", [])
-            if isinstance(item, dict)
-        }
-        if chat
-        else {}
+    # Config only: a full chat load folds the whole log and state, which on a
+    # long chat held the approval card for seconds after Allow.
+    stored_config = await asyncio.to_thread(
+        get_database().get_chat_config, body.chat_id
     )
+    stored = {
+        item.get("approvalId"): item
+        for item in (stored_config or {}).get("_pending_approvals", [])
+        if isinstance(item, dict)
+    }
     approvals = []
     for choice, item, action in resolved:
         record = stored.get(choice.request_id)
@@ -186,15 +186,11 @@ async def decide(request: Request) -> JSONResponse:
                 ),
             }
         )
-    chat_config = (
-        {
-            key: value
-            for key, value in (chat.config or {}).items()
-            if not key.startswith("_")
-        }
-        if chat
-        else {}
-    )
+    chat_config = {
+        key: value
+        for key, value in (stored_config or {}).items()
+        if not key.startswith("_")
+    }
     raw_policy = chat_config.get("tool_approval_policy")
     if isinstance(raw_policy, dict):
         filtered_policy = {

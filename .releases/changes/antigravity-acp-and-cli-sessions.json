@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Add built-in Antigravity ACP agent support and zero-wakeup external CLI session discovery and transcript import."
+}

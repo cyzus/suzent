@@ -16,8 +16,8 @@ class FakeDatabase:
             }
         )
 
-    def get_chat(self, chat_id: str):
-        return self.chat if chat_id == "chat-1" else None
+    def get_chat_config(self, chat_id: str):
+        return self.chat.config if chat_id == "chat-1" else None
 
     def merge_chat_config(self, chat_id: str, updates: dict) -> bool:
         if chat_id != "chat-1":
