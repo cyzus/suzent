@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Refine inline file chips with extension-specific icons, add status-aware GitHub pull request chips with hover cards and context menus, and fix mid-word wrapping in chat replies."
+}
