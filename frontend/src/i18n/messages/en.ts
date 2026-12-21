@@ -1298,6 +1298,7 @@ export const en = {
     },
   },
   titlebar: {
+    openMainWindow: 'Open main window',
     minimize: 'Minimize',
     maximize: 'Maximize',
     restore: 'Restore',
@@ -2978,6 +2979,9 @@ export const en = {
       title: 'Actions',
       settings: 'Settings',
       rename: 'Rename',
+      openInNewWindow: 'Open in new window',
+      windowOpenFailed:
+        'Could not open a new window. Quit Suzent completely, then reopen it and try again.',
       moveToProject: 'Move to project',
       delete: 'Delete',
       deleteFailed: 'Could not delete project',
