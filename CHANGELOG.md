@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.35.0] - 2026-12-21
 
 ### Release notes
+- Add built-in Antigravity ACP agent support and zero-wakeup external CLI session discovery and transcript import.
 - Prevent long chats from freezing the desktop app after repeated settings changes or renames.
 - Speed up desktop CUA and Live-to-agent delegation with a lock-free screenshot-only FrameRing, direct multimodal post-action JPEG returns on DesktopTool(act), incremental canvas layout-shift baselines and direct Win32 game batch clicks, six-stage timing telemetry, and shared per-chat DesktopSession + live screen/action context handoff.
 - Prevent database write timeouts when agent inbox delivery overlaps with chat or task updates.
