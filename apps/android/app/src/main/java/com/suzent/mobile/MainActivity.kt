@@ -812,9 +812,11 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     item(key = "board-running-heading") { ChatListHeading(stringResource(R.string.board_running), boardRunning.size) }
                     items(boardRunning, key = { "board-running:${it.chatId}" }) { row -> BoardEntry(row, model, open, hideSelection, canManage) }
                 }
-                // One unbroken run, as in a messaging app; a heading only parts it from the board above.
+                // One unbroken run, as in a messaging app; a hairline only parts it from the board above.
                 if (recentRows.isNotEmpty() && (boardWaiting.isNotEmpty() || boardRunning.isNotEmpty())) {
-                    item(key = "recent-heading") { ChatListHeading(stringResource(R.string.other_chats)) }
+                    item(key = "recent-divider") {
+                        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                    }
                 }
                 items(recentRows, key = { "recent:${it.chat.id}" }) {
                     SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) {

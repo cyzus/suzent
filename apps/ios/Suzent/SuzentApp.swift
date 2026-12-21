@@ -1012,9 +1012,10 @@ struct ContentView: View {
                                 pageFooter(ChatPageQuery("pinned"))
                             }
                             boardSections
-                            // One unbroken run, as in a messaging app; a heading only parts it from the board above.
+                            // One unbroken run, as in a messaging app; a hairline only parts it from the board above.
                             if !recentRows.isEmpty && model.board.contains(where: { $0.state == .waiting || $0.state == .running }) {
-                                ChatListHeading(title: "Other chats").sidebarListRow()
+                                Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1).padding(.vertical, 10)
+                                    .sidebarListRow().accessibilityHidden(true)
                             }
                             conversationRows(recentRows, scope: "recent")
                             pageFooter(ChatPageQuery())
