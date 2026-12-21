@@ -32,6 +32,10 @@ const SETUP_EXAMPLES: Array<{ app: string; hint?: string; value: string }> = [
     value: 'gemini mcp add suzent suzent mcp serve',
   },
   {
+    app: 'settings.mcpServe.antigravity',
+    value: 'agy mcp add suzent -- suzent mcp serve',
+  },
+  {
     app: 'settings.mcpServe.jsonApps',
     hint: 'settings.mcpServe.jsonHint',
     value: MCP_JSON_CONFIG,

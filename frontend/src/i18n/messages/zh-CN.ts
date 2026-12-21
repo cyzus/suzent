@@ -1868,6 +1868,7 @@ export const zhCN = {
       claudeCode: 'Claude Code',
       codex: 'Codex',
       geminiCli: 'Gemini CLI',
+      antigravity: 'Antigravity',
       jsonApps: 'Cursor、Claude Desktop、Windsurf 等',
       jsonHint: '加到应用的 MCP 配置文件里，比如 ~/.cursor/mcp.json',
       otherApps:
