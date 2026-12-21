@@ -5,6 +5,7 @@
 ### Release notes
 - The approval card's Show all link now sits flush with the details instead of floating in a tall gap.
 - Allowing a tool from your phone responds faster on long chats, and the button you tapped shows a spinner while it is sent.
+- The mobile home lists each chat once, shows chats stopped on a question or approval as cards with a button to answer, uses one status dot style throughout, and no longer previews Regent's internal all-clear token.
 
 ## [mobile-v0.16.0] - 2026-12-20
 
