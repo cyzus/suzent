@@ -359,12 +359,11 @@ private struct RegentWakeupRow: View {
     }
 }
 
-/// Desktop's ChatStatusMark: a blocking question or approval is a yellow square, an ordinary wait a grey outline,
-/// and running a pulsing blue square.
+/// A chat's status dot, matching the home board's: yellow for a blocking question or approval, pulsing blue while it
+/// runs, and nothing for an ordinary wait.
 struct ChatStatusMark: View {
     let kind: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @State private var dimmed = false
 
     var body: some View {
@@ -372,7 +371,7 @@ struct ChatStatusMark: View {
         Group {
             switch kind {
             case "approval", "question":
-                shape.fill(Color.suzentYellow).overlay(shape.strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                shape.fill(Color.suzentYellow)
             case "running":
                 shape.fill(Color.suzentLink).opacity(dimmed ? 0.5 : 1)
                     .onAppear {
@@ -380,7 +379,8 @@ struct ChatStatusMark: View {
                         withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dimmed = true }
                     }
             default:
-                shape.strokeBorder(Color(presentation: colorScheme == .dark ? 0xA3A3A3 : 0x737373), lineWidth: 2)
+                // As on the home board, a chat that only waits on a reply gets no mark.
+                EmptyView()
             }
         }
         .frame(width: 8, height: 8)

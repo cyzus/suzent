@@ -400,16 +400,15 @@ private fun RegentWakeupsSection(
 }
 
 /**
- * Desktop's ChatStatusMark: a blocking question or approval is a yellow square, an ordinary wait a grey outline,
- * and running a pulsing blue square.
+ * A chat's status dot, matching the home board's: yellow for a blocking question or approval, pulsing blue while it
+ * runs, and nothing for an ordinary wait.
  */
 @Composable
 fun ChatStatusMark(kind: String) {
     val shape = androidx.compose.foundation.shape.CircleShape
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val base = Modifier.size(8.dp)
     when (kind) {
-        "approval", "question" -> Box(base.background(suzentYellow(), shape).border(1.dp, Color.Black.copy(alpha = .25f), shape))
+        "approval", "question" -> Box(base.background(suzentYellow(), shape))
         "running" -> {
             val alpha = if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 val pulse by rememberInfiniteTransition(label = "status mark")
@@ -418,7 +417,8 @@ fun ChatStatusMark(kind: String) {
             } else 1f
             Box(base.graphicsLayer { this.alpha = alpha }.background(suzentLink, shape))
         }
-        else -> Box(base.border(2.dp, Color(if (dark) 0xFFA3A3A3 else 0xFF737373), shape))
+        // As on the home board, a chat that only waits on a reply gets no mark.
+        else -> Unit
     }
 }
 
