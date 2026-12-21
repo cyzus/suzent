@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import OrderedDict
 import json
 import os
+import re
 import stat
 import threading
 from dataclasses import dataclass
@@ -56,6 +57,8 @@ class _BoundedMetadataCache:
 _claude_session_cache = _BoundedMetadataCache(_DISCOVERY_CACHE_MAX_ENTRIES)
 _codex_session_cache = _BoundedMetadataCache(_DISCOVERY_CACHE_MAX_ENTRIES)
 _codex_titles_cache = _BoundedMetadataCache(64)
+_antigravity_session_cache = _BoundedMetadataCache(_DISCOVERY_CACHE_MAX_ENTRIES)
+_antigravity_history_cache = _BoundedMetadataCache(64)
 
 
 def clear_discovery_cache() -> None:
@@ -63,6 +66,8 @@ def clear_discovery_cache() -> None:
     _claude_session_cache.clear()
     _codex_session_cache.clear()
     _codex_titles_cache.clear()
+    _antigravity_session_cache.clear()
+    _antigravity_history_cache.clear()
 
 
 @dataclass(frozen=True)
@@ -80,6 +85,8 @@ class ACPDialect:
         "unauthorized",
         "please run `claude auth login`",
         "please run `codex login`",
+        "please run `agy login`",
+        "agy acp --login",
         "invalid api key",
         "api key not found",
     )
@@ -138,6 +145,15 @@ _DIALECTS: dict[str, ACPDialect] = {
             ".config/gemini/credentials.json",
         ),
         state_dir=".gemini",
+    ),
+    "antigravity": ACPDialect(
+        id="antigravity",
+        auth_paths=(
+            ".gemini/antigravity-cli/settings.json",
+            ".gemini/antigravity/settings.json",
+            ".gemini/oauth_creds.json",
+        ),
+        state_dir=".gemini/antigravity-cli",
     ),
     "github-copilot-cli": ACPDialect(
         id="github-copilot-cli",
@@ -209,8 +225,15 @@ _DIALECTS: dict[str, ACPDialect] = {
 }
 
 
+_DIALECT_ALIASES: dict[str, str] = {
+    "antigravity-acp": "antigravity",
+    "agy": "antigravity",
+}
+
+
 def get_dialect(agent_id: str) -> ACPDialect:
-    return _DIALECTS.get(agent_id, GENERIC_DIALECT)
+    canonical = _DIALECT_ALIASES.get(agent_id, agent_id)
+    return _DIALECTS.get(canonical, GENERIC_DIALECT)
 
 
 def inspect_local_agent_state(
@@ -235,7 +258,7 @@ def inspect_local_agent_state(
         auth_hint = "ok"
     elif agent_id == "codex" and env.get("OPENAI_API_KEY"):
         auth_hint = "ok"
-    elif agent_id == "gemini" and (
+    elif agent_id in ("gemini", "antigravity", "antigravity-acp", "agy") and (
         env.get("GEMINI_API_KEY") or env.get("GOOGLE_API_KEY")
     ):
         auth_hint = "ok"
@@ -387,6 +410,16 @@ def discover_local_agent_sessions(
     if not aid or aid in ("all", "codex"):
         items.extend(
             _discover_codex_sessions(
+                base_home,
+                target_cwd_norm,
+                limit=limit,
+                query_norm=q_norm,
+                exclude_ids=exclude_ids,
+            )
+        )
+    if not aid or aid in ("all", "antigravity", "antigravity-acp", "agy"):
+        items.extend(
+            _discover_antigravity_sessions(
                 base_home,
                 target_cwd_norm,
                 limit=limit,
@@ -861,5 +894,423 @@ def _discover_codex_sessions(
                 "mtime": effective_mtime,
             }
         )
+    results.sort(key=lambda it: float(it.get("mtime") or 0.0), reverse=True)
+    return results[:limit]
+
+
+_ANTIGRAVITY_USER_REQUEST_RE = re.compile(
+    r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>",
+    re.IGNORECASE | re.DOTALL,
+)
+_ANTIGRAVITY_METADATA_BLOCK_RE = re.compile(
+    r"<(?P<tag>"
+    r"ADDITIONAL_METADATA"
+    r"|USER_SETTINGS_CHANGE"
+    r"|SYSTEM_REMINDER"
+    r"|ADDITIONAL_CONTEXT"
+    r"|EPHEMERAL_MESSAGE"
+    r")\b[^>]*>.*?</(?P=tag)>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _antigravity_roots(home: Path) -> tuple[Path, Path]:
+    """Candidate local Antigravity state roots (CLI first, then App/IDE)."""
+    return (
+        home / ".gemini" / "antigravity-cli",
+        home / ".gemini" / "antigravity",
+    )
+
+
+def _clean_antigravity_user_text(raw: Any) -> str:
+    if isinstance(raw, list):
+        parts: list[str] = []
+        for item in raw:
+            if isinstance(item, str) and item.strip():
+                parts.append(item.strip())
+            elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                txt = item["text"].strip()
+                if txt:
+                    parts.append(txt)
+        text = "\n\n".join(parts)
+    elif isinstance(raw, str):
+        text = raw
+    else:
+        return ""
+    if not text.strip():
+        return ""
+    match = _ANTIGRAVITY_USER_REQUEST_RE.search(text)
+    if match:
+        return match.group(1).strip()
+    return _ANTIGRAVITY_METADATA_BLOCK_RE.sub("", text).strip()
+
+
+def _parse_antigravity_timestamp(raw: Any) -> tuple[float, str]:
+    """Return ``(epoch_seconds, iso_string)`` from ISO text or numeric epoch."""
+    if isinstance(raw, (int, float)) and raw > 0:
+        secs = float(raw) / 1000.0 if raw > 1e12 else float(raw)
+        try:
+            iso = datetime.fromtimestamp(secs, tz=timezone.utc).isoformat()
+            return secs, iso
+        except (OSError, OverflowError, ValueError):
+            return 0.0, ""
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return 0.0, ""
+        try:
+            parsed = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp(), cleaned
+        except ValueError:
+            pass
+    return 0.0, ""
+
+
+def _load_antigravity_history_index(root: Path) -> dict[str, dict[str, Any]]:
+    """Read session metadata indexed in ``<root>/history.jsonl``."""
+    history_file = root / "history.jsonl"
+    try:
+        st = history_file.stat()
+    except OSError:
+        return {}
+    if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+        return {}
+
+    cache_key = (str(history_file), st.st_size, st.st_mtime_ns)
+    cached = _antigravity_history_cache.get(cache_key)
+    if cached is not None:
+        return {k: dict(v) for k, v in cached.items()}
+
+    entries: dict[str, dict[str, Any]] = {}
+    try:
+        with history_file.open("r", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                sid = str(
+                    obj.get("conversationId")
+                    or obj.get("conversation_id")
+                    or obj.get("sessionId")
+                    or obj.get("session_id")
+                    or obj.get("id")
+                    or ""
+                ).strip()
+                if not sid:
+                    continue
+                raw_title = (
+                    obj.get("title") or obj.get("display") or obj.get("prompt") or ""
+                )
+                cleaned_title = _clean_session_title(
+                    _clean_antigravity_user_text(raw_title)
+                )
+                workspace = str(
+                    obj.get("workspace") or obj.get("cwd") or obj.get("project") or ""
+                ).strip()
+                ts_epoch, ts_iso = _parse_antigravity_timestamp(
+                    obj.get("timestamp")
+                    or obj.get("updated_at")
+                    or obj.get("created_at")
+                )
+
+                current = entries.get(sid)
+                if current is None:
+                    entries[sid] = {
+                        "title": cleaned_title,
+                        "cwd": workspace,
+                        "updated_iso": ts_iso,
+                        "mtime": ts_epoch,
+                    }
+                else:
+                    if not current["title"] and cleaned_title:
+                        current["title"] = cleaned_title
+                    elif isinstance(obj.get("title"), str) and cleaned_title:
+                        current["title"] = cleaned_title
+                    if workspace:
+                        current["cwd"] = workspace
+                    if ts_epoch >= current["mtime"]:
+                        current["mtime"] = ts_epoch
+                        if ts_iso:
+                            current["updated_iso"] = ts_iso
+    except OSError:
+        return {}
+
+    _antigravity_history_cache.set(cache_key, entries)
+    return {k: dict(v) for k, v in entries.items()}
+
+
+def _extract_antigravity_tail_timestamp(chunk: str) -> str:
+    for raw_line in reversed(chunk.splitlines()):
+        raw_line = raw_line.strip()
+        if not raw_line or not raw_line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(raw_line)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        for key in ("created_at", "timestamp", "updated_at"):
+            val = obj.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return ""
+
+
+def _parse_antigravity_session_file(
+    fpath: Path, file_size: int
+) -> dict[str, Any] | None:
+    """Parse query-independent metadata from an Antigravity ``transcript*.jsonl`` file."""
+    title = ""
+    first_user_title = ""
+    session_cwd = ""
+    updated_iso = ""
+    tail_ts = ""
+    is_subagent = False
+
+    try:
+        with fpath.open("rb") as fh:
+            for idx, raw_line in enumerate(fh):
+                if idx > 80:
+                    break
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+
+                if obj.get("is_subagent") is True or obj.get("isSubagent") is True:
+                    is_subagent = True
+                    break
+
+                for key in ("created_at", "timestamp", "updated_at"):
+                    val = obj.get(key)
+                    if isinstance(val, str) and val.strip():
+                        updated_iso = val.strip()
+                        break
+
+                if not session_cwd:
+                    for key in ("workspace", "cwd"):
+                        val = obj.get(key)
+                        if isinstance(val, str) and val.strip():
+                            session_cwd = val.strip()
+                            break
+
+                ltype = str(obj.get("type") or "").upper()
+                if not title and ltype in ("SESSION_META", "METADATA", "SUMMARY"):
+                    raw_t = obj.get("title") or obj.get("summary")
+                    if isinstance(raw_t, str) and raw_t.strip():
+                        title = _clean_session_title(raw_t)
+                elif not first_user_title and (
+                    ltype == "USER_INPUT" or obj.get("role") == "user"
+                ):
+                    cleaned = _clean_antigravity_user_text(
+                        obj.get("content")
+                        if obj.get("content") is not None
+                        else obj.get("text")
+                    )
+                    if cleaned:
+                        first_user_title = _clean_session_title(cleaned)
+
+                if first_user_title and session_cwd:
+                    break
+
+            if not is_subagent and file_size > 0:
+                fh.seek(max(0, file_size - 8192))
+                chunk = fh.read().decode("utf-8", errors="replace")
+                tail_ts = _extract_antigravity_tail_timestamp(chunk)
+    except OSError:
+        return None
+
+    return {
+        "title": title,
+        "first_user_title": first_user_title,
+        "session_cwd": session_cwd,
+        "updated_iso": updated_iso,
+        "tail_ts": tail_ts,
+        "is_subagent": is_subagent,
+    }
+
+
+def _discover_antigravity_sessions(
+    home: Path,
+    target_cwd_norm: str,
+    *,
+    limit: int = 15,
+    query_norm: str = "",
+    exclude_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    if limit <= 0:
+        return []
+
+    history_by_id: dict[str, dict[str, Any]] = {}
+    transcript_candidates: list[tuple[float, int, int, str, Path]] = []
+
+    for root in _antigravity_roots(home):
+        if not root.is_dir():
+            continue
+        root_history = _load_antigravity_history_index(root)
+        for sid, info in root_history.items():
+            existing = history_by_id.get(sid)
+            if existing is None or info["mtime"] > existing["mtime"]:
+                merged = dict(existing or {})
+                merged.update({k: v for k, v in info.items() if v})
+                merged.setdefault("title", "")
+                merged.setdefault("cwd", "")
+                merged.setdefault("updated_iso", "")
+                merged.setdefault("mtime", 0.0)
+                history_by_id[sid] = merged
+
+        brain_root = root / "brain"
+        if not brain_root.is_dir():
+            continue
+        try:
+            brain_entries = list(brain_root.iterdir())
+        except OSError:
+            continue
+        for entry in brain_entries:
+            if not entry.is_dir():
+                continue
+            sid = entry.name.strip()
+            if not sid:
+                continue
+            logs_dir = entry / ".system_generated" / "logs"
+            chosen: Path | None = None
+            for fname in ("transcript.jsonl", "transcript_full.jsonl"):
+                candidate = logs_dir / fname
+                try:
+                    st = candidate.stat()
+                    if stat.S_ISREG(st.st_mode) and st.st_size > 0:
+                        chosen = candidate
+                        transcript_candidates.append(
+                            (st.st_mtime, st.st_size, st.st_mtime_ns, sid, chosen)
+                        )
+                        break
+                except OSError:
+                    continue
+
+    transcript_candidates.sort(key=lambda item: (item[2], item[0]), reverse=True)
+    results_by_id: dict[str, dict[str, Any]] = {}
+    scan_cap = max(limit * 2, limit + 10)
+
+    for mtime, st_size, st_mtime_ns, session_id, fpath in transcript_candidates:
+        if len(results_by_id) >= scan_cap and not query_norm:
+            break
+        if session_id in results_by_id or (exclude_ids and session_id in exclude_ids):
+            continue
+
+        cache_key = (str(fpath), st_size, st_mtime_ns)
+        meta = _antigravity_session_cache.get(cache_key)
+        if meta is None:
+            meta = _parse_antigravity_session_file(fpath, st_size)
+            if meta is None:
+                continue
+            _antigravity_session_cache.set(cache_key, meta)
+
+        if meta["is_subagent"]:
+            continue
+
+        hist = history_by_id.get(session_id) or {}
+        title = hist.get("title") or meta["title"] or meta["first_user_title"]
+        if not title:
+            continue
+
+        session_cwd = str(hist.get("cwd") or meta["session_cwd"] or "").strip()
+        if (
+            target_cwd_norm
+            and session_cwd
+            and _normalize_cwd_for_match(session_cwd) != target_cwd_norm
+        ):
+            continue
+
+        if query_norm and not (
+            query_norm in title.lower()
+            or query_norm in session_id.lower()
+            or query_norm in session_cwd.lower()
+            or query_norm in "antigravity"
+            or query_norm in "agy"
+        ):
+            continue
+
+        effective_mtime = mtime
+        tail_ts = meta["tail_ts"]
+        if tail_ts:
+            tail_epoch, _ = _parse_antigravity_timestamp(tail_ts)
+            if tail_epoch > 0:
+                effective_mtime = tail_epoch
+        hist_mtime = float(hist.get("mtime") or 0.0)
+        if hist_mtime > effective_mtime:
+            effective_mtime = hist_mtime
+
+        latest_iso = (
+            tail_ts
+            or str(hist.get("updated_iso") or "")
+            or (
+                datetime.fromtimestamp(effective_mtime, tz=timezone.utc).isoformat()
+                if effective_mtime > 0
+                else meta["updated_iso"]
+            )
+        )
+
+        results_by_id[session_id] = {
+            "session_id": session_id,
+            "agent_id": "antigravity",
+            "title": title,
+            "cwd": session_cwd,
+            "updated_at": latest_iso or meta["updated_iso"],
+            "mtime": effective_mtime,
+        }
+
+    # Include sessions recorded in history.jsonl even when no brain transcript
+    # JSONL exists yet (e.g. CLI sessions stored only in SQLite).
+    for session_id, hist in history_by_id.items():
+        if session_id in results_by_id or (exclude_ids and session_id in exclude_ids):
+            continue
+        title = str(hist.get("title") or "").strip()
+        if not title:
+            continue
+        session_cwd = str(hist.get("cwd") or "").strip()
+        if (
+            target_cwd_norm
+            and session_cwd
+            and _normalize_cwd_for_match(session_cwd) != target_cwd_norm
+        ):
+            continue
+        if query_norm and not (
+            query_norm in title.lower()
+            or query_norm in session_id.lower()
+            or query_norm in session_cwd.lower()
+            or query_norm in "antigravity"
+            or query_norm in "agy"
+        ):
+            continue
+        effective_mtime = float(hist.get("mtime") or 0.0)
+        updated_iso = str(hist.get("updated_iso") or "") or (
+            datetime.fromtimestamp(effective_mtime, tz=timezone.utc).isoformat()
+            if effective_mtime > 0
+            else ""
+        )
+        results_by_id[session_id] = {
+            "session_id": session_id,
+            "agent_id": "antigravity",
+            "title": title,
+            "cwd": session_cwd,
+            "updated_at": updated_iso,
+            "mtime": effective_mtime,
+        }
+
+    results = list(results_by_id.values())
     results.sort(key=lambda it: float(it.get("mtime") or 0.0), reverse=True)
     return results[:limit]

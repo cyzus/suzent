@@ -1815,6 +1815,7 @@ export const en = {
       claudeCode: 'Claude Code',
       codex: 'Codex',
       geminiCli: 'Gemini CLI',
+      antigravity: 'Antigravity',
       jsonApps: 'Cursor, Claude Desktop, Windsurf and others',
       jsonHint: 'Add to the app’s MCP settings file, e.g. ~/.cursor/mcp.json',
       otherApps:

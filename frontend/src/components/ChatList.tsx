@@ -1703,6 +1703,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       const raw = (id || '').trim().toLowerCase();
       if (!raw) return 'suzent';
       if (raw.startsWith('claude')) return 'claude-code';
+      if (raw === 'antigravity-acp' || raw === 'agy') return 'antigravity';
       return raw;
     };
     const bucketMap = new Map<
@@ -1720,6 +1721,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     ensureBucket('suzent');
     ensureBucket('claude-code');
     ensureBucket('codex');
+    ensureBucket('antigravity');
     for (const c of topLevelNonScheduled) {
       ensureBucket(normalizeAgentBucket(c.acpAgentId)).chats.push(c);
     }
