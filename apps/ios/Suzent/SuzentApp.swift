@@ -1014,7 +1014,7 @@ struct ContentView: View {
                             boardSections
                             // One unbroken run, as in a messaging app; a heading only parts it from the board above.
                             if !recentRows.isEmpty && model.board.contains(where: { $0.state == .waiting || $0.state == .running }) {
-                                ChatListHeading(title: "Other chats").sidebarListRow()
+                                ChatListHeading(title: "Recent chats").sidebarListRow()
                             }
                             conversationRows(recentRows, scope: "recent")
                             pageFooter(ChatPageQuery())
