@@ -640,3 +640,153 @@ async def test_manager_ensure_discards_replay_without_queue_overflow(monkeypatch
     assert managed.updates.empty()
     assert managed.config_options == [{"id": "model", "currentValue": "opus"}]
     await mgr.close("chat-lazy-1")
+
+
+def test_load_antigravity_transcript_prefers_full_and_parses_tools_and_thinking(
+    tmp_path: Path,
+):
+    logs_dir = (
+        tmp_path
+        / ".gemini"
+        / "antigravity-cli"
+        / "brain"
+        / "ag-sess-99"
+        / ".system_generated"
+        / "logs"
+    )
+    _write_jsonl(
+        logs_dir / "transcript.jsonl",
+        [
+            {
+                "step_index": 0,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-21T10:00:00Z",
+                "content": "Truncated compact log",
+            }
+        ],
+    )
+    full_file = logs_dir / "transcript_full.jsonl"
+    _write_jsonl(
+        full_file,
+        [
+            {
+                "step_index": 0,
+                "source": "USER_EXPLICIT",
+                "type": "USER_INPUT",
+                "status": "DONE",
+                "created_at": "2026-12-21T10:00:00Z",
+                "content": (
+                    "<USER_REQUEST>\nInspect pyproject.toml\n</USER_REQUEST>\n"
+                    "<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>"
+                ),
+            },
+            {
+                "step_index": 1,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "created_at": "2026-12-21T10:00:01Z",
+                "thinking": "Reading pyproject.toml and checking git status.",
+                "tool_calls": [
+                    {
+                        "name": "read_file",
+                        "args": {
+                            "Path": '"D:\\\\workspace\\\\suzent\\\\pyproject.toml"'
+                        },
+                    },
+                    {
+                        "name": "run_command",
+                        "args": {"CommandLine": '"false"'},
+                    },
+                ],
+            },
+            {
+                "step_index": 2,
+                "source": "MODEL",
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-21T10:00:02Z",
+                "content": (
+                    "Created At: 2026-12-21T10:00:02Z\n"
+                    "Completed At: 2026-12-21T10:00:02Z\n"
+                    "[project]\nname = 'suzent'"
+                ),
+            },
+            {
+                "step_index": 3,
+                "source": "MODEL",
+                "type": "GENERIC",
+                "status": "DONE",
+                "exit_code": 1,
+                "created_at": "2026-12-21T10:00:03Z",
+                "content": (
+                    "Created At: 2026-12-21T10:00:03Z\n"
+                    "Completed At: 2026-12-21T10:00:03Z\n"
+                    "Command exited with code 1."
+                ),
+            },
+            {
+                "step_index": 4,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "created_at": "2026-12-21T10:00:04Z",
+                "content": "The project name is suzent.",
+            },
+        ],
+    )
+    _write_jsonl(
+        tmp_path / ".gemini" / "antigravity-cli" / "history.jsonl",
+        [
+            {
+                "conversationId": "ag-sess-99",
+                "workspace": "D:\\workspace\\suzent",
+                "display": "Inspect Suzent Packaging",
+                "timestamp": "2026-12-21T10:00:04Z",
+            }
+        ],
+    )
+
+    result = load_local_agent_transcript("antigravity", "ag-sess-99", home=tmp_path)
+    assert isinstance(result, LocalTranscriptResult)
+    assert result.source_path == full_file
+    assert result.title == "Inspect Suzent Packaging"
+    assert result.cwd == "D:\\workspace\\suzent"
+    assert result.updated_at == "2026-12-21T10:00:04Z"
+
+    assert len(result.messages) == 2
+    assert result.messages[0] == {
+        "role": "user",
+        "content": "Inspect pyproject.toml",
+        "timestamp": "2026-12-21T10:00:00Z",
+    }
+    assistant = result.messages[1]
+    assert assistant["role"] == "assistant"
+    assert assistant["model"] == "acp/antigravity"
+    assert assistant["content"] == "The project name is suzent."
+    parts = assistant["parts"]
+    assert parts[0] == {
+        "type": "reasoning",
+        "text": "Reading pyproject.toml and checking git status.",
+    }
+    assert parts[1]["type"] == "tool"
+    assert parts[1]["toolName"] == "read_file"
+    assert json.loads(parts[1]["args"]) == {
+        "Path": "D:\\workspace\\suzent\\pyproject.toml"
+    }
+    assert parts[1]["output"] == "[project]\nname = 'suzent'"
+    assert parts[1]["state"] == "output-available"
+    assert "outcome" not in parts[1]
+
+    assert parts[2]["type"] == "tool"
+    assert parts[2]["toolName"] == "run_command"
+    assert parts[2]["output"] == "Command exited with code 1."
+    assert parts[2]["outcome"] == "failed"
+    assert parts[3] == {"type": "text", "text": "The project name is suzent."}
+
+    # Alias agent ids also resolve to the local transcript
+    alias_res = load_local_agent_transcript(
+        "antigravity-acp", "ag-sess-99", home=tmp_path
+    )
+    assert alias_res is not None
+    assert alias_res.source_path == full_file

@@ -354,7 +354,13 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
     return (
       matched?.name ||
       acpAgentName ||
-      (acpAgentId === 'claude-code' ? 'Claude Code' : acpAgentId === 'codex' ? 'Codex' : acpAgentId)
+      (acpAgentId === 'claude-code'
+        ? 'Claude Code'
+        : acpAgentId === 'codex'
+          ? 'Codex'
+          : acpAgentId === 'antigravity'
+            ? 'Antigravity'
+            : acpAgentId)
     );
   }, [acpAgentId, acpAgentName, acpAgents, isAcpRuntime]);
 
