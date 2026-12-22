@@ -41,8 +41,8 @@ export const A2UIMetricComponent: React.FC<Props> = ({ component }) => {
     const min = Math.min(...spark);
     const max = Math.max(...spark);
     const span = max - min || 1;
-    const width = 84;
-    const height = 28;
+    const width = 76;
+    const height = 26;
     const padY = 4;
     const coords = spark.map((v, idx) => {
       const x = (idx / (spark.length - 1)) * width;
@@ -55,8 +55,8 @@ export const A2UIMetricComponent: React.FC<Props> = ({ component }) => {
   }
 
   return (
-    <div className="flex h-full flex-col justify-between gap-2 border border-neutral-200 bg-white px-3.5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex h-full min-w-0 flex-col justify-between gap-2 border border-neutral-200 bg-white px-3.5 py-3 dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="flex min-w-0 items-center justify-between gap-2">
         <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-zinc-400">
           {component.label}
         </span>
@@ -70,13 +70,13 @@ export const A2UIMetricComponent: React.FC<Props> = ({ component }) => {
         )}
       </div>
 
-      <div className="flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <div className="truncate text-2xl font-bold tracking-tight text-brutal-black tabular-nums dark:text-white">
+      <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-xl font-bold leading-tight tracking-tight text-brutal-black tabular-nums wrap-break-word sm:text-2xl dark:text-white">
             {component.value}
           </div>
           {component.caption && (
-            <p className="mt-0.5 truncate text-xs text-neutral-500 dark:text-zinc-400">
+            <p className="m-0 mt-1 text-xs leading-snug text-neutral-500 wrap-break-word dark:text-zinc-400">
               {component.caption}
             </p>
           )}
@@ -84,8 +84,8 @@ export const A2UIMetricComponent: React.FC<Props> = ({ component }) => {
 
         {sparkPolyline && (
           <svg
-            viewBox="0 0 84 28"
-            className="h-7 w-[84px] shrink-0 overflow-visible"
+            viewBox="0 0 76 26"
+            className="h-[26px] w-[76px] shrink-0 overflow-visible"
             aria-hidden="true"
           >
             <defs>
