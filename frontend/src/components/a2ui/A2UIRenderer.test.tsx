@@ -7,6 +7,7 @@ import { InlineSurface } from './InlineSurface';
 import { InlineSurfaceProvider } from './InlineSurfaceContext';
 import { ExpandedSurfaceCard } from '../ExpandedSurfaceCard';
 import { compareTableCellValues } from './components/A2UITableComponent';
+import { pickVisibleAxisIndices } from './components/A2UIChartComponent';
 
 vi.mock('./SaveSurfaceButton', () => ({
   SaveSurfaceButton: () => null,
@@ -340,5 +341,41 @@ describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
     expect(html).toContain('font-sans');
     expect(html).toContain('font-mono');
     expect(html).not.toContain('shrink-0 items-center gap-2 text-right');
+  });
+
+  it('thins dense X-axis labels automatically so 48-hour charts never overlap', () => {
+    const labels = Array.from(
+      { length: 48 },
+      (_, i) => `${i < 24 ? '六' : '日'}${String(i % 24).padStart(2, '0')}`
+    );
+    const visible = pickVisibleAxisIndices(labels, 458);
+
+    expect(visible.has(0)).toBe(true);
+    expect(visible.has(47)).toBe(true);
+    expect(visible.size).toBeGreaterThanOrEqual(4);
+    expect(visible.size).toBeLessThanOrEqual(10);
+
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'chart',
+            chart_type: 'area',
+            title: '12/26-27 逐小时气温',
+            labels,
+            series: [
+              { name: '东京', values: labels.map((_, i) => 5 - Math.sin(i / 6) * 4) },
+              { name: '新加坡', values: labels.map((_, i) => 25 + Math.cos(i / 5) * 2) },
+            ],
+            unit: '°C',
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('六00');
+    expect(html).toContain('日23');
+    expect(html).not.toContain('>六01<');
   });
 });
