@@ -96,7 +96,7 @@ export const A2UIKeyValueComponent: React.FC<Props> = ({ component }) => {
               </div>
               <dd className="m-0 flex min-w-0 items-center justify-end gap-2 text-right">
                 <span
-                  className={`${fontCls} text-xs font-semibold text-brutal-black wrap-break-word dark:text-neutral-100`}
+                  className={`${fontCls} min-w-0 text-xs font-semibold text-brutal-black wrap-anywhere dark:text-neutral-100`}
                 >
                   {entry.value}
                 </span>

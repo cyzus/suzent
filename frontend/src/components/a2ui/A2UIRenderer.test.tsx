@@ -331,6 +331,7 @@ describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
             entries: [
               { label: '周六天气', value: '早晨薄雾阴天，16:00 起转小雪/雨夹雪' },
               { label: 'Rain chance', value: '2%' },
+              { label: 'Cluster ID', value: 'prod_cluster_us_east', copyable: true },
             ],
           }}
         />
@@ -340,6 +341,7 @@ describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
     expect(html).toContain('flex-col gap-1');
     expect(html).toContain('font-sans');
     expect(html).toContain('font-mono');
+    expect(html).toContain('min-w-0 text-xs font-semibold text-brutal-black wrap-anywhere');
     expect(html).not.toContain('shrink-0 items-center gap-2 text-right');
   });
 
