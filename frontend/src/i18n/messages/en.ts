@@ -1000,6 +1000,12 @@ export const en = {
     replyNeedsApproval: 'Needs your approval to continue',
     replyFailed: 'Reply failed',
     untitledChat: 'Suzent',
+    allow: 'Allow',
+    deny: 'Deny',
+    allowAll: 'Allow all',
+    denyAll: 'Deny all',
+    highRiskPrefix: '[High risk] ',
+    multipleApprovals: '{count} tools need approval: {summary}',
   },
   projectSettings: {
     name: 'Name',
