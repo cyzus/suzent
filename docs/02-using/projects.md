@@ -58,6 +58,12 @@ files on your computer:
 Selected chats are highlighted. Right-click any of them to move or delete them
 all together. A plain click or Esc clears the selection.
 
+To keep a chat open beside your other work, right-click it (or use its **⋯**
+menu) and choose **Open in new window**. In the desktop app it gets a window
+of its own, with its own sidebar; in a browser it opens in a new tab. If the
+main window is hidden, the title bar of a chat window offers **Open main
+window**.
+
 ## Project settings
 
 Open a project's settings from the **⋯** menu next to it in the sidebar's

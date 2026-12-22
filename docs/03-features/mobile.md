@@ -136,14 +136,15 @@ above. Pairing a computer the phone already knows replaces its old entry
 instead of adding a second one.
 
 The phone is connected to one computer at a time. Its name appears under the
-**SUZENT** title, and **Chats** and **Inbox** (including scheduled tasks behind
-the clock icon) show that computer's conversations, events, and scheduled
-tasks. To switch, open **Me** (or **Settings** on a tablet), tap the computer at
-the top, and pick another one. If it can't be reached, you stay where you are.
+**SUZENT** title, and **Chats** and **Inbox** (including scheduled tasks in its
+**⋯** menu) show that computer's conversations, events, and scheduled
+tasks. To switch, open **Me** (or **Settings** on a tablet), tap your identity at the
+top (or the computer under **Connection** if you haven't set one up), and pick
+another one. If it can't be reached, you stay where you are.
 Swipe left on a computer in that list to forget it on the phone.
 
-Each computer keeps its own permissions for the phone. Everything under
-**This desktop** in **Settings** (**Permissions**, **Enable foreground Node**,
+Each computer keeps its own permissions for the phone. Everything on the
+**This desktop** page (**Permissions**, **Enable foreground Node**,
 **Pair again**, and **Forget this desktop**) applies to the computer you're
 connected to.
 
@@ -194,13 +195,16 @@ old one; pair the phone again afterwards. The same relay also gives
 - **Find a chat.** On a phone, the icons at the bottom open **Chats**,
   **Inbox**, **Files**, and **Me** (where the settings live; scheduled tasks
   are in the Inbox's **⋯** menu). **Chats** opens on your conversations, with
-  a search icon and a yellow **New conversation** icon at the top right and
-  **SUZENT Regent** below them. Switch between **Recent** and **Projects** (tap
+  a search icon at the top, **SUZENT Regent** first in the list, and a round
+  **New conversation** button at the bottom right. Switch between **Recent** and **Projects** (tap
   one to open it). **Recent** starts with your pinned chats, marked with a pin,
   then follows Regent's board on the computer: **Waiting on you** lists project
-  chats that need an answer, an approval or your next step, with the reason and
-  how many of their tasks are done; then **Running**. **Other chats** follow,
-  newest first, and **Resolved** sits folded at the very end. Swipe a board chat left to mark it
+  chats that need an answer, an approval or your next step, with how many of
+  their tasks are done. A chat stopped on a question or an approval shows as a
+  card with **Answer** or **Review**, which opens it. Then come **Running**, the
+  rest of your chats newest first (each chat appears only once, with a line of
+  its last message), and **Resolved** folded at the very end. Branches and
+  helper chats sit under the chat they came from, as on the computer. Swipe a board chat left to mark it
   resolved, or a resolved one right to reopen it (long-press works too); a chat
   that asked a question or wants approval has to be answered first. **Load
   more** brings in older chats. The app remembers which list you last used. Tap
@@ -276,10 +280,11 @@ old one; pair the phone again afterwards. The same relay also gives
   active and paused ones, with their status and next run. You can open a task's
   chat but not change the task from the phone.
 
-The app is in English and Simplified Chinese. On a phone, **Me** has three
-pages: **This desktop** for the computer you're connected to, **Preferences**,
-and **About**; tap the card at the top to see your identity and switch
-computers. On a tablet they're under **Settings**. Under **Preferences** you can choose **Appearance** (match the phone, light, or dark), **Text size**,
+The app is in English and Simplified Chinese. On a phone, **Me** starts with
+your identity; tap it to see your devices and switch computers. Under
+**Connection**, the row with your computer's name (and whether it's connected)
+opens that computer's settings; under **App** are **Preferences** and
+**About**. On a tablet they're under **Settings**. Under **Preferences** you can choose **Appearance** (match the phone, light, or dark), **Text size**,
 whether to use **Haptics**, and the **Language** (on iPhone this opens iOS
 Settings for Suzent; on Android it needs Android 13 or later). These apply to
 the phone only. If the connection drops, it reconnects when you open it again and
@@ -292,8 +297,8 @@ computer you've paired.
 Your phone can buzz when a chat stops to wait for your approval or your answer,
 even when the Suzent app is closed.
 
-1. In the Suzent app, open **Me** (**Settings** on a tablet) and tap **This
-   desktop**.
+1. In the Suzent app, open **Me** (**Settings** on a tablet) and tap your
+   computer under **Connection**.
 2. Turn on **Alerts** and allow notifications when the
    phone asks.
 

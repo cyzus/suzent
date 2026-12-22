@@ -73,6 +73,8 @@ Choose how the agent speaks in **Settings → Voice & audio**, under
   style instructions depend on the provider (for example, Gemini TTS outputs
   WAV only and does not support a numeric speed setting).
 
+Click **Preview** to hear the voice you picked before you save.
+
 Speech requests are limited to 20,000 characters. New speech plays
 automatically; turn off **Auto-play speech** if you prefer to press **Play**
 yourself.

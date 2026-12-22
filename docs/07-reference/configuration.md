@@ -205,7 +205,6 @@ also go in the `.env` file in the Suzent folder.
 | `SUZENT_PLUGINS_DIR` | Extra folders to load plugins from, for example while developing one. Separate several with `:` (macOS, Linux) or `;` (Windows). |
 | `SUZENT_AUTO_UPDATE` | Set to `0`, `false`, or `off` to turn automatic background updates off. |
 | `SUZENT_UPDATE_MIRROR` | Override the desktop app's fallback update mirror URL (`https://`), or set to `off` to disable mirror fallback. |
-| `SUZENT_AGENT_DESKTOP_BIN` | Path to an `agent-desktop` executable to use for the Desktop plugin instead of the plugin-managed copy. |
 | `SUZENT_SECRET_BACKEND` | Set to `encrypted_sqlite` to keep API keys in the encrypted `secrets.db` instead of your system's keychain. |
 | `SUZENT_BROWSER_*` | Browser options when running without the desktop app. See [Browser](../03-features/tools/browser.md#running-suzent-from-the-command-line). |
 

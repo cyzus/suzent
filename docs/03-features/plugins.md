@@ -119,9 +119,8 @@ Enable the service for your chat. Try “Find a free half hour tomorrow afternoo
 ## Desktop apps
 
 The Desktop plugin lets the agent read and operate native apps on this
-computer. It is off until you install it. The agent-desktop program it needs
-is downloaded only after you confirm, from its card in Settings or when
-`suzent plugin install desktop` asks. See [Desktop apps](./tools/desktop.md).
+computer, in a chat or by voice. It is off until you install it; installing it
+downloads the driver it uses. See [Desktop apps](./tools/desktop.md).
 
 ## Email
 

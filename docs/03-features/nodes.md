@@ -211,8 +211,8 @@ use, add `--permission-mode auto` or `--permission-mode full_access` to the
 arguments.
 
 It also works the other way around: under **Settings → External Agents**,
-Suzent can use other coding agents, such as Claude Code or Codex, in its chats
-and as helpers. On the same **Settings → External Agents** page, you can also
+Suzent can use other coding agents, such as Claude Code, Codex, Gemini CLI or
+Antigravity, in its chats and as helpers. On the same **Settings → External Agents** page, you can also
 let Claude Code, Codex, Cursor, and other AI apps read your Suzent memory, past
 chats, and notifications over MCP; see
 [Use Suzent from other agents](./other-agents.md).
@@ -241,8 +241,8 @@ can start a session, not that every model or tool is available.
 
 ### Pick up a session you started in a terminal
 
-If you've used Claude Code, Codex or another external agent in a terminal, Suzent
-finds those sessions. They show under **External CLI sessions** in the sidebar,
+If you've used Claude Code, Codex or Antigravity in a terminal, Suzent finds
+those sessions. They show under **External CLI sessions** in the sidebar,
 in search, and on the new-chat screen when you pick that agent, where
 **Enter Session ID** also loads one by its ID. Choose one and click **Take over** to continue it as a Suzent
 chat, with its history. A session can be open in only one chat at a time; if

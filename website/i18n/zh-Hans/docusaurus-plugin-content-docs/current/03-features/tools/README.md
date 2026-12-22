@@ -17,7 +17,7 @@ description: 智能体能做什么，如何选择一个对话可以使用哪些�
 | **Filesystem** | 读取文件（包括 PDF 和 Office 文档），写入和编辑文件，按名称或内容查找文件。 | [文件](./files.md) |
 | **Shell** | 运行命令，或在后台启动耗时较长的命令并稍后查看。 | [命令](./shell.md) |
 | **Web** | 搜索网络、阅读网页、操作浏览器。 | [网络搜索与网页](./web.md)、[浏览器](./browser.md) |
-| **Desktop** | 查看并操作这台电脑上的原生应用。需安装 Desktop 插件和 `agent-desktop` 后才会开启。 | [桌面应用](./desktop.md) |
+| **Desktop** | 查看并操作这台电脑上的原生应用。需安装 Desktop 插件后才会开启。 | [桌面应用](./desktop.md) |
 | **Orchestration** | 把工作交给辅助智能体，加载[技能](../skills.md)。 | [子智能体](./sub-agents.md) |
 | **Tasks & goals** | 跟踪任务，跨多轮对话追求一个目标，为自己安排后续跟进。 | [任务与规划](./tasks.md) |
 | **Interaction** | 向你提出具体问题，展示你可以直接作答的表格、表单和按钮，以及把完成的文件发给你。 | [提问、画布与消息](./interaction.md) |
