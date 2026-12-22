@@ -67,7 +67,8 @@ def acp_source_from_messages(
 
     Chats made before sources were stored only kept the origin on each
     prompt row: ``channel`` reads ``"<client> · <room>"`` for a relayed
-    prompt and ``"<client>"`` otherwise (routes/chat_routes._origin_metadata).
+    prompt; a direct prompt has ``channel`` ``"ACP"`` and the client as
+    ``sender`` (routes/chat_routes._origin_metadata).
     """
     for message in messages:
         if not isinstance(message, dict) or message.get("role") != "user":
@@ -75,7 +76,11 @@ def acp_source_from_messages(
         metadata = message.get("metadata") or {}
         if not isinstance(metadata, dict) or metadata.get("source") != "acp":
             continue
-        client, _, room = str(metadata.get("channel") or "").partition(" · ")
+        channel = str(metadata.get("channel") or "")
+        if channel == "ACP":
+            # A direct prompt: the sender is the client itself.
+            return acp_source(display_name(metadata.get("sender"), "ACP"), {}, cwd)
+        client, _, room = channel.partition(" · ")
         origin = {"author": metadata.get("sender"), "via": room} if room else {}
         return acp_source(client.strip() or "ACP", origin, cwd)
     return None

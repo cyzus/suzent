@@ -3078,6 +3078,9 @@ export const ChatList: React.FC<ChatListProps> = ({
                                           )
                                         )
                                     )}
+                                    {(externalByProject.get(project.id) ?? []).map((ext) =>
+                                      renderExternalSessionRow(ext, project.id, true)
+                                    )}
                                     {loadMoreButton}
                                   </>
                                 ) : (

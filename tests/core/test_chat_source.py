@@ -60,6 +60,21 @@ def test_an_older_acp_chat_is_rebuilt_from_its_first_prompt():
     assert title == "家庭"
 
 
+def test_an_older_direct_acp_chat_keeps_its_client():
+    messages = [
+        {
+            "role": "user",
+            "content": "fix it",
+            "metadata": {"source": "acp", "sender": "Zed", "channel": "ACP"},
+        }
+    ]
+
+    source, title = acp_source_from_messages(messages, "/code/suzent")
+
+    assert source == ChatSource(kind="editor", group="Zed")
+    assert title == "suzent"
+
+
 def test_acp_chats_are_created_in_external(temp_db):
     chat_id = temp_db.create_chat(
         "suzent",
