@@ -1266,9 +1266,9 @@ private fun SidebarChat(
             }
             // The project goes with a folder, as on the board rows; a branch keeps its own label beside it.
             val project = chat.projectName?.takeIf { showProject && it.isNotBlank() && !nested && !chat.isSubagent && !chat.isScheduled }
-            // Weight alone barely shows in dark mode, so an unread chat also gets ink preview text and its count.
+            // Weight alone barely shows in dark mode, so an unread chat also shows its count.
             if (preview != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(preview, fontSize = 14.5.sp, lineHeight = 20.sp, color = if (unread) foreground else muted,
+                Text(preview, fontSize = 14.5.sp, lineHeight = 20.sp, color = muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (unread) SuzentCountBadge(chat.unread)
             }

@@ -288,10 +288,10 @@ private struct ChatSidebarRow: View {
                             .foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                 }
-                // Weight alone barely shows in dark mode, so an unread chat also gets ink preview text and its count.
+                // Weight alone barely shows in dark mode, so an unread chat also shows its count.
                 if let preview {
                     HStack(spacing: 8) {
-                        Text(preview).suzentFont(14.5).foregroundStyle(unread ? Color.suzentText : Color.suzentMuted)
+                        Text(preview).suzentFont(14.5).foregroundStyle(Color.suzentMuted)
                             .lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if unread { SuzentCountBadge(count: chat.unreadCount ?? 0) }
