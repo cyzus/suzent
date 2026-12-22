@@ -1,5 +1,5 @@
 {
-  "version": "0.34.1",
+  "version": "0.35.0",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -83,6 +83,7 @@
     ".releases/changes/canvas-action-receipt-rendering.json",
     ".releases/changes/canvas-bg-blend.json",
     ".releases/changes/canvas-bg-dark-parent-guard.json",
+    ".releases/changes/canvas-intelligent-ui.json",
     ".releases/changes/canvas-page-dropdown.json",
     ".releases/changes/canvas-render-ui-schema.json",
     ".releases/changes/canvas-scroll-fullscreen.json",
