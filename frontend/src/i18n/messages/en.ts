@@ -138,7 +138,7 @@ export const en = {
     filter: {
       all: 'All',
       notifications: 'Notifications',
-      external: 'External',
+      inbound: 'Inbound',
       agent: 'Agents',
       unrouted: 'Unrouted',
     },
@@ -2894,6 +2894,13 @@ export const en = {
       searchResults: 'Search results',
       externalSessions: 'External CLI sessions',
     },
+    sources: {
+      inbound: 'Inbound',
+      circle: 'Circle',
+      editor: 'ACP',
+      suzent: 'Other Suzents',
+      other: 'Other',
+    },
     globalSearch: {
       placeholder: 'Search chats, artifacts, external CLI, memory, projects…',
       tabs: {
@@ -4270,7 +4277,7 @@ export const en = {
       official: 'Bundled',
       user: 'User',
       local: 'This computer',
-      external: 'External',
+      inbound: 'Inbound',
       plugin: 'Plugin',
       repository: 'Repository',
       working: 'Working directory',
