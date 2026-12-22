@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chats started from outside (chat apps, enoxian circles, ACP editors, other people's Suzents) now live in an Inbound project grouped by where they came from, instead of mixing with your own chats.
 - Bullet lists in replies sit closer together, and ASCII diagrams in code blocks no longer look stretched.
 - Fixed an error that prevented saving changes to the realtime voice model and other voice settings.
+- Qwen Omni voice calls now support screen sharing, and voice calls only send desktop screenshots while sharing is on.
 
 ## [v0.34.1] - 2026-12-22
 

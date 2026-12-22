@@ -686,6 +686,7 @@
     ".releases/changes/voice-empty-chat.json",
     ".releases/changes/voice-handoff-classify.json",
     ".releases/changes/voice-new-chat-project.json",
+    ".releases/changes/voice-screen-sharing.json",
     ".releases/changes/voice-settings-autosave.json",
     ".releases/changes/voice-speaking-until-drained.json",
     ".releases/changes/voice-wake-word.json",
