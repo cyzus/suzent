@@ -949,7 +949,7 @@ private struct SurfaceMetric: View {
                 Spacer(minLength: 4)
                 if let delta, !delta.isEmpty {
                     let prefix = trend == "up" ? "↗ " : (trend == "down" ? "↘ " : "")
-                    Text(prefix + delta).suzentFont(PresentationTokens.typeCaption, design: .monospaced, weight: .semibold)
+                    Text(prefix + delta).suzentFont(PresentationTokens.typeCaption, weight: .semibold, design: .monospaced)
                         .foregroundStyle(trendColor)
                 }
             }
@@ -991,37 +991,72 @@ private struct SurfaceChart: View {
     let series: [A2UIChartSeries]
     let unit: String?
 
+    private static let palette: [Color] = [.blue, .green, .orange, .red, .purple, .gray]
+
+    private func seriesColor(_ s: A2UIChartSeries, index: Int) -> Color {
+        switch s.color {
+        case "info": .blue
+        case "success": .green
+        case "warning": .orange
+        case "error": .red
+        case "muted": Color.suzentMuted
+        case "accent": Color.suzentText
+        default: Self.palette[index % Self.palette.count]
+        }
+    }
+
     private func format(_ v: Double) -> String {
-        let base = v.rounded() == v ? String(Int64(v)) : String(format: "%.1f", v)
-        guard let unit, !unit.isEmpty else { return base }
-        if ["$", "€", "£", "¥"].contains(unit) { return "\(unit)\(base)" }
-        if unit == "%" { return "\(base)%" }
-        return "\(base) \(unit)"
+        let sign = v < 0 ? "-" : ""
+        let absV = abs(v)
+        let base = absV.rounded() == absV ? String(Int64(absV)) : String(format: "%.1f", absV)
+        guard let unit, !unit.isEmpty else { return sign + base }
+        if ["$", "€", "£", "¥"].contains(unit) { return "\(sign)\(unit)\(base)" }
+        if unit == "%" { return "\(sign)\(base)%" }
+        return "\(sign)\(base) \(unit)"
     }
 
     var body: some View {
-        let primary = series.first
-        let maxVal = max(series.flatMap(\.values).max() ?? 1, 1e-6)
+        let allValues = series.flatMap(\.values)
+        let maxAbs = max(allValues.map { abs($0) }.max() ?? 1, 1e-6)
         VStack(alignment: .leading, spacing: 10) {
             if let title, !title.isEmpty {
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold)
             }
-            if let primary {
-                ForEach(Array(labels.enumerated()), id: \.offset) { idx, label in
-                    let val = idx < primary.values.count ? max(0, primary.values[idx]) : 0
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(label).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
-                            Spacer()
-                            Text(format(val)).suzentFont(PresentationTokens.typeCaption, design: .monospaced, weight: .semibold)
+            if series.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(series.enumerated()), id: \.offset) { sIdx, s in
+                            HStack(spacing: 5) {
+                                RoundedRectangle(cornerRadius: 2).fill(seriesColor(s, index: sIdx)).frame(width: 8, height: 8)
+                                Text(s.name).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                            }
                         }
-                        GeometryReader { proxy in
-                            Rectangle().fill(Color.suzentText)
-                                .frame(width: proxy.size.width * CGFloat(val / maxVal))
+                    }
+                }
+            }
+            ForEach(Array(labels.enumerated()), id: \.offset) { idx, label in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label).suzentFont(PresentationTokens.typeCaption, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                    ForEach(Array(series.enumerated()), id: \.offset) { sIdx, s in
+                        let val = idx < s.values.count ? s.values[idx] : 0
+                        let fraction = min(1, abs(val) / maxAbs)
+                        let color = series.count > 1 ? seriesColor(s, index: sIdx) : Color.suzentText
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                if series.count > 1 {
+                                    Text(s.name).font(.caption2).foregroundStyle(Color.suzentMuted)
+                                }
+                                Spacer()
+                                Text(format(val)).suzentFont(PresentationTokens.typeCaption, weight: .semibold, design: .monospaced)
+                            }
+                            GeometryReader { proxy in
+                                Rectangle().fill(color)
+                                    .frame(width: proxy.size.width * CGFloat(fraction))
+                            }
+                            .frame(height: series.count > 1 ? 5 : 6)
+                            .background(Color.suzentSelection)
+                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                         }
-                        .frame(height: 6)
-                        .background(Color.suzentSelection)
-                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     }
                 }
             }
@@ -1113,7 +1148,7 @@ private struct SurfaceKeyValue: View {
                         }
                     }
                     Spacer()
-                    Text(entry.value).suzentFont(PresentationTokens.typeLabel, design: .monospaced, weight: .semibold)
+                    Text(entry.value).suzentFont(PresentationTokens.typeLabel, weight: .semibold, design: .monospaced)
                         .textSelection(.enabled)
                 }
                 .padding(.vertical, 8)

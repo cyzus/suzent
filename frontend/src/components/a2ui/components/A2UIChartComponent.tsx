@@ -25,15 +25,24 @@ function resolveColor(series: A2UIChartSeries, index: number): string {
 }
 
 function formatChartValue(value: number, unit?: string): string {
+  const sign = value < 0 ? '-' : '';
+  const absVal = Math.abs(value);
   const formatted =
-    Math.abs(value) >= 1000
-      ? value.toLocaleString(undefined, { maximumFractionDigits: 1 })
-      : Number(value.toFixed(2)).toString();
-  if (!unit) return formatted;
+    absVal >= 1000
+      ? absVal.toLocaleString(undefined, { maximumFractionDigits: 1 })
+      : Number(absVal.toFixed(2)).toString();
+  if (!unit) return `${sign}${formatted}`;
   const trimmed = unit.trim();
-  if (['$', '€', '£', '¥'].includes(trimmed)) return `${trimmed}${formatted}`;
-  if (trimmed === '%') return `${formatted}%`;
-  return `${formatted} ${trimmed}`;
+  if (['$', '€', '£', '¥'].includes(trimmed)) return `${sign}${trimmed}${formatted}`;
+  if (trimmed === '%') return `${sign}${formatted}%`;
+  return `${sign}${formatted} ${trimmed}`;
+}
+
+function formatAxisTick(value: number): string {
+  const sign = value < 0 ? '-' : '';
+  const absVal = Math.abs(value);
+  if (absVal >= 1000) return `${sign}${(absVal / 1000).toFixed(1)}k`;
+  return `${sign}${Math.round(absVal)}`;
 }
 
 export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
@@ -187,12 +196,17 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
   }
 
   // ── Cartesian Charts (Bar / Line / Area) ─────────────────────────────
-  const allValues = visibleSeries.flatMap((entry) => entry.series.values);
-  const rawMax = Math.max(0, ...allValues);
-  const maxVal = rawMax > 0 ? rawMax * 1.12 : 1;
+  const allValues = visibleSeries
+    .flatMap((entry) => entry.series.values)
+    .filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const rawMin = allValues.length > 0 ? Math.min(...allValues) : 0;
+  const rawMax = allValues.length > 0 ? Math.max(...allValues) : 0;
+  const domainMin = rawMin < 0 ? rawMin * 1.12 : 0;
+  const domainMax = rawMax > 0 ? rawMax * 1.12 : rawMin < 0 ? 0 : 1;
+  const domainSpan = domainMax - domainMin || 1;
   const vbWidth = 520;
   const vbHeight = Math.max(150, Math.min(340, component.height ?? 196));
-  const padLeft = 44;
+  const padLeft = 48;
   const padRight = 14;
   const padTop = 14;
   const padBottom = 26;
@@ -202,7 +216,7 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
     y: padTop + plotH * (1 - ratio),
-    value: maxVal * ratio,
+    value: domainMin + domainSpan * ratio,
   }));
 
   const xForIndex = (i: number): number => {
@@ -213,7 +227,10 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
     return count === 1 ? padLeft + plotW / 2 : padLeft + (i / (count - 1)) * plotW;
   };
 
-  const yForValue = (v: number): number => padTop + plotH - (Math.max(0, v) / maxVal) * plotH;
+  const yForValue = (v: number): number => padTop + plotH - ((v - domainMin) / domainSpan) * plotH;
+  const zeroBaseline = Math.min(domainMax, Math.max(domainMin, 0));
+  const yZero = yForValue(zeroBaseline);
+  const hasSignedDomain = domainMin < 0 && domainMax > 0;
 
   return (
     <div className="flex flex-col gap-2.5 border border-neutral-200 bg-white p-3.5 dark:border-zinc-700 dark:bg-zinc-900">
@@ -311,10 +328,23 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
               fontSize="9.5"
               className="fill-neutral-400 dark:fill-zinc-500 font-mono"
             >
-              {tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : Math.round(tick.value)}
+              {formatAxisTick(tick.value)}
             </text>
           </g>
         ))}
+
+        {/* Zero baseline for signed/negative domains */}
+        {hasSignedDomain && (
+          <line
+            x1={padLeft}
+            y1={yZero}
+            x2={vbWidth - padRight}
+            y2={yZero}
+            stroke="currentColor"
+            strokeWidth="1.2"
+            className="text-neutral-300 dark:text-zinc-600"
+          />
+        )}
 
         {/* Active hover column guide */}
         {activeIndex !== null && (
@@ -349,9 +379,10 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
                 className="transition-opacity duration-150"
               >
                 {visibleSeries.map(({ series: s, color }, sIdx) => {
-                  const val = Math.max(0, Number(s.values[i] ?? 0));
-                  const y = yForValue(val);
-                  const h = Math.max(2, padTop + plotH - y);
+                  const val = Number(s.values[i] ?? 0);
+                  const yVal = yForValue(val);
+                  const y = Math.min(yVal, yZero);
+                  const h = Math.max(2, Math.abs(yVal - yZero));
                   return (
                     <rect
                       key={s.name}
@@ -376,7 +407,7 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
               y: yForValue(Number(s.values[i] ?? 0)),
             }));
             const lineStr = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
-            const areaStr = `${pts[0].x.toFixed(1)},${(padTop + plotH).toFixed(1)} ${lineStr} ${pts[pts.length - 1].x.toFixed(1)},${(padTop + plotH).toFixed(1)}`;
+            const areaStr = `${pts[0].x.toFixed(1)},${yZero.toFixed(1)} ${lineStr} ${pts[pts.length - 1].x.toFixed(1)},${yZero.toFixed(1)}`;
             return (
               <g key={s.name}>
                 {chartType === 'area' && (

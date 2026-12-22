@@ -296,4 +296,26 @@ describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
     expect(html).not.toContain('min-h-7');
     expect(html).toContain('-top-3 right-2');
   });
+
+  it('preserves negative values and renders a zero baseline in Cartesian charts', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'chart',
+            chart_type: 'bar',
+            title: 'Net Profit',
+            labels: ['Q1', 'Q2', 'Q3'],
+            series: [{ name: 'PnL', values: [-20, 40, -10], color: 'info' }],
+            unit: '$',
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('Net Profit');
+    expect(html).toContain('-22');
+    expect(html).toContain('stroke-width="1.2"');
+  });
 });

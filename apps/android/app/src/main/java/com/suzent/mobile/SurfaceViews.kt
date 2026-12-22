@@ -11,6 +11,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,6 +60,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -882,18 +889,39 @@ private fun SurfaceMetric(metric: A2UIComponent.Metric) {
     }
 }
 
+private val surfaceChartPalette = listOf(
+    Color(0xFF2563EB),
+    Color(0xFF10B981),
+    Color(0xFFD97706),
+    Color(0xFFE11D48),
+    Color(0xFF7C3AED),
+    Color(0xFF64748B),
+)
+
 @Composable
 private fun SurfaceChart(chart: A2UIComponent.Chart) {
-    val primary = chart.series.firstOrNull()
-    val maxVal = chart.series.flatMap { it.values }.maxOrNull()?.coerceAtLeast(1e-6) ?: 1.0
+    val maxAbs = chart.series.flatMap { it.values }.maxOfOrNull { kotlin.math.abs(it) }?.coerceAtLeast(1e-6) ?: 1.0
+    val defaultInk = MaterialTheme.colorScheme.onSurface
+    val mutedInk = MaterialTheme.colorScheme.onSurfaceVariant
+    fun seriesColor(series: A2UIChartSeries, idx: Int): Color = when (series.color) {
+        "info" -> Color(0xFF2563EB)
+        "success" -> Color(0xFF10B981)
+        "warning" -> Color(0xFFD97706)
+        "error" -> Color(0xFFE11D48)
+        "muted" -> mutedInk
+        "accent" -> defaultInk
+        else -> surfaceChartPalette[idx % surfaceChartPalette.size]
+    }
     fun fmt(v: Double): String {
-        val base = if (v % 1.0 == 0.0) v.toLong().toString() else String.format(Locale.getDefault(), "%.1f", v)
+        val sign = if (v < 0) "-" else ""
+        val absV = kotlin.math.abs(v)
+        val base = if (absV % 1.0 == 0.0) absV.toLong().toString() else String.format(Locale.getDefault(), "%.1f", absV)
         val u = chart.unit?.trim().orEmpty()
         return when {
-            u.isEmpty() -> base
-            u in setOf("$", "€", "£", "¥") -> "$u$base"
-            u == "%" -> "$base%"
-            else -> "$base $u"
+            u.isEmpty() -> "$sign$base"
+            u in setOf("$", "€", "£", "¥") -> "$sign$u$base"
+            u == "%" -> "$sign$base%"
+            else -> "$sign$base $u"
         }
     }
     Column(Modifier.fillMaxWidth().border(1.dp, suzentLine, surfaceShape).padding(12.dp),
@@ -901,20 +929,37 @@ private fun SurfaceChart(chart: A2UIComponent.Chart) {
         chart.title?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp)
         }
-        if (primary != null) {
-            chart.labels.forEachIndexed { idx, label ->
-                val value = primary.values.getOrNull(idx)?.coerceAtLeast(0.0) ?: 0.0
-                val fraction = (value / maxVal).toFloat().coerceIn(0f, 1f)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(label, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f))
-                        Text(fmt(value), fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeCaption.sp,
-                            fontWeight = FontWeight.SemiBold)
+        if (chart.series.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                chart.series.forEachIndexed { sIdx, s ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(seriesColor(s, sIdx)))
+                        Text(s.name, fontSize = PresentationTokens.typeCaption.sp, color = mutedInk)
                     }
-                    Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(suzentSelection)) {
-                        if (fraction > 0f) Box(Modifier.weight(fraction).fillMaxHeight().background(MaterialTheme.colorScheme.onSurface))
-                        if (fraction < 1f) Box(Modifier.weight(1f - fraction).fillMaxHeight())
+                }
+            }
+        }
+        chart.labels.forEachIndexed { idx, label ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold, color = mutedInk)
+                chart.series.forEachIndexed { sIdx, s ->
+                    val value = s.values.getOrNull(idx) ?: 0.0
+                    val fraction = (kotlin.math.abs(value) / maxAbs).toFloat().coerceIn(0f, 1f)
+                    val color = if (chart.series.size > 1) seriesColor(s, sIdx) else defaultInk
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (chart.series.size > 1) {
+                                Text(s.name, fontSize = 11.sp, color = mutedInk, modifier = Modifier.weight(1f))
+                            } else {
+                                Box(Modifier.weight(1f))
+                            }
+                            Text(fmt(value), fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeCaption.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(Modifier.fillMaxWidth().height(if (chart.series.size > 1) 5.dp else 6.dp).clip(RoundedCornerShape(3.dp)).background(suzentSelection)) {
+                            if (fraction > 0f) Box(Modifier.weight(fraction).fillMaxHeight().background(color))
+                            if (fraction < 1f) Box(Modifier.weight(1f - fraction).fillMaxHeight())
+                        }
                     }
                 }
             }
@@ -995,16 +1040,84 @@ private fun SurfaceKeyValue(kv: A2UIComponent.KeyValue) {
     }
 }
 
+private object SurfaceImages {
+    private val cache = android.util.LruCache<String, android.graphics.Bitmap>(32)
+    private val client = okhttp3.OkHttpClient.Builder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+    private const val MAX_BYTES = 4 * 1024 * 1024L
+
+    fun load(src: String): android.graphics.Bitmap? {
+        val trimmed = src.trim()
+        if (trimmed.isEmpty()) return null
+        cache.get(trimmed)?.let { return it }
+        val bytes = when {
+            trimmed.startsWith("data:image/", ignoreCase = true) -> {
+                val marker = ";base64,"
+                val idx = trimmed.indexOf(marker, ignoreCase = true)
+                if (idx < 0) null
+                else runCatching { android.util.Base64.decode(trimmed.substring(idx + marker.length), android.util.Base64.DEFAULT) }.getOrNull()
+            }
+            trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true) -> {
+                runCatching {
+                    client.newCall(okhttp3.Request.Builder().url(trimmed).build()).execute().use { response ->
+                        if (!response.isSuccessful) return@use null
+                        val source = response.body?.source() ?: return@use null
+                        source.request(MAX_BYTES + 1)
+                        if (source.buffer.size > MAX_BYTES) return@use null
+                        source.buffer.readByteArray()
+                    }
+                }.getOrNull()
+            }
+            else -> null
+        } ?: return null
+
+        return runCatching {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            val sample = if (maxDim > 1080) (maxDim / 1080).coerceAtLeast(1) else 1
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { cache.put(trimmed, it) }
+        }.getOrNull()
+    }
+}
+
 @Composable
 private fun SurfaceImage(image: A2UIComponent.Image) {
-    Column(Modifier.fillMaxWidth().border(1.dp, suzentLine, surfaceShape).padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val src = image.src.trim()
+    val validSrc = src.startsWith("https://", ignoreCase = true) ||
+        src.startsWith("http://", ignoreCase = true) ||
+        src.startsWith("data:image/", ignoreCase = true)
+    if (!validSrc) return
+
+    val bitmap by produceState<android.graphics.Bitmap?>(null, src) {
+        value = withContext(Dispatchers.IO) { SurfaceImages.load(src) }
+    }
+    val ratio = when (image.aspect) {
+        "square" -> 1f
+        "video", "wide" -> 16f / 9f
+        "portrait" -> 3f / 4f
+        else -> null
+    }
+
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val frameMod = Modifier.fillMaxWidth()
+            .then(if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.heightIn(min = 120.dp, max = 320.dp))
+            .clip(surfaceShape)
+            .background(suzentSelection)
+            .border(1.dp, suzentLine, surfaceShape)
+        Box(frameMod, contentAlignment = Alignment.Center) {
+            bitmap?.let { loaded ->
+                Image(
+                    bitmap = loaded.asImageBitmap(),
+                    contentDescription = image.alt.ifBlank { image.caption ?: "" },
+                    contentScale = if (ratio != null) ContentScale.Crop else ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } ?: SuzentShimmer(Modifier.fillMaxSize())
+        }
         image.caption?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp)
-        } ?: if (image.alt.isNotBlank()) {
-            Text(image.alt, fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp)
-        } else Unit
+        }
         image.subtitle?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

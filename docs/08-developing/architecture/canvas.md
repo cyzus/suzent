@@ -60,7 +60,7 @@ Components are plain JSON objects with a `"type"` field. They nest recursively v
 >
 > Always set `"action"` on buttons and forms so the agent can identify which interaction was triggered.
 
-### Inline ` ```a2ui ` Streamed Blocks (Zero Tool Calls)
+### Inline Streamed Blocks (Zero Tool Calls)
 
 For one-shot visual elements embedded directly in prose (comparison cards, KPI strips, charts, timelines, image galleries, or self-contained HTML simulators), the assistant can emit an `a2ui` (or `suzent-ui`) fenced code block directly in its normal text response without calling `render_ui`:
 
