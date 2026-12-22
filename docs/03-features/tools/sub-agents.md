@@ -94,9 +94,11 @@ enforce that deny list inside the external agent.
 
 ## Watching, redirecting, and stopping helpers
 
-Helpers appear as a block in the chat, with **View log** and **Stop**, and in
-the **Background tasks** tab of the side panel, alongside background commands.
-Each helper also has its own chat. In the chat list, a chat that started
+Helpers appear as a block in the chat, with **Open sub-chat** and **Stop**, and
+in the **Background tasks** tab of the side panel, alongside background
+commands. Each helper also has its own chat. Under a reply that started
+helpers, a **Sub-chat** line opens the helper's chat; with several, it folds
+them into a list showing how each one is doing. In the chat list, a chat that started
 helpers shows a button such as **2 subagents**; click it to show their chats.
 
 Click a helper, in the chat or in **Background tasks**, to open its chat beside

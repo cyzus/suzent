@@ -166,12 +166,18 @@ anything that needs real work to your agent, which does it in the chat as
 usual, with its tools, memory, and the chat's permission mode. While it works
 you can keep talking: add to the request, correct it, or say "stop". When it's
 done, the voice reads you a short summary and leaves code, links, and long
-lists in the chat. Click the **✕** on the voice bar to end the call; switching
-to another chat ends it too.
+lists in the chat. **Mute microphone** on the voice bar stops it hearing you
+until you click again. To end the call, click the **✕**, or say goodbye and ask
+it to hang up; switching to another chat ends it too. With the
+[Desktop plugin](../03-features/tools/desktop.md#with-your-voice) on, it can
+also look at your screen and use your apps while you talk.
 
 Voice mode needs an OpenAI, Google Gemini, xAI, or DashScope (Qwen) API key. Under
 **Settings → Voice & audio → Realtime voice** you can pick the model, its
-voice, and how sensitive it is to speech. If Suzent hears its own voice from
+voice (from the provider's list, or a **Custom voice ID**), and how sensitive
+it is to speech. **Speaking style & tone** tells it how to sound, for example
+"warm, calm, concise"; with OpenAI you can also set the **Speaking speed**.
+Click **Preview** to hear the voice before you save. If Suzent hears its own voice from
 your speakers, set sensitivity to **Low** (Gemini only), or use headphones.
 
 ### Start voice mode without clicking
@@ -208,7 +214,11 @@ Under **Settings → Voice & audio → Hands-free start**:
 Only the most recent turn can be retried or edited. If the chat's folder is a
 Git repository, the chat's right side panel shows its branch under
 **Environment**, and the **Git Status** card at the bottom shows how many files
-have changed; click it to see which. See
+have changed; click it to see which. When the agent pushes a branch or opens a
+pull request, the card also shows the pull request with its checks and review
+state, and a pull request link in a reply shows whether it is open, merged,
+closed or a draft. Right-click that link to open it on GitHub, copy it, or
+refresh its status. See
 [Retrying the last turn](../03-features/filesystem.md#undoing-the-last-turn-retry).
 
 ## Bring in another coding agent

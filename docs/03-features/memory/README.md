@@ -230,8 +230,9 @@ been saved across four tabs:
   backlinks, and per-page version history (see [Browsing the vault](#browsing-the-vault)).
 - **Organize**: shows how far the organizer has caught up, what changed in the
   last tidy-up, and an **Organize now** button.
-- **Raw records**: the underlying indexed records in the search store, for
-  inspecting or deleting individual entries directly.
+- **Logs**: the daily logs of facts the agent took from your conversations,
+  one per day. Pick a day on the calendar, or step through them with the
+  arrows.
 
 To see what memory did in the chat you are in, open the overview in the right
 sidebar and expand **Memory**. It lists the memories the last reply drew on,
