@@ -414,6 +414,7 @@
     ".releases/changes/no-flash-project-regent.json",
     ".releases/changes/non-blocking-plugins-and-kanban.json",
     ".releases/changes/notebook-location-setting.json",
+    ".releases/changes/notification-approval-actions.json",
     ".releases/changes/notification-audio-resume.json",
     ".releases/changes/notifications-skip-stop-steer.json",
     ".releases/changes/npm-release-mirror.json",

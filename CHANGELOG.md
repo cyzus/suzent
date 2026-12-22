@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.35.0] - 2026-12-21
+## [v0.35.0] - 2026-12-22
 
 ### Release notes
 - Add built-in Antigravity ACP agent support and zero-wakeup external CLI session discovery and transcript import.
@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prevent database write timeouts when agent inbox delivery overlaps with chat or task updates.
 - Refine inline file chips with extension-specific icons, add status-aware GitHub pull request chips with hover cards and context menus, and fix mid-word wrapping in chat replies.
 - Add an end_call tool for realtime Live Voice sessions that gracefully finishes the goodbye audio before disconnecting while keeping delegated background tasks running.
+- Tool approval desktop notifications now include Allow and Deny buttons with a tool and command summary, so you can approve or deny requests without switching back to the Suzent window.
 - Open a conversation in a new window from its sidebar menu.
 - Keep Suzent responsive while loading project unread counts on large chat histories.
 - Add a unified 3-preset Text size setting (Small / Default / Large) in Appearance settings, consolidating chat text size into a single global control.
