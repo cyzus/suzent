@@ -279,6 +279,7 @@ private struct ChatSidebarRow: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    if unread && preview == nil { SuzentCountBadge(count: chat.unreadCount ?? 0) }
                     // Desktop parity: active/rolled-up status mark replaces the age stamp.
                     if let status = effectiveStatus {
                         ChatStatusMark(kind: status.kind)
@@ -287,10 +288,14 @@ private struct ChatSidebarRow: View {
                             .foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                 }
+                // Weight alone barely shows in dark mode, so an unread chat also gets ink preview text and its count.
                 if let preview {
-                    Text(preview).suzentFont(14.5).foregroundStyle(Color.suzentMuted)
-                        .lineLimit(1).truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Text(preview).suzentFont(14.5).foregroundStyle(unread ? Color.suzentText : Color.suzentMuted)
+                            .lineLimit(1).truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if unread { SuzentCountBadge(count: chat.unreadCount ?? 0) }
+                    }
                 }
                 if meta != nil || project != nil {
                     HStack(spacing: 14) {
