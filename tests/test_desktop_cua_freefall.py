@@ -1106,6 +1106,7 @@ async def test_exe_suffix_window_matching_tile_change_and_voice_post_act_refresh
         StubRouter(),  # type: ignore[arg-type]
         desktop=sess,
         on_desktop_frame=lambda fr: pushed_frames.append(fr),
+        share_frames=lambda: True,
         desktop_enabled=lambda: True,
     )
     tools = ag._function_toolset.tools
@@ -3654,6 +3655,7 @@ async def test_voice_desktop_act_post_action_state_captures_final_opened_window(
         _StubRouter(),  # type: ignore[arg-type]
         desktop=sess,
         on_desktop_frame=lambda fr: pushed_frames.append(fr),
+        share_frames=lambda: True,
         desktop_enabled=lambda: True,
     )
     out = await ag._function_toolset.tools["desktop_act"].function(
