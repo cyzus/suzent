@@ -112,6 +112,25 @@ class ProjectOperationsMixin:
                 updated_at=chat.updated_at,
             )
 
+    def _untag_peer_chats(self) -> None:
+        """Drop the "⇄ " older peer chats carried in front of the peer's name.
+
+        Their group in the sidebar already says they came from another Suzent
+        or an A2A caller.
+        """
+        with self._session() as session:
+            rows = session.exec(
+                select(ChatModel.id, ChatModel.title, ChatModel.updated_at).where(
+                    text(
+                        "lower(json_extract(config, '$.platform')) IN ('suzent', 'a2a')"
+                    ),
+                    col(ChatModel.title).startswith("⇄ "),
+                )
+            ).all()
+        for chat_id, title, updated_at in rows:
+            if name := title.removeprefix("⇄ ").strip():
+                self.update_chat(chat_id, title=name, updated_at=updated_at)
+
     def _ensure_default_project(self) -> None:
         """Create system projects (default + social) and backfill chats.
 

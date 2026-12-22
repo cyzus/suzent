@@ -105,7 +105,7 @@ def _ensure_peer_chat(peer_id: str, trigger_label: str, own: bool) -> str:
     chat_id = _peer_chat_id(peer_id)
     db.ensure_channel_chat(
         chat_id,
-        title=f"⇄ {trigger_label}",
+        title=trigger_label,
         platform="suzent",
         config_extra={"sender_id": peer_id, "sender_name": trigger_label},
         own=own,
@@ -307,7 +307,7 @@ async def suzent_channel_inbound(request: Request):
     db = get_database()
     created_now = db.ensure_channel_chat(
         chat_id,
-        title=f"⇄ {trigger_label}",
+        title=trigger_label,
         platform="suzent",
         config_extra={"sender_id": peer_id or "", "sender_name": trigger_label},
         own=_own_computer(rec),

@@ -157,3 +157,15 @@ def test_an_acp_chat_without_a_recorded_origin_is_named_after_its_folder(temp_db
     chat = temp_db.get_chat(chat_id)
     assert chat.title == "notes"
     assert chat.config[SOURCE_KEY] == {"kind": "editor", "group": "ACP", "group_id": ""}
+
+
+def test_older_peer_chats_lose_the_arrow_in_front_of_the_name(temp_db):
+    temp_db.ensure_channel_chat("suzent:b", "⇄ Ann", "suzent")
+    temp_db.ensure_channel_chat("a2a:x", "⇄ helper", "a2a")
+    temp_db.ensure_channel_chat("telegram:1", "⇄ kept", "telegram")
+
+    temp_db._untag_peer_chats()
+
+    assert temp_db.get_chat("suzent:b").title == "Ann"
+    assert temp_db.get_chat("a2a:x").title == "helper"
+    assert temp_db.get_chat("telegram:1").title == "⇄ kept"
