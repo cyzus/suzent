@@ -498,7 +498,7 @@ class ChatOperationsMixin:
         chat_id = chat_id or str(uuid.uuid4())
 
         # Default to the default project if none specified; a session an ACP
-        # client opens was started from outside, so it goes to External.
+        # client opens was started from outside, so it goes to Inbound.
         if project_id is None:
             slug = (
                 self.SOCIAL_PROJECT_SLUG
@@ -1262,7 +1262,7 @@ class ChatOperationsMixin:
 
         Channel chats (Telegram/Discord/Suzent peers) share the same shape: a
         ``platform`` tag so they classify as social, and placement in the
-        External project. A chat another of the user's own computers starts
+        Inbound project. A chat another of the user's own computers starts
         (``own``) is the user's work and stays with their chats instead.
         Callers pass their own title and any extra config (sender ids).
         Returns True if a row was created, False if it already existed.

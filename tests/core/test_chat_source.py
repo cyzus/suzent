@@ -1,4 +1,4 @@
-"""Chats started from outside carry a source and live in the External project."""
+"""Chats started from outside carry a source and live in the Inbound project."""
 
 from suzent.core.chat_source import (
     ACP_SESSION_KEY,
@@ -75,7 +75,7 @@ def test_an_older_direct_acp_chat_keeps_its_client():
     assert title == "suzent"
 
 
-def test_acp_chats_are_created_in_external(temp_db):
+def test_acp_chats_are_created_in_inbound(temp_db):
     chat_id = temp_db.create_chat(
         "suzent",
         {
@@ -88,7 +88,7 @@ def test_acp_chats_are_created_in_external(temp_db):
     social = temp_db.get_project_by_slug(temp_db.SOCIAL_PROJECT_SLUG)
     assert temp_db.get_chat_project_id(chat_id) == social.id
     assert temp_db.get_chat_project_id(own) != social.id
-    assert social.name == "External"
+    assert social.name == "Inbound"
 
 
 def test_own_computer_peer_chats_stay_with_the_users_chats(temp_db):
@@ -101,7 +101,7 @@ def test_own_computer_peer_chats_stay_with_the_users_chats(temp_db):
     assert chat_source(temp_db.get_chat("suzent:a").config) is None
 
 
-def test_startup_moves_older_acp_chats_to_external(temp_db):
+def test_startup_moves_older_acp_chats_to_inbound(temp_db):
     default = temp_db.get_project_by_slug(temp_db.DEFAULT_PROJECT_SLUG)
     chat_id = temp_db.create_chat(
         "⇄ ACP 家庭",
@@ -136,10 +136,10 @@ def test_startup_moves_older_acp_chats_to_external(temp_db):
     assert moved.updated_at == before
 
 
-def test_the_old_social_project_is_renamed_external(temp_db):
+def test_the_old_social_project_is_renamed_inbound(temp_db):
     social = temp_db.get_project_by_slug(temp_db.SOCIAL_PROJECT_SLUG)
     temp_db.update_project(social.id, name="Social")
 
     temp_db._ensure_default_project()
 
-    assert temp_db.get_project_by_slug(temp_db.SOCIAL_PROJECT_SLUG).name == "External"
+    assert temp_db.get_project_by_slug(temp_db.SOCIAL_PROJECT_SLUG).name == "Inbound"

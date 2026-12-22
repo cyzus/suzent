@@ -2725,7 +2725,7 @@ export const zhCN = {
       externalSessions: '外部 CLI 会话',
     },
     sources: {
-      external: '外部触发',
+      inbound: '来访',
       circle: '圈子',
       editor: 'ACP',
       suzent: '其他 Suzent',

@@ -241,7 +241,7 @@ On the **target**, the session behaves like any other channel conversation:
 
 - **Persisted + resumable.** The session is a real chat keyed `suzent:<peer_id>`,
   created via the shared `ensure_channel_chat` helper (tagged `platform:"suzent"`,
-  filed in the **External** project, or in **Home** when the peer is another
+  filed in the **Inbound** project, or in **Home** when the peer is another
 computer of the same identity). It shows in the chat list and **remembers
   prior turns** — re-triggering the same peer continues the same conversation
   (a fresh session only if the caller passes a new `chat_id`).

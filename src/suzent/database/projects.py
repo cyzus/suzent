@@ -25,7 +25,7 @@ class ProjectOperationsMixin:
     DEFAULT_PROJECT_NAME = "Home"
     SOCIAL_PROJECT_SLUG = "social"
     # Every chat started from outside lives here, not only chat apps.
-    SOCIAL_PROJECT_NAME = "External"
+    SOCIAL_PROJECT_NAME = "Inbound"
     LEGACY_SOCIAL_PROJECT_NAME = "Social"
     # The Focal Agent's own home: its heartbeat.md and context.md live here,
     # apart from every user project. Never listed alongside them.

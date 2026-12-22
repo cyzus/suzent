@@ -35,17 +35,17 @@ export function clearChatUnread(chats: ChatSummary[], chatId: string): ChatSumma
 }
 
 /** Chats started from outside (chat apps, ACP clients, circles, other people's Suzents). */
-export const EXTERNAL_PROJECT_SLUG = 'social';
+export const INBOUND_PROJECT_SLUG = 'social';
 
 export function sortProjectsByName<T extends Pick<Project, 'id' | 'name'> & { slug?: string }>(
   projects: readonly T[]
 ): T[] {
   const isHome = (project: T): boolean => project.slug === 'default';
-  const isExternal = (project: T): boolean => project.slug === EXTERNAL_PROJECT_SLUG;
+  const isInbound = (project: T): boolean => project.slug === INBOUND_PROJECT_SLUG;
   return [...projects].sort(
     (a, b) =>
       Number(isHome(b)) - Number(isHome(a)) ||
-      Number(isExternal(a)) - Number(isExternal(b)) ||
+      Number(isInbound(a)) - Number(isInbound(b)) ||
       a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) ||
       a.id.localeCompare(b.id)
   );

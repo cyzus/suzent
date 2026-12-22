@@ -138,7 +138,7 @@ export const en = {
     filter: {
       all: 'All',
       notifications: 'Notifications',
-      external: 'External',
+      inbound: 'Inbound',
       agent: 'Agents',
       unrouted: 'Unrouted',
     },
@@ -2895,7 +2895,7 @@ export const en = {
       externalSessions: 'External CLI sessions',
     },
     sources: {
-      external: 'External',
+      inbound: 'Inbound',
       circle: 'Circle',
       editor: 'ACP',
       suzent: 'Other Suzents',
@@ -4277,7 +4277,7 @@ export const en = {
       official: 'Bundled',
       user: 'User',
       local: 'This computer',
-      external: 'External',
+      inbound: 'Inbound',
       plugin: 'Plugin',
       repository: 'Repository',
       working: 'Working directory',

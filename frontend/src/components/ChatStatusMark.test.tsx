@@ -179,9 +179,9 @@ it('rolls status onto collapsed project headers unless the project is open or it
   expect(selectedInCollapsedA.projectStatuses.get('proj-a')).toBeUndefined();
 });
 
-it('pins Home first, External last, and sorts the rest alphabetically by name', () => {
+it('pins Home first, Inbound last, and sorts the rest alphabetically by name', () => {
   const ordered = sortProjectsByName([
-    { id: '6', name: 'External', slug: 'social' },
+    { id: '6', name: 'Inbound', slug: 'social' },
     { id: '1', name: 'worldreasoner', slug: 'worldreasoner' },
     { id: '2', name: 'SUZENT', slug: 'suzent' },
     { id: '3', name: 'Enoxian', slug: 'enoxian' },
@@ -194,7 +194,7 @@ it('pins Home first, External last, and sorts the rest alphabetically by name', 
     'Enoxian',
     'SUZENT',
     'worldreasoner',
-    'External',
+    'Inbound',
   ]);
 });
 

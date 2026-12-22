@@ -2,7 +2,7 @@
 
 Chats started from outside (a chat app, a program speaking ACP, an enoxian
 circle, someone else's Suzent, an A2A caller) live in the system ``social``
-project, shown as "External", and the sidebar groups them by this source.
+project, shown as "Inbound", and the sidebar groups them by this source.
 Chats the user's own computers start are the user's own and carry none.
 """
 
@@ -17,7 +17,7 @@ from suzent.core.prompt_row import display_name
 
 SOURCE_KEY = "chat_source"
 # Set on a chat that another of the user's own computers started over the
-# peer channel: it stays with the user's chats instead of External.
+# peer channel: it stays with the user's chats instead of Inbound.
 OWN_DEVICE_KEY = "own_device"
 # Chat config key the ACP server marks its sessions with (acp/server.py).
 ACP_SESSION_KEY = "_acp_server"
@@ -30,7 +30,7 @@ CHAT_APP_PLATFORMS = frozenset(
 
 
 class ChatSource(BaseModel):
-    """One sidebar group under External: its kind and the name it shows."""
+    """One sidebar group under Inbound: its kind and the name it shows."""
 
     kind: SourceKind
     # The circle, the ACP client or the chat app; empty where the kind alone
@@ -87,7 +87,7 @@ def acp_source_from_messages(
 
 
 def chat_source(config: Mapping[str, Any] | None) -> ChatSource | None:
-    """The External group a chat belongs to, or None for the user's own chats."""
+    """The Inbound group a chat belongs to, or None for the user's own chats."""
     if not config or config.get(OWN_DEVICE_KEY):
         return None
     stored = config.get(SOURCE_KEY)

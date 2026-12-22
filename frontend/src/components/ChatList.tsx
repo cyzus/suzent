@@ -9,7 +9,7 @@ import {
   pickHigherChatStatus,
   resolveChatTreeParents,
   selectCascadeDeleteTargets,
-  EXTERNAL_PROJECT_SLUG,
+  INBOUND_PROJECT_SLUG,
   sortProjectsByName,
   useChatsNeedingInput,
   type ActiveChatStatus,
@@ -395,8 +395,8 @@ const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
         />
       </span>
     ) : chat.source ? (
-      // Under External each source has its own header, so its rows skip the icon.
-      nested && chat.projectSlug === EXTERNAL_PROJECT_SLUG ? null : (
+      // Under Inbound each source has its own header, so its rows skip the icon.
+      nested && chat.projectSlug === INBOUND_PROJECT_SLUG ? null : (
         <span
           title={[chatSourceName(chat.source, t), chatSourceKindLabel(chat.source, t)]
             .filter(Boolean)
@@ -720,7 +720,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   }, [activeStreams, unreadSummaryKey, refreshProjects]);
 
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
-  // External's source groups the user folded, by source key.
+  // Inbound's source groups the user folded, by source key.
   const [foldedSources, setFoldedSources] = useState<ReadonlySet<string>>(() => new Set());
   const [showRefreshIndicator, setShowRefreshIndicator] = useState(false);
   const [localSearchQuery, setLocalSearchQuery] = useState<string>('');
@@ -2423,7 +2423,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       </button>
     ) : null;
   const projectLabel = (project: Project): string =>
-    project.slug === EXTERNAL_PROJECT_SLUG ? t('chatList.sources.external') : project.name;
+    project.slug === INBOUND_PROJECT_SLUG ? t('chatList.sources.inbound') : project.name;
   const renderSourceGroup = <T,>(
     sourceGroup: ChatSourceGroup<T>,
     renderItem: (item: T) => React.ReactNode
@@ -3061,7 +3061,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                       {t('chatList.newChat')}
                                     </button>
                                   </div>
-                                ) : project.slug === EXTERNAL_PROJECT_SLUG ? (
+                                ) : project.slug === INBOUND_PROJECT_SLUG ? (
                                   <>
                                     {groupBySource(chatDisplayGroups, (group) => group.lead).map(
                                       (sourceGroup) =>
