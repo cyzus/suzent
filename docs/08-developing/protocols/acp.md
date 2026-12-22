@@ -113,11 +113,14 @@ Implemented methods: `initialize`, `authenticate`, `session/new`,
 `loadSession: true`, text prompts with embedded context. Images and audio are
 declined at the handshake rather than silently dropped.
 
-`session/new` only hands out an id. The session's chat (titled
-`⇄ ACP <workspace folder>`) is created under that id by its first
-`session/prompt`, because clients open a session as soon as their agent panel
-shows, and a session that is never prompted should not leave an empty chat in
-the sidebar.
+`session/new` only hands out an id. The session's chat is created under that id
+by its first `session/prompt`, because clients open a session as soon as their
+agent panel shows, and a session that is never prompted should not leave an
+empty chat in the sidebar. It is filed in the External project (slug `social`)
+with a `chat_source` in its config: a prompt relayed from a room (an origin
+with an author and `via`) makes it a `circle` chat titled after the room, and
+anything else an `editor` chat titled after the workspace folder and grouped
+under the client's `clientInfo.name`.
 
 ### Relayed prompts
 
@@ -138,6 +141,8 @@ its own namespace. Suzent reads `com.enoxian/origin`:
 
 The transcript then reads "Sent by butter via enoxian · suzent-vid" instead of
 naming only the client. Names that are not short printable strings are ignored.
+The origin may also carry `circle_id`, which keeps a renamed room in the same
+sidebar group, and `channel`, which titles the chat `<room> #<channel>`.
 
 ### Inbound authentication
 

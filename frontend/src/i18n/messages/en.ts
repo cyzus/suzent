@@ -2894,6 +2894,13 @@ export const en = {
       searchResults: 'Search results',
       externalSessions: 'External CLI sessions',
     },
+    sources: {
+      external: 'External',
+      circle: 'Circle',
+      editor: 'ACP',
+      suzent: 'Other Suzents',
+      other: 'Other',
+    },
     globalSearch: {
       placeholder: 'Search chats, artifacts, external CLI, memory, projects…',
       tabs: {

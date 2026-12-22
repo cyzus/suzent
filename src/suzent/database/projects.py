@@ -6,6 +6,11 @@ from sqlalchemy import func, or_
 from sqlalchemy import text
 from sqlmodel import col, select
 
+from suzent.core.chat_source import (
+    ACP_SESSION_KEY,
+    SOURCE_KEY,
+    acp_source_from_messages,
+)
 from suzent.core.goal_task_events import emit_goal_task_changed
 
 from .models import (
@@ -19,7 +24,9 @@ class ProjectOperationsMixin:
     DEFAULT_PROJECT_SLUG = "default"
     DEFAULT_PROJECT_NAME = "Home"
     SOCIAL_PROJECT_SLUG = "social"
-    SOCIAL_PROJECT_NAME = "Social"
+    # Every chat started from outside lives here, not only chat apps.
+    SOCIAL_PROJECT_NAME = "External"
+    LEGACY_SOCIAL_PROJECT_NAME = "Social"
     # The Focal Agent's own home: its heartbeat.md and context.md live here,
     # apart from every user project. Never listed alongside them.
     FOCAL_PROJECT_SLUG = "suzent-focal"
@@ -70,6 +77,41 @@ class ProjectOperationsMixin:
             return False
         return platform.lower() in cls.SOCIAL_PLATFORMS
 
+    def _label_acp_chats(self) -> None:
+        """Give ACP chats made before sources existed their source and title.
+
+        Such chats were titled "⇄ ACP <folder>"; the source is rebuilt from
+        their first relayed prompt. Runs once the chat logs are open, since
+        titles and config are written through them.
+        """
+        with self._session() as session:
+            ids = session.exec(
+                select(ChatModel.id).where(
+                    text(
+                        f"json_extract(config, '$.{ACP_SESSION_KEY}') IS NOT NULL "
+                        f"AND json_extract(config, '$.{SOURCE_KEY}') IS NULL"
+                    )
+                )
+            ).all()
+        for chat_id in ids:
+            chat = self.get_chat(chat_id, include_agent_state=False)
+            if chat is None:
+                continue
+            config = dict(chat.config or {})
+            marker = config.get(ACP_SESSION_KEY) or {}
+            found = acp_source_from_messages(
+                list(chat.messages or []), str(marker.get("cwd") or "")
+            )
+            if found is None:
+                continue
+            source, title = found
+            self.update_chat(
+                chat_id,
+                title=title if chat.title.startswith("⇄ ACP") else None,
+                config={**config, SOURCE_KEY: source.model_dump()},
+                updated_at=chat.updated_at,
+            )
+
     def _ensure_default_project(self) -> None:
         """Create system projects (default + social) and backfill chats.
 
@@ -106,6 +148,8 @@ class ProjectOperationsMixin:
                     ProjectModel.slug == self.SOCIAL_PROJECT_SLUG
                 )
             ).first()
+            if social and social.name == self.LEGACY_SOCIAL_PROJECT_NAME:
+                social.name = self.SOCIAL_PROJECT_NAME
             if not social:
                 social = ProjectModel(
                     name=self.SOCIAL_PROJECT_NAME,
@@ -148,6 +192,10 @@ class ProjectOperationsMixin:
             moved_to_social = 0
             for chat in misplaced:
                 if self._is_social_platform(chat.config):
+                    chat.project_id = social.id
+                    moved_to_social += 1
+                elif isinstance((chat.config or {}).get(ACP_SESSION_KEY), dict):
+                    # Started by an ACP client: from outside, like a chat app.
                     chat.project_id = social.id
                     moved_to_social += 1
 

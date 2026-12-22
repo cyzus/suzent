@@ -2724,6 +2724,13 @@ export const zhCN = {
       searchResults: '搜索结果',
       externalSessions: '外部 CLI 会话',
     },
+    sources: {
+      external: '外部触发',
+      circle: '圈子',
+      editor: 'ACP',
+      suzent: '其他 Suzent',
+      other: '其他',
+    },
     globalSearch: {
       placeholder: '搜索会话、Artifacts、外部 CLI、记忆、项目…',
       tabs: {

@@ -86,7 +86,19 @@ def _peer_chat_id(peer_id: str, requested_chat_id: object = None) -> str:
     raise ValueError("chat_id must belong to the authenticated peer namespace")
 
 
-def _ensure_peer_chat(peer_id: str, trigger_label: str) -> str:
+def _own_computer(record: dict | None) -> bool:
+    """Whether a peer is another computer in this user's identity.
+
+    Such a peer's token is marked with its roster device key
+    (identity/peer_access.py), and what it starts is the user's own work.
+    """
+    from suzent.identity.peer_access import holder_key
+
+    node_identity = str((record or {}).get("node_identity") or "")
+    return holder_key(node_identity) is not None
+
+
+def _ensure_peer_chat(peer_id: str, trigger_label: str, own: bool) -> str:
     from suzent.database import get_database
 
     db = get_database()
@@ -96,6 +108,7 @@ def _ensure_peer_chat(peer_id: str, trigger_label: str) -> str:
         title=f"⇄ {trigger_label}",
         platform="suzent",
         config_extra={"sender_id": peer_id, "sender_name": trigger_label},
+        own=own,
     )
     return chat_id
 
@@ -297,6 +310,7 @@ async def suzent_channel_inbound(request: Request):
         title=f"⇄ {trigger_label}",
         platform="suzent",
         config_extra={"sender_id": peer_id or "", "sender_name": trigger_label},
+        own=_own_computer(rec),
     )
 
     processor = ChatProcessor()
@@ -409,7 +423,7 @@ async def suzent_channel_inbox(request: Request) -> JSONResponse:
 
     peer_id = str(record["device_id"])
     trigger_label = str(record.get("display_name") or peer_id)
-    chat_id = _ensure_peer_chat(peer_id, trigger_label)
+    chat_id = _ensure_peer_chat(peer_id, trigger_label, _own_computer(record))
     local_message_id = (
         "remote_" + hashlib.sha256(f"{peer_id}:{message_id}".encode()).hexdigest()
     )

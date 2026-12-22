@@ -23,8 +23,14 @@ three things:
 
 Start one when work will span more than one chat, or when it has files you
 want kept apart from everything else. Quick, one-off questions are fine in
-**Home**, the project new chats go to by default. Chats that arrive from
-[chat apps](../05-chat-apps/README.md) go to **Social**.
+**Home**, the project new chats go to by default.
+
+Chats that someone or something else started go to **External**: messages from
+[chat apps](../05-chat-apps/README.md), other people's Suzents, enoxian circles,
+and editors or other programs that talk to Suzent over ACP. In the sidebar,
+External groups its chats by where they came from, one group per chat app,
+circle or program, so they stay out of the way of your own chats. Chats that
+your own other computers start count as yours and stay in **Home**.
 
 Create a project from the **Projects** list in the sidebar, or pick one on the
 new-chat screen. To start a chat in a project straight away, hover over the
@@ -63,7 +69,7 @@ all together. A plain click or Esc clears the selection.
 Open a project's settings from the **⋯** menu next to it in the sidebar's
 **Projects** list, by right-clicking the project, or from the gear icon next to
 the project name in the chat's **Environment** side panel. **Home** and
-**Social** have settings too, though they can't be renamed.
+**External** have settings too, though they can't be renamed.
 
 **Folders** gives every chat in the project access to folders on your
 computer, such as the codebase the project is about and a folder of reference
