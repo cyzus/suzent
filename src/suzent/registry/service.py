@@ -20,12 +20,6 @@ from suzent.registry.models import (
     ProviderHealth,
     RegistryMcpSearchResponse,
     RegistryMcpServer,
-    RegistrySkillItem,
-    RegistrySkillSearchResponse,
-)
-from suzent.registry.skill_providers import (
-    CuratedGitHubSkillsProvider,
-    SkillsShProvider,
 )
 
 logger = get_logger(__name__)
@@ -58,7 +52,7 @@ def _load_custom_mcp_registries(
 
 
 class RegistryService:
-    """Coordinates upstream MCP and Skills registry providers with caching and failover."""
+    """Coordinates upstream MCP registry providers with caching and failover."""
 
     def __init__(
         self,
@@ -106,19 +100,6 @@ class RegistryService:
                     send_version_latest=True,
                     client_factory=client_factory,
                 )
-
-        self.curated_skills = CuratedGitHubSkillsProvider(
-            cache=self.cache,
-            breaker=self.breaker,
-            singleflight=self.singleflight,
-            client_factory=client_factory,
-        )
-        self.skills_sh = SkillsShProvider(
-            cache=self.cache,
-            breaker=self.breaker,
-            singleflight=self.singleflight,
-            client_factory=client_factory,
-        )
 
     async def search_mcp(
         self,
@@ -189,52 +170,6 @@ class RegistryService:
             from_cache=from_cache,
         )
 
-    async def search_skills(
-        self,
-        *,
-        query: str = "",
-        source: str = "all",
-        limit: int = 30,
-        force_refresh: bool = False,
-    ) -> RegistrySkillSearchResponse:
-        q = query.strip()
-        tasks: list[Any] = []
-        task_names: list[str] = []
-
-        if source in ("all", "curated"):
-            tasks.append(
-                self.curated_skills.list_skills(query=q, force_refresh=force_refresh)
-            )
-            task_names.append("curated")
-        if source in ("all", "skills_sh") and len(q) >= 2:
-            tasks.append(
-                self.skills_sh.search(q, limit=limit, force_refresh=force_refresh)
-            )
-            task_names.append("skills_sh")
-
-        results = await asyncio.gather(*tasks) if tasks else []
-
-        items: list[RegistrySkillItem] = []
-        seen_keys: set[tuple[str, str]] = set()
-        health: list[ProviderHealth] = []
-
-        for provider_items, provider_health in results:
-            health.append(provider_health)
-            for item in provider_items:
-                dedup_key = (item.source.lower(), item.name.lower())
-                if dedup_key in seen_keys:
-                    continue
-                seen_keys.add(dedup_key)
-                items.append(item)
-
-        self._mark_installed_skills(items)
-        from_cache = bool(health) and all(h.from_cache for h in health)
-        return RegistrySkillSearchResponse(
-            items=items[:limit] if q else items,
-            source_health=health,
-            from_cache=from_cache,
-        )
-
     def _mark_installed_mcp(self, items: list[RegistryMcpServer]) -> None:
         try:
             from suzent.core import mcp_store
@@ -255,20 +190,6 @@ class RegistryService:
                     item.installed_name = local
         except Exception as exc:
             logger.debug("Could not mark installed MCP servers: {}", exc)
-
-    def _mark_installed_skills(self, items: list[RegistrySkillItem]) -> None:
-        try:
-            from suzent.skills import get_skill_manager
-
-            manager = get_skill_manager()
-            installed_names = {
-                s.metadata.name.lower() for s in manager.loader.list_skills()
-            }
-            for item in items:
-                if item.name.lower() in installed_names:
-                    item.installed = True
-        except Exception as exc:
-            logger.debug("Could not mark installed skills: {}", exc)
 
 
 _service_instance: RegistryService | None = None

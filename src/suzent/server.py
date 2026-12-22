@@ -225,11 +225,7 @@ from suzent.routes.plugin_routes import (
 from suzent.routes.skill_routes import get_skills, reload_skills, toggle_skill
 from suzent.routes.registry_routes import (
     install_mcp_registry_server,
-    install_registry_skill,
-    preview_registry_skill,
     search_mcp_registry,
-    search_skills_registry,
-    uninstall_registry_skill_route,
 )
 from suzent.routes.mailbox_routes import (
     delete_mailbox_item_route,
@@ -1843,14 +1839,6 @@ app = Starlette(
         Route("/skills/{skill_name}/toggle", toggle_skill, methods=["POST"]),
         Route("/registry/mcp", search_mcp_registry, methods=["GET"]),
         Route("/registry/mcp/install", install_mcp_registry_server, methods=["POST"]),
-        Route("/registry/skills", search_skills_registry, methods=["GET"]),
-        Route("/registry/skills/detail", preview_registry_skill, methods=["GET"]),
-        Route("/registry/skills/install", install_registry_skill, methods=["POST"]),
-        Route(
-            "/registry/skills/uninstall",
-            uninstall_registry_skill_route,
-            methods=["POST"],
-        ),
         Route(
             "/browser/extension", extension_settings, methods=["GET", "POST", "DELETE"]
         ),
