@@ -1,5 +1,11 @@
 # Mobile changelog
 
+## [mobile-v0.16.2] - 2026-12-22
+
+### Release notes
+- Android uses a cleaner pushpin icon for pinning chats.
+- Unread chats on the mobile home now show their unread count, so they stand out in dark mode.
+
 ## [mobile-v0.16.1] - 2026-12-22
 
 ### Release notes
