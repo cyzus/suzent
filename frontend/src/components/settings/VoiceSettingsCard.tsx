@@ -51,6 +51,31 @@ interface VoiceSettings {
   voice_hotkey?: string;
 }
 
+// The GET response also includes read-only metadata rejected by the update endpoint.
+export function editableVoiceSettings(rawData: Partial<VoiceSettings>): VoiceSettings {
+  return {
+    autoplay: rawData.autoplay !== false,
+    engine: rawData.engine ?? 'system',
+    voice: rawData.voice ?? '',
+    speed: rawData.speed ?? 1,
+    pitch: rawData.pitch ?? 1,
+    volume: rawData.volume ?? 1,
+    language: rawData.language ?? '',
+    response_format: rawData.response_format ?? 'auto',
+    instructions: rawData.instructions ?? '',
+    realtime_model: rawData.realtime_model ?? '',
+    realtime_voice: rawData.realtime_voice ?? '',
+    realtime_instructions: rawData.realtime_instructions ?? '',
+    realtime_speed: rawData.realtime_speed ?? 1,
+    realtime_start_sensitivity: rawData.realtime_start_sensitivity ?? 'auto',
+    realtime_language: rawData.realtime_language,
+    wake_word: rawData.wake_word,
+    wake_phrases: rawData.wake_phrases,
+    wake_sensitivity: rawData.wake_sensitivity,
+    voice_hotkey: rawData.voice_hotkey,
+  };
+}
+
 interface WakeStatus {
   packages: boolean;
   model: boolean;
@@ -193,23 +218,7 @@ export function VoiceSettingsCard({
           realtime_options?: RealtimeOption[];
           default_realtime_model?: string;
         };
-        const data: VoiceSettings = {
-          ...rawData,
-          autoplay: rawData.autoplay !== false,
-          engine: rawData.engine ?? 'system',
-          voice: rawData.voice ?? '',
-          speed: rawData.speed ?? 1,
-          pitch: rawData.pitch ?? 1,
-          volume: rawData.volume ?? 1,
-          language: rawData.language ?? '',
-          response_format: rawData.response_format ?? 'auto',
-          instructions: rawData.instructions ?? '',
-          realtime_model: rawData.realtime_model ?? '',
-          realtime_voice: rawData.realtime_voice ?? '',
-          realtime_instructions: rawData.realtime_instructions ?? '',
-          realtime_speed: rawData.realtime_speed ?? 1,
-          realtime_start_sensitivity: rawData.realtime_start_sensitivity ?? 'auto',
-        };
+        const data = editableVoiceSettings(rawData);
         if (!cancelled) {
           const compatible =
             data.engine === 'api'
