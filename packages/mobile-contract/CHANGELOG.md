@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.16.1] - 2026-12-21
+## [mobile-v0.16.1] - 2026-12-22
 
 ### Release notes
 - The approval card's Show all link now sits flush with the details instead of floating in a tall gap.
