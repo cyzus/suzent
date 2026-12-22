@@ -1,9 +1,10 @@
 # Mobile changelog
 
-## [mobile-v0.16.2] - 2026-12-22
+## [mobile-v0.17.0] - 2026-12-22
 
 ### Release notes
 - Android uses a cleaner pushpin icon for pinning chats.
+- Upgrade Canvas (A2UI) with strict HTML sandbox CSP, live host design tokens and dark mode sync, client-side interactive primitives (sortable/searchable tables, tabs, collapsible sections, sparkline metrics, native charts, callouts, timelines, copyable key-value grids, and images), and progressive zero-tool-call ```a2ui inline streaming.
 - Unread chats on the mobile home now show their unread count, so they stand out in dark mode.
 
 ## [mobile-v0.16.1] - 2026-12-22
