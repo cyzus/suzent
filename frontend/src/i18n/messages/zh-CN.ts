@@ -2262,6 +2262,12 @@ export const zhCN = {
         serif: '衬线',
         mono: '等宽',
       },
+      replySpacing: '回复行间距',
+      replySpacings: {
+        compact: '紧凑',
+        comfortable: '默认',
+        relaxed: '宽松',
+      },
       chatWidth: '对话记录宽度',
       chatWidths: {
         narrow: '窄',

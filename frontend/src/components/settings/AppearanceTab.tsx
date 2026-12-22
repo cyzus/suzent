@@ -10,6 +10,7 @@ import {
   CHAT_WIDTH_OPTIONS,
   MOTION_OPTIONS,
   REPLY_FONT_OPTIONS,
+  REPLY_SPACING_OPTIONS,
   TEXT_SIZE_SCALE_OPTIONS,
   UI_FONT_OPTIONS,
   isLocalFontPickerSupported,
@@ -18,6 +19,7 @@ import {
   type ChatWidth,
   type MotionMode,
   type ReplyFontPreset,
+  type ReplySpacing,
   type TextSizeScale,
   type UiFontPreset,
 } from '../../lib/appearancePreferences';
@@ -113,8 +115,15 @@ function AppearanceRow({ label, children }: AppearanceRowProps): React.ReactElem
 export function AppearanceTab(): React.ReactElement {
   const { scheme, setScheme, mode, setMode } = useTheme();
   const { locale, setLocale, t } = useI18n();
-  const { preferences, setUiFont, setReplyFont, setTextScale, setChatWidth, setMotion } =
-    useAppearancePreferences();
+  const {
+    preferences,
+    setUiFont,
+    setReplyFont,
+    setReplySpacing,
+    setTextScale,
+    setChatWidth,
+    setMotion,
+  } = useAppearancePreferences();
 
   const [localFonts, setLocalFonts] = useState<string[] | null>(null);
   const [loadingLocalFonts, setLoadingLocalFonts] = useState(false);
@@ -293,6 +302,23 @@ export function AppearanceTab(): React.ReactElement {
               options={REPLY_FONT_OPTIONS.map((key) => ({
                 value: key,
                 label: t(`settings.appearance.replyFonts.${key}`),
+              }))}
+            />
+          </AppearanceRow>
+
+          <AppearanceRow label={t('settings.appearance.replySpacing')}>
+            <BrutalSelect
+              ariaLabel={t('settings.appearance.replySpacing')}
+              value={preferences.replySpacing}
+              menuAlign="end"
+              variant="ghost"
+              showCheckmark
+              buttonClassName={ROW_SELECT_BUTTON_CLASS}
+              dropdownClassName="min-w-[140px] [&_button]:normal-case!"
+              onChange={(val) => setReplySpacing(val as ReplySpacing)}
+              options={REPLY_SPACING_OPTIONS.map((key) => ({
+                value: key,
+                label: t(`settings.appearance.replySpacings.${key}`),
               }))}
             />
           </AppearanceRow>

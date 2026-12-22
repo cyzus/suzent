@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 
 export type UiFontPreset = 'system' | 'sans' | 'mono';
 export type ReplyFontPreset = 'match-ui' | 'serif' | 'mono';
+export type ReplySpacing = 'compact' | 'comfortable' | 'relaxed';
 export type TextSizeScale = '100' | '108' | '116';
 export type ChatWidth = 'narrow' | 'medium' | 'wide';
 export type MotionMode = 'system' | 'reduced';
@@ -18,6 +19,7 @@ export interface AppearancePreferences {
   /** Optional local font family chosen via `window.queryLocalFonts()`. */
   customUiFontFamily: string | null;
   replyFont: ReplyFontPreset;
+  replySpacing: ReplySpacing;
   textScale: TextSizeScale;
   chatWidth: ChatWidth;
   motion: MotionMode;
@@ -25,9 +27,62 @@ export interface AppearancePreferences {
 
 export const UI_FONT_OPTIONS: readonly UiFontPreset[] = ['system', 'sans', 'mono'];
 export const REPLY_FONT_OPTIONS: readonly ReplyFontPreset[] = ['match-ui', 'serif', 'mono'];
+export const REPLY_SPACING_OPTIONS: readonly ReplySpacing[] = ['compact', 'comfortable', 'relaxed'];
 export const TEXT_SIZE_SCALE_OPTIONS: readonly TextSizeScale[] = ['100', '108', '116'];
 export const CHAT_WIDTH_OPTIONS: readonly ChatWidth[] = ['narrow', 'medium', 'wide'];
 export const MOTION_OPTIONS: readonly MotionMode[] = ['system', 'reduced'];
+
+export interface ReplySpacingMetrics {
+  lineHeight: string;
+  listLineHeight: string;
+  blockGap: string;
+  listGap: string;
+  listOuterTop: string;
+  headingTop: string;
+  headingBottom: string;
+  subHeadingTop: string;
+  subHeadingBottom: string;
+  codeLineHeight: string;
+}
+
+export const REPLY_SPACING_VALUES: Record<ReplySpacing, ReplySpacingMetrics> = {
+  compact: {
+    lineHeight: '1.5',
+    listLineHeight: '1.48',
+    blockGap: '8px',
+    listGap: '2px',
+    listOuterTop: '6px',
+    headingTop: '18px',
+    headingBottom: '8px',
+    subHeadingTop: '12px',
+    subHeadingBottom: '6px',
+    codeLineHeight: '1.32',
+  },
+  comfortable: {
+    lineHeight: '1.62',
+    listLineHeight: '1.58',
+    blockGap: '12px',
+    listGap: '4px',
+    listOuterTop: '8px',
+    headingTop: '24px',
+    headingBottom: '12px',
+    subHeadingTop: '16px',
+    subHeadingBottom: '8px',
+    codeLineHeight: '1.4',
+  },
+  relaxed: {
+    lineHeight: '1.72',
+    listLineHeight: '1.68',
+    blockGap: '16px',
+    listGap: '8px',
+    listOuterTop: '12px',
+    headingTop: '28px',
+    headingBottom: '14px',
+    subHeadingTop: '20px',
+    subHeadingBottom: '10px',
+    codeLineHeight: '1.55',
+  },
+};
 
 export const TEXT_SIZE_SCALE_FACTORS: Record<TextSizeScale, number> = {
   '100': 1,
@@ -39,6 +94,7 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   uiFont: 'system',
   customUiFontFamily: null,
   replyFont: 'match-ui',
+  replySpacing: 'comfortable',
   textScale: '108',
   chatWidth: 'medium',
   motion: 'system',
@@ -82,6 +138,10 @@ function isUiFont(value: unknown): value is UiFontPreset {
 
 function isReplyFont(value: unknown): value is ReplyFontPreset {
   return typeof value === 'string' && (REPLY_FONT_OPTIONS as readonly string[]).includes(value);
+}
+
+function isReplySpacing(value: unknown): value is ReplySpacing {
+  return typeof value === 'string' && (REPLY_SPACING_OPTIONS as readonly string[]).includes(value);
 }
 
 function isTextSizeScale(value: unknown): value is TextSizeScale {
@@ -148,6 +208,9 @@ export function readAppearancePreferences(): AppearancePreferences {
           replyFont: isReplyFont(obj.replyFont)
             ? obj.replyFont
             : DEFAULT_APPEARANCE_PREFERENCES.replyFont,
+          replySpacing: isReplySpacing(obj.replySpacing)
+            ? obj.replySpacing
+            : DEFAULT_APPEARANCE_PREFERENCES.replySpacing,
           textScale: resolveTextScale(obj.textScale, obj.chatFontSize),
           chatWidth: isChatWidth(obj.chatWidth)
             ? obj.chatWidth
@@ -206,6 +269,9 @@ export function applyAppearancePreferencesToDocument(
     TEXT_SIZE_SCALE_FACTORS[preferences.textScale] ??
     TEXT_SIZE_SCALE_FACTORS[DEFAULT_APPEARANCE_PREFERENCES.textScale];
   const widthMetrics = CHAT_WIDTH_VALUES[preferences.chatWidth] ?? CHAT_WIDTH_VALUES.medium;
+  const spacingMetrics =
+    REPLY_SPACING_VALUES[preferences.replySpacing] ??
+    REPLY_SPACING_VALUES[DEFAULT_APPEARANCE_PREFERENCES.replySpacing];
   const effectiveMotion: MotionMode = isReducedMotionActive(preferences) ? 'reduced' : 'system';
 
   root.dataset.uiFont = preferences.uiFont;
@@ -215,6 +281,7 @@ export function applyAppearancePreferencesToDocument(
     delete root.dataset.customUiFont;
   }
   root.dataset.replyFont = preferences.replyFont;
+  root.dataset.replySpacing = preferences.replySpacing;
   root.dataset.textScale = preferences.textScale;
   root.dataset.chatWidth = preferences.chatWidth;
   root.dataset.motionPreference = preferences.motion;
@@ -225,6 +292,16 @@ export function applyAppearancePreferencesToDocument(
   root.style.setProperty('--suzent-text-scale', String(textScaleFactor));
   root.style.setProperty('--suzent-chat-max-width', widthMetrics.assistant);
   root.style.setProperty('--suzent-chat-user-max-width', widthMetrics.user);
+  root.style.setProperty('--suzent-reply-line-height', spacingMetrics.lineHeight);
+  root.style.setProperty('--suzent-reply-list-line-height', spacingMetrics.listLineHeight);
+  root.style.setProperty('--suzent-reply-block-gap', spacingMetrics.blockGap);
+  root.style.setProperty('--suzent-reply-list-gap', spacingMetrics.listGap);
+  root.style.setProperty('--suzent-reply-list-outer-top', spacingMetrics.listOuterTop);
+  root.style.setProperty('--suzent-reply-heading-top', spacingMetrics.headingTop);
+  root.style.setProperty('--suzent-reply-heading-bottom', spacingMetrics.headingBottom);
+  root.style.setProperty('--suzent-reply-subheading-top', spacingMetrics.subHeadingTop);
+  root.style.setProperty('--suzent-reply-subheading-bottom', spacingMetrics.subHeadingBottom);
+  root.style.setProperty('--suzent-reply-code-line-height', spacingMetrics.codeLineHeight);
 }
 
 export function writeAppearancePreferences(preferences: AppearancePreferences): void {
@@ -312,6 +389,7 @@ export interface AppearancePreferencesApi {
   reducedMotion: boolean;
   setUiFont: (uiFont: UiFontPreset, customUiFontFamily?: string | null) => void;
   setReplyFont: (replyFont: ReplyFontPreset) => void;
+  setReplySpacing: (replySpacing: ReplySpacing) => void;
   setTextScale: (textScale: TextSizeScale) => void;
   setChatWidth: (chatWidth: ChatWidth) => void;
   setMotion: (motion: MotionMode) => void;
@@ -353,6 +431,7 @@ export function useAppearancePreferences(): AppearancePreferencesApi {
         customUiFontFamily: sanitizeFontFamilyName(customUiFontFamily),
       }),
     setReplyFont: (replyFont) => updateAppearancePreferences({ replyFont }),
+    setReplySpacing: (replySpacing) => updateAppearancePreferences({ replySpacing }),
     setTextScale: (textScale) => updateAppearancePreferences({ textScale }),
     setChatWidth: (chatWidth) => updateAppearancePreferences({ chatWidth }),
     setMotion: (motion) => updateAppearancePreferences({ motion }),

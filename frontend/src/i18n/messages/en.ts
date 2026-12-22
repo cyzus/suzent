@@ -2234,6 +2234,12 @@ export const en = {
         serif: 'Serif',
         mono: 'Monospace',
       },
+      replySpacing: 'Reply spacing',
+      replySpacings: {
+        compact: 'Compact',
+        comfortable: 'Default',
+        relaxed: 'Relaxed',
+      },
       chatWidth: 'Chat history width',
       chatWidths: {
         narrow: 'Narrow',

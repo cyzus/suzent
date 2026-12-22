@@ -4649,25 +4649,113 @@
   .chat-msg-row-assistant > div > .group {
     max-width: var(--suzent-chat-max-width, min(100%, 56rem));
     font-size: 0.875rem;
-    line-height: 1.75;
+    line-height: var(--suzent-reply-line-height, 1.62);
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) {
     font-family: var(--suzent-font-reply, var(--suzent-font-ui));
     font-size: 0.875rem;
-    line-height: 1.75;
+    line-height: var(--suzent-reply-line-height, 1.62);
   }
 
-  .chat-msg-row-assistant .prose:not(.markdown-compact) p,
-  .chat-msg-row-assistant .prose:not(.markdown-compact) li,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) p {
+    margin-top: var(--suzent-reply-block-gap, 12px);
+    margin-bottom: var(--suzent-reply-block-gap, 12px);
+    line-height: var(--suzent-reply-line-height, 1.62);
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) ul,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) ol {
+    margin-top: var(--suzent-reply-list-outer-top, 8px);
+    margin-bottom: var(--suzent-reply-block-gap, 12px);
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) ul ul,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) ul ol,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) ol ul,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) ol ol {
+    margin-top: var(--suzent-reply-list-gap, 4px);
+    margin-bottom: var(--suzent-reply-list-gap, 4px);
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li {
+    margin-top: var(--suzent-reply-list-gap, 4px);
+    margin-bottom: var(--suzent-reply-list-gap, 4px);
+    line-height: var(--suzent-reply-list-line-height, 1.58);
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li > p {
+    margin-top: var(--suzent-reply-list-gap, 4px);
+    margin-bottom: var(--suzent-reply-list-gap, 4px);
+    line-height: inherit;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li > p:first-child {
+    margin-top: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li > p:last-child {
+    margin-bottom: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) h1,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) h2,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) h3 {
+    line-height: 1.25;
+    margin-top: var(--suzent-reply-heading-top, 24px);
+    margin-bottom: var(--suzent-reply-heading-bottom, 12px);
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) h4,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) h5,
+  .chat-msg-row-assistant .prose:not(.markdown-compact) h6 {
+    line-height: 1.25;
+    margin-top: var(--suzent-reply-subheading-top, 16px);
+    margin-bottom: var(--suzent-reply-subheading-bottom, 8px);
+  }
+
+  .chat-msg-row-assistant
+    .prose:not(.markdown-compact)
+    :is(h1, h2, h3, h4, h5, h6)
+    + :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 8px;
+  }
+
   .chat-msg-row-assistant .prose:not(.markdown-compact) blockquote {
-    line-height: 1.75;
+    margin-top: var(--suzent-reply-block-gap, 12px);
+    margin-bottom: var(--suzent-reply-block-gap, 12px);
+    line-height: var(--suzent-reply-line-height, 1.62);
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) blockquote > :first-child {
+    margin-top: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) blockquote > :last-child {
+    margin-bottom: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) > :first-child {
+    margin-top: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) > :last-child {
+    margin-bottom: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) :not(pre) > code {
+    line-height: 1.2;
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre,
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre code {
     font-size: 0.75rem;
-    line-height: 1.55;
+    line-height: var(--suzent-reply-code-line-height, 1.4);
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) hr {
+    margin-top: 1.4em;
+    margin-bottom: 1.4em;
   }
 
   .chat-msg-row-user > div > div,

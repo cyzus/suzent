@@ -49,6 +49,10 @@
         ? legacyChatScales[app.chatFontSize]
         : '108';
     var chatWidth = app.chatWidth === 'narrow' || app.chatWidth === 'wide' ? app.chatWidth : 'medium';
+    var replySpacing =
+      app.replySpacing === 'compact' || app.replySpacing === 'relaxed'
+        ? app.replySpacing
+        : 'comfortable';
     var motionPref = app.motion === 'reduced' ? 'reduced' : 'system';
     var sysReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var motion = motionPref === 'reduced' || sysReduced ? 'reduced' : 'system';
@@ -56,6 +60,7 @@
     root.dataset.uiFont = uiFont;
     if (customFont) root.dataset.customUiFont = customFont;
     root.dataset.replyFont = replyFont;
+    root.dataset.replySpacing = replySpacing;
     root.dataset.textScale = textScale;
     root.dataset.chatWidth = chatWidth;
     root.dataset.motionPreference = motionPref;

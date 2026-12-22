@@ -54,7 +54,7 @@ describe('AppearanceTab', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders all 5 typography, text size, width, and motion rows with default Chinese labels', () => {
+  it('renders all 6 typography, spacing, text size, width, and motion rows with default Chinese labels', () => {
     const html = renderAppearance('zh-CN');
 
     expect(html).toContain('界面字体');
@@ -63,13 +63,14 @@ describe('AppearanceTab', () => {
     expect(html).toContain('默认');
     expect(html).toContain('回复字体');
     expect(html).toContain('与界面一致');
+    expect(html).toContain('回复行间距');
     expect(html).not.toContain('对话记录文字大小');
     expect(html).toContain('对话记录宽度');
     expect(html).toContain('动效');
     expect(html).toContain('跟随系统');
   });
 
-  it('renders all 5 typography, text size, width, and motion rows with English labels', () => {
+  it('renders all 6 typography, spacing, text size, width, and motion rows with English labels', () => {
     const html = renderAppearance('en');
 
     expect(html).toContain('Interface font');
@@ -78,6 +79,7 @@ describe('AppearanceTab', () => {
     expect(html).toContain('Default');
     expect(html).toContain('Reply font');
     expect(html).toContain('Same as interface');
+    expect(html).toContain('Reply spacing');
     expect(html).not.toContain('Chat history text size');
     expect(html).toContain('Chat history width');
     expect(html).toContain('Medium');
@@ -91,6 +93,7 @@ describe('AppearanceTab', () => {
       uiFont: 'sans',
       customUiFontFamily: 'HarmonyOS Sans SC',
       replyFont: 'serif',
+      replySpacing: 'compact',
       textScale: '116',
       chatWidth: 'narrow',
       motion: 'reduced',
@@ -101,6 +104,7 @@ describe('AppearanceTab', () => {
     expect(html).toContain('HarmonyOS Sans SC · 无衬线');
     expect(html).toContain('大');
     expect(html).toContain('衬线');
+    expect(html).toContain('紧凑');
     expect(html).toContain('窄');
     expect(html).toContain('减弱');
   });

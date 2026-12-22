@@ -4,6 +4,8 @@ import {
   CHAT_WIDTH_VALUES,
   DEFAULT_APPEARANCE_PREFERENCES,
   REPLY_SERIF_FONT_STACK,
+  REPLY_SPACING_OPTIONS,
+  REPLY_SPACING_VALUES,
   TEXT_SIZE_SCALE_FACTORS,
   TEXT_SIZE_SCALE_OPTIONS,
   UI_FONT_STACKS,
@@ -67,6 +69,7 @@ describe('appearancePreferences', () => {
         uiFont: 'toString',
         customUiFontFamily: '@SimSun',
         replyFont: 'unknown',
+        replySpacing: 'gigantic',
         textScale: 'constructor',
         chatFontSize: 'huge',
         chatWidth: 'ultra',
@@ -76,6 +79,8 @@ describe('appearancePreferences', () => {
     expect(readAppearancePreferences()).toEqual(DEFAULT_APPEARANCE_PREFERENCES);
     expect(TEXT_SIZE_SCALE_OPTIONS).toEqual(['100', '108', '116']);
     expect(DEFAULT_APPEARANCE_PREFERENCES.textScale).toBe('108');
+    expect(REPLY_SPACING_OPTIONS).toEqual(['compact', 'comfortable', 'relaxed']);
+    expect(DEFAULT_APPEARANCE_PREFERENCES.replySpacing).toBe('comfortable');
   });
 
   it('migrates legacy chatFontSize values into textScale when textScale is absent', () => {
@@ -94,6 +99,20 @@ describe('appearancePreferences', () => {
       JSON.stringify({ textScale: '100', chatFontSize: 'large' })
     );
     expect(readAppearancePreferences().textScale).toBe('100');
+  });
+
+  it('preserves existing preferences and defaults replySpacing when absent from storage', () => {
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ uiFont: 'sans', chatWidth: 'wide', motion: 'reduced' })
+    );
+    expect(readAppearancePreferences()).toEqual({
+      ...DEFAULT_APPEARANCE_PREFERENCES,
+      uiFont: 'sans',
+      chatWidth: 'wide',
+      motion: 'reduced',
+      replySpacing: 'comfortable',
+    });
   });
 
   it('resolves interface font stacks and appends the preset stack after a local font', () => {
@@ -183,6 +202,7 @@ describe('appearancePreferences', () => {
       uiFont: 'sans' as const,
       customUiFontFamily: 'MiSans',
       replyFont: 'serif' as const,
+      replySpacing: 'compact' as const,
       textScale: '116' as const,
       chatWidth: 'narrow' as const,
       motion: 'reduced' as const,
@@ -193,6 +213,7 @@ describe('appearancePreferences', () => {
     expect(fakeRoot.dataset.uiFont).toBe('sans');
     expect(fakeRoot.dataset.customUiFont).toBe('MiSans');
     expect(fakeRoot.dataset.replyFont).toBe('serif');
+    expect(fakeRoot.dataset.replySpacing).toBe('compact');
     expect(fakeRoot.dataset.textScale).toBe('116');
     expect(fakeRoot.dataset.chatWidth).toBe('narrow');
     expect(fakeRoot.dataset.motionPreference).toBe('reduced');
@@ -203,6 +224,32 @@ describe('appearancePreferences', () => {
     expect(styleMap.get('--suzent-text-scale')).toBe(String(TEXT_SIZE_SCALE_FACTORS['116']));
     expect(styleMap.get('--suzent-chat-max-width')).toBe(CHAT_WIDTH_VALUES.narrow.assistant);
     expect(styleMap.get('--suzent-chat-user-max-width')).toBe(CHAT_WIDTH_VALUES.narrow.user);
+    expect(styleMap.get('--suzent-reply-line-height')).toBe(
+      REPLY_SPACING_VALUES.compact.lineHeight
+    );
+    expect(styleMap.get('--suzent-reply-list-line-height')).toBe(
+      REPLY_SPACING_VALUES.compact.listLineHeight
+    );
+    expect(styleMap.get('--suzent-reply-block-gap')).toBe(REPLY_SPACING_VALUES.compact.blockGap);
+    expect(styleMap.get('--suzent-reply-list-gap')).toBe(REPLY_SPACING_VALUES.compact.listGap);
+    expect(styleMap.get('--suzent-reply-list-outer-top')).toBe(
+      REPLY_SPACING_VALUES.compact.listOuterTop
+    );
+    expect(styleMap.get('--suzent-reply-heading-top')).toBe(
+      REPLY_SPACING_VALUES.compact.headingTop
+    );
+    expect(styleMap.get('--suzent-reply-heading-bottom')).toBe(
+      REPLY_SPACING_VALUES.compact.headingBottom
+    );
+    expect(styleMap.get('--suzent-reply-subheading-top')).toBe(
+      REPLY_SPACING_VALUES.compact.subHeadingTop
+    );
+    expect(styleMap.get('--suzent-reply-subheading-bottom')).toBe(
+      REPLY_SPACING_VALUES.compact.subHeadingBottom
+    );
+    expect(styleMap.get('--suzent-reply-code-line-height')).toBe(
+      REPLY_SPACING_VALUES.compact.codeLineHeight
+    );
 
     // When motion is 'system' and the OS requests prefers-reduced-motion: reduce,
     // data-motion resolves to 'reduced' while data-motion-preference stays 'system'.
@@ -218,11 +265,13 @@ describe('appearancePreferences', () => {
     writeAppearancePreferences(DEFAULT_APPEARANCE_PREFERENCES);
     const updated = updateAppearancePreferences({
       textScale: '100',
+      replySpacing: 'relaxed',
       chatWidth: 'wide',
       motion: 'reduced',
     });
 
     expect(updated.textScale).toBe('100');
+    expect(updated.replySpacing).toBe('relaxed');
     expect(updated.chatWidth).toBe('wide');
     expect(updated.motion).toBe('reduced');
     expect(readAppearancePreferences()).toEqual(updated);
