@@ -247,7 +247,11 @@ fails closed and skips migration). Eligible installs are gated by `min_version`,
 downloading or verifying the installer fails, the updater logs a warning and
 falls back to an ordinary Git update; old launchers, `suzent` shims, and the old
 background service are only removed after the new app installs successfully
-(`~/.suzent` is shared, so data carries over).
+(`~/.suzent` is shared, so data carries over). Linux unpacks the AppImage into
+`~/.local/share/suzent/app`, the folder setup.sh uses, and points the `suzent`
+command and the background service there; desktops whose AppArmor only lets
+profiled apps use user namespaces (Ubuntu 24.04 and later) keep the Git install,
+since an unpacked app has no profile for Chromium's sandbox.
 
 The release workflow attaches `.releases/installer-migration.json` from the
 tagged commit to every desktop release, so the policy carries over to each new
