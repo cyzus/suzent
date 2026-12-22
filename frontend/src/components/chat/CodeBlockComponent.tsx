@@ -181,7 +181,7 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
             ref={preRef}
             style={{
               fontSize: '0.75rem',
-              lineHeight: '1.55',
+              lineHeight: '1.4',
             }}
             className={`max-w-full text-[12px] text-neutral-800 dark:text-neutral-200 px-3 py-2.5 leading-5 scrollbar-thin bg-transparent! font-mono m-0 ${
               wrapped
