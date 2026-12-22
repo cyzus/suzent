@@ -1208,6 +1208,8 @@ private fun SidebarChat(
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
+            // The latest message under the title, as in a messaging app; sub-chats inside a tree stay one line.
+            val preview = if (nested) null else chatListPreview(chat.lastMessage)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (chat.isFork) {
                     Icon(painterResource(R.drawable.ic_event_branch), contentDescription = null,
@@ -1242,6 +1244,7 @@ private fun SidebarChat(
                     if (showFoldControl) SidebarFoldControl(childCount, entry.hasForkDescendant, expanded, toggle, muted, foreground, compact = true)
                 }
                 // Desktop parity: active/rolled-up status mark replaces the age stamp.
+                if (unread && preview == null) SuzentCountBadge(chat.unread, Modifier.padding(start = 4.dp))
                 if (effectiveStatus != null) {
                     Box(Modifier.padding(start = 4.dp)) { ChatStatusMark(effectiveStatus.kind) }
                 } else chat.updatedAt?.let {
@@ -1263,10 +1266,12 @@ private fun SidebarChat(
             }
             // The project goes with a folder, as on the board rows; a branch keeps its own label beside it.
             val project = chat.projectName?.takeIf { showProject && it.isNotBlank() && !nested && !chat.isSubagent && !chat.isScheduled }
-            // The latest message under the title, as in a messaging app; sub-chats inside a tree stay one line.
-            val preview = if (nested) null else chatListPreview(chat.lastMessage)
-            if (preview != null) Text(preview, fontSize = 14.5.sp, lineHeight = 20.sp, color = muted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Weight alone barely shows in dark mode, so an unread chat also shows its count.
+            if (preview != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(preview, fontSize = 14.5.sp, lineHeight = 20.sp, color = muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (unread) SuzentCountBadge(chat.unread)
+            }
             if (meta != null || project != null) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 project?.let {
