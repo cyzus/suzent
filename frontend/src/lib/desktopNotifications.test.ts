@@ -13,11 +13,21 @@ import {
   backgroundNotificationTarget,
   batchNotificationTarget,
   bindReplyRun,
+  buildAcpApprovalNotificationId,
+  buildToolApprovalNotificationId,
+  dismissDesktopNotification,
+  extractAcpPermissionsFromChunk,
   forgetReply,
+  formatApprovalNotificationBody,
   notifyDesktop,
+  parseNotificationAction,
   parseNotificationTarget,
   recordReplyChunk,
+  selectAcpAllowOnceOptionId,
+  summarizeAcpPermission,
+  summarizeApprovalTool,
   takeReplyOutcome,
+  takeReplyResult,
   truncateNotificationBody,
   watchForReply,
 } from './desktopNotifications';
@@ -279,5 +289,184 @@ describe('notification targets', () => {
     expect(parseNotificationTarget({ view: 'settings' })).toBeNull();
     expect(parseNotificationTarget({ chatId: '' })).toBeNull();
     expect(parseNotificationTarget('chat-1')).toBeNull();
+  });
+
+  it('passes id and action buttons on Electron and keeps Tauri payloads minimal', async () => {
+    const electronInvoke = vi.fn(async () => undefined);
+    vi.stubGlobal('window', { suzentDesktop: { invoke: electronInvoke } });
+    await notifyDesktop(
+      'Suzent · Dev',
+      'run_command: git status',
+      { chatId: 'chat-1' },
+      {
+        id: 'approval:chat-1:req-1',
+        actions: [
+          { id: 'allow', label: 'Allow' },
+          { id: 'deny', label: 'Deny' },
+        ],
+      }
+    );
+    expect(electronInvoke).toHaveBeenCalledWith('show_notification', {
+      title: 'Suzent · Dev',
+      body: 'run_command: git status',
+      target: { chatId: 'chat-1' },
+      id: 'approval:chat-1:req-1',
+      actions: [
+        { id: 'allow', label: 'Allow' },
+        { id: 'deny', label: 'Deny' },
+      ],
+    });
+
+    await dismissDesktopNotification('approval:chat-1:req-1');
+    expect(electronInvoke).toHaveBeenCalledWith('dismiss_notification', {
+      id: 'approval:chat-1:req-1',
+    });
+
+    vi.stubGlobal('window', { __TAURI__: {} });
+    core.invoke.mockClear();
+    await notifyDesktop(
+      'Suzent · Dev',
+      'run_command: git status',
+      { chatId: 'chat-1' },
+      { id: 'approval:chat-1:req-1', actions: [{ id: 'allow', label: 'Allow' }] }
+    );
+    expect(core.invoke).toHaveBeenCalledWith('show_notification', {
+      title: 'Suzent · Dev',
+      body: 'run_command: git status',
+      target: { chatId: 'chat-1' },
+    });
+    await dismissDesktopNotification('approval:chat-1:req-1');
+    expect(core.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses notification-action payloads strictly', () => {
+    expect(
+      parseNotificationAction({
+        notificationId: 'approval:c1:r1',
+        actionId: 'allow',
+        target: { chatId: 'c1' },
+      })
+    ).toEqual({
+      notificationId: 'approval:c1:r1',
+      actionId: 'allow',
+      target: { chatId: 'c1' },
+    });
+    expect(parseNotificationAction({ notificationId: '', actionId: 'allow' })).toBeNull();
+    expect(parseNotificationAction(null)).toBeNull();
+  });
+
+  it('captures structured approval details and formats clear command summaries', () => {
+    watchForReply('chat-9');
+    recordReplyChunk(
+      'chat-9',
+      frame({
+        type: 'CUSTOM',
+        name: 'tool_approval_request',
+        value: {
+          approvalId: 'req-1',
+          toolCallId: 'tc-1',
+          toolName: 'RunCommandTool',
+          args: { content: '# comment\nnpm run build\necho done', description: 'Run build' },
+          decision: { risk: 'high', reason: 'Executes shell command' },
+        },
+      })
+    );
+    const result = takeReplyResult('chat-9');
+    expect(result?.outcome).toBe('approval');
+    expect(result?.approvals).toEqual([
+      {
+        approvalId: 'req-1',
+        toolCallId: 'tc-1',
+        toolName: 'RunCommandTool',
+        args: { content: '# comment\nnpm run build\necho done', description: 'Run build' },
+        risk: 'high',
+        reason: 'Executes shell command',
+      },
+    ]);
+
+    const t = (key: string, params?: Record<string, string>) => {
+      if (key === 'backgroundNotifications.highRiskPrefix') return '[High risk] ';
+      if (key === 'backgroundNotifications.multipleApprovals') {
+        return `${params?.count} tools need approval: ${params?.summary}`;
+      }
+      return key;
+    };
+
+    expect(formatApprovalNotificationBody(result!.approvals, t)).toBe(
+      '[High risk] run_command: npm run build …'
+    );
+    expect(
+      summarizeApprovalTool('browser_action', {
+        command: 'run_js',
+        site: 'https://example.com/dashboard',
+        arguments: ['document.title'],
+      })
+    ).toBe('browser_action (run_js @ example.com): document.title');
+    expect(
+      formatApprovalNotificationBody(
+        [
+          { toolName: 'run_command', args: { content: 'git add .' } },
+          { toolName: 'write_file', args: { file_path: 'README.md' } },
+        ],
+        t
+      )
+    ).toBe('2 tools need approval: run_command: git add .; write_file: README.md');
+    expect(
+      buildToolApprovalNotificationId('chat-9', [
+        { approvalId: 'b', toolCallId: '2' },
+        { approvalId: 'a', toolCallId: '1' },
+      ])
+    ).toBe('approval:chat-9:a,b');
+  });
+
+  it('extracts and summarizes ACP permission requests and prefers allow_once', () => {
+    const raw =
+      frame({
+        type: 'CUSTOM',
+        name: 'acp.permission_request',
+        value: {
+          requestId: 'acp-req-1',
+          chatId: 'chat-acp',
+          sessionId: 'sess-1',
+          toolCall: {
+            title: 'Run shell command',
+            kind: 'execute',
+            rawInput: { command: 'pytest -q' },
+          },
+          options: [
+            { optionId: 'opt-always', name: 'Allow always', kind: 'allow_always' },
+            { optionId: 'opt-once', name: 'Allow once', kind: 'allow_once' },
+            { optionId: 'opt-deny', name: 'Deny', kind: 'reject_once' },
+          ],
+        },
+      }) +
+      frame({
+        type: 'CUSTOM',
+        name: 'acp.permission_request',
+        value: {
+          requestId: 'acp-req-1',
+          chatId: 'chat-acp',
+          sessionId: 'sess-1',
+          toolCall: { title: 'Run shell command' },
+          options: [],
+          resolved: 'approved',
+        },
+      });
+    const events = extractAcpPermissionsFromChunk(raw);
+    expect(events).toHaveLength(2);
+    expect(events[0].resolved).toBe(false);
+    expect(events[1].resolved).toBe(true);
+    expect(summarizeAcpPermission(events[0].request)).toBe('Run shell command: pytest -q');
+    expect(selectAcpAllowOnceOptionId(events[0].request)).toBe('opt-once');
+    expect(
+      selectAcpAllowOnceOptionId({
+        ...events[0].request,
+        options: [
+          { optionId: 'opt-always', name: 'Allow always', kind: 'allow_always' },
+          { optionId: 'opt-deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      })
+    ).toBeUndefined();
+    expect(buildAcpApprovalNotificationId('acp-req-1')).toBe('acp-approval:acp-req-1');
   });
 });
