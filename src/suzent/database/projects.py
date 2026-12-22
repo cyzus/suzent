@@ -9,6 +9,7 @@ from sqlmodel import col, select
 from suzent.core.chat_source import (
     ACP_SESSION_KEY,
     SOURCE_KEY,
+    acp_source,
     acp_source_from_messages,
 )
 from suzent.core.goal_task_events import emit_goal_task_changed
@@ -81,7 +82,8 @@ class ProjectOperationsMixin:
         """Give ACP chats made before sources existed their source and title.
 
         Such chats were titled "⇄ ACP <folder>"; the source is rebuilt from
-        their first relayed prompt. Runs once the chat logs are open, since
+        their first relayed prompt, or is a nameless client when no prompt
+        recorded its origin. Runs once the chat logs are open, since
         titles and config are written through them.
         """
         with self._session() as session:
@@ -98,13 +100,11 @@ class ProjectOperationsMixin:
             if chat is None:
                 continue
             config = dict(chat.config or {})
-            marker = config.get(ACP_SESSION_KEY) or {}
-            found = acp_source_from_messages(
-                list(chat.messages or []), str(marker.get("cwd") or "")
-            )
-            if found is None:
-                continue
-            source, title = found
+            cwd = str((config.get(ACP_SESSION_KEY) or {}).get("cwd") or "")
+            # Prompts from before origins were recorded name no client.
+            source, title = acp_source_from_messages(
+                list(chat.messages or []), cwd
+            ) or acp_source("ACP", {}, cwd)
             self.update_chat(
                 chat_id,
                 title=title if chat.title.startswith("⇄ ACP") else None,

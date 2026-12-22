@@ -143,3 +143,17 @@ def test_the_old_social_project_is_renamed_inbound(temp_db):
     temp_db._ensure_default_project()
 
     assert temp_db.get_project_by_slug(temp_db.SOCIAL_PROJECT_SLUG).name == "Inbound"
+
+
+def test_an_acp_chat_without_a_recorded_origin_is_named_after_its_folder(temp_db):
+    chat_id = temp_db.create_chat(
+        "⇄ ACP notes",
+        {ACP_SESSION_KEY: {"cwd": "/w/notes"}},
+        [{"role": "user", "content": "hi"}],
+    )
+
+    temp_db._label_acp_chats()
+
+    chat = temp_db.get_chat(chat_id)
+    assert chat.title == "notes"
+    assert chat.config[SOURCE_KEY] == {"kind": "editor", "group": "ACP", "group_id": ""}
