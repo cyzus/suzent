@@ -7,8 +7,11 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,6 +60,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -133,6 +142,12 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
         }
         is A2UIComponent.Progress -> SurfaceProgress(component)
         A2UIComponent.Divider -> HorizontalDivider(color = suzentRowDivider)
+        is A2UIComponent.Metric -> SurfaceMetric(component)
+        is A2UIComponent.Chart -> SurfaceChart(component)
+        is A2UIComponent.Callout -> SurfaceCallout(component)
+        is A2UIComponent.Timeline -> SurfaceTimeline(component)
+        is A2UIComponent.KeyValue -> SurfaceKeyValue(component)
+        is A2UIComponent.Image -> SurfaceImage(component)
         is A2UIComponent.Html -> SurfaceHtml(component, interactive, act)
         is A2UIComponent.Card -> Column(Modifier.fillMaxWidth()
             .then(if (root) Modifier else Modifier.border(1.dp, suzentLine, surfaceShape).padding(PresentationTokens.spaceMedium.dp)),
@@ -148,6 +163,8 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
         is A2UIComponent.Stack -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(when (component.gap) {
             "sm" -> 6.dp; "lg" -> 20.dp; else -> PresentationTokens.spaceMedium.dp
         })) { component.children.forEach { SurfaceComponent(it, interactive, act) } }
+        is A2UIComponent.Tabs -> SurfaceTabs(component, interactive, act)
+        is A2UIComponent.Collapsible -> SurfaceCollapsible(component, interactive, act)
         is A2UIComponent.Unknown -> Unit
     }
 }
@@ -196,45 +213,196 @@ private fun SurfaceProgress(progress: A2UIComponent.Progress) {
     }
 }
 
-/** Tables scroll sideways rather than squeezing columns to a phone's width; each column is as wide as its widest cell. */
+private fun parseSortableNumber(raw: String): Double? {
+    val cleaned = raw.trim().replace(",", "").trim('$', '€', '£', '¥', '+', '%', ' ')
+    return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+private fun compareTableCells(a: String, b: String): Int {
+    val na = parseSortableNumber(a)
+    val nb = parseSortableNumber(b)
+    if (na != null && nb != null) return na.compareTo(nb)
+    return a.lowercase(Locale.getDefault()).compareTo(b.lowercase(Locale.getDefault()))
+}
+
+/** Tables scroll sideways rather than squeezing columns to a phone's width; optional local search and sort. */
 @Composable
 private fun SurfaceTable(table: A2UIComponent.Table) {
+    var query by remember(table) { mutableStateOf("") }
+    var sortKey by remember(table) { mutableStateOf<String?>(null) }
+    var sortAsc by remember(table) { mutableStateOf(true) }
+
+    fun toggleSort(key: String) {
+        if (!table.sortable) return
+        when {
+            sortKey != key -> { sortKey = key; sortAsc = true }
+            sortAsc -> sortAsc = false
+            else -> sortKey = null
+        }
+    }
+
+    val trimmed = query.trim().lowercase(Locale.getDefault())
+    val filteredRows = remember(table.rows, table.columns, table.searchable, trimmed) {
+        if (table.searchable && trimmed.isNotEmpty()) {
+            table.rows.filter { row -> table.columns.any { jsonDisplay(row[it.key]).lowercase(Locale.getDefault()).contains(trimmed) } }
+        } else table.rows
+    }
+    val displayRows = remember(filteredRows, table.sortable, sortKey, sortAsc) {
+        val key = sortKey
+        if (!table.sortable || key == null) filteredRows
+        else filteredRows.withIndex().sortedWith { lhs, rhs ->
+            val a = jsonDisplay(lhs.value[key]).trim()
+            val b = jsonDisplay(rhs.value[key]).trim()
+            when {
+                a.isEmpty() && b.isEmpty() -> lhs.index.compareTo(rhs.index)
+                a.isEmpty() -> 1
+                b.isEmpty() -> -1
+                else -> {
+                    val cmp = compareTableCells(a, b)
+                    if (cmp != 0) (if (sortAsc) cmp else -cmp) else lhs.index.compareTo(rhs.index)
+                }
+            }
+        }.map { it.value }
+    }
+
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val body = MaterialTheme.typography.bodyMedium
     val header = body.copy(fontWeight = FontWeight.Bold)
-    val cells = table.rows.map { row -> table.columns.map { jsonDisplay(row[it.key]) } }
+    val cells = displayRows.map { row -> table.columns.map { jsonDisplay(row[it.key]) } }
     val widths = table.columns.mapIndexed { index, column ->
-        val widest = (listOf(measurer.measure(column.label, header).size.width) +
+        val widest = (listOf(measurer.measure(column.label + if (table.sortable) " ↑" else "", header).size.width) +
             cells.map { measurer.measure(it[index], body).size.width }).max()
         (with(density) { widest.toDp() } + 20.dp).coerceIn(72.dp, 260.dp)
     }
-    // Up to three columns read better on a phone as one line per row: lead value, main text, a muted detail.
-    if (table.columns.size in 2..3) {
-        val muted = MaterialTheme.colorScheme.onSurfaceVariant
-        Column(Modifier.fillMaxWidth()) {
-            Text(table.columns.joinToString(" · ") { it.label }, fontSize = PresentationTokens.typeLabel.sp, color = muted, modifier = Modifier.padding(bottom = 4.dp))
-            cells.forEach { row ->
-                HorizontalDivider(color = suzentRowDivider)
-                Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Every cell gets a share of the width, so a long outer value wraps instead of hiding the middle one.
-                    Text(row[0], Modifier.weight(.35f, fill = false), fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp)
-                    Text(row[1], Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    row.getOrNull(2)?.let { Text(it, Modifier.weight(.3f, fill = false), fontSize = PresentationTokens.typeLabel.sp, color = muted) }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (table.searchable) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    SurfaceInput(query, { query = it }, "Filter rows…", enabled = true)
+                }
+                Text("${displayRows.size}/${table.rows.size}", fontFamily = FontFamily.Monospace,
+                    fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (table.sortable && table.columns.size in 2..3) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                table.columns.forEach { col ->
+                    val active = sortKey == col.key
+                    val suffix = if (!active) "" else if (sortAsc) " ↑" else " ↓"
+                    Text(col.label + suffix,
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(if (active) MaterialTheme.colorScheme.onSurface else suzentSelection)
+                            .clickable { toggleSort(col.key) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        color = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                        fontSize = PresentationTokens.typeCaption.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
-        return
-    }
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
-        HorizontalDivider(Modifier.width(widths.fold(0.dp) { sum, width -> sum + width }), thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
-        Row {
-            table.columns.forEachIndexed { index, column -> TableCell(column.label, widths[index], bold = true) }
+        if (cells.isEmpty()) {
+            Text(if (table.rows.isEmpty()) "No data" else "No matching rows",
+                fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp))
+            return@Column
         }
-        cells.forEach { row ->
-            HorizontalDivider(Modifier.width(widths.fold(0.dp) { sum, width -> sum + width }), color = suzentRowDivider)
-            Row { row.forEachIndexed { index, text -> TableCell(text, widths[index]) } }
+        // Up to three columns read better on a phone as one line per row: lead value, main text, a muted detail.
+        if (table.columns.size in 2..3) {
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+            Column(Modifier.fillMaxWidth()) {
+                Text(table.columns.joinToString(" · ") { it.label }, fontSize = PresentationTokens.typeLabel.sp, color = muted, modifier = Modifier.padding(bottom = 4.dp))
+                cells.forEach { row ->
+                    HorizontalDivider(color = suzentRowDivider)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Every cell gets a share of the width, so a long outer value wraps instead of hiding the middle one.
+                        Text(row[0], Modifier.weight(.35f, fill = false), fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp)
+                        Text(row[1], Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        row.getOrNull(2)?.let { Text(it, Modifier.weight(.3f, fill = false), fontSize = PresentationTokens.typeLabel.sp, color = muted) }
+                    }
+                }
+            }
+            return@Column
+        }
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            HorizontalDivider(Modifier.width(widths.fold(0.dp) { sum, width -> sum + width }), thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
+            Row {
+                table.columns.forEachIndexed { index, column ->
+                    val suffix = if (!table.sortable || sortKey != column.key) "" else if (sortAsc) " ↑" else " ↓"
+                    val mod = if (table.sortable) Modifier.clickable { toggleSort(column.key) } else Modifier
+                    Box(mod) { TableCell(column.label + suffix, widths[index], bold = true) }
+                }
+            }
+            cells.forEach { row ->
+                HorizontalDivider(Modifier.width(widths.fold(0.dp) { sum, width -> sum + width }), color = suzentRowDivider)
+                Row { row.forEachIndexed { index, text -> TableCell(text, widths[index]) } }
+            }
+        }
+    }
+}
+
+/** Client-side tabbed panel that switches locally without triggering a new model turn. */
+@Composable
+private fun SurfaceTabs(tabsComponent: A2UIComponent.Tabs, interactive: Boolean, act: SurfaceAct) {
+    val tabs = tabsComponent.tabs
+    if (tabs.isEmpty()) return
+    val initialIndex = remember(tabsComponent) {
+        val target = tabsComponent.defaultTab?.trim().orEmpty()
+        when {
+            target.isEmpty() -> 0
+            else -> tabs.indexOfFirst { it.id == target }
+                .takeIf { it >= 0 }
+                ?: tabs.indexOfFirst { it.label.equals(target, ignoreCase = true) }.takeIf { it >= 0 }
+                ?: 0
+        }
+    }
+    var selectedIndex by rememberSaveable(tabsComponent.hashCode()) { mutableStateOf(initialIndex) }
+    val safeIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState())
+            .clip(surfaceShape).background(suzentSelection).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            tabs.forEachIndexed { index, tab ->
+                val selected = index == safeIndex
+                Text(tab.label,
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                        .clickable { selectedIndex = index }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = PresentationTokens.typeLabel.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+            }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
+            tabs[safeIndex].children.forEach { SurfaceComponent(it, interactive, act) }
+        }
+    }
+}
+
+/** Expandable disclosure section for progressive detail without leaving the surface. */
+@Composable
+private fun SurfaceCollapsible(collapsible: A2UIComponent.Collapsible, interactive: Boolean, act: SurfaceAct) {
+    var open by rememberSaveable(collapsible.title, collapsible.defaultOpen) { mutableStateOf(collapsible.defaultOpen) }
+    Column(Modifier.fillMaxWidth().border(1.dp, suzentLine, surfaceShape).clip(surfaceShape)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (open) "▾" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = PresentationTokens.typeLabel.sp)
+            Text(collapsible.title, fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp,
+                modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            collapsible.summary?.takeIf { it.isNotBlank() }?.let {
+                Text(it, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (open) {
+            HorizontalDivider(color = suzentRowDivider)
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
+                collapsible.children.forEach { SurfaceComponent(it, interactive, act) }
+            }
         }
     }
 }
@@ -648,6 +816,15 @@ private fun createPage(context: android.content.Context, html: String, bridge: S
         }
     }, "SuzentSurface")
     webViewClient = object : WebViewClient() {
+        // Block silent network subresource requests (fetch, images, scripts) in addition to CSP.
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val scheme = request.url.scheme?.lowercase()
+            if (scheme in setOf("http", "https", "ws", "wss")) {
+                return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            return null
+        }
+
         // The surface's own document loads in place; anything the user follows opens in the browser.
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme?.lowercase()
@@ -683,6 +860,267 @@ private fun SurfaceHtml(html: A2UIComponent.Html, interactive: Boolean, act: Sur
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (firstLoad) reveal else 1f })
         }
         if (firstLoad && reveal < 1f) SuzentShimmer(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal })
+    }
+}
+
+@Composable
+private fun SurfaceMetric(metric: A2UIComponent.Metric) {
+    val trendColor = when (metric.trend) {
+        "up" -> Color(0xFF15803D)
+        "down" -> Color(0xFFB91C1C)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(Modifier.fillMaxWidth().border(1.dp, suzentLine, surfaceShape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(metric.label.uppercase(Locale.getDefault()), fontSize = PresentationTokens.typeCaption.sp,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            metric.delta?.takeIf { it.isNotBlank() }?.let { delta ->
+                val prefix = when (metric.trend) { "up" -> "↗ "; "down" -> "↘ "; else -> "" }
+                Text(prefix + delta, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeCaption.sp,
+                    fontWeight = FontWeight.SemiBold, color = trendColor)
+            }
+        }
+        Text(metric.value, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        metric.caption?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private val surfaceChartPalette = listOf(
+    Color(0xFF2563EB),
+    Color(0xFF10B981),
+    Color(0xFFD97706),
+    Color(0xFFE11D48),
+    Color(0xFF7C3AED),
+    Color(0xFF64748B),
+)
+
+@Composable
+private fun SurfaceChart(chart: A2UIComponent.Chart) {
+    val maxAbs = chart.series.flatMap { it.values }.maxOfOrNull { kotlin.math.abs(it) }?.coerceAtLeast(1e-6) ?: 1.0
+    val defaultInk = MaterialTheme.colorScheme.onSurface
+    val mutedInk = MaterialTheme.colorScheme.onSurfaceVariant
+    fun seriesColor(series: A2UIChartSeries, idx: Int): Color = when (series.color) {
+        "info" -> Color(0xFF2563EB)
+        "success" -> Color(0xFF10B981)
+        "warning" -> Color(0xFFD97706)
+        "error" -> Color(0xFFE11D48)
+        "muted" -> mutedInk
+        "accent" -> defaultInk
+        else -> surfaceChartPalette[idx % surfaceChartPalette.size]
+    }
+    fun fmt(v: Double): String {
+        val sign = if (v < 0) "-" else ""
+        val absV = kotlin.math.abs(v)
+        val base = if (absV % 1.0 == 0.0) absV.toLong().toString() else String.format(Locale.getDefault(), "%.1f", absV)
+        val u = chart.unit?.trim().orEmpty()
+        return when {
+            u.isEmpty() -> "$sign$base"
+            u in setOf("$", "€", "£", "¥") -> "$sign$u$base"
+            u == "%" -> "$sign$base%"
+            else -> "$sign$base $u"
+        }
+    }
+    Column(Modifier.fillMaxWidth().border(1.dp, suzentLine, surfaceShape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        chart.title?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp)
+        }
+        if (chart.series.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                chart.series.forEachIndexed { sIdx, s ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(seriesColor(s, sIdx)))
+                        Text(s.name, fontSize = PresentationTokens.typeCaption.sp, color = mutedInk)
+                    }
+                }
+            }
+        }
+        chart.labels.forEachIndexed { idx, label ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold, color = mutedInk)
+                chart.series.forEachIndexed { sIdx, s ->
+                    val value = s.values.getOrNull(idx) ?: 0.0
+                    val fraction = (kotlin.math.abs(value) / maxAbs).toFloat().coerceIn(0f, 1f)
+                    val color = if (chart.series.size > 1) seriesColor(s, sIdx) else defaultInk
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (chart.series.size > 1) {
+                                Text(s.name, fontSize = 11.sp, color = mutedInk, modifier = Modifier.weight(1f))
+                            } else {
+                                Box(Modifier.weight(1f))
+                            }
+                            Text(fmt(value), fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeCaption.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(Modifier.fillMaxWidth().height(if (chart.series.size > 1) 5.dp else 6.dp).clip(RoundedCornerShape(3.dp)).background(suzentSelection)) {
+                            if (fraction > 0f) Box(Modifier.weight(fraction).fillMaxHeight().background(color))
+                            if (fraction < 1f) Box(Modifier.weight(1f - fraction).fillMaxHeight())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurfaceCallout(callout: A2UIComponent.Callout) {
+    val accent = when (callout.tone) {
+        "success" -> Color(0xFF15803D)
+        "warning" -> Color(0xFFB45309)
+        "error" -> Color(0xFFB91C1C)
+        "neutral" -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> Color(0xFF1D4ED8)
+    }
+    Row(Modifier.fillMaxWidth().clip(surfaceShape).background(accent.copy(alpha = 0.08f))
+        .drawBehind { drawRect(accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+        .padding(start = 13.dp, top = 10.dp, end = 12.dp, bottom = 10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            callout.title?.takeIf { it.isNotBlank() }?.let {
+                Text(it, fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp)
+            }
+            if (callout.markdown) MarkdownText(callout.content) else Text(callout.content, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun SurfaceTimeline(timeline: A2UIComponent.Timeline) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        timeline.events.forEach { event ->
+            val dotColor = when (event.status) {
+                "active" -> Color(0xFF1D4ED8)
+                "error" -> Color(0xFFB91C1C)
+                "pending" -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> Color(0xFF15803D)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 5.dp).size(10.dp).clip(RoundedCornerShape(5.dp))
+                    .background(if (event.status == "pending") Color.Transparent else dotColor)
+                    .border(1.5.dp, dotColor, RoundedCornerShape(5.dp)))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(event.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f))
+                        event.time?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeCaption.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    event.description?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurfaceKeyValue(kv: A2UIComponent.KeyValue) {
+    Column(Modifier.fillMaxWidth()) {
+        kv.entries.forEachIndexed { idx, entry ->
+            if (idx > 0) HorizontalDivider(color = suzentRowDivider)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(entry.label, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    entry.hint?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Text(entry.value, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp,
+                    fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+private object SurfaceImages {
+    private val cache = android.util.LruCache<String, android.graphics.Bitmap>(32)
+    private val client = okhttp3.OkHttpClient.Builder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+    private const val MAX_BYTES = 4 * 1024 * 1024L
+
+    fun load(src: String): android.graphics.Bitmap? {
+        val trimmed = src.trim()
+        if (trimmed.isEmpty()) return null
+        cache.get(trimmed)?.let { return it }
+        val bytes = when {
+            trimmed.startsWith("data:image/", ignoreCase = true) -> {
+                val marker = ";base64,"
+                val idx = trimmed.indexOf(marker, ignoreCase = true)
+                if (idx < 0) null
+                else runCatching { android.util.Base64.decode(trimmed.substring(idx + marker.length), android.util.Base64.DEFAULT) }.getOrNull()
+            }
+            trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true) -> {
+                runCatching {
+                    client.newCall(okhttp3.Request.Builder().url(trimmed).build()).execute().use { response ->
+                        if (!response.isSuccessful) return@use null
+                        val source = response.body?.source() ?: return@use null
+                        source.request(MAX_BYTES + 1)
+                        if (source.buffer.size > MAX_BYTES) return@use null
+                        source.buffer.readByteArray()
+                    }
+                }.getOrNull()
+            }
+            else -> null
+        } ?: return null
+
+        return runCatching {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            val sample = if (maxDim > 1080) (maxDim / 1080).coerceAtLeast(1) else 1
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { cache.put(trimmed, it) }
+        }.getOrNull()
+    }
+}
+
+@Composable
+private fun SurfaceImage(image: A2UIComponent.Image) {
+    val src = image.src.trim()
+    val validSrc = src.startsWith("https://", ignoreCase = true) ||
+        src.startsWith("http://", ignoreCase = true) ||
+        src.startsWith("data:image/", ignoreCase = true)
+    if (!validSrc) return
+
+    val bitmap by produceState<android.graphics.Bitmap?>(null, src) {
+        value = withContext(Dispatchers.IO) { SurfaceImages.load(src) }
+    }
+    val ratio = when (image.aspect) {
+        "square" -> 1f
+        "video", "wide" -> 16f / 9f
+        "portrait" -> 3f / 4f
+        else -> null
+    }
+
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val frameMod = Modifier.fillMaxWidth()
+            .then(if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.heightIn(min = 120.dp, max = 320.dp))
+            .clip(surfaceShape)
+            .background(suzentSelection)
+            .border(1.dp, suzentLine, surfaceShape)
+        Box(frameMod, contentAlignment = Alignment.Center) {
+            bitmap?.let { loaded ->
+                Image(
+                    bitmap = loaded.asImageBitmap(),
+                    contentDescription = image.alt.ifBlank { image.caption ?: "" },
+                    contentScale = if (ratio != null) ContentScale.Crop else ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } ?: SuzentShimmer(Modifier.fillMaxSize())
+        }
+        image.caption?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp)
+        }
+        image.subtitle?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

@@ -15,7 +15,15 @@ import { A2UIFormComponent } from './components/A2UIFormComponent';
 import { A2UIListComponent } from './components/A2UIListComponent';
 import { A2UIProgressComponent } from './components/A2UIProgressComponent';
 import { A2UIDividerComponent } from './components/A2UIDividerComponent';
+import { A2UIMetricComponent } from './components/A2UIMetricComponent';
+import { A2UIChartComponent } from './components/A2UIChartComponent';
+import { A2UICalloutComponent } from './components/A2UICalloutComponent';
+import { A2UITimelineComponent } from './components/A2UITimelineComponent';
+import { A2UIKeyValueComponent } from './components/A2UIKeyValueComponent';
+import { A2UIImageComponent } from './components/A2UIImageComponent';
 import { A2UIHtmlComponent } from './components/A2UIHtmlComponent';
+import { A2UITabsComponent } from './components/A2UITabsComponent';
+import { A2UICollapsibleComponent } from './components/A2UICollapsibleComponent';
 
 interface Props {
   component: A2UIComponent;
@@ -32,7 +40,8 @@ interface Props {
 const GAP: Record<string, string> = { sm: 'gap-2', md: 'gap-4', lg: 'gap-6' };
 
 // Minimum readable width for a single column before it wraps to its own row.
-const COLUMN_MIN_WIDTH_PX = 260;
+const COLUMN_MIN_WIDTH_PX = 220;
+const COMPACT_COLUMN_MIN_WIDTH_PX = 165;
 
 interface LegacyStackHeaderVertical {
   type: 'stackHeaderVertical';
@@ -86,6 +95,24 @@ export const A2UIRenderer: React.FC<Props> = ({
 
     case 'divider':
       return <A2UIDividerComponent />;
+
+    case 'metric':
+      return <A2UIMetricComponent component={component} />;
+
+    case 'chart':
+      return <A2UIChartComponent component={component} />;
+
+    case 'callout':
+      return <A2UICalloutComponent component={component} />;
+
+    case 'timeline':
+      return <A2UITimelineComponent component={component} />;
+
+    case 'kv':
+      return <A2UIKeyValueComponent component={component} />;
+
+    case 'image':
+      return <A2UIImageComponent component={component} />;
 
     case 'html':
       return <A2UIHtmlComponent component={component} onAction={onAction} />;
@@ -149,21 +176,43 @@ export const A2UIRenderer: React.FC<Props> = ({
       );
     }
 
+    case 'tabs':
+      return (
+        <A2UITabsComponent
+          component={component}
+          depth={depth}
+          onAction={onAction}
+          renderChild={(child, nextDepth) => (
+            <A2UIRenderer component={child} onAction={onAction} depth={nextDepth} />
+          )}
+        />
+      );
+
+    case 'collapsible':
+      return (
+        <A2UICollapsibleComponent
+          component={component}
+          depth={depth}
+          renderChild={(child, nextDepth) => (
+            <A2UIRenderer component={child} onAction={onAction} depth={nextDepth} />
+          )}
+        />
+      );
+
     case 'columns': {
       const children = component.children ?? [];
       const { ratios } = component;
-      // Each column keeps a minimum readable width and grows by its ratio.
-      // When the columns can no longer sit side-by-side at that minimum, they
-      // wrap to stacked rows (flex-wrap) — so a narrow canvas shows one column
-      // per row instead of crushing everything into unreadable slivers.
+      // Compact stat/metric strips (3+ columns) fit side-by-side cleanly while still
+      // wrapping gracefully on narrow columns rather than crushing into unreadable slivers.
+      const minW = children.length >= 3 ? COMPACT_COLUMN_MIN_WIDTH_PX : COLUMN_MIN_WIDTH_PX;
       const styles: React.CSSProperties[] = children.map((_, i) => ({
         flexGrow: ratios ? (ratios[i] ?? 1) : 1,
         flexShrink: 1,
-        flexBasis: `${COLUMN_MIN_WIDTH_PX}px`,
-        minWidth: `min(${COLUMN_MIN_WIDTH_PX}px, 100%)`,
+        flexBasis: `${minW}px`,
+        minWidth: `min(${minW}px, 100%)`,
       }));
       return (
-        <div className="flex flex-wrap gap-4">
+        <div className="flex flex-wrap gap-3">
           {children.map((child, i) => (
             <div key={i} style={styles[i]}>
               <A2UIRenderer component={child} onAction={onAction} depth={depth} />

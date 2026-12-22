@@ -12,17 +12,25 @@ from pathlib import Path
 from suzent.core.library_index import ARTIFACTS_DIRNAME
 from suzent.a2ui.models import (
     A2UIBadge,
+    A2UICallout,
     A2UICard,
+    A2UIChart,
+    A2UICollapsible,
     A2UIColumns,
     A2UIComponent,
     A2UIDivider,
     A2UIHtml,
+    A2UIImage,
+    A2UIKeyValue,
     A2UIList,
+    A2UIMetric,
     A2UIProgress,
     A2UIStack,
     A2UISurface,
     A2UITable,
+    A2UITabs,
     A2UIText,
+    A2UITimeline,
 )
 
 CANVAS_DIRNAME = "canvas"
@@ -49,6 +57,18 @@ th { background: #f0f0f0; }
 .bar { border: 2px solid #000; height: 12px; } .bar > div { background: #000; height: 100%; }
 hr { border: 0; border-top: 2px solid #000; width: 100%; margin: 0; }
 iframe { width: 100%; min-height: 360px; border: 2px solid #000; }
+details { border: 2px solid #000; padding: 12px 16px; }
+details summary { cursor: pointer; font-weight: 700; }
+.tab-panel { border: 2px solid #000; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.metric { border: 1px solid #d4d4d8; padding: 12px 14px; }
+.metric-val { font-size: 22px; font-weight: 700; margin: 4px 0; }
+.callout { border-left: 3px solid #18181b; background: #f5f5f5; padding: 10px 14px; }
+.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.kv-item { border: 1px solid #e5e5e5; padding: 8px 10px; }
+.timeline { border-left: 2px solid #d4d4d8; padding-left: 14px; display: flex; flex-direction: column; gap: 10px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+figure img { max-width: 100%; height: auto; border: 1px solid #e5e5e5; display: block; }
+figcaption { font-size: 13px; }
 """
 
 _GAPS = {"sm": 8, "md": 16, "lg": 24}
@@ -91,6 +111,88 @@ def _render(component: A2UIComponent) -> str:
             return f'{label}<div class="bar"><div style="width:{value:g}%"></div></div>'
         case A2UIDivider():
             return "<hr>"
+        case A2UIMetric():
+            delta = (
+                f' <span class="caption">{escape(component.delta)}</span>'
+                if component.delta
+                else ""
+            )
+            caption = (
+                f'<p class="caption">{escape(component.caption)}</p>'
+                if component.caption
+                else ""
+            )
+            return (
+                f'<div class="metric"><div class="caption">{escape(component.label)}</div>'
+                f'<div class="metric-val">{escape(component.value)}{delta}</div>{caption}</div>'
+            )
+        case A2UIChart():
+            title = f"<h3>{escape(component.title)}</h3>" if component.title else ""
+            head = "<th>Label</th>" + "".join(
+                f"<th>{escape(s.name)}</th>" for s in component.series
+            )
+            rows = "".join(
+                "<tr><td>"
+                + escape(label)
+                + "</td>"
+                + "".join(
+                    f"<td>{s.values[i]:g}{escape(component.unit or '')}</td>"
+                    if i < len(s.values)
+                    else "<td></td>"
+                    for s in component.series
+                )
+                + "</tr>"
+                for i, label in enumerate(component.labels)
+            )
+            return f"{title}<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>"
+        case A2UICallout():
+            title = f"<h3>{escape(component.title)}</h3>" if component.title else ""
+            return (
+                f'<div class="callout">{title}<p>{escape(component.content)}</p></div>'
+            )
+        case A2UITimeline():
+            entries = "".join(
+                "<div><strong>"
+                + escape(item.title)
+                + "</strong>"
+                + (
+                    f' <span class="caption">{escape(item.time)}</span>'
+                    if item.time
+                    else ""
+                )
+                + (f"<p>{escape(item.description)}</p>" if item.description else "")
+                + "</div>"
+                for item in component.events
+            )
+            return f'<div class="timeline">{entries}</div>'
+        case A2UIKeyValue():
+            entries = "".join(
+                f'<div class="kv-item"><div class="caption">{escape(item.label)}</div>'
+                f"<div><strong>{escape(item.value)}</strong></div>"
+                + (
+                    f'<div class="caption">{escape(item.hint)}</div>'
+                    if item.hint
+                    else ""
+                )
+                + "</div>"
+                for item in component.entries
+            )
+            return f'<div class="kv">{entries}</div>'
+        case A2UIImage():
+            src = component.src.strip()
+            if not re.match(r"^(https?://|data:image/|blob:|/)", src, re.I):
+                return ""
+            cap_parts = []
+            if component.caption:
+                cap_parts.append(f"<strong>{escape(component.caption)}</strong>")
+            if component.subtitle:
+                cap_parts.append(
+                    f'<div class="caption">{escape(component.subtitle)}</div>'
+                )
+            figcaption = (
+                f"<figcaption>{''.join(cap_parts)}</figcaption>" if cap_parts else ""
+            )
+            return f'<figure><img src="{escape(src)}" alt="{escape(component.alt)}">{figcaption}</figure>'
         case A2UIHtml():
             return (
                 f'<iframe sandbox="allow-scripts" srcdoc="{escape(component.html)}"'
@@ -111,6 +213,26 @@ def _render(component: A2UIComponent) -> str:
             inner = "".join(_render(child) for child in component.children)
             return (
                 f'<div class="stack" style="gap:{_GAPS[component.gap]}px">{inner}</div>'
+            )
+        case A2UITabs():
+            panels = "".join(
+                f'<section class="tab-panel"><h3>{escape(tab.label)}</h3>'
+                + "".join(_render(child) for child in tab.children)
+                + "</section>"
+                for tab in component.tabs
+            )
+            return f'<div class="stack" style="gap:12px">{panels}</div>'
+        case A2UICollapsible():
+            open_attr = " open" if component.default_open else ""
+            summary_note = (
+                f' <span class="caption">{escape(component.summary)}</span>'
+                if component.summary
+                else ""
+            )
+            inner = "".join(_render(child) for child in component.children)
+            return (
+                f"<details{open_attr}><summary>{escape(component.title)}{summary_note}</summary>"
+                f'<div class="stack" style="gap:12px;margin-top:12px">{inner}</div></details>'
             )
     return ""
 

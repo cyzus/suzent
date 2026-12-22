@@ -299,4 +299,50 @@ describe('MarkdownRenderer', () => {
     expect(html).not.toContain('dark:text-brutal-yellow');
     expect(html).not.toContain('bg-brutal-black');
   });
+
+  it('renders inline ```a2ui blocks seamlessly inside prose without tool calls', () => {
+    const md = [
+      'Here is the comparison:',
+      '',
+      '```a2ui',
+      JSON.stringify({
+        type: 'columns',
+        children: [
+          { type: 'metric', label: 'Seattle', value: '53°F' },
+          { type: 'metric', label: 'Portland', value: '56°F', delta: '+3°F', trend: 'up' },
+        ],
+      }),
+      '```',
+      '',
+      'Portland wins for sunshine.',
+    ].join('\n');
+
+    const html = render(md);
+
+    expect(html).toContain('Here is the comparison:');
+    expect(html).toContain('53°F');
+    expect(html).toContain('+3°F');
+    expect(html).toContain('Portland wins for sunshine.');
+    expect(html).not.toContain('&quot;type&quot;:&quot;columns&quot;');
+  });
+
+  it('progressively renders partial ```a2ui blocks while streaming and falls back when broken after stream ends', () => {
+    const partialMd = [
+      'Streaming live:',
+      '',
+      '```a2ui',
+      '{"type":"columns","children":[{"type":"metric","label":"Seattle","value":"53°F"},{"type":"metric","label":"Portla',
+    ].join('\n');
+
+    const streamingHtml = renderToStaticMarkup(
+      <I18nProvider>
+        <MarkdownRenderer content={partialMd} isStreaming />
+      </I18nProvider>
+    );
+    expect(streamingHtml).toContain('Seattle');
+    expect(streamingHtml).toContain('53°F');
+
+    const brokenFinishedHtml = render('```a2ui\n{not valid json\n```');
+    expect(brokenFinishedHtml).toContain('{not valid json');
+  });
 });

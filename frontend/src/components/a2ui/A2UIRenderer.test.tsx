@@ -6,6 +6,11 @@ import { A2UIRenderer } from './A2UIRenderer';
 import { InlineSurface } from './InlineSurface';
 import { InlineSurfaceProvider } from './InlineSurfaceContext';
 import { ExpandedSurfaceCard } from '../ExpandedSurfaceCard';
+import { compareTableCellValues } from './components/A2UITableComponent';
+
+vi.mock('./SaveSurfaceButton', () => ({
+  SaveSurfaceButton: () => null,
+}));
 
 describe('A2UIRenderer borderless surface integration', () => {
   it('unboxes root card and deduplicates matching surfaceTitle while keeping nested cards framed', () => {
@@ -105,5 +110,212 @@ describe('InlineSurface side-panel pointer', () => {
     expect(html).toContain('Canvas Preview');
     expect(html).toContain('border-l-2 border-neutral-300');
     expect(html).not.toContain('border-2 border-brutal-black');
+  });
+});
+
+describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
+  it('compares numeric strings, percentages, currencies, units, and empties cleanly for table sorting', () => {
+    expect(compareTableCellValues('92%', '88%')).toBeGreaterThan(0);
+    expect(compareTableCellValues('$1,200', '$950')).toBeGreaterThan(0);
+    expect(compareTableCellValues('310 ms', '1.2 s')).toBeLessThan(0);
+    expect(compareTableCellValues('200k', '1M')).toBeLessThan(0);
+    expect(compareTableCellValues(2, 10)).toBeLessThan(0);
+    expect(compareTableCellValues('Alpha', 'beta')).toBeLessThan(0);
+    expect(compareTableCellValues(null, 'value')).toBeGreaterThan(0);
+    expect(compareTableCellValues('', 0)).toBeGreaterThan(0);
+  });
+
+  it('renders searchable and sortable table controls when enabled', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'table',
+            sortable: true,
+            searchable: true,
+            columns: [
+              { key: 'model', label: 'Model' },
+              { key: 'score', label: 'Score' },
+            ],
+            rows: [
+              { model: 'Claude', score: '92%' },
+              { model: 'Gemini', score: '95%' },
+            ],
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('Filter rows');
+    expect(html).toContain('aria-sort="none"');
+    expect(html).toContain('2 / 2');
+    expect(html).toContain('border-neutral-300');
+  });
+
+  it('renders tabs with default_tab selection and collapsible sections', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'tabs',
+            default_tab: 'details',
+            tabs: [
+              {
+                id: 'overview',
+                label: 'Overview',
+                children: [{ type: 'text', content: 'Hidden overview body' }],
+              },
+              {
+                id: 'details',
+                label: 'Details',
+                children: [
+                  {
+                    type: 'collapsible',
+                    title: 'Methodology',
+                    summary: '2 notes',
+                    default_open: true,
+                    children: [{ type: 'text', content: 'Visible detail body' }],
+                  },
+                  {
+                    type: 'collapsible',
+                    title: 'Closed section',
+                    default_open: false,
+                    children: [{ type: 'text', content: 'Collapsed content' }],
+                  },
+                ],
+              },
+            ],
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('Overview');
+    expect(html).toContain('Details');
+    expect(html).toContain('Visible detail body');
+    expect(html).not.toContain('Hidden overview body');
+    expect(html).toContain('Methodology');
+    expect(html).toContain('2 notes');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('Collapsed content');
+  });
+
+  it('renders rich Intelligent UI primitives (metric, chart, callout, timeline, kv)', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'stack',
+            children: [
+              {
+                type: 'metric',
+                label: 'MRR',
+                value: '$48.2k',
+                delta: '+18%',
+                trend: 'up',
+                caption: 'Net new',
+                sparkline: [32, 36, 41, 48.2],
+              },
+              {
+                type: 'chart',
+                chart_type: 'donut',
+                title: 'Spend Split',
+                labels: ['Compute', 'Storage'],
+                series: [{ name: 'USD', values: [720, 280] }],
+                unit: '$',
+              },
+              {
+                type: 'callout',
+                title: 'Routing Active',
+                content: 'Fast tier handles **68%** of traffic.',
+                tone: 'success',
+              },
+              {
+                type: 'timeline',
+                events: [
+                  { title: 'Canary', time: '09:00', status: 'done' },
+                  { title: 'Cutover', time: '10:30', status: 'active' },
+                ],
+              },
+              {
+                type: 'kv',
+                layout: 'grid',
+                entries: [{ label: 'Region', value: 'us-west-2', copyable: true }],
+              },
+              {
+                type: 'image',
+                src: 'https://example.com/watch.png',
+                alt: '40mm watch',
+                caption: '40 mm',
+                subtitle: 'Balanced everyday size',
+                aspect: 'square',
+              },
+              {
+                type: 'image',
+                src: 'javascript:alert(1)',
+                caption: 'Unsafe',
+              },
+            ],
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('$48.2k');
+    expect(html).toContain('+18%');
+    expect(html).toContain('<polyline');
+    expect(html).toContain('Spend Split');
+    expect(html).toContain('$1,000');
+    expect(html).toContain('Routing Active');
+    expect(html).toContain('Cutover');
+    expect(html).toContain('us-west-2');
+    expect(html).toContain('Copy');
+    expect(html).toContain('Balanced everyday size');
+    expect(html).not.toContain('javascript:alert');
+  });
+
+  it('omits permanent header bar on untitled inline surfaces so visuals blend into prose', () => {
+    const surface = {
+      id: 'sunset-sim',
+      title: 'sunset-sim',
+      target: 'inline' as const,
+      component: { type: 'text' as const, content: 'Inline visual' },
+    };
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <InlineSurfaceProvider openInCanvas={vi.fn()} surfaces={[surface]} onAction={vi.fn()}>
+          <InlineSurface surface={surface} onAction={vi.fn()} />
+        </InlineSurfaceProvider>
+      </I18nProvider>
+    );
+
+    expect(html).not.toContain('min-h-7');
+    expect(html).toContain('-top-3 right-2');
+  });
+
+  it('preserves negative values and renders a zero baseline in Cartesian charts', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'chart',
+            chart_type: 'bar',
+            title: 'Net Profit',
+            labels: ['Q1', 'Q2', 'Q3'],
+            series: [{ name: 'PnL', values: [-20, 40, -10], color: 'info' }],
+            unit: '$',
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('Net Profit');
+    expect(html).toContain('-22');
+    expect(html).toContain('stroke-width="1.2"');
   });
 });
