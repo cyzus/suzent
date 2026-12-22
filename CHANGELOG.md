@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Upgrade Canvas (A2UI) with strict HTML sandbox CSP, live host design tokens and dark mode sync, client-side interactive primitives (sortable/searchable tables, tabs, collapsible sections, sparkline metrics, native charts, callouts, timelines, copyable key-value grids, and images), and progressive zero-tool-call ```a2ui inline streaming.
 - Fix narrow-column Canvas kv list overflow, metric text truncation on long CJK values, and automatic X-axis tick thinning for dense multi-point charts.
+- Chats started from outside (chat apps, enoxian circles, ACP editors, other people's Suzents) now live in an Inbound project grouped by where they came from, instead of mixing with your own chats.
 - Bullet lists in replies sit closer together, and ASCII diagrams in code blocks no longer look stretched.
 - Fixed an error that prevented saving changes to the realtime voice model and other voice settings.
 

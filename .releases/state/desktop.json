@@ -277,6 +277,7 @@
     ".releases/changes/image-viewer-titlebar-shade.json",
     ".releases/changes/image-zoom-frame-updates.json",
     ".releases/changes/ime-safe-keyboard.json",
+    ".releases/changes/inbound-chat-sources.json",
     ".releases/changes/inbound-webhooks.json",
     ".releases/changes/inbox-dispatcher-survives-claim-errors.json",
     ".releases/changes/inbox-notifications-and-webhook-cards.json",
