@@ -58,7 +58,7 @@ export function chatSourceKindLabel(source: ChatSource | null, t: Translate): st
     case 'circle':
       return t('chatList.sources.circle');
     case 'editor':
-      return t('chatList.sources.editor');
+      return source.group === 'ACP' ? null : t('chatList.sources.editor');
     default:
       return null;
   }
