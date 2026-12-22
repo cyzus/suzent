@@ -530,6 +530,7 @@
     ".releases/changes/remove-dead-compat-shims.json",
     ".releases/changes/remove-model-roles-voice-button.json",
     ".releases/changes/remove-regent-peek-button.json",
+    ".releases/changes/reply-list-code-spacing.json",
     ".releases/changes/resolve-from-regent.json",
     ".releases/changes/resonance-state-cues.json",
     ".releases/changes/restart-into-staged-update.json",
