@@ -45,6 +45,40 @@ function formatAxisTick(value: number): string {
   return `${sign}${Math.round(absVal)}`;
 }
 
+function visualCharLength(text: string): number {
+  let len = 0;
+  for (let i = 0; i < text.length; i++) {
+    len += text.charCodeAt(i) > 0x7f ? 1.85 : 1;
+  }
+  return len;
+}
+
+export function pickVisibleAxisIndices(
+  labels: ReadonlyArray<string>,
+  plotWidth: number
+): Set<number> {
+  const count = labels.length;
+  if (count === 0) return new Set();
+  if (count <= 2) return new Set(labels.map((_, i) => i));
+
+  const maxChars = Math.max(2, ...labels.map((l) => visualCharLength(l.trim())));
+  const minSpacingPx = Math.max(44, maxChars * 6.5 + 14);
+  const maxTicks = Math.max(2, Math.floor(plotWidth / minSpacingPx));
+  if (count <= maxTicks) {
+    return new Set(labels.map((_, i) => i));
+  }
+
+  const step = Math.ceil((count - 1) / (maxTicks - 1));
+  const visible = new Set<number>([0, count - 1]);
+  const minEndGap = Math.max(1, Math.ceil(step * 0.6));
+  for (let i = step; i < count - 1; i += step) {
+    if (count - 1 - i >= minEndGap) {
+      visible.add(i);
+    }
+  }
+  return visible;
+}
+
 export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
   const chartId = useId();
   const { t } = useI18n();
@@ -231,6 +265,8 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
   const zeroBaseline = Math.min(domainMax, Math.max(domainMin, 0));
   const yZero = yForValue(zeroBaseline);
   const hasSignedDomain = domainMin < 0 && domainMax > 0;
+  const visibleXIndices = pickVisibleAxisIndices(labels, plotW);
+  const denseSeries = count > 20;
 
   return (
     <div className="flex flex-col gap-2.5 border border-neutral-200 bg-white p-3.5 dark:border-zinc-700 dark:bg-zinc-900">
@@ -421,44 +457,56 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
                   strokeLinejoin="round"
                   points={lineStr}
                 />
-                {pts.map((pt, i) => (
-                  <circle
-                    key={i}
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={activeIndex === i ? 4.2 : 2.5}
-                    fill={color}
-                    stroke="#ffffff"
-                    strokeWidth={activeIndex === i ? 1.5 : 0}
-                  />
-                ))}
+                {pts.map((pt, i) => {
+                  if (denseSeries && activeIndex !== i) return null;
+                  return (
+                    <circle
+                      key={i}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={activeIndex === i ? 4.2 : 2.5}
+                      fill={color}
+                      stroke="#ffffff"
+                      strokeWidth={activeIndex === i ? 1.5 : 0}
+                    />
+                  );
+                })}
               </g>
             );
           })}
 
-        {/* X-axis labels + invisible hover hit zones */}
+        {/* X-axis labels (thinned automatically for dense series) + full-resolution hover hit zones */}
         {labels.map((label, i) => {
           const slot = plotW / count;
           const hitX = chartType === 'bar' ? padLeft + slot * i : xForIndex(i) - slot / 2;
+          const showLabel = visibleXIndices.has(i);
+          const anchor =
+            chartType !== 'bar' && i === 0
+              ? 'start'
+              : chartType !== 'bar' && i === count - 1
+                ? 'end'
+                : 'middle';
           return (
             <g key={`${label}-${i}`}>
-              <text
-                x={xForIndex(i)}
-                y={vbHeight - 6}
-                textAnchor="middle"
-                fontSize="10"
-                className={
-                  activeIndex === i
-                    ? 'fill-neutral-900 dark:fill-white font-semibold'
-                    : 'fill-neutral-500 dark:fill-zinc-400'
-                }
-              >
-                {label}
-              </text>
+              {showLabel && (
+                <text
+                  x={xForIndex(i)}
+                  y={vbHeight - 6}
+                  textAnchor={anchor}
+                  fontSize="10"
+                  className={
+                    activeIndex === i
+                      ? 'fill-neutral-900 dark:fill-white font-semibold'
+                      : 'fill-neutral-500 dark:fill-zinc-400'
+                  }
+                >
+                  {label}
+                </text>
+              )}
               <rect
                 x={Math.max(padLeft, hitX)}
                 y={padTop}
-                width={slot}
+                width={Math.max(slot, 6)}
                 height={plotH + padBottom}
                 fill="transparent"
                 className="cursor-pointer"

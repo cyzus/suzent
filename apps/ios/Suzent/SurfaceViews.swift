@@ -1136,22 +1136,41 @@ private struct SurfaceKeyValue: View {
     let entries: [A2UIKeyValueItem]
     let layout: String?
 
+    private func isCompact(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ascii = trimmed.unicodeScalars.allSatisfy { $0.isASCII }
+        return ascii ? trimmed.count <= 20 : trimmed.count <= 8
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.offset) { idx, entry in
                 if idx > 0 { Rectangle().fill(Color.suzentRowDivider).frame(height: 1) }
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.label).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                if isCompact(entry.value) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.label).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                            if let hint = entry.hint, !hint.isEmpty {
+                                Text(hint).font(.caption2).foregroundStyle(Color.suzentMuted)
+                            }
+                        }
+                        Spacer()
+                        Text(entry.value).suzentFont(PresentationTokens.typeLabel, weight: .semibold, design: .monospaced)
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 8)
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.label).suzentFont(PresentationTokens.typeCaption, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                        Text(entry.value).font(.subheadline).textSelection(.enabled)
                         if let hint = entry.hint, !hint.isEmpty {
                             Text(hint).font(.caption2).foregroundStyle(Color.suzentMuted)
                         }
                     }
-                    Spacer()
-                    Text(entry.value).suzentFont(PresentationTokens.typeLabel, weight: .semibold, design: .monospaced)
-                        .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
                 }
-                .padding(.vertical, 8)
             }
         }
     }
