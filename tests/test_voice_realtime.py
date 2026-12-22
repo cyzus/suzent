@@ -444,17 +444,23 @@ async def test_front_desk_desktop_tools_return_inline_jpeg_when_profile_supports
     pushed_frames = []
     recorded_frames = []
 
+    sharing = False
     agent_inline = build_front_desk_agent(
         router,
         _FakeDesktop(),
         on_desktop_frame=lambda f: pushed_frames.append(f),
         desktop_enabled=lambda: True,
         tool_returns_jpeg=True,
+        share_frames=lambda: sharing,
         on_frame_recorded=lambda f: recorded_frames.append(f),
     )
     act_fn = agent_inline._function_toolset.tools["desktop_act"].function
     look_fn = agent_inline._function_toolset.tools["desktop_look"].function
 
+    assert await act_fn(lines=['open "Firefox"']) == "ok: ran 1"
+    assert isinstance(await look_fn(), str)
+    assert not recorded_frames and not pushed_frames
+    sharing = True
     act_res = await act_fn(lines=['click @"Play"'])
     assert isinstance(act_res, ToolReturn)
     assert "ok: ran 1" in act_res.return_value
@@ -471,6 +477,80 @@ async def test_front_desk_desktop_tools_return_inline_jpeg_when_profile_supports
     assert isinstance(look_res, ToolReturn)
     assert look_res.content[0].data == frame.jpeg
     assert len(recorded_frames) == 2
+
+
+async def test_voice_screen_watch_requires_explicit_boolean() -> None:
+    from unittest.mock import AsyncMock
+
+    from suzent.voice.realtime import VoiceBridge
+
+    ws = AsyncMock()
+    ws.receive.side_effect = [
+        {
+            "type": "websocket.receive",
+            "text": '{"type":"screen_watch","enabled":"false"}',
+        },
+        {"type": "websocket.disconnect"},
+    ]
+    desktop = AsyncMock()
+    bridge = VoiceBridge(
+        ws, "voice-test", desktop=desktop, desktop_enabled=lambda: True
+    )
+    await bridge._mic_loop(AsyncMock())
+    desktop.capture_watch_frame.assert_not_called()
+    ws.send_json.assert_awaited_once_with({"type": "screen_watch", "enabled": False})
+
+
+async def test_dashscope_sends_only_shared_frames_after_audio() -> None:
+    import base64
+    import json
+    from io import BytesIO
+    from unittest.mock import AsyncMock, Mock
+
+    from PIL import Image
+    from pydantic_ai.messages import BinaryAudio, BinaryImage
+
+    from suzent.voice.dashscope import DashScopeRealtimeConnection
+    from suzent.voice.realtime import VoiceBridge
+
+    ws = AsyncMock()
+    connection = DashScopeRealtimeConnection(ws)
+    bridge = VoiceBridge(
+        AsyncMock(),
+        "voice-test",
+        model_id="dashscope/qwen3.5-omni-plus-realtime",
+        desktop_enabled=lambda: True,
+    )
+    connection.share_frames = bridge._share_frames
+    data = BytesIO()
+    Image.effect_noise((2000, 1200), 100).save(data, "JPEG", quality=95)
+    frame = BinaryImage(data=data.getvalue(), media_type="image/jpeg")
+    audio = BinaryAudio(data=bytes(640), media_type="audio/pcm")
+    bridge._screen_watch_enabled = True
+    await connection.send(frame)
+    ws.send.assert_not_called()
+    await connection.send(audio)
+    await bridge._set_screen_watch(AsyncMock(), enabled=False)
+    await connection.send(frame)
+    assert ws.send.await_count == 1
+    bridge._screen_watch_enabled = True
+    await connection.send(BinaryImage(data=b"invalid", media_type="image/jpeg"))
+    await connection.send(frame)
+    await connection.send(frame)
+    first, second = [json.loads(call.args[0]) for call in ws.send.await_args_list]
+    assert first["type"] == "input_audio_buffer.append"
+    assert second["type"] == "input_image_buffer.append"
+    assert len(second["image"]) <= 256_000
+    with Image.open(BytesIO(base64.b64decode(second["image"], validate=True))) as image:
+        assert image.format == "JPEG" and image.height <= 1080
+    connection._next_frame_at = 0
+    connection.share_frames = Mock(side_effect=[True, False])
+    await connection.send(frame)
+    assert ws.send.await_count == 2
+    connection.share_frames = bridge._share_frames
+    connection._ws = AsyncMock()
+    await connection.send(frame)
+    connection._ws.send.assert_not_called()
 
 
 def test_realtime_options_say_which_models_stream_captions(monkeypatch):
@@ -526,12 +606,31 @@ def test_dashscope_realtime_uses_qwen_omni_over_the_openai_protocol(monkeypatch)
     )
     model_id, model = resolve_realtime_model(VoiceSettings(realtime_voice="Ethan"))
     assert model_id == "dashscope/qwen3.5-omni-flash-realtime"
+    from unittest.mock import AsyncMock
+
+    from suzent.voice.dashscope import (
+        DashScopeRealtimeConnection,
+        DashScopeRealtimeModel,
+    )
+
+    assert isinstance(model, DashScopeRealtimeModel)
     assert model._realtime_url().startswith(
         "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.5-omni-flash-realtime"
     )
     assert model.profile["audio_input_sample_rate"] == 16000
     assert model.profile["supports_output_truncation"] is False
     session = model._session_config("hi", None, model_settings=None)
+    model.share_frames = lambda: True
+    connection = model._build_connection(
+        AsyncMock(),
+        dial=AsyncMock(),
+        settings={},
+        session_config=session,
+        server_model=None,
+        model_name_getter=lambda: None,
+    )
+    assert isinstance(connection, DashScopeRealtimeConnection)
+    assert connection.share_frames is model.share_frames
     assert session["audio"]["input"]["format"]["rate"] == 16000
     assert session["audio"]["input"]["transcription"] == {
         "model": "qwen3-asr-flash-realtime"
