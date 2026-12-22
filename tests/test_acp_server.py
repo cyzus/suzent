@@ -191,9 +191,12 @@ async def test_a_session_gets_its_chat_only_when_first_prompted(tmp_path):
             )
         )
         await server.drain()
-    assert [title for title, _config in backend.created] == [
-        f"⇄ ACP {tmp_path.resolve().name}"
-    ]
+    assert [title for title, _config in backend.created] == [tmp_path.resolve().name]
+    assert backend.created[0][1]["chat_source"] == {
+        "kind": "editor",
+        "group": "ACP client",
+        "group_id": "",
+    }
     assert list(backend.chats) == ["chat-1"]
     assert [payload["chat_id"] for payload in backend.payloads] == ["chat-1"] * 2
 
@@ -953,6 +956,13 @@ async def test_a_relayed_prompt_names_its_author_and_carries_its_background(
         "client": "enoxian",
         "author": "butter",
         "via": "suzent-vid",
+    }
+    [(title, config)] = backend.created
+    assert title == "suzent-vid"
+    assert config["chat_source"] == {
+        "kind": "circle",
+        "group": "suzent-vid",
+        "group_id": "",
     }
 
 
