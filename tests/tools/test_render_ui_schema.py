@@ -31,9 +31,13 @@ from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from suzent.a2ui.models import (
+    A2UIChartSeries,
     A2UIComponent,
     A2UIFormField,
+    A2UIKeyValueItem,
+    A2UITabItem,
     A2UITableColumn,
+    A2UITimelineItem,
 )
 from suzent.a2ui.schema import (
     ComponentArgumentError,
@@ -152,6 +156,7 @@ def test_schema_covers_nested_table_column_and_form_field_models():
     props = component_tool_schema()["properties"]
     column_props = props["columns"]["items"]["properties"]
     field_props = props["fields"]["items"]["properties"]
+    tab_props = props["tabs"]["items"]["properties"]
 
     for name in A2UITableColumn.model_fields:
         assert name in column_props, name
@@ -161,6 +166,17 @@ def test_schema_covers_nested_table_column_and_form_field_models():
     assert set(get_args(A2UIFormField.model_fields["type"].annotation)) == set(
         field_props["type"]["enum"]
     )
+    for name in A2UITabItem.model_fields:
+        assert name in tab_props, name
+    series_props = props["series"]["items"]["properties"]
+    for name in A2UIChartSeries.model_fields:
+        assert name in series_props, name
+    event_props = props["events"]["items"]["properties"]
+    for name in A2UITimelineItem.model_fields:
+        assert name in event_props, name
+    entry_props = props["entries"]["items"]["properties"]
+    for name in A2UIKeyValueItem.model_fields:
+        assert name in entry_props, name
 
 
 def test_model_facing_schema_is_a_fresh_copy():
@@ -534,15 +550,40 @@ async def test_every_simulated_provider_ends_with_a_rendered_surface(scenario):
 def test_schema_property_types_match_the_models():
     props = component_tool_schema()["properties"]
 
-    assert props["value"]["type"] == "number"
+    assert "description" in props["value"]
     assert props["height"]["type"] == "integer"
     assert props["ratios"]["items"]["type"] == "number"
+    assert props["sparkline"]["items"]["type"] == "number"
+    assert props["labels"]["items"]["type"] == "string"
     assert props["rows"]["items"]["type"] == "object"
     assert props["context"]["type"] == "object"
     assert props["items"]["items"]["type"] == "string"
-    for name in ("markdown", "disabled", "paged", "ordered"):
+    for name in (
+        "markdown",
+        "disabled",
+        "paged",
+        "ordered",
+        "sortable",
+        "searchable",
+        "default_open",
+    ):
         assert props[name]["type"] == "boolean", name
-    for name in ("content", "label", "action", "title", "html", "submit_label"):
+    for name in (
+        "content",
+        "label",
+        "action",
+        "title",
+        "html",
+        "submit_label",
+        "summary",
+        "default_tab",
+        "delta",
+        "caption",
+        "unit",
+        "src",
+        "alt",
+        "subtitle",
+    ):
         assert props[name]["type"] == "string", name
 
 
@@ -648,10 +689,125 @@ def _reference_examples() -> list[dict]:
     return [json.loads(b) for b in blocks if '"surface_id"' in b]
 
 
+async def test_interactive_table_tabs_and_collapsible_render_cleanly():
+    ctx, queue = _ctx()
+    surface = {
+        "type": "tabs",
+        "default_tab": "metrics",
+        "tabs": [
+            {
+                "id": "metrics",
+                "label": "Metrics",
+                "children": [
+                    {
+                        "type": "table",
+                        "sortable": True,
+                        "searchable": True,
+                        "columns": [
+                            {"key": "model", "label": "Model"},
+                            {"key": "score", "label": "Score"},
+                        ],
+                        "rows": [
+                            {"model": "A", "score": "92%"},
+                            {"model": "B", "score": "88%"},
+                        ],
+                    }
+                ],
+            },
+            {
+                "id": "notes",
+                "label": "Notes",
+                "children": [
+                    {
+                        "type": "collapsible",
+                        "title": "Methodology",
+                        "summary": "2 notes",
+                        "default_open": True,
+                        "children": [{"type": "text", "content": "Zero-shot eval."}],
+                    }
+                ],
+            },
+        ],
+    }
+
+    result = await RenderUITool().forward(ctx, surface_id="bench", component=surface)
+
+    assert result.success, result.message
+    event = queue.get_nowait()
+    assert event["component"]["type"] == "tabs"
+    assert event["component"]["default_tab"] == "metrics"
+    table = event["component"]["tabs"][0]["children"][0]
+    assert table["sortable"] is True
+    assert table["searchable"] is True
+    collapsible = event["component"]["tabs"][1]["children"][0]
+    assert collapsible["type"] == "collapsible"
+    assert collapsible["default_open"] is True
+    assert collapsible["summary"] == "2 notes"
+
+
+async def test_rich_intelligent_ui_primitives_render_cleanly():
+    ctx, queue = _ctx()
+    surface = {
+        "type": "stack",
+        "children": [
+            {
+                "type": "metric",
+                "label": "Monthly Revenue",
+                "value": "$128.4k",
+                "delta": "+14.2%",
+                "trend": "up",
+                "caption": "vs last 30 days",
+                "sparkline": [92, 98, 105, 112, 121, 128.4],
+            },
+            {
+                "type": "chart",
+                "chart_type": "area",
+                "title": "Latency P95",
+                "labels": ["Mon", "Tue", "Wed"],
+                "series": [{"name": "API", "values": [240, 210, 185], "color": "info"}],
+                "unit": "ms",
+            },
+            {
+                "type": "callout",
+                "title": "Anomaly Detected",
+                "content": "Cache hit rate rose **+18%** after rollout.",
+                "tone": "success",
+            },
+            {
+                "type": "timeline",
+                "events": [
+                    {"title": "Canary deployed", "time": "10:00", "status": "done"},
+                    {"title": "Full rollout", "time": "11:30", "status": "active"},
+                ],
+            },
+            {
+                "type": "kv",
+                "layout": "grid",
+                "entries": [
+                    {"label": "Cluster", "value": "us-west-2", "copyable": True},
+                    {"label": "SLA", "value": "99.95%", "hint": "30-day rolling"},
+                ],
+            },
+        ],
+    }
+
+    result = await RenderUITool().forward(ctx, surface_id="rich", component=surface)
+
+    assert result.success, result.message
+    children = queue.get_nowait()["component"]["children"]
+    assert [c["type"] for c in children] == [
+        "metric",
+        "chart",
+        "callout",
+        "timeline",
+        "kv",
+    ]
+
+
 def test_reference_has_a_canonical_example_for_each_kind_of_surface():
     types = {e["component"]["type"] for e in _reference_examples()}
 
-    assert {"card", "stack", "form", "columns", "html"} <= types
+    assert {"card", "stack", "form", "columns", "html", "tabs", "collapsible"} <= types
 
 
 @pytest.mark.parametrize(

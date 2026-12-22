@@ -3275,6 +3275,7 @@ export const zhCN = {
     hide: '隐藏',
     emptyCanvas: '暂无画布内容',
     emptyCanvasHint: '在侧栏打开的界面会显示在这里。',
+    buildingVisual: '正在构建交互视图…',
   },
   a2uiForm: {
     typeSomethingElse: '输入其他答案…',
@@ -3283,6 +3284,19 @@ export const zhCN = {
     skip: '跳过',
     next: '下一步 →',
     submit: '提交',
+  },
+  a2uiTable: {
+    searchPlaceholder: '筛选行…',
+    clearFilter: '清除筛选',
+    noData: '暂无数据',
+    noMatches: '没有匹配的行',
+    rowCount: '{shown} / {total}',
+    sortBy: '按 {column} 排序',
+  },
+  a2uiCommon: {
+    copy: '复制',
+    copied: '已复制',
+    total: '总计',
   },
   citations: {
     sourceCount: '{count} 个来源',

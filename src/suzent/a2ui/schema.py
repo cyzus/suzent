@@ -51,9 +51,12 @@ _NODE_PROPERTIES: dict[str, Any] = {
     },
     "content": {
         "type": "string",
-        "description": "text: the text to show (use 'content', never 'text').",
+        "description": "text/callout: the body text to show (use 'content', never 'text').",
     },
-    "markdown": {"type": "boolean", "description": "text: render content as markdown."},
+    "markdown": {
+        "type": "boolean",
+        "description": "text/callout: render content as markdown.",
+    },
     "variant": {
         "type": "string",
         "enum": [
@@ -73,7 +76,7 @@ _NODE_PROPERTIES: dict[str, Any] = {
     },
     "label": {
         "type": "string",
-        "description": "badge/button: the visible label. progress: optional caption.",
+        "description": "badge/button/metric: visible label. progress: optional caption.",
     },
     "color": {
         "type": "string",
@@ -92,11 +95,46 @@ _NODE_PROPERTIES: dict[str, Any] = {
         "description": "button: JSON object of identifiers sent back with the action.",
     },
     "disabled": {"type": "boolean", "description": "button: disable the button."},
-    "title": {"type": "string", "description": "card: optional title."},
+    "title": {
+        "type": "string",
+        "description": "card/chart/callout: optional title. collapsible: required header title.",
+    },
+    "summary": {
+        "type": "string",
+        "description": "collapsible: optional muted summary shown alongside the title.",
+    },
+    "default_open": {
+        "type": "boolean",
+        "description": "collapsible: whether the section starts expanded (default false).",
+    },
     "children": {
         "type": "array",
         "items": _CHILD_NODE,
-        "description": "card/columns/stack: child component objects.",
+        "description": "card/columns/stack/collapsible: child component objects.",
+    },
+    "tabs": {
+        "type": "array",
+        "description": "tabs: list of tab panes, each with label, optional id, and children.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "Optional stable tab identifier.",
+                },
+                "label": {"type": "string", "description": "Visible tab button label."},
+                "children": {
+                    "type": "array",
+                    "items": _CHILD_NODE,
+                    "description": "Child component objects shown when this tab is active.",
+                },
+            },
+            "required": ["label", "children"],
+        },
+    },
+    "default_tab": {
+        "type": "string",
+        "description": "tabs: id or label of the initially active tab (defaults to first tab).",
     },
     "gap": {
         "type": "string",
@@ -125,6 +163,14 @@ _NODE_PROPERTIES: dict[str, Any] = {
         "type": "array",
         "items": {"type": "object"},
         "description": "table: one object per row, keyed by column 'key'.",
+    },
+    "sortable": {
+        "type": "boolean",
+        "description": "table: enable client-side column sorting on header click.",
+    },
+    "searchable": {
+        "type": "boolean",
+        "description": "table: show a client-side filter input above the table.",
     },
     "fields": {
         "type": "array",
@@ -164,11 +210,134 @@ _NODE_PROPERTIES: dict[str, Any] = {
         "items": {"type": "string"},
         "description": "list: the item strings.",
     },
+    "events": {
+        "type": "array",
+        "description": "timeline: chronological list of milestone/event entries.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Event headline."},
+                "time": {
+                    "type": "string",
+                    "description": "Optional timestamp or phase label.",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Optional detail text.",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["done", "active", "pending", "error"],
+                    "description": "Event status indicator.",
+                },
+            },
+            "required": ["title"],
+        },
+    },
+    "entries": {
+        "type": "array",
+        "description": "kv: structured label-value facts.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "label": {"type": "string", "description": "Fact label."},
+                "value": {"type": "string", "description": "Fact value."},
+                "hint": {"type": "string", "description": "Optional secondary note."},
+                "copyable": {
+                    "type": "boolean",
+                    "description": "Show a one-click copy button next to the value.",
+                },
+            },
+            "required": ["label", "value"],
+        },
+    },
     "ordered": {
         "type": "boolean",
         "description": "list: numbered instead of bulleted.",
     },
-    "value": {"type": "number", "description": "progress: 0-100."},
+    "value": {
+        "description": "progress: number 0-100. metric: formatted display string (e.g. '$12.4k', '94.6%').",
+    },
+    "delta": {
+        "type": "string",
+        "description": "metric: optional change indicator, e.g. '+12.4%' or '-180 ms'.",
+    },
+    "trend": {
+        "type": "string",
+        "enum": ["up", "down", "neutral"],
+        "description": "metric: visual direction for delta (up|down|neutral).",
+    },
+    "caption": {
+        "type": "string",
+        "description": "metric/image: optional caption or secondary label.",
+    },
+    "src": {
+        "type": "string",
+        "description": "image: URL, workspace path, or data:image/... URI.",
+    },
+    "alt": {
+        "type": "string",
+        "description": "image: accessible alt text.",
+    },
+    "subtitle": {
+        "type": "string",
+        "description": "image: optional muted description shown beneath caption.",
+    },
+    "aspect": {
+        "type": "string",
+        "enum": ["auto", "square", "video", "wide", "portrait"],
+        "description": "image: frame aspect ratio (auto|square|video|wide|portrait).",
+    },
+    "sparkline": {
+        "type": "array",
+        "items": {"type": "number"},
+        "description": "metric: optional list of numeric values rendered as a mini trend line.",
+    },
+    "chart_type": {
+        "type": "string",
+        "enum": ["bar", "line", "area", "donut"],
+        "description": "chart: visualization kind (bar|line|area|donut).",
+    },
+    "labels": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "chart: x-axis or slice labels matching each series' values.",
+    },
+    "series": {
+        "type": "array",
+        "description": "chart: list of {name, values: number[], color?}.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Series legend label."},
+                "values": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "Numeric values aligned with labels.",
+                },
+                "color": {
+                    "type": "string",
+                    "enum": ["accent", "info", "success", "warning", "error", "muted"],
+                    "description": "Optional semantic color token.",
+                },
+            },
+            "required": ["name", "values"],
+        },
+    },
+    "unit": {
+        "type": "string",
+        "description": "chart: optional unit prefix or suffix (e.g. '$', '%', 'ms').",
+    },
+    "tone": {
+        "type": "string",
+        "enum": ["info", "success", "warning", "error", "neutral"],
+        "description": "callout: semantic accent tone.",
+    },
+    "layout": {
+        "type": "string",
+        "enum": ["grid", "list"],
+        "description": "kv: grid (2-column spec cards) or list (compact rows).",
+    },
     "html": {
         "type": "string",
         "description": (
@@ -177,14 +346,15 @@ _NODE_PROPERTIES: dict[str, Any] = {
     },
     "height": {
         "type": "integer",
-        "description": "html: optional fixed height in px; omit to auto-size.",
+        "description": "html/chart: optional fixed height in px.",
     },
 }
 
 COMPONENT_DESCRIPTION = (
     "The component tree: ONE JSON OBJECT (not a string) whose 'type' is one of "
     + ", ".join(component_types())
-    + ". Containers (card, columns, stack) hold child objects in 'children'. "
+    + ". Containers (card, columns, stack, collapsible) hold child objects in 'children'; "
+    "tabs holds tab objects {label, id?, children} in 'tabs'. "
     'Example: {"type": "card", "title": "Build", "children": [{"type": "text", '
     '"content": "All tests passed"}, {"type": "button", "label": "Open report", '
     '"action": "open_report", "context": {"run_id": 42}}]}'

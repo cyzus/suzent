@@ -3461,6 +3461,7 @@ export const en = {
     hide: 'Hide',
     emptyCanvas: 'No canvas surfaces',
     emptyCanvasHint: 'Surfaces you open in the side panel appear here.',
+    buildingVisual: 'Building interactive visual…',
   },
   a2uiForm: {
     typeSomethingElse: 'Type something else…',
@@ -3469,6 +3470,19 @@ export const en = {
     skip: 'Skip',
     next: 'Next →',
     submit: 'Submit',
+  },
+  a2uiTable: {
+    searchPlaceholder: 'Filter rows…',
+    clearFilter: 'Clear filter',
+    noData: 'No data',
+    noMatches: 'No matching rows',
+    rowCount: '{shown} / {total}',
+    sortBy: 'Sort by {column}',
+  },
+  a2uiCommon: {
+    copy: 'Copy',
+    copied: 'Copied',
+    total: 'Total',
   },
   citations: {
     sourceCount: '{count} Source',
