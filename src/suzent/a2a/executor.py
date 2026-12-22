@@ -112,7 +112,7 @@ async def run_task(
         db = get_database()
         created_now = db.ensure_channel_chat(
             chat_id,
-            title=f"⇄ {caller_label}",
+            title=caller_label,
             platform="a2a",
             config_extra={"sender_id": caller_label, "sender_name": caller_label},
         )
