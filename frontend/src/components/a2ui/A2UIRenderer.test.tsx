@@ -318,4 +318,27 @@ describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
     expect(html).toContain('-22');
     expect(html).toContain('stroke-width="1.2"');
   });
+
+  it('stacks long CJK kv list values instead of crushing labels into vertical text', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'kv',
+            layout: 'list',
+            entries: [
+              { label: '周六天气', value: '早晨薄雾阴天，16:00 起转小雪/雨夹雪' },
+              { label: 'Rain chance', value: '2%' },
+            ],
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('flex-col gap-1');
+    expect(html).toContain('font-sans');
+    expect(html).toContain('font-mono');
+    expect(html).not.toContain('shrink-0 items-center gap-2 text-right');
+  });
 });

@@ -1020,21 +1020,38 @@ private fun SurfaceTimeline(timeline: A2UIComponent.Timeline) {
     }
 }
 
+private fun isCompactKvValue(value: String): Boolean {
+    val trimmed = value.trim()
+    val ascii = trimmed.all { it.code in 0x20..0x7E }
+    return if (ascii) trimmed.length <= 20 else trimmed.length <= 8
+}
+
 @Composable
 private fun SurfaceKeyValue(kv: A2UIComponent.KeyValue) {
     Column(Modifier.fillMaxWidth()) {
         kv.entries.forEachIndexed { idx, entry ->
             if (idx > 0) HorizontalDivider(color = suzentRowDivider)
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(entry.label, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (isCompactKvValue(entry.value)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.label, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        entry.hint?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(entry.value, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp,
+                        fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(entry.label, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(entry.value, style = MaterialTheme.typography.bodyMedium)
                     entry.hint?.takeIf { it.isNotBlank() }?.let {
                         Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Text(entry.value, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp,
-                    fontWeight = FontWeight.SemiBold)
             }
         }
     }

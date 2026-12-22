@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "patch",
+    "mobile": "patch"
+  },
+  "summary": "Fix narrow-column Canvas kv list overflow and metric text truncation when rendering long CJK or prose values side-by-side."
+}

@@ -144,14 +144,15 @@ export const A2UIRenderer: React.FC<Props> = ({
       }
       // Standalone top-level cards (e.g. ask_question) and nested sub-cards use
       // calm 1px architectural framing with sharp corners and a neutral header strip.
-      const frameCls = 'border border-neutral-300 dark:border-zinc-700 bg-white dark:bg-zinc-900';
+      const frameCls =
+        'min-w-0 overflow-hidden border border-neutral-300 dark:border-zinc-700 bg-white dark:bg-zinc-900';
       const headerCls = isTop
         ? 'border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/80 text-brutal-black dark:text-neutral-100 px-3 py-2 text-xs font-bold tracking-wide leading-snug'
         : 'border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/80 text-neutral-700 dark:text-neutral-200 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide leading-snug';
       return (
         <div className={frameCls}>
           {component.title && <div className={headerCls}>{component.title}</div>}
-          <div className="p-3 flex flex-col gap-3">
+          <div className="min-w-0 p-3 flex flex-col gap-3">
             {cardChildren.length > 0 ? (
               cardChildren.map((child, i) => (
                 <A2UIRenderer key={i} component={child} onAction={onAction} depth={depth + 1} />
@@ -212,9 +213,9 @@ export const A2UIRenderer: React.FC<Props> = ({
         minWidth: `min(${minW}px, 100%)`,
       }));
       return (
-        <div className="flex flex-wrap gap-3">
+        <div className="flex min-w-0 flex-wrap gap-3">
           {children.map((child, i) => (
-            <div key={i} style={styles[i]}>
+            <div key={i} className="min-w-0" style={styles[i]}>
               <A2UIRenderer component={child} onAction={onAction} depth={depth} />
             </div>
           ))}
