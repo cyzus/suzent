@@ -77,7 +77,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.sp
@@ -219,56 +218,64 @@ fun SentFilesSection(items: List<MediaItem>) {
     val count = items.distinctBy { it.id }.size
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(R.string.sent_files_heading, count).uppercase(), Modifier.semantics { heading() },
-            fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.sent_files_heading, count), Modifier.semantics { heading() },
+                fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         MediaGallery(items)
     }
 }
 
-/** A sent document or archive: fetched only when the user asks to share or open it. */
+/** A sent document or archive: fetched only when the user asks for it. A PDF opens here; anything else is shared. */
 @Composable
 private fun FileRow(item: MediaItem, loader: suspend (MediaItem) -> File?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(item.id) { mutableStateOf(false) }
     var failed by remember(item.id) { mutableStateOf(false) }
-    val extension = item.name.substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() }.take(4)
-    val share = {
+    val extension = item.extension.take(4)
+    val pdf = isPdf(item.name)
+    var viewing by remember(item.id) { mutableStateOf<File?>(null) }
+    fun fetch(use: (File) -> Unit) {
         busy = true
         failed = false
         scope.launch {
             val file = loader(item)
             busy = false
-            if (file == null) failed = true else shareFile(context, file)
+            if (file == null) failed = true else use(file)
         }
-        Unit
     }
+    val share = { fetch { shareFile(context, it) } }
+    val open = if (pdf) ({ fetch { viewing = it } }) else share
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, shape)
-        .border(1.5.dp, MaterialTheme.colorScheme.outline, shape)) {
-        Row(Modifier.clickable(enabled = !busy, onClickLabel = stringResource(R.string.media_share, item.name), onClick = share)
+        .border(1.dp, suzentLine, shape)) {
+        Row(Modifier.clickable(enabled = !busy, onClickLabel = stringResource(if (pdf) R.string.media_open else R.string.media_share, item.name), onClick = open)
             .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(fileCover(extension), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge))
-                .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)),
+            Box(Modifier.size(40.dp).background(fileCover(extension), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)),
                 contentAlignment = Alignment.Center) {
-                Text(if (extension.isEmpty()) "FILE" else ".${extension.uppercase()}", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, maxLines = 1)
+                Icon(painterResource(documentIcon(item)), null, Modifier.size(20.dp), tint = fileTypeTint(extension))
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(item.name, fontSize = PresentationTokens.typeChat.sp, fontWeight = FontWeight.SemiBold,
+                Text(item.name, fontSize = PresentationTokens.typeChat.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                Text(stringResource(if (busy) R.string.media_loading_short else R.string.sent_file_tap_to_share),
+                val hint = stringResource(when {
+                    busy -> R.string.media_loading_short
+                    pdf -> R.string.sent_file_tap_to_open
+                    else -> R.string.sent_file_tap_to_share
+                })
+                Text(listOf(extension.uppercase(), hint).filter { it.isNotEmpty() }.joinToString(" · "),
                     fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             SuzentIconButton(onClick = share, label = stringResource(R.string.media_share, item.name), enabled = !busy) {
-                Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (failed) MediaNote(stringResource(R.string.media_unavailable, item.name), Modifier)
     }
+    viewing?.let { file -> PdfViewer(file, item.name, close = { viewing = null }) }
 }
 
 /** The desktop artifact covers' colours, from the shared presentation tokens. */
