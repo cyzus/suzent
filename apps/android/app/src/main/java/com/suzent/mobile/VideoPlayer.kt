@@ -87,7 +87,7 @@ internal fun formatPlaybackTime(ms: Long): String {
 }
 
 /** One video's player and the state its controls draw. */
-private class VideoPlayback(context: Context, file: File, private val autoplay: Boolean) {
+private class VideoPlayback(context: Context, file: File, private var autoplay: Boolean) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -158,6 +158,8 @@ private class VideoPlayback(context: Context, file: File, private val autoplay: 
     }
 
     fun pause() {
+        // A video still being prepared must not start once the app has left the screen.
+        autoplay = false
         if (!playing) return
         player.pause()
         stopped()

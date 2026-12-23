@@ -461,7 +461,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         return decoded
     }
 
-    private val videoCoverCache = LruCache<String, MediaCover>(60)
+    private val videoCoverCache = LruCache<String, MediaCover>(40)
     private val videoCoverGate = Semaphore(2)
 
     /** Cached grid cover for a video artifact, read from the parts of the file that hold it. */

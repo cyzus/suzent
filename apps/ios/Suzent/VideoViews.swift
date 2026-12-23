@@ -5,9 +5,15 @@ import UniformTypeIdentifiers
 import os
 
 /// The frame that stands for a video, and how long the video runs in seconds.
-struct VideoCover: Sendable {
+/// A class, so `NSCache` can hold it and let it go under memory pressure.
+final class VideoCover: Sendable {
     let image: UIImage
     let duration: Double?
+
+    init(image: UIImage, duration: Double?) {
+        self.image = image
+        self.duration = duration
+    }
 }
 
 /// The cover of a video that is already on this phone, kept beside it after the first read.
@@ -207,7 +213,7 @@ struct VideoStage: View {
             guard playable else { return }
             let ready = AVPlayer(url: file)
             player = ready
-            if autoplay { ready.play() }
+            if autoplay, scenePhase != .background { ready.play() }
         }
         .onChange(of: scenePhase) { _, phase in if phase == .background { player?.pause() } }
         .onDisappear { stop() }
