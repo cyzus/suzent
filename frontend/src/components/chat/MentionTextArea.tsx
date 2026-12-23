@@ -1,8 +1,10 @@
 import React from 'react';
 import { isImeComposing } from '../../lib/ime';
 import {
+  COMMAND_CHIP_CLASS,
   COMMAND_ICON_CLASS,
   COMMAND_ICON_PATH,
+  COMMAND_LABEL_CLASS,
   MENTION_CHIP_CLASS,
   MENTION_LABEL_CLASS,
   MENTION_ICON_CLASS,
@@ -182,9 +184,9 @@ function makeCommandChip(command: string): HTMLSpanElement {
   chip.setAttribute('data-command', command);
   chip.setAttribute('contenteditable', 'false');
   chip.setAttribute('title', command);
-  chip.className = `${MENTION_CHIP_CLASS} select-none cursor-default`;
+  chip.className = `${COMMAND_CHIP_CLASS} bg-[#ececec] select-none cursor-default`;
   const text = document.createElement('span');
-  text.className = MENTION_LABEL_CLASS;
+  text.className = COMMAND_LABEL_CLASS;
   text.textContent = commandLabel(command);
   chip.append(chipIcon(COMMAND_ICON_PATH, COMMAND_ICON_CLASS), text);
   return chip;
