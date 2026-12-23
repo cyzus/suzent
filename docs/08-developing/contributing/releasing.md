@@ -25,7 +25,7 @@ in the notes of each product whose files it changed:
 
 | Files | Product |
 | --- | --- |
-| `src/`, `frontend/`, `src-tauri/`, `apps/desktop*/`, `apps/suzent-installer/`, `config/`, `plugins/`, `skills/`, `pyproject.toml`, `uv.lock` | desktop |
+| `src/`, `frontend/`, `packages/suzent-bot-core/`, `src-tauri/`, `apps/desktop*/`, `apps/suzent-installer/`, `config/`, `plugins/`, `skills/`, `pyproject.toml`, `uv.lock` | desktop |
 | `apps/ios/`, `apps/android/`, `packages/SuzentCore/`, `packages/mobile-contract/` | mobile |
 | `packages/presentation/` and the scripts that generate shared assets | desktop and mobile |
 | `extensions/browser/` | browser |

@@ -481,3 +481,8 @@ def test_feature_pr_cannot_change_the_ledger(repo: Path) -> None:
     release.git(repo, "add", ".")
     with pytest.raises(ValueError, match="ledger"):
         release.check(repo, base)
+
+
+def test_shared_bot_package_ships_with_the_desktop() -> None:
+    path = "packages/suzent-bot-core/src/index.ts"
+    assert release.affected_products([path]) == {"desktop"}

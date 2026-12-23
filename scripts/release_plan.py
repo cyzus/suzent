@@ -315,6 +315,7 @@ def affected_products(paths: list[str]) -> set[str]:
             (
                 "src/",
                 "frontend/",
+                "packages/suzent-bot-core/",
                 "src-tauri/",
                 "apps/suzent-installer/",
                 "apps/desktop/",

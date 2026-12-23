@@ -1,10 +1,21 @@
 """When a release PR may merge itself."""
 
+import importlib.util
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts import auto_release
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/auto_release.py"
+spec = importlib.util.spec_from_file_location("suzent_auto_release", SCRIPT)
+assert spec is not None and spec.loader is not None
+auto_release = importlib.util.module_from_spec(spec)
+sys.path.insert(0, str(SCRIPT.parent))
+try:
+    spec.loader.exec_module(auto_release)
+finally:
+    sys.path.pop(0)
 
 
 def pr(**changes: Any) -> dict[str, Any]:
