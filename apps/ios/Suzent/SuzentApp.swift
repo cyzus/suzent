@@ -1637,28 +1637,33 @@ struct ContentView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// The chat list's desktop line: names the computer in use, and opens the picker to move to another one.
+    /// The chat list's desktop button: names the computer in use, and opens the picker to move to another one.
     private func desktopSwitcher(_ desktop: SavedDesktop) -> some View {
         let target = model.desktops.first { $0.id == model.checkingDesktopId }
         return Button { pickingDesktop = true } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if let target {
-                    ProgressView().controlSize(.mini)
+                    ProgressView().controlSize(.small)
                     Text("Switching to \(target.name)…").lineLimit(1).truncationMode(.tail)
                 } else {
-                    Image(systemName: "desktopcomputer").font(.system(size: 11, weight: .medium))
+                    Image(systemName: "desktopcomputer").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.suzentMuted)
                     Text(desktop.name).lineLimit(1).truncationMode(.tail)
-                    if model.connectionStalled { Text("· \(String(localized: "Reconnecting…"))").lineLimit(1).fixedSize() }
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    if model.connectionStalled {
+                        Text("· \(String(localized: "Reconnecting…"))").suzentFont(PresentationTokens.typeLabel)
+                            .foregroundStyle(Color.suzentMuted).lineLimit(1).fixedSize()
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.suzentMuted)
                 }
-            }.suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).foregroundStyle(Color.suzentMuted)
-                .frame(minHeight: 44).contentShape(Rectangle())
+            }.suzentFont(PresentationTokens.typeControl, weight: .medium).foregroundStyle(Color.suzentText)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(target != nil)
         .accessibilityLabel(target.map { Text("Switching to \($0.name)…") } ?? Text("Desktop: \(desktop.name)"))
         .accessibilityHint(Text("Switch desktop"))
-        // Keeps the 44pt touch area while the line sits close to the wordmark.
-        .padding(.vertical, -6)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

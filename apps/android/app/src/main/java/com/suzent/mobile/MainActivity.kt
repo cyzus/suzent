@@ -738,7 +738,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
             }
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
-        DesktopSwitcher(model, if (openSearch != null) Modifier.padding(horizontal = 8.dp) else Modifier.align(Alignment.CenterHorizontally))
+        DesktopSwitcher(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
         // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
         val phone = openSearch != null
         if (!phone) {
@@ -2247,25 +2247,31 @@ internal fun TabTitle(title: String, model: MobileModel? = null, subtleDivider: 
         color = if (subtleDivider) suzentLine else MaterialTheme.colorScheme.outline)
 }
 
-/** The chat list's desktop line: names the computer in use, and opens the picker to move to another one. */
+/** The chat list's desktop button: names the computer in use, and opens the picker to move to another one. */
 @Composable
 private fun DesktopSwitcher(model: MobileModel, modifier: Modifier = Modifier) {
-    if (model.isDemo || model.desktops.active == null) return
+    if (model.isDemo) return
     var picking by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf(false) }
+    val desktop = model.desktops.active ?: return
     val target = model.checkingDesktop?.let(model.desktops::desktop)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    if (target != null) Row(modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        CircularProgressIndicator(Modifier.size(14.dp), color = muted, strokeWidth = 2.dp)
-        Text(stringResource(R.string.switching_to_desktop, target.name), fontSize = PresentationTokens.typeLabel.sp,
-            color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-    // Compose extends the touch area of a short clickable to 48dp, so the line can stay close to the wordmark.
-    else ActiveDesktopLabel(model, modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
-        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.switch_desktop)) { picking = true }
-        .heightIn(min = 32.dp).padding(horizontal = 8.dp)) {
-        Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
+    Row(modifier.padding(vertical = 4.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        .clickable(enabled = target == null, role = Role.Button, onClickLabel = stringResource(R.string.switch_desktop)) { picking = true }
+        .heightIn(min = 44.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (target != null) CircularProgressIndicator(Modifier.size(18.dp), color = muted, strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
+        Text(if (target != null) stringResource(R.string.switching_to_desktop, target.name) else desktop.name,
+            Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (target == null) {
+            if (model.connectionStalled) Text("· " + stringResource(R.string.connection_retrying),
+                fontSize = PresentationTokens.typeLabel.sp, color = muted, maxLines = 1)
+            Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+        }
     }
     if (picking) DesktopPickerSheet(model, dismiss = { picking = false },
         pair = { picking = false; model.error = null; model.beginPairing(repairActive = false); scanner = true })
@@ -2273,7 +2279,7 @@ private fun DesktopSwitcher(model: MobileModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifier) {
     val desktop = model.desktops.active ?: return
     if (model.isDemo) return
     Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
@@ -2286,7 +2292,6 @@ internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifie
             Text("· " + stringResource(R.string.connection_retrying), fontSize = PresentationTokens.typeLabel.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        trailing()
     }
 }
 
