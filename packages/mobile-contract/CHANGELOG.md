@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.17.0] - 2026-12-22
+## [mobile-v0.17.0] - 2026-12-23
 
 ### Release notes
 - Android uses a cleaner pushpin icon for pinning chats.
