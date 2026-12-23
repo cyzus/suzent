@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Make /clear actually empty the context sent to the model, and shorten the desktop slash menu by leaving out commands the app already has buttons for."
+}
