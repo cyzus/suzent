@@ -6873,3 +6873,429 @@ async def test_concurrent_ensure_driver_creates_one_native_driver(
     assert len(created) == 1
     assert first is second is created[0]
     assert cursor_calls == ["set_agent_cursor_enabled"]
+
+
+async def test_fruitless_accessibility_wakeup_is_not_repeated_until_the_title_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A window whose tree never fills in pays the wakeup delay once, not per observation."""
+    from suzent.desktop.driver import WindowSummary
+
+    elements = [SimpleNamespace(in_web_content=None) for _ in range(20)]
+    calls = 0
+
+    class _Raw:
+        async def get_window_state(self, _inp: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            return SimpleNamespace(elements=elements, images=[])
+
+    sleeps: list[float] = []
+
+    async def _sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    driver = CuaDesktopDriver(raw_driver=_Raw())
+    monkeypatch.setattr(
+        driver,
+        "_load_cua_module",
+        lambda: SimpleNamespace(GetWindowStateInput=lambda **kw: kw),
+    )
+    monkeypatch.setattr("suzent.desktop.driver.asyncio.sleep", _sleep)
+
+    async def _fetch(title: str) -> int:
+        nonlocal calls
+        calls = 0
+        await driver._fetch_window_state_with_electron_wakeup(
+            WindowSummary(1, 2, "Google Chrome", title, 0, 0, 900, 700),
+            include_screenshot=False,
+        )
+        return calls
+
+    assert await _fetch("New Tab") == 3
+    assert sleeps == [0.18, 0.30]
+    assert await _fetch("New Tab") == 1
+    assert len(sleeps) == 2
+    assert await _fetch("Other page") == 3
+
+
+@pytest.mark.parametrize("ax_changes", [True, False])
+async def test_post_action_screenshot_reads_the_window_once(ax_changes: bool) -> None:
+    """A vision caller gets its settled post-action screenshot from a single observation."""
+    import time
+
+    from suzent.desktop.elements import THUMB_HEIGHT, THUMB_WIDTH
+
+    region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+    observed: list[bool] = []
+    clicked = False
+
+    class _Driver:
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(
+            self, store: ElementStore, *, include_screenshot: bool = True, **_kw
+        ):
+            observed.append(include_screenshot)
+            seq = store.next_seq()
+            title = "After" if clicked and ax_changes else "Before"
+            table = ElementTable(f"s-{seq}", seq, 1, 2, "App", title, region, {})
+            frame = (
+                DesktopFrame(
+                    seq=seq,
+                    jpeg=b"after" if clicked else b"before",
+                    region=region,
+                    captured_at=time.monotonic(),
+                    thumb_luma=bytes([200 if clicked else 50])
+                    * (THUMB_WIDTH * THUMB_HEIGHT),
+                )
+                if include_screenshot
+                else None
+            )
+            store.update(frame=frame, table=table)
+            return frame, table
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            nonlocal clicked
+            clicked = True
+            return f"ok: clicked ({px},{py})"
+
+    session = DesktopSession(
+        "single-post-observe",
+        driver=_Driver(),  # type: ignore[arg-type]
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await session.observe_for_planner(include_screenshot=True)
+    observed.clear()
+    out = await session.execute_lines(
+        ["click 500 500"],
+        allow_raw_coords=True,
+        observe_after=True,
+        return_post_screenshot=True,
+    )
+    assert out.startswith("ok:")
+    assert observed == [True]
+    assert session.last_post_action_frame is not None
+    assert session.last_post_action_frame.jpeg == b"after"
+    assert "[NO_CHANGE" not in out
+
+
+async def test_vision_grounding_timeout_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timed out grounding call gives up instead of waiting out a second timeout."""
+    from pydantic_ai import Agent
+    from pydantic_ai.models.test import TestModel
+
+    from suzent.core import model_factory, role_router
+    from suzent.desktop.resolver import default_vision_grounder
+
+    runs = 0
+
+    async def _run(self: Any, *_a: Any, **_kw: Any) -> Any:
+        nonlocal runs
+        runs += 1
+        raise TimeoutError
+
+    monkeypatch.setattr(Agent, "run", _run)
+    monkeypatch.setattr(
+        role_router,
+        "get_role_router",
+        lambda: SimpleNamespace(
+            resolve=lambda _r: TestModel(), get_model_id=lambda _r: "openai/x"
+        ),
+    )
+    monkeypatch.setattr(
+        model_factory, "build_thinking_settings", lambda *_a, **_kw: {"thinking": "low"}
+    )
+    region = CaptureRegion(0, 0, 100, 100, 100, 100, 1.0)
+    frame = DesktopFrame(1, b"j", region, 0.0, thumb_luma=b"")
+    assert await default_vision_grounder("Play", frame) is None
+    assert runs == 1
+
+
+class _QuickRaw:
+    """Raw driver that records calls and advertises the post-action wait opt-out."""
+
+    def __init__(
+        self,
+        *,
+        supported: bool = True,
+        active: bool = True,
+        errors: dict[str, str] | None = None,
+    ) -> None:
+        self.supported = supported
+        self.active = active
+        self.errors = errors or {}
+        self.tools: list[tuple[str, dict[str, Any]]] = []
+        self.typed: list[str] = []
+
+    def list_tools_json(self) -> str:
+        import json
+
+        props = {"post_action_wait": {}} if self.supported else {}
+        return json.dumps(
+            {
+                "tools": [
+                    {"name": n, "inputSchema": {"properties": props}}
+                    for n in ("click", "press_key")
+                ]
+            }
+        )
+
+    async def call_tool(self, name: str, payload: str) -> Any:
+        import json
+
+        self.tools.append((name, json.loads(payload)))
+        data = (
+            {"apps": [{"pid": 1, "active": self.active}]} if name == "list_apps" else {}
+        )
+        error = self.errors.get(name)
+        return SimpleNamespace(
+            is_error=error is not None,
+            text=error or "",
+            error_code=error,
+            structured_json=json.dumps(data),
+            action=None,
+        )
+
+    async def click(self, _inp: Any) -> Any:
+        self.typed.append("click")
+        return SimpleNamespace(is_error=False)
+
+    async def press_key(self, _inp: Any) -> Any:
+        self.typed.append("press_key")
+        return SimpleNamespace(is_error=False)
+
+
+class _QuickCD:
+    ActionTarget = SimpleNamespace(
+        DESKTOP=lambda _d: "desktop", WINDOW=lambda **kw: ("window", kw)
+    )
+    ClickButton = SimpleNamespace(LEFT="left", RIGHT="right", MIDDLE="middle")
+    ClickPosition = SimpleNamespace(
+        ELEMENT=lambda t: ("element", t), COORDINATES=lambda x, y: ("xy", x, y)
+    )
+    InputDeliveryMode = SimpleNamespace(BACKGROUND="bg", FOREGROUND="fg")
+    PressKeyInput = staticmethod(lambda **kw: kw)
+    ClickInput = staticmethod(lambda **kw: kw)
+
+
+def _quick_driver(monkeypatch: pytest.MonkeyPatch, raw: _QuickRaw) -> CuaDesktopDriver:
+    from suzent.desktop.driver import WindowSummary
+
+    driver = CuaDesktopDriver(raw_driver=raw)
+    driver._cursor_initialized = True
+    driver._cua_window_spaces[(1, 2)] = (0.0, 0.0, 400.0, 400.0, 400, 400)
+    window = WindowSummary(1, 2, "Calculator", "Calculator", 0, 0, 400, 400)
+
+    async def _windows(**_kw: Any) -> list[Any]:
+        return [window]
+
+    async def _clamp(px: int, py: int, **_kw: Any) -> tuple[int, int, bool]:
+        return px, py, True
+
+    monkeypatch.setattr(driver, "list_windows", _windows)
+    monkeypatch.setattr(driver, "_clamp_virtual_point", _clamp)
+    monkeypatch.setattr(driver, "_load_cua_module", lambda: _QuickCD)
+    return driver
+
+
+@pytest.mark.parametrize("supported", [True, False])
+async def test_skip_wait_is_used_only_where_the_driver_advertises_it(
+    monkeypatch: pytest.MonkeyPatch, supported: bool
+) -> None:
+    raw = _QuickRaw(supported=supported)
+    driver = _quick_driver(monkeypatch, raw)
+    await driver.click_phys_point(
+        10, 10, window_target=(1, 2), element_token="t:1", skip_wait=True
+    )
+    quick = [(n, p["post_action_wait"]) for n, p in raw.tools]
+    if supported:
+        assert quick == [("click", "none")]
+        assert raw.typed == []
+    else:
+        assert quick == []
+        assert raw.typed == ["click"]
+
+
+async def test_stale_token_on_a_quick_click_falls_back_to_the_point(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = _QuickRaw(errors={"click": "stale_element_token"})
+    driver = _quick_driver(monkeypatch, raw)
+    out = await driver.click_phys_point(
+        10, 10, window_target=(1, 2), element_token="t:1", skip_wait=True
+    )
+    assert out.startswith("ok:")
+    assert raw.typed == ["click"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "active", "raises"),
+    [("darwin", True, False), ("darwin", False, True), ("linux", True, True)],
+)
+async def test_key_press_refocuses_unless_the_app_is_verified_in_front(
+    monkeypatch: pytest.MonkeyPatch, platform: str, active: bool, raises: bool
+) -> None:
+    """A top window is not enough: keys go to the active app, which can be another one."""
+    raw = _QuickRaw(active=active)
+    driver = _quick_driver(monkeypatch, raw)
+    monkeypatch.setattr("suzent.desktop.driver.sys.platform", platform)
+    window = await driver.find_window(None)
+    await driver.press_combo("7", win=window)
+    assert ("bring_to_front" in [n for n, _ in raw.tools]) is raises
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ('click @"7"', 'click @"8"', True),
+        ("press 7", "press 8", False),
+        ('click @"7"', 'click @"7"', False),
+        ('click @"New"', 'type "hello"', False),
+        ('click @"New"', "press 7", False),
+        ('click @"7"', "click 500 500", False),
+        ("click 500 500", 'click @"7"', False),
+        ('double @"7"', 'click @"8"', False),
+        ('click @"7"', None, False),
+    ],
+)
+def test_wait_is_skipped_only_between_steps_that_cannot_misfire(
+    first: str, second: str | None, expected: bool
+) -> None:
+    from suzent.desktop.session import _can_skip_wait_before, parse_command_line
+
+    def _parse(line: str) -> Any:
+        return parse_command_line(line, allow_raw_coords=True)
+
+    following = _parse(second) if second else None
+    assert _can_skip_wait_before(_parse(first), following) is expected
+
+
+class _QuickSessionDriver:
+    """Shows ``Summary`` only after ``appears_after`` observations that follow a click."""
+
+    def __init__(self, appears_after: int = 0) -> None:
+        self.appears_after = appears_after
+        self.reads_after_click = 0
+        self.clicks: list[tuple[str, bool]] = []
+        self.on_click: Any = None
+
+    async def can_skip_action_wait(self, _tool: str) -> bool:
+        return True
+
+    async def find_window(self, query: str | None = None, **_kw: Any) -> None:
+        return None
+
+    async def observe(
+        self, store: ElementStore, *, include_screenshot: bool = True, **_kw: Any
+    ) -> tuple[DesktopFrame | None, ElementTable]:
+        region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+        if self.clicks:
+            self.reads_after_click += 1
+        labels = ["Details"]
+        if self.clicks and self.reads_after_click > self.appears_after:
+            labels.append("Summary")
+        seq = store.next_seq()
+        elements = {
+            i: TrackedElement(
+                num=i,
+                token=f"t:{i}",
+                role="button",
+                label=label,
+                value="",
+                phys_rect=(100.0 * i, 100.0, 50.0, 20.0),
+                pid=1,
+                window_id=2,
+                snapshot_id=f"s-{seq}",
+                actions=("press",),
+                is_password=False,
+                in_web_content=False,
+                enabled=True,
+                norm_center=(100 * i + 25, 110),
+            )
+            for i, label in enumerate(labels, 1)
+        }
+        table = ElementTable(f"s-{seq}", seq, 1, 2, "App", "App", region, elements)
+        store.update(frame=None, table=table)
+        return None, table
+
+    async def click_element(
+        self, el: TrackedElement, *, skip_wait: bool = False, **_kw: Any
+    ) -> str:
+        self.clicks.append((el.label, skip_wait))
+        if self.on_click is not None:
+            self.on_click()
+        return f"ok: clicked {el.label}"
+
+
+def _quick_session(driver: _QuickSessionDriver) -> tuple[DesktopSession, list[str]]:
+    session = DesktopSession(
+        "quick-steps",
+        driver=driver,  # type: ignore[arg-type]
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    vision: list[str] = []
+
+    async def _resolve(target: str, **_kw: Any) -> None:
+        vision.append(target)
+
+    session.resolver.resolve = _resolve  # type: ignore[method-assign]
+    return session, vision
+
+
+async def test_quick_click_waits_for_a_control_that_appears_late() -> None:
+    driver = _QuickSessionDriver(appears_after=2)
+    session, vision = _quick_session(driver)
+    out = await session.execute_lines(['click @"Details"', 'click @"Summary"'])
+    assert out.startswith("ok:"), out
+    assert driver.clicks == [("Details", True), ("Summary", False)]
+    assert vision == []
+
+
+async def test_abort_after_a_quick_click_stops_the_remaining_steps() -> None:
+    driver = _QuickSessionDriver(appears_after=1000)
+    session, vision = _quick_session(driver)
+    driver.on_click = lambda: session.request_abort("Stopped by user")
+    out = await session.execute_lines(['click @"Details"', 'click @"Summary"'])
+    assert "stopped: Stopped by user" in out
+    assert [label for label, _ in driver.clicks] == ["Details"]
+    assert vision == []
+
+
+def test_bare_number_prefers_the_control_with_that_label() -> None:
+    """``@"7"`` on a keypad is the 7 key, while ``#7`` stays the seventh control."""
+    from suzent.desktop.resolver import match_element_table
+
+    region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+    elements = {
+        num: TrackedElement(
+            num=num,
+            token=f"t:{num}",
+            pid=1,
+            window_id=2,
+            snapshot_id="s",
+            role="button",
+            label=label,
+            value="",
+            actions=("press",),
+            is_password=False,
+            in_web_content=False,
+            enabled=True,
+            phys_rect=(100.0 * num, 100.0, 50.0, 20.0),
+            norm_center=(100 * num, 100),
+        )
+        for num, label in ((6, "7"), (7, "8"), (9, "Multiply"))
+    }
+    table = ElementTable("s", 1, 1, 2, "Calculator", "Calculator", region, elements)
+
+    def _label(target: str) -> str | None:
+        hit = match_element_table(target, table)
+        return hit[0].label if hit else None
+
+    assert _label("7") == "7"
+    assert _label("#7") == "8"
+    assert _label("9") == "Multiply"
+    assert _label("5") is None
