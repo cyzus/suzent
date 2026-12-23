@@ -1,1 +1,0 @@
-{"products": {"desktop": "patch"}, "summary": "The portable Linux app in ~/.local/share/suzent/app now updates itself, and Linux Git installs move into it with their suzent command and background service."}
