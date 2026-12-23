@@ -1,14 +1,13 @@
-"""Pydantic models for online MCP and Skills registry integration."""
+"""Pydantic models for online MCP registry integration."""
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 ProviderStatus = Literal["ok", "stale", "degraded", "disabled"]
 TrustBadge = Literal["official", "verified", "community"]
-SkillSourceType = Literal["github", "well_known"]
 McpTransportKind = Literal["stdio", "streamable-http", "sse"]
 
 
@@ -53,56 +52,6 @@ class RegistryMcpSearchResponse(BaseModel):
     from_cache: bool = False
 
 
-class RegistrySkillItem(BaseModel):
-    """Normalized AgentSkill entry from curated GitHub repos or skills.sh."""
-
-    provider: str
-    uid: str
-    name: str
-    title: str
-    description: str = ""
-    source: str
-    source_type: SkillSourceType = "github"
-    author: str | None = None
-    installs: int | None = None
-    trust_badge: TrustBadge = "community"
-    homepage_url: str | None = None
-    icon_url: str | None = None
-    subpath: str = ""
-    has_scripts: bool | None = None
-    installed: bool = False
-
-
-class RegistrySkillDetail(BaseModel):
-    """Preview payload for a single skill before installing."""
-
-    item: RegistrySkillItem
-    description: str = ""
-    body: str = ""
-    skill_md: str
-    files: list[str] = Field(default_factory=list)
-    has_scripts: bool = False
-
-
-class RegistrySkillSearchResponse(BaseModel):
-    """Response returned by GET /registry/skills."""
-
-    items: list[RegistrySkillItem] = Field(default_factory=list)
-    source_health: list[ProviderHealth] = Field(default_factory=list)
-    from_cache: bool = False
-
-
-class InstalledSkillRecord(BaseModel):
-    """Lockfile record for a registry-installed skill."""
-
-    name: str
-    provider: str
-    source: str
-    source_type: SkillSourceType
-    subpath: str = ""
-    installed_at: str
-
-
 class InstalledMcpRecord(BaseModel):
     """Lockfile record for a registry-installed MCP server."""
 
@@ -116,6 +65,8 @@ class InstalledMcpRecord(BaseModel):
 class RegistryLockfile(BaseModel):
     """Local lockfile stored at ~/.suzent/config/registry_lock.json."""
 
+    # Older versions recorded where online skills came from; keep that on rewrite.
+    model_config = ConfigDict(extra="allow")
+
     version: int = 1
-    skills: dict[str, InstalledSkillRecord] = Field(default_factory=dict)
     mcp: dict[str, InstalledMcpRecord] = Field(default_factory=dict)

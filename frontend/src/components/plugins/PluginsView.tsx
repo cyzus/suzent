@@ -19,7 +19,6 @@ import { PageLoading } from '../PageLoading';
 import { RefreshButton } from '../RefreshButton';
 import { McpRegistryPanel, type McpRegistrySource } from '../settings/McpRegistryPanel';
 import type { SettingsCategory } from '../settings/SettingsNavigation';
-import { SkillsDiscoverPanel, type SkillRegistrySource } from '../skills/SkillsDiscoverPanel';
 import {
   compareItems,
   connectionItem,
@@ -35,7 +34,7 @@ import { CatalogRow } from './CatalogRow';
 import { useConnectionsAndPlugins } from './useConnectionsAndPlugins';
 
 type Filter = 'all' | CatalogKind;
-type BrowseTab = 'plugins' | 'skills' | 'connections';
+type BrowseTab = 'plugins' | 'connections';
 
 interface PluginsViewProps {
   chatId?: string | null;
@@ -140,12 +139,6 @@ function AddMenu({
   );
 }
 
-const SKILL_SOURCES: { id: SkillRegistrySource; labelKey: string }[] = [
-  { id: 'all', labelKey: 'registry.sources.all' },
-  { id: 'curated', labelKey: 'registry.sources.curated' },
-  { id: 'skills_sh', labelKey: 'registry.sources.skillsSh' },
-];
-
 const CONNECTION_SOURCES: { id: McpRegistrySource; labelKey: string }[] = [
   { id: 'all', labelKey: 'registry.sources.all' },
   { id: 'github', labelKey: 'registry.sources.github' },
@@ -154,7 +147,6 @@ const CONNECTION_SOURCES: { id: McpRegistrySource; labelKey: string }[] = [
 
 const SEARCH_PLACEHOLDERS: Record<BrowseTab, string> = {
   plugins: 'pluginsView.browse.searchPlugins',
-  skills: 'registry.common.searchSkillsPlaceholder',
   connections: 'registry.common.searchMcpPlaceholder',
 };
 
@@ -166,7 +158,6 @@ function BrowsePane({
   onRefreshPlugins,
   onInstallPlugin,
   onOpenPlugin,
-  onSkillInstalled,
   onConnectionInstalled,
 }: {
   plugins: PluginInfo[];
@@ -176,41 +167,29 @@ function BrowsePane({
   onRefreshPlugins: () => void;
   onInstallPlugin: (plugin: PluginInfo) => void;
   onOpenPlugin: (item: CatalogItem) => void;
-  onSkillInstalled: () => void;
   onConnectionInstalled: () => Promise<void>;
 }): React.ReactElement {
   const { t } = useI18n();
   const [tab, setTab] = useState<BrowseTab>('plugins');
   const [query, setQuery] = useState('');
-  const [skillSource, setSkillSource] = useState<SkillRegistrySource>('all');
   const [connectionSource, setConnectionSource] = useState<McpRegistrySource>('all');
-  const [skillsLoading, setSkillsLoading] = useState(false);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
-  const [skillsNonce, setSkillsNonce] = useState(0);
   const [connectionsNonce, setConnectionsNonce] = useState(0);
 
   const sources =
-    tab === 'skills'
-      ? SKILL_SOURCES.map((source) => ({
+    tab === 'connections'
+      ? CONNECTION_SOURCES.map((source) => ({
           ...source,
-          active: skillSource === source.id,
-          select: () => setSkillSource(source.id),
+          active: connectionSource === source.id,
+          select: () => setConnectionSource(source.id),
         }))
-      : tab === 'connections'
-        ? CONNECTION_SOURCES.map((source) => ({
-            ...source,
-            active: connectionSource === source.id,
-            select: () => setConnectionSource(source.id),
-          }))
-        : [];
+      : [];
 
   const refresh = (): void => {
     if (tab === 'plugins') onRefreshPlugins();
-    else if (tab === 'skills') setSkillsNonce((n) => n + 1);
     else setConnectionsNonce((n) => n + 1);
   };
-  const refreshing =
-    tab === 'plugins' ? pluginsLoading : tab === 'skills' ? skillsLoading : connectionsLoading;
+  const refreshing = tab === 'plugins' ? pluginsLoading : connectionsLoading;
 
   return (
     <div className="space-y-6">
@@ -226,7 +205,6 @@ function BrowsePane({
           onChange={setTab}
           tabs={[
             { id: 'plugins', label: t('pluginsView.filters.plugins') },
-            { id: 'skills', label: t('pluginsView.filters.skills') },
             { id: 'connections', label: t('pluginsView.filters.connections') },
           ]}
           tabClassName="px-3 py-1 font-sans text-xs font-medium normal-case tracking-normal"
@@ -277,15 +255,6 @@ function BrowsePane({
           busyId={busyPluginId}
           onInstall={onInstallPlugin}
           onOpen={onOpenPlugin}
-        />
-      )}
-      {tab === 'skills' && (
-        <SkillsDiscoverPanel
-          query={query}
-          source={skillSource}
-          refreshNonce={skillsNonce}
-          onLoadingChange={setSkillsLoading}
-          onInstalled={onSkillInstalled}
         />
       )}
       {tab === 'connections' && (
@@ -434,7 +403,6 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
           onBack={() => setBrowsing(false)}
           onInstallPlugin={requestInstall}
           onOpenPlugin={(item) => setOpenKey(item.key)}
-          onSkillInstalled={() => void loadSkills(chatId)}
           onConnectionInstalled={quietReload}
         />
       ) : (
@@ -551,7 +519,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
               <p className="font-sans text-xs text-neutral-500 dark:text-zinc-400">
                 {query.trim() ? t('pluginsView.noMatches') : t(`pluginsView.empty.${filter}`)}
               </p>
-              {!query.trim() && (
+              {!query.trim() && filter !== 'skill' && (
                 <BrutalButton
                   size="sm"
                   surface="flat"
