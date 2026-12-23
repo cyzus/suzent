@@ -15,6 +15,7 @@ import {
   ClockIcon,
   CommandLineIcon,
   FlagIcon,
+  InformationCircleIcon,
   PaperAirplaneIcon,
 } from '@heroicons/react/24/outline';
 import {
@@ -549,26 +550,27 @@ export const NoticeMessage: React.FC<{ message: Message; resolved?: boolean }> =
 
   return (
     <div className="w-full max-w-3xl pl-2 md:pl-6">
-      <div className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
-        <div className="flex items-stretch">
-          <div
-            className="w-1.5 self-stretch bg-brutal-black dark:bg-neutral-500"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 flex-1 px-3 py-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-              {t('chatMessage.notice')}
-              {message.timestamp && !Number.isNaN(Date.parse(message.timestamp)) && (
-                <time dateTime={message.timestamp} className="ml-2 normal-case">
-                  {new Date(message.timestamp).toLocaleString(locale)}
-                </time>
-              )}
-            </div>
-            <div className="text-sm leading-snug text-brutal-black dark:text-neutral-100">
-              <MarkdownRenderer content={content} />
-            </div>
-          </div>
+      <div className="flex items-start gap-2 border border-neutral-200 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800">
+        <InformationCircleIcon
+          className="mt-[3px] h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
+          aria-hidden="true"
+        />
+        <span className="sr-only">{t('chatMessage.notice')}</span>
+        <div className="min-w-0 flex-1 text-sm leading-snug text-neutral-800 dark:text-zinc-200 [&_.prose>:first-child]:mt-0! [&_.prose>:last-child]:mb-0!">
+          <MarkdownRenderer content={content} />
         </div>
+        {message.timestamp && !Number.isNaN(Date.parse(message.timestamp)) && (
+          <time
+            dateTime={message.timestamp}
+            title={new Date(message.timestamp).toLocaleString(locale)}
+            className="mt-[3px] shrink-0 text-[11px] text-neutral-500 dark:text-zinc-400"
+          >
+            {new Date(message.timestamp).toLocaleTimeString(locale, {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </time>
+        )}
       </div>
     </div>
   );
