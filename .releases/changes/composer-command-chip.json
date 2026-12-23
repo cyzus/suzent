@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "A slash command picked in the message box now shows as a single unit on a gray block, both while writing and in the sent message. Command replies use a quieter notice box."
+}
