@@ -510,11 +510,11 @@ export function Surface({ component, onAction, onLocal }: SurfaceProps) {
 /** Suzent's face. It blinks, and looks down at the page while it writes. */
 export function Face({ busy = false }: { busy?: boolean }) {
   return (
-    <svg className={`iui-face${busy ? " busy" : ""}`} viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="7" />
+    <svg className={`iui-face${busy ? " busy" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
+      <rect width="24" height="24" rx="4" />
       <g>
-        <rect x="8" y="12" width="5.5" height="7" rx="1.6" />
-        <rect x="18.5" y="12" width="5.5" height="7" rx="1.6" />
+        <rect x="5" y="8" width="5" height="5" rx="1.5" />
+        <rect x="14" y="8" width="5" height="5" rx="1.5" />
       </g>
     </svg>
   );

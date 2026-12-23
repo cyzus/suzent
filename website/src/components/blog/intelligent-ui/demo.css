@@ -57,7 +57,7 @@
 .iui-face g rect { fill: #fbfaf7; }
 .dark .iui-face > rect { fill: #f4f3ef; }
 .dark .iui-face g rect { fill: #191b17; }
-.iui-face g { transform-origin: 16px 15.5px; animation: iui-blink 5s infinite; }
+.iui-face g { transform-origin: 12px 10.5px; animation: iui-blink 5s infinite; }
 .iui-face.busy g { animation: iui-read 1.7s ease-in-out infinite; }
 .iui-reply, .iui-stack { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
 .iui-text { font-size: 16px; line-height: 1.55; }
@@ -160,7 +160,7 @@
 .iui-path.short { width: 63px; background-position: 0 50%; }
 .iui-path > i { position: absolute; left: 0; top: 8px; width: 14px; height: 14px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--hot); animation: iui-travel 0.75s cubic-bezier(0.5, 0, 0.2, 1) both; }
 .iui-path.short > i { animation: iui-return 0.45s ease-in-out both; }
-.iui-path .iui-face { position: relative; box-shadow: 0 0 0 6px var(--paper); border-radius: 7px; background: var(--paper); }
+.iui-path .iui-face { position: relative; box-shadow: 0 0 0 6px var(--paper); border-radius: 5px; background: var(--paper); }
 .iui-exchange { display: flex; flex-direction: column; gap: 14px; }
 .iui code { font-family: var(--mono); }
 .iui-exchange code { padding: 12px 16px; border: 0; border-radius: 8px; background: var(--wash); color: inherit; font-size: 13px; overflow-wrap: anywhere; }
