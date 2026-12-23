@@ -429,6 +429,7 @@
 "Mark read" = "标为已读";
 "Mark unread" = "标为未读";
 "Archive" = "归档";
+"Loading files" = "正在加载文件";
 "Loading inbox" = "正在加载收件箱";
 "Archived" = "已归档";
 "Undo" = "撤销";
@@ -569,10 +570,11 @@
 "Pull down to try again." = "下拉重试。";
 "Update Suzent on your computer to see its files here." = "请更新电脑上的 Suzent，以便在这里查看它的文件。";
 "No images" = "没有图片";
-"No documents" = "没有文档";
+"No video or audio" = "没有视频或音频";
+"No files" = "没有文件";
 "Try another filter." = "试试其他筛选。";
 "Images" = "图片";
-"Documents" = "文档";
+"Video and audio" = "视频和音频";
 "Project library" = "项目资料库";
 "Open conversation" = "打开对话";
 "Downloading %lld%% of %@" = "正在下载 %1$lld%%，共 %2$@";
