@@ -2255,15 +2255,16 @@ private fun DesktopSwitcher(model: MobileModel, modifier: Modifier = Modifier) {
     var scanner by remember { mutableStateOf(false) }
     val target = model.checkingDesktop?.let(model.desktops::desktop)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    if (target != null) Row(modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp),
+    if (target != null) Row(modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CircularProgressIndicator(Modifier.size(14.dp), color = muted, strokeWidth = 2.dp)
         Text(stringResource(R.string.switching_to_desktop, target.name), fontSize = PresentationTokens.typeLabel.sp,
             color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+    // Compose extends the touch area of a short clickable to 48dp, so the line can stay close to the wordmark.
     else ActiveDesktopLabel(model, modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control))
         .clickable(role = Role.Button, onClickLabel = stringResource(R.string.switch_desktop)) { picking = true }
-        .heightIn(min = 48.dp).padding(horizontal = 8.dp)) {
+        .heightIn(min = 32.dp).padding(horizontal = 8.dp)) {
         Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
     }
     if (picking) DesktopPickerSheet(model, dismiss = { picking = false },

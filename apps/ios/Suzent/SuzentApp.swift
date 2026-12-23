@@ -1657,6 +1657,8 @@ struct ContentView: View {
         .buttonStyle(.plain).disabled(target != nil)
         .accessibilityLabel(target.map { Text("Switching to \($0.name)…") } ?? Text("Desktop: \(desktop.name)"))
         .accessibilityHint(Text("Switch desktop"))
+        // Keeps the 44pt touch area while the line sits close to the wordmark.
+        .padding(.vertical, -6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
