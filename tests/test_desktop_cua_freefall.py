@@ -6871,3 +6871,143 @@ async def test_concurrent_ensure_driver_creates_one_native_driver(
     assert len(created) == 1
     assert first is second is created[0]
     assert cursor_calls == ["set_agent_cursor_enabled"]
+
+
+async def test_fruitless_accessibility_wakeup_is_not_repeated_until_the_title_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A window whose tree never fills in pays the wakeup delay once, not per observation."""
+    from suzent.desktop.driver import WindowSummary
+
+    elements = [SimpleNamespace(in_web_content=None) for _ in range(20)]
+    calls = 0
+
+    class _Raw:
+        async def get_window_state(self, _inp: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            return SimpleNamespace(elements=elements, images=[])
+
+    sleeps: list[float] = []
+
+    async def _sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    driver = CuaDesktopDriver(raw_driver=_Raw())
+    monkeypatch.setattr(
+        driver,
+        "_load_cua_module",
+        lambda: SimpleNamespace(GetWindowStateInput=lambda **kw: kw),
+    )
+    monkeypatch.setattr("suzent.desktop.driver.asyncio.sleep", _sleep)
+
+    async def _fetch(title: str) -> int:
+        nonlocal calls
+        calls = 0
+        await driver._fetch_window_state_with_electron_wakeup(
+            WindowSummary(1, 2, "Google Chrome", title, 0, 0, 900, 700),
+            include_screenshot=False,
+        )
+        return calls
+
+    assert await _fetch("New Tab") == 3
+    assert sleeps == [0.18, 0.30]
+    assert await _fetch("New Tab") == 1
+    assert len(sleeps) == 2
+    assert await _fetch("Other page") == 3
+
+
+@pytest.mark.parametrize("ax_changes", [True, False])
+async def test_post_action_screenshot_reads_the_window_once(ax_changes: bool) -> None:
+    """A vision caller gets its settled post-action screenshot from a single observation."""
+    import time
+
+    from suzent.desktop.elements import THUMB_HEIGHT, THUMB_WIDTH
+
+    region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+    observed: list[bool] = []
+    clicked = False
+
+    class _Driver:
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(
+            self, store: ElementStore, *, include_screenshot: bool = True, **_kw
+        ):
+            observed.append(include_screenshot)
+            seq = store.next_seq()
+            title = "After" if clicked and ax_changes else "Before"
+            table = ElementTable(f"s-{seq}", seq, 1, 2, "App", title, region, {})
+            frame = (
+                DesktopFrame(
+                    seq=seq,
+                    jpeg=b"after" if clicked else b"before",
+                    region=region,
+                    captured_at=time.monotonic(),
+                    thumb_luma=bytes([200 if clicked else 50])
+                    * (THUMB_WIDTH * THUMB_HEIGHT),
+                )
+                if include_screenshot
+                else None
+            )
+            store.update(frame=frame, table=table)
+            return frame, table
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            nonlocal clicked
+            clicked = True
+            return f"ok: clicked ({px},{py})"
+
+    session = DesktopSession(
+        "single-post-observe",
+        driver=_Driver(),  # type: ignore[arg-type]
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await session.observe_for_planner(include_screenshot=True)
+    observed.clear()
+    out = await session.execute_lines(
+        ["click 500 500"],
+        allow_raw_coords=True,
+        observe_after=True,
+        return_post_screenshot=True,
+    )
+    assert out.startswith("ok:")
+    assert observed == [True]
+    assert session.last_post_action_frame is not None
+    assert session.last_post_action_frame.jpeg == b"after"
+    assert "[NO_CHANGE" not in out
+
+
+async def test_vision_grounding_timeout_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timed out grounding call gives up instead of waiting out a second timeout."""
+    from pydantic_ai import Agent
+    from pydantic_ai.models.test import TestModel
+
+    from suzent.core import model_factory, role_router
+    from suzent.desktop.resolver import default_vision_grounder
+
+    runs = 0
+
+    async def _run(self: Any, *_a: Any, **_kw: Any) -> Any:
+        nonlocal runs
+        runs += 1
+        raise TimeoutError
+
+    monkeypatch.setattr(Agent, "run", _run)
+    monkeypatch.setattr(
+        role_router,
+        "get_role_router",
+        lambda: SimpleNamespace(
+            resolve=lambda _r: TestModel(), get_model_id=lambda _r: "openai/x"
+        ),
+    )
+    monkeypatch.setattr(
+        model_factory, "build_thinking_settings", lambda *_a, **_kw: {"thinking": "low"}
+    )
+    region = CaptureRegion(0, 0, 100, 100, 100, 100, 1.0)
+    frame = DesktopFrame(1, b"j", region, 0.0, thumb_luma=b"")
+    assert await default_vision_grounder("Play", frame) is None
+    assert runs == 1

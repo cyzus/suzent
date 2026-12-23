@@ -44,6 +44,9 @@ from suzent.tools.desktop_overlay import emit_desktop_overlay
 logger = get_logger(__name__)
 
 _APP_CATALOG_TTL_SECONDS = 120.0
+# After waiting for a window's accessibility tree to fill in changed nothing, how
+# long to go without waiting again. Later observations still read the tree.
+_WAKEUP_RETRY_SECONDS = 5.0
 _UNINSTALL_WORDS = ("uninstall", "uninst", "卸载", "移除")
 _HELPER_EXE_WORDS = (
     "crashhandler",
@@ -1306,7 +1309,7 @@ def encode_screenshot_jpeg_and_thumb(
         width, height = rgb.size
         thumb = rgb.convert("L").resize((THUMB_WIDTH, THUMB_HEIGHT)).tobytes()
         out = io.BytesIO()
-        rgb.save(out, format="JPEG", quality=quality, optimize=True)
+        rgb.save(out, format="JPEG", quality=quality)
         return out.getvalue(), width, height, thumb
 
 
@@ -1890,6 +1893,8 @@ class CuaDesktopDriver:
         # Maps (pid, window_id) -> (consecutive_empty_streak, next_uia_recheck_monotonic)
         # so transient splash/loading windows revalidate UIA once controls finish mounting.
         self._zero_uia_recheck_at: dict[tuple[int, int], tuple[int, float]] = {}
+        # Maps (pid, window_id) -> (title, monotonic time until which not to wait again).
+        self._fruitless_wakeups: dict[tuple[int, int], tuple[str, float]] = {}
         self._cursor_initialized = False
         # Screen Watch captures without DesktopSession._lock, so its first call can
         # race an action's; one lock keeps them from spawning two native drivers.
@@ -2503,7 +2508,11 @@ class CuaDesktopDriver:
         needs_wakeup = (not known_canvas and len(els) <= 5) or (
             is_browser and not has_web_dom and not _window_hosts_suzent_active_tab(els)
         )
+        waited_title, no_wait_until = self._fruitless_wakeups.get(win_key, ("", 0.0))
+        if waited_title == win.title and time.monotonic() < no_wait_until:
+            needs_wakeup = False
         if needs_wakeup and win.is_visible_geometry:
+            tree_grew = False
             # First UIA query wakes Chromium/Electron renderer accessibility asynchronously.
             # Desktop browsers have 20-40 native tab/toolbar controls even before the active
             # tab's web DOM tree populates, so check in_web_content rather than len(els)<=5 alone.
@@ -2527,6 +2536,7 @@ class CuaDesktopDriver:
                 els2 = getattr(ws2, "elements", None) or []
                 has_web2 = any(getattr(e, "in_web_content", None) is True for e in els2)
                 if len(els2) > len(els) or (has_web2 and not has_web_dom):
+                    tree_grew = True
                     if include_screenshot and getattr(ws, "images", None):
                         ws2_images = getattr(ws, "images", [])
                         ws = _MergedWindowState(ws2, ws, ws2_images)
@@ -2536,6 +2546,14 @@ class CuaDesktopDriver:
                     has_web_dom = has_web2
                     if not is_browser or has_web_dom:
                         break
+            self._fruitless_wakeups.pop(win_key, None)
+            if not tree_grew:
+                self._fruitless_wakeups[win_key] = (
+                    win.title,
+                    time.monotonic() + _WAKEUP_RETRY_SECONDS,
+                )
+                if len(self._fruitless_wakeups) > 32:
+                    self._fruitless_wakeups.pop(next(iter(self._fruitless_wakeups)))
         return ws
 
     def _build_element_table(

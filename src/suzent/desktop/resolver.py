@@ -705,6 +705,8 @@ async def default_vision_grounder(
                 agent.run(payload, model_settings=settings),
                 timeout=12.0,
             )
+        except TimeoutError:
+            raise
         except Exception:
             if settings is None:
                 raise
@@ -775,6 +777,8 @@ async def default_batch_vision_grounder(
                 agent.run(payload, model_settings=settings),
                 timeout=14.0,
             )
+        except TimeoutError:
+            raise
         except Exception:
             if settings is None:
                 raise

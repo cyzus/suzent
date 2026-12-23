@@ -3376,23 +3376,29 @@ class DesktopSession:
                         and pre_frame is not None
                         and len(pre_frame.thumb_luma) == expected_luma
                     )
-                    frame, table = await self.driver.observe(
-                        self.store,
-                        app=None if post_wid is not None else self._active_app_hint,
-                        window_id=post_wid,
-                        full_desktop_frame=not bool(
-                            post_wid is not None or self._active_app_hint
-                        ),
-                        include_screenshot=bool(
-                            return_post_screenshot and not will_poll_pixels
-                        ),
-                    )
+                    # A caller that wants the screenshot needs a settled capture either
+                    # way, so go straight to it instead of reading the tree twice.
+                    settle_first = will_poll_pixels and return_post_screenshot
+                    frame: DesktopFrame | None = None
+                    table: ElementTable | None = None
+                    if not settle_first:
+                        frame, table = await self.driver.observe(
+                            self.store,
+                            app=None if post_wid is not None else self._active_app_hint,
+                            window_id=post_wid,
+                            full_desktop_frame=not bool(
+                                post_wid is not None or self._active_app_hint
+                            ),
+                            include_screenshot=return_post_screenshot,
+                        )
                     verify_frame = frame
                     # If AX signature did not change and we have a real pre-action luma baseline,
                     # sample post-action pixels (with bounded settle) before declaring [NO_CHANGE],
                     # while keeping `self.store.latest_frame = None` so subsequent Vision calls recapture.
                     if will_poll_pixels and (
-                        pre_sig is None or element_table_signature(table) == pre_sig
+                        settle_first
+                        or pre_sig is None
+                        or element_table_signature(table) == pre_sig
                     ):
                         t_vis0 = time.perf_counter()
                         # Skip redundant 140ms sleep if the batch just ended with an explicit `wait >= 140ms`.
