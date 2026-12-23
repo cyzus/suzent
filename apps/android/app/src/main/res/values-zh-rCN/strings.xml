@@ -389,6 +389,13 @@
     <string name="media_pause">暂停 %1$s</string>
     <string name="sent_files_heading">交付文件 · %1$d</string>
     <string name="sent_file_tap_to_share">轻点分享</string>
+    <string name="media_cannot_play">这台手机无法播放 %1$s。</string>
+    <string name="media_open_elsewhere">用其他应用打开</string>
+    <string name="media_seek">播放位置</string>
+    <string name="media_mute">静音</string>
+    <string name="media_unmute">取消静音</string>
+    <string name="media_skip_back">后退 10 秒</string>
+    <string name="media_skip_forward">快进 10 秒</string>
     <string name="media_loading_short">正在加载…</string>
     <string name="media_share">分享 %1$s</string>
     <string name="media_open">全屏查看 %1$s</string>
