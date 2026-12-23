@@ -180,6 +180,7 @@ jobs:
           ditto "$mount/SUZENT.app" "$HOME/Applications/SUZENT.app"
           hdiutil detach "$mount"
           app="$HOME/Applications/SUZENT.app"
+          touch "$RUNNER_TEMP/installed"
           if [[ "$SIGN" == "true" ]]; then
             codesign --verify --deep --strict "$app"
             spctl --assess --type execute -vv "$app"
@@ -190,6 +191,13 @@ jobs:
           npm run e2e -- --app "$app/Contents/MacOS/SUZENT" --screenshot "$RUNNER_TEMP/desktop.png"
           test -x "$HOME/.local/bin/suzent"
           "$HOME/.local/bin/suzent" --version
+          # Starts the way a background service does, with no bytecode flags
+          # from the app; anything written into the bundle breaks its seal.
+          "$app/Contents/Resources/runtime/python/bin/python3" -c "import suzent.service.runtime, suzent.server"
+          changed="$(find "$app" -newer "$RUNNER_TEMP/installed" -type f)"
+          if [[ -n "$changed" ]]; then
+            echo "Running Suzent wrote into the app bundle:"; echo "$changed"; exit 1
+          fi
         env:
           SIGN: ${{ inputs.sign }}
 
