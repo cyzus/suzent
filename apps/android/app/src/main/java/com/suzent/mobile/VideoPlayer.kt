@@ -75,6 +75,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -99,9 +100,15 @@ internal fun formatPlaybackTime(ms: Long): String {
 private class VideoPlayback(context: Context, source: VideoSource, autoplay: Boolean) : Player.Listener {
     enum class Failure { LOADING, DECODING }
 
+    private val file = source.downloaded
+    private val reader = if (file == null) source.playerReader() else null
     private val player = ExoPlayer.Builder(context)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-        .setHandleAudioBecomingNoisy(true).build()
+        .setHandleAudioBecomingNoisy(true)
+        // After running dry on a slow connection, one longer wait is better than several short ones.
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, 5_000).build())
+        .build()
 
     var prepared by mutableStateOf(false)
         private set
@@ -128,8 +135,7 @@ private class VideoPlayback(context: Context, source: VideoSource, autoplay: Boo
 
     init {
         player.addListener(this)
-        val file = source.downloaded
-        val data = if (file != null) DefaultDataSource.Factory(context) else RangePlayerSource.Factory(source.reader())
+        val data = reader?.let { RangePlayerSource.Factory(it) } ?: DefaultDataSource.Factory(context)
         val uri = if (file != null) Uri.fromFile(file) else Uri.parse("suzent://video")
         player.setMediaSource(ProgressiveMediaSource.Factory(data).createMediaSource(androidx.media3.common.MediaItem.fromUri(uri)))
         player.playWhenReady = autoplay
@@ -187,7 +193,10 @@ private class VideoPlayback(context: Context, source: VideoSource, autoplay: Boo
         buffered = player.bufferedPosition.toInt().coerceIn(0, maxOf(duration, 0))
     }
 
-    fun release() = player.release()
+    fun release() {
+        player.release()
+        reader?.close()
+    }
 }
 
 /**

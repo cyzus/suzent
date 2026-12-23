@@ -35,7 +35,7 @@ struct VideoSource: Sendable {
 
     func open(budget: Int = .max) -> StreamedVideo {
         if FileManager.default.fileExists(atPath: local.path) { return StreamedVideo(asset: AVURLAsset(url: local), loader: nil) }
-        let loader = RangeAssetLoader(fileExtension: item.fileExtension, budget: budget, fetch: fetch)
+        let loader = RangeAssetLoader(parts: .of(local), fileExtension: item.fileExtension, budget: budget, fetch: fetch)
         var url = URLComponents()
         url.scheme = "suzent-range"
         url.host = "file"
@@ -111,53 +111,45 @@ private func isNearlyBlack(_ image: CGImage) -> Bool {
     return drawn && pixels.reduce(0) { $0 + Int($1) } < 256 * 18
 }
 
-/// Hands AVFoundation a file on the computer a piece at a time, up to `budget` bytes.
+/// Hands AVFoundation a file on the computer a piece at a time, fetching up to `budget` bytes.
 private final class RangeAssetLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
     private struct Progress {
         var left: Int
-        var total: Int?
         var unreachable = false
     }
 
     let queue = DispatchQueue(label: "com.suzent.video")
+    private let parts: FileParts
     private let type: String
-    private let fetch: @Sendable (Int, Int) async throws -> FilePart
+    /// Blocks asked for before the player needs them, so a slow round trip is shared by several.
+    private let ahead: Int
+    private let fetch: FileParts.Fetch
     private let progress: OSAllocatedUnfairLock<Progress>
 
-    init(fileExtension: String, budget: Int, fetch: @escaping @Sendable (Int, Int) async throws -> FilePart) {
+    init(parts: FileParts, fileExtension: String, budget: Int, fetch: @escaping FileParts.Fetch) {
+        let progress = OSAllocatedUnfairLock(initialState: Progress(left: budget))
+        self.parts = parts
         self.type = (UTType(filenameExtension: fileExtension) ?? .mpeg4Movie).identifier
-        self.fetch = fetch
-        self.progress = OSAllocatedUnfairLock(initialState: Progress(left: budget))
+        self.ahead = budget == .max ? 8 : 0
+        self.progress = progress
+        self.fetch = { offset, length in
+            let affordable = progress.withLock { state in
+                state.left -= length
+                return state.left >= 0
+            }
+            guard affordable else { throw URLError(.dataLengthExceedsMaximum) }
+            do {
+                let part = try await fetch(offset, length)
+                progress.withLock { $0.unreachable = false }
+                return part
+            } catch {
+                progress.withLock { $0.unreachable = true }
+                throw error
+            }
+        }
     }
 
     var unreachable: Bool { progress.withLock { $0.unreachable } }
-
-    private func read(_ offset: Int, _ length: Int) async throws -> FilePart {
-        let affordable = progress.withLock { state in
-            state.left -= length
-            return state.left >= 0
-        }
-        guard affordable else { throw URLError(.dataLengthExceedsMaximum) }
-        do {
-            let part = try await fetch(offset, length)
-            let consistent = progress.withLock { state in
-                let same = state.total == nil || state.total == part.total
-                state.total = part.total
-                return same
-            }
-            guard consistent, part.data.count == min(length, part.total - offset) else { throw URLError(.badServerResponse) }
-            return part
-        } catch {
-            progress.withLock { $0.unreachable = true }
-            throw error
-        }
-    }
-
-    /// The file's length, asked for once.
-    private func size() async throws -> Int {
-        if let total = progress.withLock({ $0.total }) { return total }
-        return try await read(0, 2).total
-    }
 
     /// AVFoundation lets a loading request be answered from any thread, but doesn't mark it Sendable.
     private struct Pending: @unchecked Sendable { let request: AVAssetResourceLoadingRequest }
@@ -168,7 +160,7 @@ private final class RangeAssetLoader: NSObject, AVAssetResourceLoaderDelegate, S
         Task {
             let request = pending.request
             do {
-                let total = try await size()
+                let total = try await parts.size(fetch)
                 if let information = request.contentInformationRequest {
                     information.contentType = type
                     information.contentLength = Int64(total)
@@ -178,9 +170,14 @@ private final class RangeAssetLoader: NSObject, AVAssetResourceLoaderDelegate, S
                     var offset = Int(wanted.requestedOffset)
                     let end = wanted.requestsAllDataToEndOfResource ? total : min(total, offset + wanted.requestedLength)
                     while offset < end, !request.isCancelled {
-                        let part = try await read(offset, min(512 * 1024, end - offset))
-                        wanted.respond(with: part.data)
-                        offset += part.data.count
+                        let index = offset / parts.block
+                        await parts.readAhead(index, count: ahead, fetch)
+                        let bytes = try await parts.bytes(index, fetch)
+                        let from = offset - index * parts.block
+                        let piece = bytes.dropFirst(from).prefix(end - offset)
+                        guard !piece.isEmpty else { throw URLError(.badServerResponse) }
+                        wanted.respond(with: Data(piece))
+                        offset += piece.count
                     }
                 }
                 if !request.isCancelled { request.finishLoading() }

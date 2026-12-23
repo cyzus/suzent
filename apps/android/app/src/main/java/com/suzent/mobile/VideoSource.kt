@@ -10,9 +10,6 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import java.io.File
-import java.io.IOException
-import java.io.InterruptedIOException
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -23,61 +20,17 @@ internal class VideoSource(private val local: File, private val coverFolder: Fil
     /** Gives up past 8 MB: a cover that needs more than that isn't worth the traffic. */
     suspend fun cover(): MediaCover? = coverSlots.withPermit {
         coverFolder.mkdirs()
-        videoCover(coverFolder) { retriever -> openCover(retriever) }
-    }
-
-    private fun openCover(retriever: MediaMetadataRetriever) {
         val file = downloaded
-        if (file != null) retriever.setDataSource(file.path)
-        else retriever.setDataSource(RangeMediaDataSource(reader(block = 256 * 1024, budget = 8L shl 20)))
+        if (file != null) videoCover(coverFolder) { it.setDataSource(file.path) }
+        else reader(ahead = 0, budget = 8L shl 20).use { reader -> videoCover(coverFolder) { it.setDataSource(RangeMediaDataSource(reader)) } }
     }
 
-    fun reader(block: Int = 512 * 1024, budget: Long = Long.MAX_VALUE) = RangeReader(block, budget) { offset, length ->
-        // Decoders ask from a thread of their own and need the bytes before they can go on.
-        try { runBlocking { fetch(offset, length) } }
-        catch (_: InterruptedException) { throw InterruptedIOException() }
-    }
+    private fun reader(ahead: Int, budget: Long = Long.MAX_VALUE) = RangeReader(FileParts.of(local), ahead, budget, fetch)
+
+    /** Reads up to 2 MB ahead of the player, over several requests at once. */
+    fun playerReader() = reader(ahead = 8)
 
     private companion object { val coverSlots = Semaphore(2) }
-}
-
-/** Reads a file on the desktop a block at a time, keeping the last few blocks. Fails past [budget] bytes. */
-internal class RangeReader(private val block: Int, private val budget: Long = Long.MAX_VALUE,
-    private val fetch: (offset: Long, length: Int) -> FilePart) {
-    private val blocks = object : LinkedHashMap<Long, ByteArray>(8, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean = this.size > 8
-    }
-    private var fetched = 0L
-    private var total = -1L
-
-    /** The file's length, learned with its first block. */
-    @get:Synchronized val size: Long get() {
-        if (total < 0) load(0)
-        return total
-    }
-
-    @Synchronized fun readAt(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
-        if (position < 0 || position >= size) return -1
-        if (length == 0) return 0
-        val index = position / block
-        val bytes = blocks[index] ?: load(index)
-        val from = (position - index * block).toInt()
-        val count = minOf(length, bytes.size - from)
-        bytes.copyInto(buffer, offset, from, from + count)
-        return count
-    }
-
-    private fun load(index: Long): ByteArray {
-        val start = index * block
-        if (fetched >= budget) throw IOException("Read past the budget")
-        val part = fetch(start, block)
-        fetched += part.bytes.size
-        if (total >= 0 && part.total != total) throw IOException("The file changed")
-        if (part.bytes.size.toLong() != minOf(block.toLong(), part.total - start)) throw IOException("Unexpected range length")
-        total = part.total
-        blocks[index] = part.bytes
-        return part.bytes
-    }
 }
 
 private class RangeMediaDataSource(private val reader: RangeReader) : MediaDataSource() {
