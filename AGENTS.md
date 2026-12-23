@@ -59,21 +59,17 @@ Full documentation lives in `docs/`. Each numbered folder is a sidebar section o
 - Mark appropriately: `@pytest.mark.sandbox` (requires Docker), `@pytest.mark.integration` (external services), `@pytest.mark.slow`
 - Run: `uv run pytest` or `uv run pytest -m "not sandbox"` to skip Docker tests
 
-## Release Declarations (required before opening a PR)
+## PR Titles and Releases
 
-CI's **Release plan** check fails any PR that changes shipped code without a release declaration. Before you push a PR, check whether you need one:
+A merged PR's title becomes a line in the release notes of every product whose files it changes. Nothing else needs to be written for a release.
 
-- Needed when the PR touches `src/`, `frontend/`, `src-tauri/`, `apps/`, `extensions/browser/`, `packages/`, `pyproject.toml` or `uv.lock`
-- Not needed for PRs that only change docs, tests, CI or tooling
-- Add a new file `.releases/changes/<short-kebab-slug>.json` in the same PR:
-  ```json
-  {"products": {"desktop": "patch"}, "summary": "One user-facing sentence, used in the release notes."}
-  ```
-- Products: `desktop` (includes the backend), `mobile`, `browser`. Impact: `patch`, `minor`, `major`, or `none` with a `"reason"`
-- Never edit or delete an existing declaration, and never change product versions in a feature PR
-- Verify locally: `git fetch origin main && python scripts/release_plan.py check --base origin/main`
+- Write the title for users: what they can now do, or what was fixed. `feat(mobile): Switch computers from the chat list` is shown as "Switch computers from the chat list"
+- Use `feat`, `fix`, `perf` or `style` (or no prefix) for changes users can notice. `refactor`, `chore`, `build`, `ci`, `docs` and `test` are left out of the notes and do not start a release
+- Squash-merge with the PR title as the commit title
+- Do not add files under `.releases/changes/` and never change product versions in a feature PR
+- Releases are patches. Only a maintainer decides that one is minor or major; do not add a version override unless they asked for it
 
-Details: `.releases/README.md` and `docs/08-developing/contributing/releasing.md`.
+Details: `docs/08-developing/contributing/releasing.md`.
 
 ## Code Style
 

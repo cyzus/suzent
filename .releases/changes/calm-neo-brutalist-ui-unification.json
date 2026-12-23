@@ -1,7 +1,0 @@
-{
-  "products": {
-    "desktop": "minor",
-    "mobile": "patch"
-  },
-  "summary": "Unify Suzent desktop UI into a calm Neo-Brutalist style across tokens, primitives, chat, sidebars, browser, memory, and settings; prevent ask_question forms from entering the Canvas sidebar; fix duplicate sub-agent user rows with image attachments."
-}
