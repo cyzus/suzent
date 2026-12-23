@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Slim static system instructions, AgentTool session guidance, and large enabled-model prompt sections with on-demand model discovery via agent_list(status='models')."
-}
