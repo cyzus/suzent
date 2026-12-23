@@ -3896,6 +3896,7 @@ export const zhCN = {
     useTool: '使用 {tool}',
     localProject: '项目（本地）',
     ctrlEnter: 'Ctrl+Enter',
+    cmdEnter: '⌘+Enter',
     yes: '是',
     yesAnd: '是，并{action}',
     yesAllowCommandSession: '是，在本次会话中允许 {command}',

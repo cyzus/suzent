@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Add an icon-toggled word-wrap control to chat code blocks, fix inner code whitespace override, add thin scrollbars, and use CJK-safe sans-serif for line counts."
-}

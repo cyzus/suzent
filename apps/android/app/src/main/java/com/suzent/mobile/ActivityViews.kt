@@ -340,7 +340,7 @@ fun ToolActivityBlock(part: MessagePart, live: Boolean, last: Boolean = true, cu
             val overlaySurface = surface?.takeIf(::runningSurfaceIsRowOverlay)
             val slotSurface = surface?.takeUnless(::runningSurfaceIsRowOverlay)
             SuzentTextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                .then(if (surface != null) Modifier.border(2.dp, ink, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)) else Modifier).runningSurface(overlaySurface, ink)
+                .then(if (surface != null) Modifier.border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)) else Modifier).runningSurface(overlaySurface, ink)
                 .semantics { stateDescription = "$status, $expandedLabel" }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 ActivityHeaderLayout(
                     modifier = Modifier.fillMaxWidth(),

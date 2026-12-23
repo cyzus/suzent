@@ -91,6 +91,8 @@ private struct MediaGalleryViewer: View {
     let items: [MediaItem]
     let loader: MediaLoader
     @State private var selected: Int
+    @State private var files: [String: URL] = [:]
+    @State private var zoomed: Set<Int> = []
 
     init(items: [MediaItem], initial: Int, loader: MediaLoader) {
         self.items = items
@@ -99,11 +101,21 @@ private struct MediaGalleryViewer: View {
     }
 
     var body: some View {
-        TabView(selection: $selected) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                MediaGalleryPage(item: item, loader: loader, active: selected == index, caption: "\(index + 1) / \(items.count)").tag(index)
+        ImmersiveViewer(canDrag: !zoomed.contains(selected)) {
+            TabView(selection: $selected) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    MediaGalleryPage(item: item, loader: loader, active: selected == index, file: $files[item.id],
+                                     zoomed: Binding(get: { zoomed.contains(index) },
+                                                     set: { if $0 { zoomed.insert(index) } else { zoomed.remove(index) } })).tag(index)
+                }
+            }.tabViewStyle(.page(indexDisplayMode: .never))
+        } toolbar: { saveNote in
+            if items.indices.contains(selected) {
+                let item = items[selected]
+                ViewerToolbar(caption: "\(selected + 1) / \(items.count)", name: item.name, file: files[item.id],
+                              imageActions: item.kind == "image", saveNote: saveNote)
             }
-        }.tabViewStyle(.page(indexDisplayMode: .never)).background(Color.black.ignoresSafeArea())
+        }
     }
 }
 
@@ -111,31 +123,25 @@ private struct MediaGalleryPage: View {
     let item: MediaItem
     let loader: MediaLoader
     let active: Bool
-    let caption: String
-    @Environment(\.dismiss) private var dismiss
+    @Binding var file: URL?
+    @Binding var zoomed: Bool
     @Environment(\.scenePhase) private var scenePhase
-    @State private var file: URL?
     @State private var player: AVPlayer?
     @State private var failed = false
 
     var body: some View {
         Group {
             if let file, item.kind == "image" {
-                ImageViewer(file: file, name: item.name, caption: caption)
+                ZoomableImage(file: file, name: item.name, zoomed: $zoomed)
             } else {
-                VStack(spacing: 0) {
-                    HStack {
-                        Text(caption).suzentFont(12)
-                        Spacer()
-                        Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                            .accessibilityLabel("Close")
-                    }.foregroundStyle(.white).padding(.horizontal, 12)
-                    if let player, active { VideoPlayer(player: player).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    else if failed { Image(systemName: "exclamationmark.triangle").foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    else { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                Group {
+                    if let player, active { VideoPlayer(player: player) }
+                    else if failed { Image(systemName: "exclamationmark.triangle").foregroundStyle(.white) }
+                    else { ProgressView().tint(.white) }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, ViewerToolbar.height)
             }
-        }.background(Color.black)
+        }
             .task(id: active) {
                 guard active else { player?.pause(); player = nil; return }
                 if file == nil { file = await loader.load(item) }
@@ -350,12 +356,26 @@ private struct MediaPlaybackViewer: View {
     }
 }
 
-/// Full screen: pinch or double tap to zoom, drag to pan when zoomed, touch and hold to save or share.
-struct ImageViewer: View {
+/// One downloaded image full screen.
+private struct ImageViewer: View {
     let file: URL
     let name: String
-    var caption = ""
-    @Environment(\.dismiss) private var dismiss
+    @State private var zoomed = false
+
+    var body: some View {
+        ImmersiveViewer(canDrag: !zoomed) {
+            ZoomableImage(file: file, name: name, zoomed: $zoomed)
+        } toolbar: { saveNote in
+            ViewerToolbar(caption: "", name: name, file: file, saveNote: saveNote)
+        }
+    }
+}
+
+/// Pinch or double tap to zoom, drag to pan when zoomed, touch and hold to save or share.
+struct ZoomableImage: View {
+    let file: URL
+    let name: String
+    @Binding var zoomed: Bool
     @State private var image: UIImage?
     @State private var scale: CGFloat = 1
     @State private var settledScale: CGFloat = 1
@@ -365,7 +385,6 @@ struct ImageViewer: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
                     .scaleEffect(scale).offset(offset)
@@ -381,23 +400,10 @@ struct ImageViewer: View {
                 ProgressView().tint(.white)
             }
         }
-        .overlay(alignment: .top) { toolbar }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottom) { SaveNote(text: $saveNote).padding(.bottom, 24) }
+        .onChange(of: scale > 1) { _, value in zoomed = value }
         .task { image = await Task.detached(priority: .userInitiated) { downsampledImage(file, maxSide: 2560) }.value }
-    }
-
-    private var toolbar: some View {
-        HStack(spacing: 4) {
-            Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                .accessibilityLabel(Text("Close"))
-            Text(caption).suzentFont(PresentationTokens.typeMeta).lineLimit(1)
-            Spacer(minLength: 0)
-            Button { save() } label: { Image(systemName: "square.and.arrow.down").frame(width: 44, height: 44) }
-                .accessibilityLabel(Text("Save to Photos"))
-            ShareLink(item: file) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
-                .accessibilityLabel(Text("Share \(name)"))
-        }
-        .foregroundStyle(.white).padding(.horizontal, 8)
     }
 
     private var zoom: some Gesture {
@@ -413,7 +419,7 @@ struct ImageViewer: View {
         DragGesture(minimumDistance: scale > 1 ? SwipeAxisLock.minTravel : 10_000)
             .onChanged { value in
                 guard scale > 1 else { return }
-                // A one-finger drag while zoomed pans. Below 1x the gesture is not installed, so scrolling and back win.
+                // A one-finger drag while zoomed pans. At 1x the gesture is not installed, so paging and dismissing win.
                 offset = CGSize(width: settledOffset.width + value.translation.width,
                                 height: settledOffset.height + value.translation.height)
             }
@@ -433,8 +439,36 @@ struct ImageViewer: View {
     }
 }
 
+/// The viewer's fixed controls. `file` is nil until the media on screen has been fetched.
+struct ViewerToolbar: View {
+    static let height: CGFloat = 44
+    let caption: String
+    let name: String
+    let file: URL?
+    var imageActions = true
+    @Binding var saveNote: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                .accessibilityLabel(Text("Close"))
+            Text(caption).suzentFont(PresentationTokens.typeMeta).lineLimit(1)
+            Spacer(minLength: 0)
+            if imageActions, let file {
+                Button { Task { saveNote = await PhotoSaver.saveNote(file) } } label: {
+                    Image(systemName: "square.and.arrow.down").frame(width: 44, height: 44)
+                }.accessibilityLabel(Text("Save to Photos"))
+                ShareLink(item: file) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
+                    .accessibilityLabel(Text("Share \(name)"))
+            }
+        }
+        .foregroundStyle(.white).padding(.horizontal, 8)
+    }
+}
+
 /// A short confirmation that fades after two seconds.
-private struct SaveNote: View {
+struct SaveNote: View {
     @Binding var text: String?
 
     var body: some View {

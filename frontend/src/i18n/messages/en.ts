@@ -4085,6 +4085,7 @@ export const en = {
     useTool: 'use {tool}',
     localProject: 'Project (local)',
     ctrlEnter: 'Ctrl+Enter',
+    cmdEnter: '⌘+Enter',
     yes: 'Yes',
     yesAnd: 'Yes, and {action}',
     yesAllowCommandSession: 'Yes, allow {command} for this session',
