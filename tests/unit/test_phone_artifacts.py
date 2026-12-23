@@ -114,6 +114,18 @@ def test_phone_downloads_a_visible_file_by_its_opaque_id(app: Starlette) -> None
     assert response.headers["content-type"] == "image/png"
 
 
+def test_phone_reads_part_of_a_file_for_a_video_cover(app: Starlette) -> None:
+    headers = bearer(app, chat_ids=["shared"])
+    with TestClient(app, client=("192.0.2.1", 1234)) as client:
+        chart = listing(client, headers)["items"][0]
+        response = client.get(
+            f"/api/v1/artifacts/{chart['id']}",
+            headers={**headers, "Range": "bytes=1-3"},
+        )
+    assert response.status_code == 206
+    assert response.content == b"PNG"
+
+
 def test_phone_cannot_fetch_a_file_outside_its_grant(app: Starlette) -> None:
     everything = bearer(app, all_chats=True)
     scoped = bearer(app, chat_ids=["shared"])

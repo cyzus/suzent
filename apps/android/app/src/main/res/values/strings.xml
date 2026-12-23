@@ -394,7 +394,13 @@
     <string name="sent_file_tap_to_open">Tap to open</string>
     <string name="pdf_page">Page %1$d of %2$d</string>
     <string name="pdf_unavailable">This PDF can\'t be shown here. It may be damaged or need a password.</string>
-    <string name="pdf_open_elsewhere">Open in another app</string>
+    <string name="media_cannot_play">This phone can\'t play %1$s.</string>
+    <string name="media_open_elsewhere">Open in another app</string>
+    <string name="media_seek">Playback position</string>
+    <string name="media_mute">Mute</string>
+    <string name="media_unmute">Unmute</string>
+    <string name="media_skip_back">Back 10 seconds</string>
+    <string name="media_skip_forward">Forward 10 seconds</string>
     <string name="media_loading_short">Loading…</string>
     <string name="media_share">Share %1$s</string>
     <string name="media_open">Open %1$s full screen</string>

@@ -6,15 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import android.webkit.MimeTypeMap
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -29,6 +26,9 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -76,11 +77,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
@@ -111,33 +110,64 @@ fun MediaGallery(items: List<MediaItem>) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         visual.forEachIndexed { index, item ->
             key(item.id) {
-                VisualMediaCard(item, loader, Modifier.fillMaxWidth().height(200.dp)) { viewing = index }
+                VisualMediaCard(item, loader) { viewing = index }
             }
         }
         unique.filter { it.kind != "image" && it.kind != "video" }.forEach { item ->
-            key(item.id) { if (item.kind == "file") FileRow(item, loader) else PlayableMediaTile(item, loader) }
+            key(item.id) { if (item.kind == "file") FileRow(item, loader) else AudioTile(item, loader) }
         }
     }
     viewing?.let { index -> MediaGalleryViewer(visual, index, loader) { viewing = null } }
 }
 
+/** An image or video in the conversation. The frame's size never depends on the picture, so nothing jumps when it arrives. */
 @Composable
-private fun VisualMediaCard(item: MediaItem, loader: suspend (MediaItem) -> File?, modifier: Modifier, viewer: Boolean = false, open: () -> Unit) {
-    val preview by produceState<Bitmap?>(null, item.id) {
-        value = if (item.kind == "video") videoPreview(item, loader)
-            else loader(item)?.let { file -> withContext(Dispatchers.IO) { decodeImage(file, 480) } }
-    }
-    val openLabel = stringResource(R.string.media_open, item.name)
-    Box(modifier.then(if (viewer) Modifier else Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media))).background(if (viewer) Color.Black else MaterialTheme.colorScheme.surface)
-        .then(if (viewer) Modifier else Modifier.border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).clickable(onClickLabel = openLabel, onClick = open))
+private fun VisualMediaCard(item: MediaItem, loader: suspend (MediaItem) -> File?, open: () -> Unit) {
+    var settled by remember(item.id) { mutableStateOf(false) }
+    val cover by produceState<MediaCover?>(null, item.id) { value = mediaCover(item, loader); settled = true }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)
+    val video = item.kind == "video"
+    Box((if (video) Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(16f / 9f) else Modifier.fillMaxWidth().height(200.dp))
+        .clip(shape).background(if (video && cover != null) Color.Black else MaterialTheme.colorScheme.surface)
+        .border(1.dp, suzentLine, shape).clickable(onClickLabel = stringResource(R.string.media_open, item.name), onClick = open)
         .semantics { contentDescription = item.name }, contentAlignment = Alignment.Center) {
-        preview?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = if (viewer) ContentScale.Fit else ContentScale.Crop) }
-        if (item.kind == "video" && !viewer) Box(Modifier.size(40.dp).background(Color.Black.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape),
-            contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_media_play), null, Modifier.size(20.dp), tint = Color.White)
-        } else if (preview == null) Icon(painterResource(R.drawable.ic_tool_folder_open), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        MediaCoverImage(cover, video, loading = !settled)
     }
 }
+
+/** A cover filling its frame. A video keeps its whole picture unless it nearly fits, and says how long it runs. */
+@Composable
+internal fun BoxScope.MediaCoverImage(cover: MediaCover?, video: Boolean, loading: Boolean) {
+    if (cover != null) {
+        val aspect = cover.image.width.toFloat() / cover.image.height
+        Image(cover.image.asImageBitmap(), null, Modifier.fillMaxSize(),
+            contentScale = if (video && aspect !in 1.2f..2.4f) ContentScale.Fit else ContentScale.Crop)
+    } else if (loading) SuzentShimmer(Modifier.fillMaxSize(), androidx.compose.ui.graphics.RectangleShape)
+    if (video) {
+        Box(Modifier.size(40.dp).background(Color.Black.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_media_play), null, Modifier.size(20.dp), tint = Color.White)
+        }
+        cover?.durationMs?.let { duration ->
+            Text(formatPlaybackTime(duration), Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                .background(Color.Black.copy(alpha = .65f), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge))
+                .padding(horizontal = 6.dp, vertical = 2.dp), color = Color.White, fontSize = PresentationTokens.typeMeta.sp)
+        }
+    } else if (cover == null && !loading) Icon(painterResource(R.drawable.ic_tool_photo), null, Modifier.size(28.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private val videoCoverSlots = Semaphore(2)
+
+private suspend fun mediaCover(item: MediaItem, loader: suspend (MediaItem) -> File?): MediaCover? {
+    val file = loader(item) ?: return null
+    if (item.kind != "video") return withContext(Dispatchers.IO) { decodeImage(file, 480) }?.let { MediaCover(it) }
+    return localVideoCover(file)
+}
+
+/** The cover of a video that is already on this phone. */
+internal suspend fun localVideoCover(file: File): MediaCover? =
+    videoCoverSlots.withPermit { videoCover(file.parentFile ?: return@withPermit null) { it.setDataSource(file.path) } }
 
 @Composable
 private fun MediaGalleryViewer(items: List<MediaItem>, initial: Int, loader: suspend (MediaItem) -> File?, close: () -> Unit) {
@@ -145,12 +175,14 @@ private fun MediaGalleryViewer(items: List<MediaItem>, initial: Int, loader: sus
     val pager = rememberPagerState(initialPage = initial.coerceIn(items.indices), pageCount = { items.size })
     val zooms = remember { mutableMapOf<String, ImageZoom>() }
     val files = remember { mutableStateMapOf<String, File>() }
+    // Opening a video plays it; one reached by swiping waits to be asked.
+    var autoplay by remember { mutableStateOf(true) }
+    LaunchedEffect(pager.settledPage) { if (pager.settledPage != initial) autoplay = false }
     val current = items[pager.currentPage.coerceIn(items.indices)]
     ImmersiveViewer(close,
         canDrag = { !pager.isScrollInProgress && (zooms[items[pager.currentPage].id]?.scale ?: 1f) <= 1f },
         toolbar = {
-            ViewerToolbar("${pager.currentPage + 1} / ${items.size}", current.name, close, files[current.id],
-                imageActions = current.kind == "image")
+            ViewerToolbar("${pager.currentPage + 1} / ${items.size}", current.name, close, files[current.id])
         }) {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
             val item = items[page]
@@ -163,9 +195,10 @@ private fun MediaGalleryViewer(items: List<MediaItem>, initial: Int, loader: sus
                 if (item.kind == "image" && ready != null) {
                     ZoomableImage(ready, item.name, zooms.getOrPut(item.id) { ImageZoom() })
                 } else {
+                    val cover by produceState<MediaCover?>(null, ready) { if (ready != null) value = localVideoCover(ready) }
                     Box(Modifier.fillMaxSize().padding(top = ViewerToolbarHeight), contentAlignment = Alignment.Center) {
-                        if (ready != null && page == pager.settledPage) VideoPlayer(ready, item.name, Modifier.fillMaxSize())
-                        else if (ready != null) VisualMediaCard(item, loader, Modifier.fillMaxSize(), viewer = true) {}
+                        if (ready != null && page == pager.settledPage) VideoPlayer(ready, item.name, cover, autoplay && page == initial, Modifier.fillMaxSize())
+                        else if (ready != null) cover?.let { Image(it.image.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                         else MediaNote(stringResource(if (state == MediaState.Failed) R.string.media_unavailable else R.string.media_loading, item.name), Modifier)
                     }
                 }
@@ -181,10 +214,10 @@ fun SentFilesSection(items: List<MediaItem>) {
     val count = items.distinctBy { it.id }.size
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(R.string.sent_files_heading, count).uppercase(), Modifier.semantics { heading() },
-            fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.sent_files_heading, count), Modifier.semantics { heading() },
+                fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         MediaGallery(items)
     }
@@ -197,7 +230,7 @@ private fun FileRow(item: MediaItem, loader: suspend (MediaItem) -> File?) {
     val scope = rememberCoroutineScope()
     var busy by remember(item.id) { mutableStateOf(false) }
     var failed by remember(item.id) { mutableStateOf(false) }
-    val extension = item.name.substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() }.take(4)
+    val extension = item.extension.take(4)
     val pdf = isPdf(item.name)
     var viewing by remember(item.id) { mutableStateOf<File?>(null) }
     fun fetch(use: (File) -> Unit) {
@@ -213,27 +246,27 @@ private fun FileRow(item: MediaItem, loader: suspend (MediaItem) -> File?) {
     val open = if (pdf) ({ fetch { viewing = it } }) else share
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, shape)
-        .border(1.5.dp, MaterialTheme.colorScheme.outline, shape)) {
+        .border(1.dp, suzentLine, shape)) {
         Row(Modifier.clickable(enabled = !busy, onClickLabel = stringResource(if (pdf) R.string.media_open else R.string.media_share, item.name), onClick = open)
             .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(fileCover(extension), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge))
-                .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.badge)),
+            Box(Modifier.size(40.dp).background(fileCover(extension), androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)),
                 contentAlignment = Alignment.Center) {
-                Text(if (extension.isEmpty()) "FILE" else ".${extension.uppercase()}", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, maxLines = 1)
+                Icon(painterResource(documentIcon(item)), null, Modifier.size(20.dp), tint = fileTypeTint(extension))
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(item.name, fontSize = PresentationTokens.typeChat.sp, fontWeight = FontWeight.SemiBold,
+                Text(item.name, fontSize = PresentationTokens.typeChat.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                Text(stringResource(when {
+                val hint = stringResource(when {
                     busy -> R.string.media_loading_short
                     pdf -> R.string.sent_file_tap_to_open
                     else -> R.string.sent_file_tap_to_share
-                }),
+                })
+                Text(listOf(extension.uppercase(), hint).filter { it.isNotEmpty() }.joinToString(" · "),
                     fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             SuzentIconButton(onClick = share, label = stringResource(R.string.media_share, item.name), enabled = !busy) {
-                Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (failed) MediaNote(stringResource(R.string.media_unavailable, item.name), Modifier)
@@ -256,48 +289,15 @@ internal fun shareFile(context: Context, file: File) {
     try { context.startActivity(Intent.createChooser(send, file.name)) } catch (_: android.content.ActivityNotFoundException) {}
 }
 
-private val videoPreviewSlots = Semaphore(2)
-
-private suspend fun videoPreview(item: MediaItem, loader: suspend (MediaItem) -> File?): Bitmap? =
-    videoPreviewSlots.withPermit {
-        val file = loader(item) ?: return@withPermit null
-        withContext(Dispatchers.IO) {
-            val cached = File(file.parentFile, ".video-preview.jpg")
-            if (cached.isFile) decodeImage(cached, 320)?.let { return@withContext it }
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(file.path)
-                val frame = if (Build.VERSION.SDK_INT >= 27) {
-                    retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320)
-                } else retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                frame?.let { original ->
-                    val factor = 320f / maxOf(original.width, original.height).coerceAtLeast(320)
-                    val preview = if (factor < 1f) Bitmap.createScaledBitmap(original,
-                        (original.width * factor).toInt().coerceAtLeast(1), (original.height * factor).toInt().coerceAtLeast(1), true)
-                        .also { original.recycle() } else original
-                    runCatching { cached.outputStream().use { preview.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
-                    preview
-                }
-            } catch (_: Exception) { null }
-            finally { runCatching { retriever.release() } }
-        }
-    }
-
 @Composable
-private fun PlayableMediaTile(item: MediaItem, loader: suspend (MediaItem) -> File?) {
+private fun AudioTile(item: MediaItem, loader: suspend (MediaItem) -> File?) {
     var viewing by remember(item.id) { mutableStateOf(false) }
-    val preview by produceState<Bitmap?>(null, item.id) {
-        if (item.kind == "video") value = videoPreview(item, loader)
-    }
     Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).clickable(onClickLabel = stringResource(R.string.media_open, item.name)) { viewing = true }
         .padding(10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(96.dp).height(72.dp).background(if (item.kind == "video") Color.Black else MaterialTheme.colorScheme.background),
+        Box(Modifier.width(96.dp).height(72.dp).background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.Center) {
-            preview?.let { image ->
-                Image(image.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-            }
             Box(Modifier.size(32.dp).background(Color.Black.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape),
                 contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_media_play), null, Modifier.size(16.dp), tint = Color.White)
@@ -310,19 +310,16 @@ private fun PlayableMediaTile(item: MediaItem, loader: suspend (MediaItem) -> Fi
         val state by produceState<MediaState>(MediaState.Loading, item.id) {
             value = loader(item)?.let { MediaState.Ready(it) } ?: MediaState.Failed
         }
-        val video = item.kind == "video"
-        val foreground = if (video) Color.White else MaterialTheme.colorScheme.onSurface
-        Column(Modifier.fillMaxSize().background(if (video) Color.Black else MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(item.name, Modifier.weight(1f).padding(start = 12.dp), color = foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.name, Modifier.weight(1f).padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 SuzentIconButton(onClick = { viewing = false }, label = stringResource(R.string.media_close)) {
-                    Icon(painterResource(R.drawable.ic_close), null, Modifier.size(20.dp), tint = foreground)
+                    Icon(painterResource(R.drawable.ic_close), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 when (val current = state) {
-                    is MediaState.Ready -> if (item.kind == "video") VideoPlayer(current.file, item.name, Modifier.fillMaxSize())
-                        else AudioPlayer(current.file, item.name, Modifier.fillMaxWidth().padding(20.dp))
+                    is MediaState.Ready -> AudioPlayer(current.file, item.name, Modifier.fillMaxWidth().padding(20.dp))
                     MediaState.Loading -> MediaNote(stringResource(R.string.media_loading, item.name), Modifier)
                     MediaState.Failed -> MediaNote(stringResource(R.string.media_unavailable, item.name), Modifier)
                 }
@@ -405,11 +402,11 @@ private fun ZoomableImage(file: File, name: String, zoom: ImageZoom) {
     }
 }
 
-private val ViewerToolbarHeight = (PresentationTokens.controlHeight + 8).dp
+internal val ViewerToolbarHeight = (PresentationTokens.controlHeight + 8).dp
 
 /** The viewer's fixed controls. [file] is null until the media on screen has been fetched. */
 @Composable
-private fun ViewerToolbar(title: String, name: String, close: () -> Unit, file: File?, imageActions: Boolean = true,
+internal fun ViewerToolbar(title: String, name: String, close: () -> Unit, file: File?,
     openConversation: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -420,18 +417,16 @@ private fun ViewerToolbar(title: String, name: String, close: () -> Unit, file: 
         }
         Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), color = Color.White,
             fontSize = PresentationTokens.typeMeta.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (imageActions) {
-            if (canSaveToPhotos()) SuzentIconButton(onClick = {
-                file?.let { scope.launch { announceSave(context, saveToPhotos(context, it)) } }
-            }, label = stringResource(R.string.media_save), enabled = file != null) {
-                Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), contentDescription = null,
-                    tint = Color.White, modifier = Modifier.size(20.dp))
-            }
-            SuzentIconButton(onClick = { file?.let { shareFile(context, it) } },
-                label = stringResource(R.string.media_share, name), enabled = file != null) {
-                Icon(painterResource(R.drawable.ic_share), contentDescription = null, tint = Color.White,
-                    modifier = Modifier.size(20.dp))
-            }
+        if (canSaveToPhotos()) SuzentIconButton(onClick = {
+            file?.let { scope.launch { announceSave(context, saveToPhotos(context, it)) } }
+        }, label = stringResource(R.string.media_save), enabled = file != null) {
+            Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), contentDescription = null,
+                tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        SuzentIconButton(onClick = { file?.let { shareFile(context, it) } },
+            label = stringResource(R.string.media_share, name), enabled = file != null) {
+            Icon(painterResource(R.drawable.ic_share), contentDescription = null, tint = Color.White,
+                modifier = Modifier.size(20.dp))
         }
         openConversation?.let { open ->
             SuzentIconButton(onClick = open, label = stringResource(R.string.files_open_conversation)) {
@@ -459,13 +454,15 @@ private suspend fun saveToPhotos(context: Context, file: File): Boolean = withCo
     if (!canSaveToPhotos()) return@withContext false
     val resolver = context.contentResolver
     val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "image/png"
+    val video = type.startsWith("video/")
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
         put(MediaStore.MediaColumns.MIME_TYPE, type)
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Suzent")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "${if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES}/Suzent")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
-    val uri = runCatching { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull()
+    val uri = runCatching { resolver.insert(
+        if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull()
         ?: return@withContext false
     runCatching {
         val out = resolver.openOutputStream(uri) ?: error("no output stream")
@@ -482,45 +479,6 @@ private fun announceSave(context: Context, saved: Boolean) {
 private fun MediaNote(text: String, modifier: Modifier) {
     Text(text, modifier.padding(12.dp), fontSize = PresentationTokens.typeMeta.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun VideoPlayer(file: File, name: String, modifier: Modifier) {
-    var view by remember(file) { mutableStateOf<VideoView?>(null) }
-    var controls by remember(file) { mutableStateOf<MediaController?>(null) }
-    var prepared by remember(file) { mutableStateOf(false) }
-    var playing by remember(file) { mutableStateOf(false) }
-    var failed by remember(file) { mutableStateOf(false) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(file, lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) view?.pause() }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); controls?.hide(); view?.stopPlayback() }
-    }
-    Box(modifier.background(Color.Black).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
-        AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
-            object : VideoView(context) {
-                override fun start() { super.start(); playing = true }
-                override fun pause() { super.pause(); playing = false }
-            }.apply {
-                val controller = MediaController(context)
-                controller.setAnchorView(this)
-                setMediaController(controller)
-                controls = controller
-                setOnPreparedListener { prepared = true; seekTo(1) }
-                setOnCompletionListener { playing = false }
-                setOnErrorListener { _, _, _ -> failed = true; playing = false; true }
-                setVideoPath(file.path)
-                view = this
-            }
-        })
-        if (failed) MediaNote(stringResource(R.string.media_unavailable, name), Modifier)
-        else if (!prepared) androidx.compose.material3.CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-        else if (!playing) androidx.compose.material3.IconButton(onClick = { view?.start(); controls?.show() },
-            modifier = Modifier.size(64.dp).background(Color.Black.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape)) {
-            Icon(painterResource(R.drawable.ic_media_play), stringResource(R.string.media_play, name), Modifier.size(32.dp), tint = Color.White)
-        }
-    }
 }
 
 @Composable

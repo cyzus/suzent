@@ -268,7 +268,7 @@ private fun PdfUnavailable(file: File) {
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(if (noViewer) R.string.files_no_viewer else R.string.pdf_unavailable), textAlign = TextAlign.Center,
             fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SuzentAction(stringResource(R.string.pdf_open_elsewhere), { noViewer = !viewFile(context, file, "application/pdf") },
+        SuzentAction(stringResource(R.string.media_open_elsewhere), { noViewer = !viewFile(context, file, "application/pdf") },
             leadingIcon = R.drawable.ic_open_external)
     }
 }

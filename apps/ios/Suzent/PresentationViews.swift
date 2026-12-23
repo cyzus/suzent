@@ -247,6 +247,12 @@ struct MessageView: View {
     var onOpenChat: ((String, String) -> Void)? = nil
     var foldOnAppear = false
     private var user: Bool { message.role == "user" }
+    /// An older reply that is only work is one line: its time sits beside the work, not alone on a line below.
+    private var stampBesideWork: Bool { !isLatest && !regent && isWorkOnly(message) && message.citationSources.isEmpty }
+    /// A footer with nothing to show takes no space.
+    private var showsFooter: Bool {
+        ["user", "assistant"].contains(message.role) && (isLatest || !user && !message.citationSources.isEmpty || message.timestamp != nil && !stampBesideWork)
+    }
     @Environment(\.colorScheme) private var colorScheme
     @State private var copies = 0
     @State private var copied = false
@@ -320,7 +326,7 @@ struct MessageView: View {
                 } else {
                     ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
                                  workedSeconds: message.workedSeconds, citationSources: message.citationSources, bubbleMenu: nil,
-                                 foldOnAppear: foldOnAppear)
+                                 foldOnAppear: foldOnAppear, timestamp: stampBesideWork ? message.timestamp : nil)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -333,7 +339,7 @@ struct MessageView: View {
                 .padding(.trailing, 12).padding(.top, -18)
                 .frame(maxWidth: .infinity, alignment: .trailing).accessibilityLabel(Text("Regent reacted \(reaction)"))
         }
-        if ["user", "assistant"].contains(message.role) {
+        if showsFooter {
             // Long replies keep their text selectable, so they take the long-press menu on this row; Regent's
             // short bubbles carry the menu themselves as well.
             footer.contentShape(Rectangle()).contentShape(.contextMenuPreview, Rectangle()).contextMenu { menuItems }
@@ -677,7 +683,7 @@ private struct TriggerLine: View {
 }
 
 /// The trigger a reply answers, as one line at the top of that reply.
-private struct TriggerReferenceView: View {
+struct TriggerReferenceView: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
     @State private var open = false

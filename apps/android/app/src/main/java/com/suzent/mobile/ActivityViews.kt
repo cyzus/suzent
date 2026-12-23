@@ -115,7 +115,7 @@ val LocalRailScope = staticCompositionLocalOf { "" }
 @Composable
 fun ActivityTurn(parts: List<MessagePart>, live: Boolean = false, regent: Boolean = false, compact: Boolean = false,
                  workedSeconds: Int? = null, citationSources: List<CitationSource> = emptyList(), onBubbleLongPress: ((Offset) -> Unit)? = null,
-                 foldOnAppear: Boolean = false) {
+                 foldOnAppear: Boolean = false, timestamp: String? = null) {
     // A reply that just finished streaming arrives open, as the live turn looked, and then folds its work away.
     var expanded by remember { mutableStateOf(foldOnAppear && ValueAnimator.areAnimatorsEnabled()) }
     var wasLive by remember { mutableStateOf(live) }
@@ -134,31 +134,35 @@ fun ActivityTurn(parts: List<MessagePart>, live: Boolean = false, regent: Boolea
     val singleRail = remember(work) { activityChunks(work).singleOrNull()?.takeIf { it.first().type !in setOf("text", "a2ui", "incoming-message") } }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BotStatusReveal(placement == BotPlacement.Assembly) { AssemblyBadge(thinking = true) }
-        if (showDisclosure) {
-            val visible = expanded || pending
-            val label = stringResource(if (visible) R.string.reminder_expanded else R.string.reminder_collapsed)
-            SuzentTextButton(onClick = {
-                if (sheet != null && singleRail != null && !pending) {
-                    val chunkKey = railChunkKey(singleRail, 0)
-                    sheet.open(RailSheetTarget(if (scope.isNotEmpty()) "$scope:$chunkKey" else chunkKey, singleRail, false, true))
-                } else expanded = !expanded
-            }, modifier = Modifier.semantics { stateDescription = label }, contentPadding = PaddingValues(0.dp)) {
-                Text(if (workedSeconds != null) stringResource(R.string.activity_worked_for, activityDuration(workedSeconds)) else stringResource(R.string.activity_label),
-                    fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ActivityChevron(visible)
-            }
-        }
         if (live) ActivityContent(parts, true, citationSources, regent, showBot = placement == BotPlacement.Rail)
-        // The gap below the disclosed work lives inside it: as a separate Column child the spacing stayed
-        // after the content shrank to zero and vanished in one frame when the disclosure left composition.
+        // Each gap lives inside what it leads to: as separate children the spacing stayed after the disclosed work
+        // shrank to zero and vanished in one frame, and work with no reply below it kept an empty line.
         else Column {
+            if (showDisclosure) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                val visible = expanded || pending
+                val label = stringResource(if (visible) R.string.reminder_expanded else R.string.reminder_collapsed)
+                SuzentTextButton(onClick = {
+                    if (sheet != null && singleRail != null && !pending) {
+                        val chunkKey = railChunkKey(singleRail, 0)
+                        sheet.open(RailSheetTarget(if (scope.isNotEmpty()) "$scope:$chunkKey" else chunkKey, singleRail, false, true))
+                    } else expanded = !expanded
+                }, modifier = Modifier.semantics { stateDescription = label }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (workedSeconds != null) stringResource(R.string.activity_worked_for, activityDuration(workedSeconds)) else stringResource(R.string.activity_label),
+                        fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ActivityChevron(visible)
+                }
+                timestamp?.let { Text(formattedTimestamp(it), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+            }
             ActivityDisclosure(expanded || pending) {
-                Box(Modifier.padding(bottom = 10.dp)) { ActivityContent(work, false, citationSources, regent, showBot = placement == BotPlacement.Rail) }
+                Box(Modifier.padding(top = 10.dp)) { ActivityContent(work, false, citationSources, regent, showBot = placement == BotPlacement.Rail) }
             }
             // What send_file handed over is the turn's deliverable: it goes under the reply, not here.
             val media = remember(parts) { parts.filter { it.toolName != "send_file" }.flatMap { it.media } }
-            if (media.isNotEmpty()) Box(Modifier.padding(bottom = 10.dp)) { MediaGallery(media) }
-            ActivityContent(persistent + parts.drop(start), false, citationSources, regent, onBubbleLongPress)
+            if (media.isNotEmpty()) Box(Modifier.padding(top = if (showDisclosure) 10.dp else 0.dp)) { MediaGallery(media) }
+            val reply = persistent + parts.drop(start)
+            if (reply.isNotEmpty()) Box(Modifier.padding(top = if (showDisclosure || media.isNotEmpty()) 10.dp else 0.dp)) {
+                ActivityContent(reply, false, citationSources, regent, onBubbleLongPress)
+            }
         }
         BotStatusReveal(live && placement == BotPlacement.Footer) {
             Box(Modifier.fillMaxWidth().heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) {

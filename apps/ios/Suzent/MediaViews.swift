@@ -3,6 +3,7 @@ import ImageIO
 import Photos
 import SwiftUI
 import SuzentCore
+import UniformTypeIdentifiers
 
 /// Fetches a tool's media for the conversation on screen.
 struct MediaLoader {
@@ -38,7 +39,6 @@ struct MediaGallery: View {
                     VStack(spacing: 10) {
                         ForEach(Array(visual.enumerated()), id: \.element.id) { index, item in
                             VisualMediaCard(item: item, loader: loader) { viewing = index }
-                                .frame(maxWidth: .infinity).frame(height: 200)
                         }
                     }
                 }
@@ -54,66 +54,85 @@ struct MediaGallery: View {
 
 }
 
+/// An image or video in the conversation. Its frame never depends on the picture, so nothing jumps when it arrives.
 private struct VisualMediaCard: View {
     let item: MediaItem
     let loader: MediaLoader
     let open: () -> Void
     @State private var preview: UIImage?
+    @State private var cover: VideoCover?
+    @State private var settled = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous)
         Button(action: open) {
-            GeometryReader { geometry in
-                ZStack {
-                    Color.suzentSurface
-                    if let preview {
-                        Image(uiImage: preview).resizable().scaledToFill()
-                            .frame(width: geometry.size.width, height: geometry.size.height).clipped()
-                    }
-                    if item.kind == "video" {
-                        Image(systemName: "play.fill").foregroundStyle(.white).font(.system(size: 18))
-                            .frame(width: 40, height: 40).background(Color.black.opacity(0.65), in: Circle())
-                    } else if preview == nil { Image(systemName: "photo").foregroundStyle(Color.suzentMuted) }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
-            }
+            frame
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.suzentLine, lineWidth: 1))
+                .contentShape(shape)
         }.buttonStyle(.plain).accessibilityLabel(Text(item.name))
             .task(id: item.id) {
+                defer { settled = true }
                 guard let file = await loader.load(item), !Task.isCancelled else { return }
-                if item.kind == "video" { preview = await videoThumbnail(file) }
+                if item.kind == "video" { cover = await localVideoCover(file) }
                 else { preview = await Task.detached(priority: .utility) { downsampledImage(file, maxSide: 480) }.value }
             }
+    }
+
+    @ViewBuilder private var frame: some View {
+        if item.kind == "video" {
+            Color.suzentSurface.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: 480)
+                .overlay { picture }
+                .overlay { VideoBadges(duration: cover?.duration) }
+        } else {
+            Color.suzentSurface.frame(maxWidth: .infinity).frame(height: 200).overlay { picture }
+        }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let cover {
+            VideoCoverImage(cover: cover)
+        } else if let preview {
+            Image(uiImage: preview).resizable().scaledToFill()
+        } else if !settled {
+            SuzentShimmer(shape: Rectangle())
+        } else if item.kind != "video" {
+            Image(systemName: "photo").foregroundStyle(Color.suzentMuted)
+        }
     }
 }
 
 private struct MediaGalleryViewer: View {
     let items: [MediaItem]
     let loader: MediaLoader
+    private let initial: Int
     @State private var selected: Int
+    /// Opening a video plays it; one reached by swiping waits to be asked.
+    @State private var autoplay = true
     @State private var files: [String: URL] = [:]
     @State private var zoomed: Set<Int> = []
 
     init(items: [MediaItem], initial: Int, loader: MediaLoader) {
         self.items = items
         self.loader = loader
-        _selected = State(initialValue: min(max(initial, 0), max(items.count - 1, 0)))
+        self.initial = min(max(initial, 0), max(items.count - 1, 0))
+        _selected = State(initialValue: self.initial)
     }
 
     var body: some View {
         ImmersiveViewer(canDrag: !zoomed.contains(selected)) {
             TabView(selection: $selected) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    MediaGalleryPage(item: item, loader: loader, active: selected == index, file: $files[item.id],
+                    MediaGalleryPage(item: item, loader: loader, active: selected == index, autoplay: autoplay && index == initial, file: $files[item.id],
                                      zoomed: Binding(get: { zoomed.contains(index) },
                                                      set: { if $0 { zoomed.insert(index) } else { zoomed.remove(index) } })).tag(index)
                 }
             }.tabViewStyle(.page(indexDisplayMode: .never))
+                .onChange(of: selected) { autoplay = false }
         } toolbar: { saveNote in
             if items.indices.contains(selected) {
                 let item = items[selected]
-                ViewerToolbar(caption: "\(selected + 1) / \(items.count)", name: item.name, file: files[item.id],
-                              imageActions: item.kind == "image", saveNote: saveNote)
+                ViewerToolbar(caption: "\(selected + 1) / \(items.count)", name: item.name, file: files[item.id], saveNote: saveNote)
             }
         }
     }
@@ -123,10 +142,10 @@ private struct MediaGalleryPage: View {
     let item: MediaItem
     let loader: MediaLoader
     let active: Bool
+    let autoplay: Bool
     @Binding var file: URL?
     @Binding var zoomed: Bool
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var player: AVPlayer?
+    @State private var cover: VideoCover?
     @State private var failed = false
 
     var body: some View {
@@ -135,7 +154,7 @@ private struct MediaGalleryPage: View {
                 ZoomableImage(file: file, name: item.name, zoomed: $zoomed)
             } else {
                 Group {
-                    if let player, active { VideoPlayer(player: player) }
+                    if let file { VideoStage(file: file, name: item.name, cover: cover, active: active, autoplay: autoplay) }
                     else if failed { Image(systemName: "exclamationmark.triangle").foregroundStyle(.white) }
                     else { ProgressView().tint(.white) }
                 }
@@ -143,14 +162,12 @@ private struct MediaGalleryPage: View {
             }
         }
             .task(id: active) {
-                guard active else { player?.pause(); player = nil; return }
+                guard active else { return }
                 if file == nil { file = await loader.load(item) }
                 guard !Task.isCancelled else { return }
-                if let file, item.kind == "video" { player = AVPlayer(url: file) }
                 failed = file == nil
+                if let file, item.kind == "video", cover == nil { cover = await localVideoCover(file) }
             }
-            .onChange(of: scenePhase) { _, phase in if phase != .active { player?.pause() } }
-            .onDisappear { player?.pause(); player = nil }
     }
 }
 
@@ -165,8 +182,8 @@ struct SentFilesSection: View {
                 Text("Files for you")
                 Text(verbatim: "\(items.count)").monospacedDigit()
             }
-            .suzentFont(PresentationTokens.typeMeta, weight: .bold, design: .monospaced)
-            .textCase(.uppercase).foregroundStyle(Color.suzentMuted)
+            .suzentFont(PresentationTokens.typeCaption, weight: .semibold)
+            .foregroundStyle(Color.suzentMuted)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             MediaGallery(items: items)
         }
@@ -193,27 +210,25 @@ private struct FileRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Text(verbatim: ".\(item.fileExtension)".uppercased())
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.suzentText).lineLimit(1).minimumScaleFactor(0.7)
+                Image(systemName: documentSymbol(item.fileExtension)).font(.system(size: 18, weight: .light))
+                    .foregroundStyle(fileTypeTint(item.fileExtension))
                     .frame(width: 40, height: 40)
-                    .background(Color.suzentFileCover(item.fileExtension), in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous).stroke(Color.suzentOutline, lineWidth: 1))
+                    .background(Color.suzentFileCover(item.fileExtension), in: RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).suzentFont(PresentationTokens.typeChat, weight: .semibold)
+                    Text(item.name).suzentFont(PresentationTokens.typeChat, weight: .medium)
                         .lineLimit(1).truncationMode(.middle)
-                    Text(status)
+                    Text(verbatim: "\(item.fileExtension.uppercased()) · \(status)")
                         .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if let file {
-                    ShareLink(item: file) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
+                    ShareLink(item: file) { Image(systemName: "square.and.arrow.up").foregroundStyle(Color.suzentMuted).frame(width: 44, height: 44) }
                         .accessibilityLabel(Text("Share \(item.name)"))
                 } else if loading {
                     ProgressView().frame(width: 44, height: 44)
                 } else {
-                    Image(systemName: "arrow.down.circle").frame(width: 44, height: 44).accessibilityHidden(true)
+                    Image(systemName: "arrow.down.circle").foregroundStyle(Color.suzentMuted).frame(width: 44, height: 44).accessibilityHidden(true)
                 }
             }
             .padding(.leading, 10).padding(.vertical, 10).padding(.trailing, 4)
@@ -232,7 +247,7 @@ private struct FileRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
-            .stroke(Color.suzentOutline, lineWidth: 1.5))
+            .strokeBorder(Color.suzentLine, lineWidth: 1))
         .sheet(isPresented: $reading) {
             if let file { PDFReaderSheet(url: file, name: item.name) }
         }
@@ -281,7 +296,6 @@ private struct MediaTile: View {
     let loader: MediaLoader
     @State private var image: UIImage?
     @State private var file: URL?
-    @State private var preview: UIImage?
     @State private var failed = false
     @State private var viewing = false
     @State private var saveNote: String?
@@ -293,9 +307,6 @@ private struct MediaTile: View {
             .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .task(id: item.id) {
                 if item.kind == "image" { await load() }
-                else if item.kind == "video", let file = await loader.load(item) {
-                    preview = await videoThumbnail(file)
-                }
             }
     }
 
@@ -322,7 +333,6 @@ private struct MediaTile: View {
                 HStack(spacing: 12) {
                     ZStack {
                         Color.black
-                        if let preview { Image(uiImage: preview).resizable().scaledToFill().frame(width: 96, height: 72).clipped() }
                         Image(systemName: "play.fill").font(.system(size: 14)).foregroundStyle(.white)
                             .frame(width: 32, height: 32).background(Color.black.opacity(0.65), in: Circle())
                     }.frame(width: 96, height: 72).accessibilityHidden(true)
@@ -349,20 +359,6 @@ private struct MediaTile: View {
             if let decoded { image = decoded } else { failed = true }
         }
     }
-}
-
-private func videoThumbnail(_ file: URL) async -> UIImage? {
-    let cached = file.deletingLastPathComponent().appendingPathComponent(".video-preview.jpg")
-    if let image = await Task.detached(priority: .utility, operation: { UIImage(contentsOfFile: cached.path) }).value { return image }
-    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
-    generator.appliesPreferredTrackTransform = true
-    generator.maximumSize = CGSize(width: 320, height: 320)
-    guard let frame = try? await generator.image(at: .zero), !Task.isCancelled else { return nil }
-    let image = UIImage(cgImage: frame.image)
-    await Task.detached(priority: .utility) {
-        if let data = image.jpegData(compressionQuality: 0.8) { try? data.write(to: cached, options: .atomic) }
-    }.value
-    return image
 }
 
 private struct MediaPlaybackViewer: View {
@@ -485,7 +481,6 @@ struct ViewerToolbar: View {
     let caption: String
     let name: String
     let file: URL?
-    var imageActions = true
     @Binding var saveNote: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -495,7 +490,7 @@ struct ViewerToolbar: View {
                 .accessibilityLabel(Text("Close"))
             Text(caption).suzentFont(PresentationTokens.typeMeta).lineLimit(1)
             Spacer(minLength: 0)
-            if imageActions, let file {
+            if let file {
                 Button { Task { saveNote = await PhotoSaver.saveNote(file) } } label: {
                     Image(systemName: "square.and.arrow.down").frame(width: 44, height: 44)
                 }.accessibilityLabel(Text("Save to Photos"))
@@ -524,14 +519,15 @@ struct SaveNote: View {
     }
 }
 
-/// Adds an image to the photo library, asking only for add access.
+/// Adds an image or video to the photo library, asking only for add access.
 enum PhotoSaver {
     static func save(_ url: URL) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { return false }
         do {
+            let movie = UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
             try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+                PHAssetCreationRequest.forAsset().addResource(with: movie ? .video : .photo, fileURL: url, options: nil)
             }
             return true
         } catch {

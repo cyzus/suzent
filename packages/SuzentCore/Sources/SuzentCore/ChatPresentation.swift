@@ -387,6 +387,21 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
     })
 }
 
+/// A reply that is only work: it was stopped, or paused, before it said anything.
+public func isWorkOnly(_ row: DisplayMessage) -> Bool {
+    ["assistant", "tool"].contains(row.role) && row.files.isEmpty && !row.parts.isEmpty &&
+        row.parts.allSatisfy { ["tool", "reasoning"].contains($0.type) && ($0.media ?? []).isEmpty }
+}
+
+/// The saved reply a live turn carries on, if any. A run that pauses for an approval is saved without closing text and
+/// goes on as a new run; `presentMessages` joins the two once both are saved, so while the second streams they are
+/// shown as one turn too, not as a finished reply above it.
+public func continuedReply(_ rows: [DisplayMessage], live: [MessagePart]) -> DisplayMessage? {
+    guard let row = rows.last, ["assistant", "tool"].contains(row.role), ["tool", "reasoning"].contains(row.parts.last?.type ?? ""),
+          !live.isEmpty, !live.contains(where: { $0.type == "incoming-message" }) else { return nil }
+    return row
+}
+
 public func normalizeParts(_ parts: [MessagePart]) -> [MessagePart] {
     var result: [MessagePart] = []
     for part in parts {
