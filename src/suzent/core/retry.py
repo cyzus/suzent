@@ -95,10 +95,28 @@ def load_retry_checkpoint(chat_id: str) -> Optional[Any]:
     try:
         from suzent.database import get_database
 
-        return get_database().get_retry_checkpoint(chat_id)
+        checkpoint = get_database().get_retry_checkpoint(chat_id)
+        if checkpoint and checkpoint.config_snapshot.get("_retry_discarded"):
+            return None
+        return checkpoint
     except Exception as e:
         logger.error(f"[retry] load_retry_checkpoint failed for {chat_id}: {e}")
         return None
+
+
+def discard_retry_checkpoint(chat_id: str) -> None:
+    """Stop the last turn from being retried, which would restore its history."""
+    from suzent.database import get_database
+
+    db = get_database()
+    checkpoint = db.get_retry_checkpoint(chat_id)
+    if checkpoint is None:
+        return
+    db.update_retry_checkpoint(
+        chat_id,
+        checkpoint.id,
+        {"config_snapshot": {**checkpoint.config_snapshot, "_retry_discarded": True}},
+    )
 
 
 def apply_retry_checkpoint(
