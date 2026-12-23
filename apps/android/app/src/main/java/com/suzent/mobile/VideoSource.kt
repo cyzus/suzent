@@ -27,8 +27,8 @@ internal class VideoSource(private val local: File, private val coverFolder: Fil
 
     private fun reader(ahead: Int, budget: Long = Long.MAX_VALUE) = RangeReader(FileParts.of(local), ahead, budget, fetch)
 
-    /** Reads up to 2 MB ahead of the player, over several requests at once. */
-    fun playerReader() = reader(ahead = 8)
+    /** Two blocks ahead hide a slow round trip; more would take bandwidth from the block the player is waiting for. */
+    fun playerReader() = reader(ahead = 2)
 
     private companion object { val coverSlots = Semaphore(2) }
 }

@@ -121,7 +121,7 @@ private final class RangeAssetLoader: NSObject, AVAssetResourceLoaderDelegate, S
     let queue = DispatchQueue(label: "com.suzent.video")
     private let parts: FileParts
     private let type: String
-    /// Blocks asked for before the player needs them, so a slow round trip is shared by several.
+    /// Two blocks ahead hide a slow round trip; more would take bandwidth from the block the player is waiting for.
     private let ahead: Int
     private let fetch: FileParts.Fetch
     private let progress: OSAllocatedUnfairLock<Progress>
@@ -130,7 +130,7 @@ private final class RangeAssetLoader: NSObject, AVAssetResourceLoaderDelegate, S
         let progress = OSAllocatedUnfairLock(initialState: Progress(left: budget))
         self.parts = parts
         self.type = (UTType(filenameExtension: fileExtension) ?? .mpeg4Movie).identifier
-        self.ahead = budget == .max ? 8 : 0
+        self.ahead = budget == .max ? 2 : 0
         self.progress = progress
         self.fetch = { offset, length in
             let affordable = progress.withLock { state in
