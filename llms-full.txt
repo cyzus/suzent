@@ -4910,7 +4910,7 @@ approval at once, their cards are queued and shown one at a time. You can:
 
 | Answer | What it does |
 |---|---|
-| **Allow** | Allow with the currently selected option (defaults to **Just once**). **Ctrl+Enter** submits whichever Allow option is selected. |
+| **Allow** | Allow with the currently selected option (defaults to **Just once**). **Ctrl+Enter** (**⌘+Enter** on a Mac) submits whichever Allow option is selected. |
 | **Allow** menu (the arrow next to it) | Pick how long to remember: **Just once**, **Always allow for session** (the rest of this chat), or **Always allow globally** (every chat from now on). The button then shows your choice; click it to answer. |
 | **Decline** | Refuse. To tell the agent why, or what to do instead, type in the box first and click **Decline & send**. |
 
