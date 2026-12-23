@@ -43,6 +43,7 @@ import type {
 } from '../types/api';
 import { conversationTimeLabel, type ContentBlock } from '../lib/chatUtils';
 import { requestStopTurn } from '../lib/stopStream';
+import { isForkCommand } from '../lib/forkCommand';
 import { buildMessageRenderPlan, buildTurnWorkedSeconds } from '../lib/messageRenderPlan';
 import {
   capturePrependScrollSnapshot,
@@ -3860,6 +3861,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // Block only if the frontend is currently watching this chat's live stream.
     // Other chats streaming in the background don't block a new send here.
     if (isStreaming) return;
+
+    // The server would make the copy but leave this window in the original, so
+    // take the fork button's path, which opens it. ACP agents own their commands.
+    if (
+      currentChatId &&
+      !isAcpSession &&
+      isForkCommand(prompt) &&
+      (queued ? queued.files : selectedFiles).length === 0
+    ) {
+      if (!queued) setInput('');
+      requestFork();
+      return;
+    }
 
     // Create chat if needed
     let chatIdForSend = currentChatId;

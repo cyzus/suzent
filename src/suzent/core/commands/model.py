@@ -18,6 +18,7 @@ from suzent.core.commands.base import register_command, CommandContext
     surfaces=["cli", "frontend", "social"],
     category="session",
     menu_hidden_on=["frontend"],
+    max_words=1,
     options={
         "ls": "List all enabled models",
         "<model-id>": "Switch to the specified model",
