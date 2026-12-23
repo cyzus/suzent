@@ -47,12 +47,12 @@ export const COMMAND_ICON_PATH =
 export const COMMAND_CHIP_CLASS =
   'mention-chip inline-flex max-w-[min(24em,100%)] items-center gap-[0.25em] mr-[0.1em] rounded-[3px] ' +
   'px-[0.4em] align-[-0.2em] text-[0.9em] font-medium leading-[1.4] text-neutral-900 ' +
-  'whitespace-nowrap dark:bg-zinc-600 dark:text-zinc-50';
+  'whitespace-nowrap dark:bg-zinc-700 dark:text-zinc-100';
 
 export const COMMAND_LABEL_CLASS = 'min-w-0 overflow-x-clip text-ellipsis';
 
 export const COMMAND_ICON_CLASS =
-  'h-[1.05em] w-[1.05em] shrink-0 text-neutral-500 dark:text-zinc-300';
+  'h-[1.05em] w-[1.05em] shrink-0 text-neutral-500 dark:text-zinc-400';
 
 /** What a command chip reads: the skill for `/skill <name>`, else the command. */
 export function commandLabel(command: string): string {
