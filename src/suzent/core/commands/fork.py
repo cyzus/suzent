@@ -8,6 +8,7 @@ from suzent.core.commands.base import CommandContext, register_command
     description="Create an independent copy of the current conversation",
     usage="/fork",
     category="session",
+    menu_hidden_on=["frontend"],
 )
 def handle_fork(ctx: typer.Context):
     async def _impl() -> str:

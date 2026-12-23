@@ -23,5 +23,6 @@ async def get_commands(request: Request) -> JSONResponse:
                 "options": m.options,
             }
             for m in commands
+            if surface not in m.menu_hidden_on
         ]
     )

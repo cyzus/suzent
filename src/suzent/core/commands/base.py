@@ -25,6 +25,9 @@ class CommandMeta:
     options: dict[str, str] = field(default_factory=dict)
     hidden: bool = False
     # "all" | "social" | "frontend" | "cli"
+    # Surfaces whose command menu leaves this out because their UI already has
+    # it. It still runs there when typed, and /help still lists it.
+    menu_hidden_on: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -54,6 +57,7 @@ def register_command(
     category: str = "tools",
     options: dict[str, str] | None = None,
     hidden: bool = False,
+    menu_hidden_on: list[str] | None = None,
 ):
     """
     Decorator to register a Typer-compatible command handler.
@@ -76,6 +80,7 @@ def register_command(
             category=category,
             options=options or {},
             hidden=hidden,
+            menu_hidden_on=menu_hidden_on or [],
         )
         _META.append(meta)
 
