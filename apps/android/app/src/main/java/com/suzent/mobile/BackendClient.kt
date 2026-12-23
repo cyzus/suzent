@@ -268,6 +268,10 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     var sessionRelay: RelayRoute? = null
         private set
 
+    /** Where the desktop answers directly right now, if it serves its own TLS listener. */
+    var sessionDirect: DirectRoute? = null
+        private set
+
     override suspend fun session(): ClientDevice {
         val value = json(ResourceRequests.session())
         validateMobileCapabilities(value)
@@ -290,6 +294,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsArtifacts = value.optInt("artifacts") == 1
         supportsArtifactThumbs = value.optInt("artifact_thumbs") == 1
         sessionRelay = RelayRoute.parse(value.optJSONObject("relay"), BuildConfig.DEBUG)
+        sessionDirect = DirectRoute.parse(value.optJSONObject("direct"))
         return ClientDevice.parse(value.getJSONObject("device"))
             .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null },
                 desktopKey = value.optString("device_key").ifBlank { null })

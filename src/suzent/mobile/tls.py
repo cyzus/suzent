@@ -271,15 +271,22 @@ class MobileTLS:
                     self.server = None
                     sock.close()
                     raise
-            assert self.identity is not None
-            return {
-                "tls": self.identity.descriptor(),
-                "origins": [
-                    f"https://{host}:{self.port}"
-                    for host in self.hosts
-                    if host != "127.0.0.1"
-                ][:6],
-            }
+            descriptor = self.phone_descriptor()
+            assert descriptor is not None
+            return descriptor
+
+    def phone_descriptor(self) -> dict[str, Any] | None:
+        """The addresses this desktop answers on now and the CA that signs them."""
+        if self.server is None or self.identity is None:
+            return None
+        return {
+            "tls": self.identity.descriptor(),
+            "origins": [
+                f"https://{host}:{self.port}"
+                for host in self.hosts
+                if host != "127.0.0.1"
+            ][:6],
+        }
 
     async def _refresh(self) -> None:
         while True:

@@ -223,6 +223,7 @@ async def session(request: Request) -> JSONResponse:
         "artifacts": 1,
         "artifact_thumbs": 1,
         **relay_field(request),
+        **direct_field(request),
         **device_key_field(),
     }
     if unread_count is not None:
@@ -243,6 +244,13 @@ def relay_field(request: Request) -> dict[str, object]:
     relay = getattr(request.app.state, "relay", None)
     descriptor = relay.phone_descriptor() if relay is not None else None
     return {"relay": descriptor} if descriptor else {}
+
+
+def direct_field(request: Request) -> dict[str, object]:
+    """Lets a paired phone follow this desktop when its network address changes."""
+    service = getattr(request.app.state, "mobile_tls", None)
+    descriptor = service.phone_descriptor() if service is not None else None
+    return {"direct": descriptor} if descriptor else {}
 
 
 def regent_summary() -> dict[str, object]:

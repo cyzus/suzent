@@ -707,7 +707,10 @@ runs only after local pairing has been enabled. Keep `mobile_tls` in the user
 configuration directory across upgrades; it contains the private device identity.
 Its server certificate renews without requiring new pairing. Saved addresses are
 retried on reconnect; `.local` name resolution can help after an IP change but is
-network-dependent. Rescan if none of the saved addresses resolve to the desktop.
+network-dependent. Each session also carries the desktop's current addresses
+(`direct`), so a phone that connected through the relay or an old address follows
+it to the new one. Rescan if none of the saved addresses resolve to the desktop and
+there is no relay.
 
 A new device identity is never accepted during reconnect. If the desktop's keys
 were intentionally replaced, scan a fresh QR to authorize it again. Public HTTPS,

@@ -186,6 +186,10 @@ The phone always tries your computer's direct addresses first and only uses
 the relay when none of them answers. A phone paired before you set up the relay
 learns about it the next time it connects to your computer directly.
 
+If your computer's address changes, for example on another Wi-Fi, the phone
+picks up the new one the next time it connects, even through the relay. When both
+are on the same network it then switches to the direct connection by itself.
+
 **Reset relay addresses** issues new relay addresses. Use it if another Suzent
 took over the address, or to cut off phones and webhook callers that have the
 old one; pair the phone again afterwards. The same relay also gives
