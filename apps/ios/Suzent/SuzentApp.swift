@@ -1828,7 +1828,9 @@ struct ContentView: View {
                     }.padding(16).readingWidth()
                     .environment(\.surfaceHandler, surfaceHandler(chat))
             }.id(chat.id).environment(\.railChoices, railChoices)
-                .environment(\.mediaLoader, MediaLoader { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) })
+                .environment(\.mediaLoader, MediaLoader(
+                    load: { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) },
+                    video: { [model, chatID = chat.id] item in model.mediaVideo(chatID, item: item) }))
                 .environment(\.railSheet, railSheet)
                 .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })
                 .sheet(item: Binding(get: { railSheet.target }, set: { railSheet.target = $0 })) { target in

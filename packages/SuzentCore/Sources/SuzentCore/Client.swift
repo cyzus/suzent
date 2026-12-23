@@ -579,15 +579,27 @@ public final class SuzentClient: Sendable {
         progress(1)
     }
 
-    public func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> Data {
+    public func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> FilePart {
         guard MediaItem(id: id, kind: "file", name: "").isValid else { throw ClientError.invalidResponse }
-        var request = try request(ResourceRequests.artifactFile(artifactId: id))
+        return try await range(ResourceRequests.artifactFile(artifactId: id), offset: offset, length: length)
+    }
+
+    public func mediaRange(_ chatID: String, mediaID: String, offset: Int, length: Int) async throws -> FilePart {
+        guard !chatID.contains("/"), chatID != ".", chatID != "..",
+              MediaItem(id: mediaID, kind: "video", name: "").isValid else { throw ClientError.invalidResponse }
+        return try await range(ResourceRequests.media(chatId: chatID, mediaId: mediaID), offset: offset, length: length)
+    }
+
+    private func range(_ resource: ResourceRequest, offset: Int, length: Int) async throws -> FilePart {
+        var request = try request(resource)
         request.setValue("bytes=\(offset)-\(offset + length - 1)", forHTTPHeaderField: "Range")
         let (data, response) = try await session.data(for: request)
         try validate(response)
         // A plain 200 would be the whole file, which is what asking for a range avoids.
-        guard (response as? HTTPURLResponse)?.statusCode == 206 else { throw ClientError.invalidResponse }
-        return data
+        guard let http = response as? HTTPURLResponse, http.statusCode == 206,
+              let total = http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap({ Int($0) })
+        else { throw ClientError.invalidResponse }
+        return FilePart(data: data, total: total)
     }
 
     /// Uploads files for one conversation and returns the ids the backend issued for them.
