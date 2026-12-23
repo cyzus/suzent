@@ -862,6 +862,7 @@ class VoiceBridge:
                 not self._replying
                 and not self._muted
                 and not self._ending_call
+                and self._state != "user_speaking"
             ),
             **(router_options or {}),
         }

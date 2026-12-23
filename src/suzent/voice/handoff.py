@@ -25,7 +25,13 @@ from typing import Any
 
 from pydantic_ai import BinaryContent
 
+from suzent.desktop.session import (
+    parse_command_line,
+    redact_command_for_log,
+    redact_sensitive_text,
+)
 from suzent.logger import get_logger
+from suzent.permissions.audit import redact_secrets
 
 logger = get_logger(__name__)
 
@@ -108,15 +114,18 @@ def _decode_sse(chunk: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-_SECRET_QUERY_RE = re.compile(
-    r"(?i)(\b(?:token|api[_-]?key|password|passwd|secret|auth)\s*[:=]\s*)(\S+)"
-)
-
-
 def _redact_brief(text: str) -> str:
-    """Strip common inline secret assignments and collapse whitespace into one line."""
-    collapsed = " ".join((text or "").split())
-    return _SECRET_QUERY_RE.sub(r"\1***", collapsed)
+    """Mask credentials and collapse whitespace into one line."""
+    return redact_sensitive_text(redact_secrets(" ".join((text or "").split())))
+
+
+def _summarize_desktop_line(line: str) -> str:
+    """One desktop command without the text it types, which may be a password."""
+    try:
+        command = parse_command_line(line, allow_raw_coords=True)
+    except ValueError:
+        return "(invalid command)"
+    return redact_command_for_log(command, force_redact_text=True)
 
 
 def _head_clip(text: str, limit: int = 200) -> str:
@@ -150,7 +159,8 @@ def summarize_tool_call(name: str, raw_args: str) -> str:
     try:
         parsed = json.loads(args_str)
     except ValueError:
-        return _head_clip(f"{tool}({args_str})", 160)
+        # Truncated desktop arguments could still hold typed text.
+        return tool if tool == "desktop" else _head_clip(f"{tool}({args_str})", 160)
     if not isinstance(parsed, dict):
         return tool
 
@@ -162,7 +172,9 @@ def summarize_tool_call(name: str, raw_args: str) -> str:
             raw_lines = parsed.get("lines")
             if isinstance(raw_lines, list) and raw_lines:
                 shown = "; ".join(
-                    _head_clip(str(x), 48) for x in raw_lines[:4] if str(x).strip()
+                    _head_clip(_summarize_desktop_line(str(x)), 48)
+                    for x in raw_lines[:4]
+                    if str(x).strip()
                 )
                 extra = f" (+{len(raw_lines) - 4})" if len(raw_lines) > 4 else ""
                 return _head_clip(f"desktop act{scope}: {shown}{extra}", 180)
@@ -239,6 +251,9 @@ class _PendingToolCall:
 @dataclass
 class TurnOutcome:
     text: str = ""
+    # The last complete message, kept once a tool call follows it. It stands in
+    # for the answer when the turn ends without another one.
+    last_message: str = ""
     failure: str | None = None
     approval_pending: bool = False
     approval_notified: bool = False
@@ -329,6 +344,9 @@ class HandoffRouter:
         # may call `delegate` several times for one sentence; only the first
         # one starts work.
         self._last_request: str | None = None
+        # What `task_status` names as the current task. None while observing a
+        # turn this call did not ask for.
+        self._status_request: str | None = None
         self._current_utterance: str | None = None
         # How the hold looked before the last held-back turn ended (see
         # `note_front_desk_turn_end`).
@@ -392,15 +410,28 @@ class HandoffRouter:
         return self._delegating or self._last_request is not None
 
     def attach_if_busy(
-        self, *, notify_start: bool = False, allow_completed: bool = False
+        self,
+        *,
+        notify_start: bool = False,
+        allow_completed: bool = False,
+        request: str | None = None,
+        resumed: bool = False,
     ) -> None:
-        """Observe an externally owned turn so completion is reported to this call."""
+        """Observe an externally owned turn so completion is reported to this call.
+
+        `resumed` marks the continuation of the turn already being tracked (after
+        an approval), so its steps are kept. Otherwise the status starts over,
+        with `request` as the task if this call asked for one.
+        """
         if (
             self._closed
             or self.working
             or (not allow_completed and not self._is_busy())
         ):
             return
+        if not resumed:
+            self._recent_activity.clear()
+            self._status_request = request
         self._observer_task = asyncio.create_task(
             self._run_observed(notify_start=notify_start)
         )
@@ -428,12 +459,15 @@ class HandoffRouter:
                 if item.get("chat_id") != self.chat_id:
                     continue
                 if item.get("event") == "stream_started" and not self.working:
-                    if self._awaiting_approval:
+                    resumed = self._awaiting_approval
+                    if resumed:
                         self._awaiting_approval = False
                         self._queue_progress(
                             "[BACKEND] Approval resolved; Suzent resumed working."
                         )
-                    self.attach_if_busy(notify_start=True, allow_completed=True)
+                    self.attach_if_busy(
+                        notify_start=True, allow_completed=True, resumed=resumed
+                    )
         except asyncio.CancelledError:
             raise
         finally:
@@ -550,9 +584,10 @@ class HandoffRouter:
                 )
             if self._inject(steer) is not None:
                 self._last_request = request
+                self._status_request = request
                 self._clear_hold()
                 if not self.working:
-                    self.attach_if_busy(notify_start=True)
+                    self.attach_if_busy(notify_start=True, request=request)
                 return (
                     "steered: the request was added to the task Suzent is already "
                     "running. Tell the user in a few words; do not answer it yourself."
@@ -562,6 +597,7 @@ class HandoffRouter:
                 "take this request yet. Ask the user to try again in a moment."
             )
         self._last_request = request
+        self._status_request = request
         self._clear_hold()
         desk_state = ""
         if self._desktop_context is not None:
@@ -601,7 +637,8 @@ class HandoffRouter:
                 "commentary_off: Continuous play-by-play commentary is now off. "
                 "Confirm briefly."
             )
-        # If there is already fresh activity from an in-flight turn, seed one immediate update.
+        # The snapshot below already covers recent steps, so the first spoken
+        # update waits a full interval.
         snapshot = self.describe_status()
         if (self.working or self._is_busy()) and self._recent_activity:
             self._last_commentary_at = time.monotonic()
@@ -624,8 +661,10 @@ class HandoffRouter:
             f"state: {state}",
             f"live_commentary: {'on' if self._commentary_enabled else 'off'}",
         ]
-        if self._last_request:
-            parts.append(f"task: {_head_clip(self._last_request, 160)}")
+        if self._status_request:
+            parts.append(f"task: {_head_clip(self._status_request, 160)}")
+        elif running:
+            parts.append("task: started from the chat window, not by this call")
         if self._recent_activity:
             parts.append("recent_backend_steps (oldest -> newest):")
             for item in list(self._recent_activity)[-8:]:
@@ -756,6 +795,15 @@ class HandoffRouter:
         outcome.last_reasoning_digest = digest
         self._record_activity(outcome, "Plan", digest, commentary_worthy=True)
 
+    def _close_message(self, outcome: TurnOutcome) -> None:
+        """Move finished text out of the way of whatever the turn does next."""
+        if outcome.text.strip():
+            outcome.last_message = outcome.text
+            self._record_activity(
+                outcome, "Note", _head_clip(outcome.text, 180), commentary_worthy=True
+            )
+        outcome.text = ""
+
     def _finalize_tool_args(
         self, outcome: TurnOutcome, call_id: str
     ) -> _PendingToolCall | None:
@@ -790,16 +838,9 @@ class HandoffRouter:
             self._clear_approval_if_needed(outcome)
         elif kind == "TEXT_MESSAGE_START":
             self._flush_reasoning(outcome)
-            if outcome.text.strip():
-                self._record_activity(
-                    outcome,
-                    "Note",
-                    _head_clip(outcome.text, 180),
-                    commentary_worthy=True,
-                )
             # Only the last message is the answer; earlier ones were narration
             # between tool calls.
-            outcome.text = ""
+            self._close_message(outcome)
             if outcome.approval_pending or self._awaiting_approval:
                 outcome.approval_pending = False
                 outcome.deferred_acp_prompt = False
@@ -826,14 +867,7 @@ class HandoffRouter:
             self._flush_reasoning(outcome)
         elif kind == "TOOL_CALL_START":
             self._flush_reasoning(outcome)
-            if outcome.text.strip():
-                self._record_activity(
-                    outcome,
-                    "Note",
-                    _head_clip(outcome.text, 180),
-                    commentary_worthy=True,
-                )
-                outcome.text = ""
+            self._close_message(outcome)
             if outcome.approval_pending or self._awaiting_approval:
                 outcome.approval_pending = False
                 outcome.deferred_acp_prompt = False
@@ -955,6 +989,8 @@ class HandoffRouter:
                     "(completed via tool actions without final prose; latest steps:\n"
                     f"{recent_steps})"
                 )
+                if outcome.last_message.strip():
+                    text = f"{text}\nIts last message:\n{outcome.last_message.strip()}"
             elif not text:
                 text = "(no text answer; see the chat window)"
             message = (

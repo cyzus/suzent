@@ -24,10 +24,36 @@ _SENSITIVE_KEYS = {
 # substitution intent lives with the pattern instead of being re-derived per
 # call by substring-searching the regex source.
 _SENSITIVE_VALUE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"(?i)\b(bearer\s+)[^\s\"']+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b((?:bearer|basic)\s+)[^\s\"']{6,}"), r"\1[redacted]"),
+    # JSON or Python literals: "api_key": "value"
     (
-        re.compile(r"(?i)\b(api[_-]?key|password|secret|token)\s*[:=]\s*([^\s,;]+)"),
+        re.compile(
+            r"(?i)([\"'][\w-]*(?:api[_-]?key|authorization|cookie|passw(?:or)?d|secret|token)"
+            r"[\w-]*[\"']\s*:\s*)(?:\"(?:\\.|[^\"\\])*\"?|'(?:\\.|[^'\\])*'?)"
+        ),
+        r'\1"[redacted]"',
+    ),
+    # Assignments, including prefixed names such as OPENAI_API_KEY=value
+    (
+        re.compile(
+            r"(?i)(?<![a-z0-9])(api[_-]?key|passw(?:or)?d|secret|token)\s*[:=]\s*"
+            r"(\"[^\"]*\"?|'[^']*'?|[^\s,;]+)"
+        ),
         r"\1=[redacted]",
+    ),
+    # Command line flags: --password value
+    (
+        re.compile(
+            r"(?i)(--(?:[a-z]+-)*(?:api-?key|passw(?:or)?d|secret|token)\s+)"
+            r"(\"[^\"]*\"?|'[^']*'?|[^\s-]\S*)"
+        ),
+        r"\1[redacted]",
+    ),
+    (
+        re.compile(
+            r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})"
+        ),
+        "[redacted]",
     ),
     # Credentials embedded in a URL: scheme://user:password@host
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@"), r"\1[redacted]@"),

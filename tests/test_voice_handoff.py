@@ -1,6 +1,15 @@
 import asyncio
+import json
 
-from suzent.voice.handoff import VOICE_TURN_REMINDER, HandoffRouter, build_delegation
+import pytest
+
+from suzent.voice.handoff import (
+    VOICE_TURN_REMINDER,
+    HandoffRouter,
+    build_delegation,
+    summarize_tool_call,
+    summarize_tool_result,
+)
 
 
 def sse(payload: str) -> str:
@@ -777,8 +786,6 @@ async def test_default_start_turn_forwards_live_screen_jpeg_as_model_image(monke
 
 
 async def test_observe_streams_reasoning_plan_tool_args_and_tool_results_to_front_desk():
-    import json
-
     args_payload = json.dumps(
         {
             "action": "act",
@@ -862,8 +869,6 @@ async def test_observe_streams_reasoning_plan_tool_args_and_tool_results_to_fron
 
 
 async def test_live_commentary_mode_narrates_milestones_with_idle_gate():
-    import json
-
     can_speak = False
     spoken: list[str] = []
     context: list[str] = []
@@ -951,3 +956,82 @@ async def test_front_desk_agent_exposes_task_status_and_set_commentary():
     assert "live_commentary: on" in st
     res_off = await tools["set_commentary"].function(False)
     assert "commentary_off:" in res_off
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("desktop", {"action": "act", "lines": ['type @"Password" "hunter2-abc"']}),
+        # The label is unknown for a numbered or already focused field.
+        ("desktop", {"action": "act", "lines": ['type #3 "hunter2-abc"']}),
+        ("desktop", {"action": "act", "lines": ['type "hunter2-abc"']}),
+        ("bash", {"command": "curl -H 'Authorization: Bearer hunter2-abc' x.io"}),
+        ("bash", {"command": "OPENAI_API_KEY=hunter2-abc run"}),
+        ("bash", {"command": 'login --password "hunter2-abc x"'}),
+        ("bash", {"command": "echo sk-hunter2-abc-0123456789"}),
+    ],
+)
+def test_tool_call_digest_never_carries_credentials(tool, args):
+    digest = summarize_tool_call(tool, json.dumps(args))
+    assert digest.startswith(tool)
+    assert "hunter2" not in digest
+
+
+def test_truncated_desktop_args_do_not_leak_typed_text():
+    assert summarize_tool_call("desktop", '{"lines": ["type \\"hunter2') == "desktop"
+
+
+def test_tool_result_digest_masks_json_credentials():
+    content = json.dumps({"success": True, "output": '{"api_key": "hunter2 abc"}'})
+    digest = summarize_tool_result("bash", content)
+    assert digest.startswith("bash -> ")
+    assert "hunter2" not in digest and "abc" not in digest
+
+
+async def test_answer_before_a_trailing_tool_call_is_reported_in_full():
+    answer = "The answer. " + "detail " * 60 + "The important ending."
+    h = Harness(
+        chunks=[
+            sse(json.dumps({"type": "TEXT_MESSAGE_CONTENT", "delta": answer})),
+            sse('{"type":"TOOL_CALL_START","toolCallId":"c","toolCallName":"todo"}'),
+            sse('{"type":"TOOL_CALL_RESULT","toolCallId":"c","content":"saved"}'),
+        ]
+    )
+    await h.router.delegate("work it out")
+    await _settle(h.router)
+    assert "The important ending." in h.spoken[0]
+    assert "Result: todo -> saved" in h.spoken[0]
+
+
+async def test_status_of_a_chat_window_turn_does_not_describe_the_previous_task():
+    tool = [
+        sse('{"type":"TOOL_CALL_START","toolCallId":"c","toolCallName":"bash"}'),
+        sse(
+            '{"type":"TOOL_CALL_ARGS","toolCallId":"c","delta":"{\\"command\\":\\"old\\"}"}'
+        ),
+        sse('{"type":"TOOL_CALL_END","toolCallId":"c"}'),
+    ]
+    h = Harness(chunks=tool)
+    await h.router.delegate("book a flight")
+    await _settle(h.router)
+    assert "Action: bash: old" in h.router.describe_status()
+
+    h.chunks, h.hold, h.busy = [], asyncio.Event(), True
+    h.router.attach_if_busy(notify_start=True)
+    status = h.router.describe_status()
+    assert "state: working" in status
+    assert "book a flight" not in status and "old" not in status
+    h.hold.set()
+    await _settle(h.router)
+
+
+async def test_status_survives_an_approval_resume():
+    h = Harness(chunks=[])
+    await h.router.delegate("book a flight")
+    await _settle(h.router)
+    h.router._recent_activity.append("Action: bash: pay")
+    h.busy = True
+    h.router.attach_if_busy(notify_start=True, resumed=True)
+    status = h.router.describe_status()
+    assert "task: book a flight" in status and "bash: pay" in status
+    await _settle(h.router)
