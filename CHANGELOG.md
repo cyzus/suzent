@@ -5,20 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.35.0] - 2026-12-23
+## [v0.34.2] - 2026-12-23
 
 ### Release notes
-- Upgrade Canvas (A2UI) with strict HTML sandbox CSP, live host design tokens and dark mode sync, client-side interactive primitives (sortable/searchable tables, tabs, collapsible sections, sparkline metrics, native charts, callouts, timelines, copyable key-value grids, and images), and progressive zero-tool-call ```a2ui inline streaming.
-- Fix narrow-column Canvas kv list overflow, metric text truncation on long CJK values, and automatic X-axis tick thinning for dense multi-point charts.
-- A slash command picked in the message box now shows as a single unit on a gray block, both while writing and in the sent message. Command replies use a quieter notice box.
-- Make /clear actually empty the context sent to the model, and shorten the desktop slash menu by leaving out commands the app already has buttons for.
-- The chat header shows the title again for pinned chats and older chats further down the list.
-- Chats started from outside (chat apps, enoxian circles, ACP editors, other people's Suzents) now live in an Inbound project grouped by where they came from, instead of mixing with your own chats.
-- On a Mac, ⌘+Enter now approves a tool request, and the Allow button shows that shortcut. Ctrl+Enter still works.
-- Bullet lists in replies sit closer together, and ASCII diagrams in code blocks no longer look stretched.
-- Fixed an error that prevented saving changes to the realtime voice model and other voice settings.
-- Typing /fork now opens the copy, goals and compaction notes may contain apostrophes, and a sentence that starts with a command such as /status goes to the agent instead of failing.
-- Qwen Omni voice calls now support screen sharing, and voice calls only send desktop screenshots while sharing is on.
+- Intelligent UI primitives, strict HTML CSP/themes, and inline a2ui streaming
+- Prevent narrow-column kv overflow and metric clipping on long CJK values
+- Fix voice settings saves by excluding read-only dictation metadata
+- Tighten bullet lists and code block line height in replies
+- Group chats started from outside under Inbound (来访), by source
+- Send Qwen Omni screen frames through DashScope only during explicit voice sharing
+- Show the header title for pinned and older chats
+- Make /clear empty the model's history and trim the desktop menu
+- Smooth out slash commands typed in the desktop app
+- Show a picked slash command as a chip
+- Approve tool requests with ⌘+Enter on Mac
 
 ## [v0.34.1] - 2026-12-22
 

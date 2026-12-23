@@ -4081,7 +4081,7 @@ wheels = [
 
 [[package]]
 name = "suzent"
-version = "0.35.0"
+version = "0.34.2"
 source = { editable = "." }
 dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },
