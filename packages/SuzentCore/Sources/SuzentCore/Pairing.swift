@@ -46,6 +46,8 @@ public struct ClientSession: Decodable, Sendable {
     public var deviceKey: String? = nil
     /// The desktop's current relay, so a phone paired before the relay was set up learns it.
     public var relay: RelayRoute? = nil
+    /// Where the desktop answers directly right now, so the phone follows it to a new address.
+    public var direct: DirectRoute? = nil
     /// The desktop serves individual mailbox item payloads on demand.
     public var mailboxItem: Int? = nil
     /// Live unread inbox notification count included in session polls.

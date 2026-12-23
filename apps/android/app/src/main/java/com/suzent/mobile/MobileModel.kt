@@ -1007,6 +1007,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             if (id != desktops.activeId || connected) resetSession()
             // A desktop that switched its relay on (or reset it) since pairing hands over the new route.
             if (candidate.sessionRelay != null && candidate.sessionRelay != saved.relay) saved = saved.copy(relay = candidate.sessionRelay)
+            // Its address changes with its network, so every session refreshes where to find it directly.
+            candidate.sessionDirect?.let { saved = saved.following(it, viaRelay) }
             var updated = desktops.updating(id, saved).copy(activeId = id)
             session.desktopName?.takeIf { it.isNotBlank() }?.let { updated = updated.renaming(id, it) }
             persist(updated); origin = saved.origin; canReconnect = true

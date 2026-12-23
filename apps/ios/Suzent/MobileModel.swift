@@ -1036,6 +1036,8 @@ private actor DownloadGate {
             try Task.checkCancellation()
             guard store.desktop(id) != nil else { throw CancellationError() }
             saved.relay = session.relay?.validated(allowHTTP: allowsHTTP)
+            // Its address changes with its network, so every session refreshes where to find it directly.
+            if let direct = session.direct { saved.follow(direct, viaRelay: throughRelay != nil) }
             var next = store
             next.update(id, connection: saved)
             if let name = session.desktopName { next.rename(id, to: name) }
