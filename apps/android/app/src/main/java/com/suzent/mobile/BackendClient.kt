@@ -202,15 +202,25 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         return ArtifactsFetch.Updated(items, raw.etag)
     }
 
-    override suspend fun artifactRange(id: String, offset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
+    override suspend fun artifactRange(id: String, offset: Long, length: Int): FilePart {
         require(id.matches(Regex("^[0-9a-f]{32}$")))
-        val call = reads.newCall(request(ResourceRequests.artifactFile(id)).newBuilder()
-            .header("Range", "bytes=$offset-${offset + length - 1}").build())
+        return range(ResourceRequests.artifactFile(id), offset, length)
+    }
+
+    override suspend fun mediaRange(chatId: String, mediaId: String, offset: Long, length: Int): FilePart {
+        require(!chatId.contains('/') && chatId != "." && chatId != "..")
+        require(mediaId.matches(Regex("^[0-9a-f]{32}$")))
+        return range(ResourceRequests.media(chatId, mediaId), offset, length)
+    }
+
+    private suspend fun range(resource: ResourceRequest, offset: Long, length: Int): FilePart = withContext(Dispatchers.IO) {
+        val call = reads.newCall(request(resource).newBuilder().header("Range", "bytes=$offset-${offset + length - 1}").build())
         currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
         call.execute().use { response ->
             // A plain 200 would be the whole file, which is what asking for a range avoids.
             if (response.code != 206) throw HttpFailure(response.code)
-            (response.body ?: throw IOException("Empty response")).bytes()
+            val total = response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: throw IOException("Range without a length")
+            FilePart((response.body ?: throw IOException("Empty response")).bytes(), total)
         }
     }
 

@@ -425,20 +425,29 @@ private actor DownloadGate {
         return decoded
     }
 
-    /// Cached grid cover for a video artifact; a video not downloaded yet is read in part, not whole.
-    func desktopVideoCover(_ item: DesktopFile) async -> VideoCover? {
-        guard item.isVideo, item.media.isValid, let folder = cacheFolder("file-thumbs", item.id) else { return nil }
-        let key = "\(store.activeId ?? "demo")/\(item.id)" as NSString
-        if let hit = videoCovers.object(forKey: key) { return hit }
-        let downloaded = cacheFolder("files", item.id)?.appendingPathComponent(item.media.safeName)
-        let client = client
-        let cover = await videoCoverGate.run { () -> VideoCover? in
-            if let downloaded, FileManager.default.fileExists(atPath: downloaded.path) { return await localVideoCover(downloaded) }
-            guard let client else { return nil }
-            return await remoteVideoCover(item.media, size: item.size, folder: folder) { offset, length in
-                try await client.desktopFileRange(item.id, offset: offset, length: length)
-            }
+    /// A tool's video, played from the computer unless `mediaFile` has already kept it.
+    func mediaVideo(_ chatID: String, item: MediaItem) -> VideoSource? {
+        guard item.isValid, let client, let folder = cacheFolder("media", item.id) else { return nil }
+        return VideoSource(item: item, local: folder.appendingPathComponent(item.safeName), coverFolder: folder) { offset, length in
+            try await client.mediaRange(chatID, mediaID: item.id, offset: offset, length: length)
         }
+    }
+
+    /// A listed video, played from the computer unless `desktopFileURL` has already kept it.
+    func desktopVideo(_ file: DesktopFile) -> VideoSource? {
+        guard file.media.isValid, let client, let folder = cacheFolder("files", file.id),
+              let covers = cacheFolder("file-thumbs", file.id) else { return nil }
+        return VideoSource(item: file.media, local: folder.appendingPathComponent(file.media.safeName), coverFolder: covers) { offset, length in
+            try await client.desktopFileRange(file.id, offset: offset, length: length)
+        }
+    }
+
+    /// Cached grid cover for a video artifact.
+    func desktopVideoCover(_ file: DesktopFile) async -> VideoCover? {
+        guard file.isVideo, let source = desktopVideo(file) else { return nil }
+        let key = "\(store.activeId ?? "demo")/\(file.id)" as NSString
+        if let hit = videoCovers.object(forKey: key) { return hit }
+        let cover = await videoCoverGate.run { await source.cover() }
         if let cover { videoCovers.setObject(cover, forKey: key) }
         return cover
     }

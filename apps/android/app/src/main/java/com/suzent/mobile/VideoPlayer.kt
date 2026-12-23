@@ -1,14 +1,10 @@
 package com.suzent.mobile
 
 import android.content.Context
-import android.graphics.SurfaceTexture
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.media.MediaPlayer
-import android.view.Surface
+import android.net.Uri
 import android.view.TextureView
 import android.view.accessibility.AccessibilityManager
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,9 +68,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val SKIP_MS = 10_000
 private const val CONTROLS_MS = 3_000L
@@ -87,26 +96,34 @@ internal fun formatPlaybackTime(ms: Long): String {
 }
 
 /** One video's player and the state its controls draw. */
-private class VideoPlayback(context: Context, file: File, private var autoplay: Boolean) {
-    private val audio = context.getSystemService(AudioManager::class.java)
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
-        .setOnAudioFocusChangeListener { change -> if (change < 0) pause() }.build()
-    private val player = MediaPlayer()
-    private var surface: Surface? = null
-    private var seeking = false
-    private var queuedSeek: Int? = null
+@OptIn(UnstableApi::class)
+private class VideoPlayback(context: Context, source: VideoSource, autoplay: Boolean) : Player.Listener {
+    enum class Failure { LOADING, DECODING }
+
+    private val file = source.downloaded
+    private val reader = if (file == null) source.playerReader() else null
+    private val player = ExoPlayer.Builder(context)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setHandleAudioBecomingNoisy(true)
+        // After running dry on a slow connection, one longer wait is better than several short ones.
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, 5_000).build())
+        .build()
 
     var prepared by mutableStateOf(false)
         private set
-    var playing by mutableStateOf(false)
+    /** Whether playback is wanted, including while it waits for more of the video. */
+    var playing by mutableStateOf(autoplay)
         private set
-    var failed by mutableStateOf(false)
+    var waiting by mutableStateOf(true)
+        private set
+    var failure by mutableStateOf<Failure?>(null)
         private set
     var muted by mutableStateOf(false)
         private set
     var position by mutableIntStateOf(0)
+        private set
+    var buffered by mutableIntStateOf(0)
         private set
     var duration by mutableIntStateOf(0)
         private set
@@ -117,98 +134,84 @@ private class VideoPlayback(context: Context, file: File, private var autoplay: 
         private set
 
     init {
-        player.setAudioAttributes(focus.audioAttributes)
-        player.setOnVideoSizeChangedListener { _, width, height -> if (width > 0 && height > 0) aspect = width.toFloat() / height }
-        player.setOnPreparedListener {
-            duration = it.duration.coerceAtLeast(0)
-            prepared = true
-            if (autoplay) play()
-        }
-        player.setOnInfoListener { _, what, _ ->
-            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) drawn = true
-            false
-        }
-        player.setOnSeekCompleteListener {
-            seeking = false
-            drawn = true
-            queuedSeek?.let { target -> queuedSeek = null; seekTo(target) }
-        }
-        player.setOnCompletionListener { stopped(); position = duration }
-        player.setOnErrorListener { _, _, _ -> failed = true; stopped(); true }
-        runCatching { player.setDataSource(file.path); player.prepareAsync() }.onFailure { failed = true }
+        player.addListener(this)
+        val data = reader?.let { RangePlayerSource.Factory(it) } ?: DefaultDataSource.Factory(context)
+        val uri = if (file != null) Uri.fromFile(file) else Uri.parse("suzent://video")
+        player.setMediaSource(ProgressiveMediaSource.Factory(data).createMediaSource(androidx.media3.common.MediaItem.fromUri(uri)))
+        player.playWhenReady = autoplay
+        player.prepare()
     }
 
-    fun attach(texture: SurfaceTexture) {
-        surface = Surface(texture).also(player::setSurface)
+    override fun onEvents(player: Player, events: Player.Events) {
+        waiting = player.playbackState == Player.STATE_BUFFERING
+        playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playerError == null
+        if (player.playbackState == Player.STATE_READY) prepared = true
+        if (player.duration != C.TIME_UNSET) duration = player.duration.toInt()
+        follow()
     }
 
-    fun detach() {
-        runCatching { player.setSurface(null) }
-        surface?.release()
-        surface = null
+    override fun onVideoSizeChanged(size: VideoSize) {
+        if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
     }
+
+    override fun onRenderedFirstFrame() { drawn = true }
+
+    override fun onPlayerError(error: PlaybackException) {
+        failure = if (error.errorCode in 2000..2999) Failure.LOADING else Failure.DECODING
+    }
+
+    fun attach(view: TextureView) = player.setVideoTextureView(view)
 
     fun play() {
-        if (!prepared || failed || playing) return
-        // Refused while a call holds the audio.
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-        if (position >= duration) seekTo(0)
-        player.start()
-        playing = true
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        player.play()
     }
 
-    fun pause() {
-        // A video still being prepared must not start once the app has left the screen.
-        autoplay = false
-        if (!playing) return
-        player.pause()
-        stopped()
-    }
+    /** Also drops a pending autoplay, so a video still loading can't start once the app has left the screen. */
+    fun pause() = player.pause()
 
-    private fun stopped() {
-        playing = false
-        audio.abandonAudioFocusRequest(focus)
+    fun retry() {
+        failure = null
+        player.prepare()
     }
 
     fun toggleMute() {
         muted = !muted
-        val volume = if (muted) 0f else 1f
-        player.setVolume(volume, volume)
+        player.volume = if (muted) 0f else 1f
     }
 
-    /** Seeks one at a time, so dragging shows frames along the way instead of piling up requests. */
-    fun seekTo(target: Int) {
-        if (!prepared || failed) return
+    /** While [scrubbing], the nearest keyframe is shown, which keeps up with the finger. */
+    fun seekTo(target: Int, scrubbing: Boolean = false) {
+        if (!prepared || failure != null) return
         position = target.coerceIn(0, duration)
-        if (seeking) { queuedSeek = position; return }
-        seeking = true
-        player.seekTo(position.toLong(), MediaPlayer.SEEK_CLOSEST)
+        player.setSeekParameters(if (scrubbing) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
+        player.seekTo(position.toLong())
     }
 
-    fun followPlayback() {
-        if (playing && !seeking) position = player.currentPosition.coerceIn(0, duration)
+    fun follow() {
+        position = player.currentPosition.toInt().coerceIn(0, maxOf(duration, 0))
+        buffered = player.bufferedPosition.toInt().coerceIn(0, maxOf(duration, 0))
     }
 
     fun release() {
-        stopped()
-        detach()
         player.release()
+        reader?.close()
     }
 }
 
 /**
- * A downloaded video with Suzent's own controls: tap to show or hide them, double-tap a side to skip ten seconds,
- * drag the bar to scrub. [cover] stands in until the first frame is drawn.
+ * A video with Suzent's own controls, played as it arrives from the desktop: tap to show or hide them, double-tap a side to skip ten seconds,
+ * drag the bar to scrub. [cover] stands in until the first frame is drawn. [download] fetches the whole file for another app.
  */
 @Composable
-internal fun VideoPlayer(file: File, name: String, cover: MediaCover?, autoplay: Boolean, modifier: Modifier) {
+internal fun VideoPlayer(source: VideoSource, name: String, cover: MediaCover?, autoplay: Boolean, download: suspend () -> File?, modifier: Modifier) {
     val context = LocalContext.current
-    val playback = remember(file) { VideoPlayback(context.applicationContext, file, autoplay) }
-    var controls by remember(file) { mutableStateOf(!autoplay) }
-    var scrubbing by remember(file) { mutableStateOf(false) }
+    val playback = remember(source) { VideoPlayback(context.applicationContext, source, autoplay) }
+    var controls by remember(source) { mutableStateOf(!autoplay) }
+    var scrubbing by remember(source) { mutableStateOf(false) }
     // Bumped by every touch on the controls, so they stay up while in use.
-    var touched by remember(file) { mutableIntStateOf(0) }
-    var skipped by remember(file) { mutableIntStateOf(0) }
+    var touched by remember(source) { mutableIntStateOf(0) }
+    var skipped by remember(source) { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(playback, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) playback.pause() }
@@ -217,13 +220,27 @@ internal fun VideoPlayer(file: File, name: String, cover: MediaCover?, autoplay:
     }
     LaunchedEffect(playback.playing) {
         if (!playback.playing) return@LaunchedEffect
-        while (true) { playback.followPlayback(); delay(100) }
+        while (true) { if (!scrubbing) playback.follow(); delay(100) }
     }
     LaunchedEffect(controls, playback.playing, scrubbing, touched) {
         val exploring = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         if (controls && playback.playing && !scrubbing && !exploring) { delay(CONTROLS_MS); controls = false }
     }
     LaunchedEffect(skipped) { if (skipped != 0) { delay(600); skipped = 0 } }
+    playback.failure?.let { failure ->
+        Box(modifier, contentAlignment = Alignment.Center) {
+            when (failure) {
+                VideoPlayback.Failure.LOADING ->
+                    VideoProblem(stringResource(R.string.media_stopped, name), stringResource(R.string.files_retry), null) { playback.retry() }
+                VideoPlayback.Failure.DECODING ->
+                    VideoProblem(stringResource(R.string.media_cannot_play, name), stringResource(R.string.media_open_elsewhere), R.drawable.ic_open_external) {
+                        val file = download()
+                        if (file == null || !viewFile(context, file, "application/octet-stream")) announceUnavailable(context, name)
+                    }
+            }
+        }
+        return
+    }
     val skip = { by: Int -> skipped += by; playback.seekTo(playback.position + by) }
     val back = stringResource(R.string.media_skip_back)
     val forward = stringResource(R.string.media_skip_forward)
@@ -232,22 +249,10 @@ internal fun VideoPlayer(file: File, name: String, cover: MediaCover?, autoplay:
         customActions = listOf(CustomAccessibilityAction(back) { skip(-SKIP_MS); true },
             CustomAccessibilityAction(forward) { skip(SKIP_MS); true })
     }, contentAlignment = Alignment.Center) {
-        if (playback.failed) {
-            VideoUnplayable(file, name)
-            return@Box
-        }
         val shape = if (playback.aspect > 0f) Modifier.aspectRatio(playback.aspect) else Modifier.fillMaxSize()
         AndroidView(modifier = shape, factory = { viewContext ->
             // A texture moves and shrinks with the drag that puts the viewer away; a SurfaceView would not.
-            TextureView(viewContext).apply {
-                isOpaque = false
-                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) = playback.attach(texture)
-                    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
-                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean { playback.detach(); return true }
-                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
-                }
-            }
+            TextureView(viewContext).apply { isOpaque = false; playback.attach(this) }
         }, update = { it.keepScreenOn = playback.playing })
         if (!playback.drawn) cover?.let { Image(it.image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         Box(Modifier.fillMaxSize().pointerInput(playback) {
@@ -259,7 +264,7 @@ internal fun VideoPlayer(file: File, name: String, cover: MediaCover?, autoplay:
             Modifier.align(if (skipped < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 32.dp)
                 .background(Color.Black.copy(alpha = .65f), RoundedCornerShape(MobileRadius.control)).padding(horizontal = 12.dp, vertical = 8.dp),
             color = Color.White, fontSize = PresentationTokens.typeChat.sp)
-        if (!playback.prepared) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+        if (!playback.prepared || (playback.waiting && !scrubbing)) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
         else AnimatedVisibility(controls || !playback.playing, enter = fadeIn(), exit = fadeOut()) {
             IconButton(onClick = {
                 touched++
@@ -295,6 +300,7 @@ private fun VideoControls(playback: VideoPlayback, onScrub: (Boolean) -> Unit, o
 @Composable
 private fun Scrubber(playback: VideoPlayback, onScrub: (Boolean) -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.media_seek)
+    val loaded = if (playback.duration > 0) playback.buffered.toFloat() / playback.duration else 0f
     val fraction = if (playback.duration > 0) playback.position.toFloat() / playback.duration else 0f
     Canvas(modifier.height(44.dp).semantics {
         contentDescription = label
@@ -303,7 +309,7 @@ private fun Scrubber(playback: VideoPlayback, onScrub: (Boolean) -> Unit, modifi
         setProgress { playback.seekTo((it * playback.duration).toInt()); true }
     }.pointerInput(playback) {
         awaitEachGesture {
-            val seek = { x: Float -> playback.seekTo((x / size.width * playback.duration).toInt()) }
+            val seek = { x: Float -> playback.seekTo((x / size.width * playback.duration).toInt(), scrubbing = true) }
             // Consumed from the first touch, so neither the pager nor the drag that closes the viewer takes over.
             val down = awaitFirstDown().also { it.consume() }
             onScrub(true)
@@ -314,25 +320,26 @@ private fun Scrubber(playback: VideoPlayback, onScrub: (Boolean) -> Unit, modifi
                 if (!change.pressed) break
                 seek(change.position.x)
             }
+            playback.seekTo(playback.position)
             onScrub(false)
         }
     }) {
         val y = size.height / 2
         val stroke = 3.dp.toPx()
-        drawLine(Color.White.copy(alpha = .35f), Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
+        drawLine(Color.White.copy(alpha = .3f), Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
+        drawLine(Color.White.copy(alpha = .4f), Offset(0f, y), Offset(size.width * loaded, y), stroke, StrokeCap.Round)
         drawLine(Color.White, Offset(0f, y), Offset(size.width * fraction, y), stroke, StrokeCap.Round)
         drawCircle(Color.White, 6.dp.toPx(), Offset(size.width * fraction, y))
     }
 }
 
-/** The file arrived but this phone has no decoder for it, so another app gets a chance. */
+/** Why the video isn't playing, and the one thing to do about it. */
 @Composable
-private fun VideoUnplayable(file: File, name: String) {
-    val context = LocalContext.current
+private fun VideoProblem(message: String, action: String, icon: Int?, run: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(stringResource(R.string.media_cannot_play, name), color = Color.White,
-            fontSize = PresentationTokens.typeCaption.sp, textAlign = TextAlign.Center)
-        SuzentAction(stringResource(R.string.media_open_elsewhere), { viewFile(context, file, "application/octet-stream") },
-            compact = true, leadingIcon = R.drawable.ic_open_external)
+        Text(message, color = Color.White, fontSize = PresentationTokens.typeCaption.sp, textAlign = TextAlign.Center)
+        SuzentAction(action, { busy = true; scope.launch { try { run() } finally { busy = false } } }, enabled = !busy, compact = true, leadingIcon = icon)
     }
 }

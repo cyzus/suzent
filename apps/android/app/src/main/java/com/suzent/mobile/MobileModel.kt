@@ -462,29 +462,28 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val videoCoverCache = LruCache<String, MediaCover>(40)
-    private val videoCoverGate = Semaphore(2)
 
-    /** Cached grid cover for a video artifact, read from the parts of the file that hold it. */
-    internal suspend fun artifactVideoCover(item: Artifact): MediaCover? {
-        if (!item.isVideo) return null
-        val desktop = Integer.toHexString((cacheDesktopId ?: "demo").hashCode())
-        val key = "$desktop/${item.id}"
-        videoCoverCache.get(key)?.let { return it }
-        val media = java.io.File(getApplication<Application>().cacheDir, "media/$desktop")
-        val downloaded = java.io.File(media, "files/${item.id}/${item.media.safeName}")
-        val api = client
-        val cover = videoCoverGate.withPermit {
-            val folder = java.io.File(media, "file-thumbs/${item.id}").apply { mkdirs() }
-            videoCover(folder) { retriever ->
-                if (downloaded.isFile) retriever.setDataSource(downloaded.path)
-                else retriever.setDataSource(RangeDataSource(RangeReader(item.size) { offset, length ->
-                    // The retriever asks from its own thread and needs the bytes before it can go on.
-                    kotlinx.coroutines.runBlocking { api?.artifactRange(item.id, offset, length) } ?: throw java.io.IOException("Not connected")
-                }))
-            }
+    /** A tool's video, played from the desktop unless [mediaFile] has already kept it. */
+    internal fun mediaVideo(chatId: String, item: MediaItem): VideoSource? {
+        val api = client ?: return null
+        val folder = java.io.File(getApplication<Application>().cacheDir, "media/${Integer.toHexString((desktops.activeId ?: "demo").hashCode())}/${item.id}")
+        return VideoSource(java.io.File(folder, item.safeName), folder) { offset, length -> api.mediaRange(chatId, item.id, offset, length) }
+    }
+
+    /** A listed video, played from the desktop unless [artifactFile] has already kept it. */
+    internal fun artifactVideo(item: Artifact): VideoSource? {
+        val api = client ?: return null
+        val media = java.io.File(getApplication<Application>().cacheDir, "media/${Integer.toHexString((cacheDesktopId ?: "demo").hashCode())}")
+        return VideoSource(java.io.File(media, "files/${item.id}/${item.media.safeName}"), java.io.File(media, "file-thumbs/${item.id}")) { offset, length ->
+            api.artifactRange(item.id, offset, length)
         }
-        if (cover != null) videoCoverCache.put(key, cover)
-        return cover
+    }
+
+    /** Cached grid cover for a video artifact. */
+    internal suspend fun artifactVideoCover(item: Artifact): MediaCover? {
+        val key = "${cacheDesktopId ?: "demo"}/${item.id}"
+        videoCoverCache.get(key)?.let { return it }
+        return artifactVideo(item)?.cover()?.also { videoCoverCache.put(key, it) }
     }
 
     private val toolDetails = object : LinkedHashMap<String, ToolDetail>(16, .75f, true) {

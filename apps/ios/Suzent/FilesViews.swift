@@ -345,16 +345,14 @@ private struct DocumentStamp: View {
 private struct PreviewActions: View {
     let file: DesktopFile
     let url: URL?
+    /// Gets the file when sharing is the first to need it whole.
+    var fetch: (@MainActor () async -> URL?)?
     let dark: Bool
     let openChat: (DesktopFile) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            if let url {
-                ShareLink(item: url) { action("Share", "square.and.arrow.up") }
-            } else {
-                action("Share", "square.and.arrow.up").opacity(PresentationTokens.disabledAlpha)
-            }
+            ShareFileButton(name: file.name, file: url, fetch: fetch) { action("Share", "square.and.arrow.up") }
             if file.chatId != nil {
                 Button { openChat(file) } label: { action("Open conversation", "bubble.left") }
             }
@@ -405,56 +403,29 @@ private struct ImagePreview: View {
     }
 }
 
-/// A video full screen: its cover and the download's progress, then the player.
+/// A video full screen, played from the computer.
 private struct VideoPreview: View {
     let file: DesktopFile
     let model: MobileModel
     let openChat: (DesktopFile) -> Void
-    @State private var url: URL?
+    @State private var source: VideoSource?
     @State private var cover: VideoCover?
-    @State private var progress: Double = 0
-    @State private var failed = false
 
     var body: some View {
         ImmersiveViewer(canDrag: true) {
             Group {
-                if let url {
-                    VideoStage(file: url, name: file.name, cover: cover, autoplay: true)
-                } else {
-                    VStack(spacing: 14) {
-                        if failed {
-                            Text("\(file.name) can't be opened. It may have been moved or deleted on your computer.")
-                                .suzentFont(PresentationTokens.typeCaption).multilineTextAlignment(.center)
-                            Button("Try again") { Task { await download() } }
-                                .suzentFont(PresentationTokens.typeCaption, weight: .semibold)
-                        } else {
-                            ProgressView(value: progress).tint(.white).frame(maxWidth: 220)
-                            Text("Downloading \(Int(progress * 100))% of \(fileDetail(file))")
-                                .suzentFont(PresentationTokens.typeMeta).monospacedDigit()
-                        }
-                    }
-                    .foregroundStyle(.white).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background {
-                        if let cover { Image(uiImage: cover.image).resizable().scaledToFit().opacity(0.5) }
-                    }
-                }
+                if let source { VideoStage(source: source, name: file.name, cover: cover, autoplay: true) }
+                else { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity) }
             }.padding(.top, ViewerToolbar.height)
         } toolbar: { saveNote in
-            ViewerToolbar(caption: file.name, name: file.name, file: url, saveNote: saveNote)
+            ViewerToolbar(caption: file.name, name: file.name, file: nil, fetch: { await model.desktopFileURL(file) }, saveNote: saveNote)
         } footer: {
-            PreviewActions(file: file, url: url, dark: true, openChat: openChat)
+            PreviewActions(file: file, url: nil, fetch: { await model.desktopFileURL(file) }, dark: true, openChat: openChat)
         }
-        .task(id: file.id) { cover = await model.desktopVideoCover(file) }
-        .task(id: file.id) { await download() }
-    }
-
-    private func download() async {
-        failed = false
-        progress = 0
-        url = await model.desktopFileURL(file) { value in
-            Task { @MainActor in progress = max(progress, value) }
+        .task(id: file.id) {
+            source = model.desktopVideo(file)
+            cover = await model.desktopVideoCover(file)
         }
-        failed = url == nil
     }
 }
 
