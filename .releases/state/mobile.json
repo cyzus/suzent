@@ -146,6 +146,7 @@
     ".releases/changes/mobile-release-distribution.json",
     ".releases/changes/mobile-reply-boundaries.json",
     ".releases/changes/mobile-robot-tap-interactions.json",
+    ".releases/changes/mobile-running-tool-border.json",
     ".releases/changes/mobile-search-page.json",
     ".releases/changes/mobile-select-text-rendered.json",
     ".releases/changes/mobile-send-idempotency.json",

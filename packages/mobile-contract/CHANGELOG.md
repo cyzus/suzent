@@ -9,6 +9,7 @@
 - The Files tab on phones now sorts files the way the desktop does: Images, Video and audio, and Files.
 - The Files tab on phones now shows an animated placeholder while your files load.
 - Tap the computer's name at the top of Chats to switch to another paired computer, or pair a new one, without opening Settings.
+- Soften the heavy outline around a running tool in the phone apps' activity rail to a thin neutral line.
 - Unread chats on the mobile home now show their unread count, so they stand out in dark mode.
 
 ## [mobile-v0.16.1] - 2026-12-22
