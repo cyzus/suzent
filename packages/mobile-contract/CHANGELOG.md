@@ -13,6 +13,7 @@
 - Keep a paused reply in one piece while it streams, and remove large empty gaps in chats
 - See clear video previews and play videos in the app
 - Play videos right away while the rest loads
+- Read PDFs inside the phone app
 
 ## [mobile-v0.16.1] - 2026-12-22
 
