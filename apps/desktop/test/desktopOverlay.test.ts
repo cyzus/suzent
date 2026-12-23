@@ -730,6 +730,21 @@ test('pinned voice status events preserve 2.4s action pointer cleanup and backgr
   win.emit('pointerup', { pointerId: 7 });
   assert.equal(interactiveReports.at(-1)?.dragging, false);
 
+  // Hiding the native overlay can swallow pointerup before the next reveal.
+  const handle = elements.get('voxel-wrap')!;
+  handle.emit('pointerdown', { button: 0, pointerId: 8, clientX: 300, clientY: 300 });
+  win.emit('pointermove', { clientX: 400, clientY: 350 });
+  dispatch({ type: 'foreground', active: true });
+  dispatch({ type: 'foreground', active: false });
+  assert.equal(interactiveReports.at(-1)?.dragging, false);
+  assert.equal(handle.classList.contains('dragging'), false);
+  win.emit('pointermove', { clientX: 1380, clientY: 840 });
+  assert.equal(elements.get('hud')!.classList.contains('left-docked'), true);
+  handle.emit('pointerdown', { button: 0, pointerId: 9, clientX: 400, clientY: 350 });
+  win.emit('pointermove', { clientX: 1380, clientY: 840 });
+  assert.equal(elements.get('hud')!.classList.contains('left-docked'), false);
+  win.emit('pointerup', { pointerId: 9 });
+
   controlsSent.length = 0;
   elements.get('btn-stop')!.emit('pointerdown', { button: 0 });
   elements.get('btn-stop')!.emit('mousedown', { button: 0 });
