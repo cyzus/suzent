@@ -26,6 +26,7 @@ def _schedule_step(chat_id: str, user_id: str) -> None:
     usage="/goal <objective> | /goal status | pause | resume | clear",
     surfaces=["cli", "frontend", "social"],
     category="session",
+    free_text=True,
 )
 def handle_goal(
     ctx: typer.Context,
@@ -109,6 +110,7 @@ def handle_goal(
     usage="/subgoal <text> | /subgoal remove <N> | /subgoal clear",
     surfaces=["cli", "frontend", "social"],
     category="session",
+    free_text=True,
 )
 def handle_subgoal(
     ctx: typer.Context,

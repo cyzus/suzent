@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Typing /fork now opens the copy, goals and compaction notes may contain apostrophes, and a sentence that starts with a command such as /status goes to the agent instead of failing."
+}

@@ -6,9 +6,8 @@ from suzent.core.commands.base import register_command
     ["/node"],
     description="Manage companion devices and nodes",
     usage="/node <list|invoke> [id]",
-    surfaces=["cli", "frontend"],
+    surfaces=["cli"],
     category="tools",
-    menu_hidden_on=["frontend"],
     options={
         "list": "List all connected nodes",
         "status": "Check node connectivity status",
