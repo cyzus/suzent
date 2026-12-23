@@ -181,8 +181,8 @@ the first view useful even if you never click anything.
 There are limits today:
 
 - **Blocks written into a reply are drawn on the desktop.** The phone apps draw
-  interfaces the agent sends through the canvas tool, including the new
-  components, but not yet the ones streamed inside its text.
+  interfaces the agent sends through the canvas tool, but not yet the ones
+  streamed inside its text.
 - **Chat apps get words.** Telegram, Slack and the others can't show these
   interfaces, so the agent is told to answer in text there.
 - **A saved page is a snapshot.** Buttons and forms are left out, and charts
@@ -193,8 +193,8 @@ There are limits today:
 
 ## Try it
 
-Intelligent UI arrives with Suzent desktop 0.34.2 and mobile 0.16.2. There is
-nothing to set up. Ask for something that has a shape:
+Intelligent UI is in Suzent desktop 0.34.2. The new components reach the phone
+apps with mobile 0.16.2, the next mobile update. There is nothing to set up. Ask for something that has a shape:
 
 - "Compare these three laptops, and let me sort by price."
 - "Show my spending by month from this spreadsheet."
