@@ -1,17 +1,15 @@
 # Mobile changelog
 
-## [mobile-v0.17.0] - 2026-12-23
+## [mobile-v0.16.2] - 2026-12-23
 
 ### Release notes
-- Android uses a cleaner pushpin icon for pinning chats.
-- Upgrade Canvas (A2UI) with strict HTML sandbox CSP, live host design tokens and dark mode sync, client-side interactive primitives (sortable/searchable tables, tabs, collapsible sections, sparkline metrics, native charts, callouts, timelines, copyable key-value grids, and images), and progressive zero-tool-call ```a2ui inline streaming.
-- Fix narrow-column Canvas kv list overflow, metric text truncation on long CJK values, and automatic X-axis tick thinning for dense multi-point charts.
-- The Files tab on phones now sorts files the way the desktop does: Images, Video and audio, and Files.
-- The Files tab on phones now shows an animated placeholder while your files load.
-- Tap the computer's name at the top of Chats to switch to another paired computer, or pair a new one, without opening Settings.
-- Soften the heavy outline around a running tool in the phone apps' activity rail to a thin neutral line.
-- Unread chats on the mobile home now show their unread count, so they stand out in dark mode.
-- In the phone's full-screen image viewer, swiping sideways moves only the picture while the buttons stay put, and dragging a picture up or down puts it away.
+- Unread count on home rows, cleaner Android pin icon
+- Intelligent UI primitives, strict HTML CSP/themes, and inline a2ui streaming
+- Prevent narrow-column kv overflow and metric clipping on long CJK values
+- Switch computers from the chat list
+- Files tab loading animation and desktop-matching filters
+- Soften the outline around a running tool
+- Keep viewer controls still and drag images away
 
 ## [mobile-v0.16.1] - 2026-12-22
 
