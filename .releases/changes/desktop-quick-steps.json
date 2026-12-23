@@ -1,0 +1,4 @@
+{
+  "products": {"desktop": "patch"},
+  "summary": "On macOS, desktop control clicks through several buttons and presses keys noticeably faster, and a button labeled with a number is no longer confused with another control."
+}
