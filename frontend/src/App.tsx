@@ -31,6 +31,7 @@ import { MigrationNoticeBanner } from './components/MigrationNoticeBanner';
 import { ModelKeyNotice } from './components/ModelKeyNotice';
 import { RobotAvatar } from './components/chat/RobotAvatar';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
+import { BrutalButton } from './components/BrutalButton';
 import { SuzentLogo } from './components/SuzentLogo';
 import { RobotShowcase } from './components/chat/RobotShowcase';
 import { MemoryView, type MemoryTab } from './components/memory/MemoryView';
@@ -58,6 +59,8 @@ import {
   getLocalApiBase,
   getBackendCompatibilityIssue,
   MAILBOX_UNREAD_EVENT,
+  resolveAcpPermissionIfPending,
+  resolveChatApprovals,
 } from './lib/api';
 import {
   applyStagedUpdateNow,
@@ -72,11 +75,21 @@ import { isBusStreaming, subscribeToBusPayloads } from './hooks/useEventBus';
 import {
   backgroundNotificationTarget,
   batchNotificationTarget,
+  buildAcpApprovalNotificationId,
+  buildToolApprovalNotificationId,
+  dismissDesktopNotification,
+  extractAcpPermissionsFromChunk,
+  forgetReply,
+  formatApprovalNotificationBody,
   notifyDesktop,
+  parseNotificationAction,
   parseNotificationTarget,
   bindReplyRun,
   recordReplyChunk,
-  takeReplyOutcome,
+  selectAcpAllowOnceOptionId,
+  summarizeAcpPermission,
+  takeReplyResult,
+  watchForReply,
   type ReplyOutcome,
 } from './lib/desktopNotifications';
 import {
@@ -104,6 +117,7 @@ import { MacTrafficLightsSpacer, TitleBar, WindowControls } from './components/T
 import { detectDesktopPlatform } from './lib/titleBarPlatform';
 import { useI18n, getInitialLocale, tForLocale } from './i18n';
 import { isWeb } from './lib/runtime';
+import { readWindowLayout, rememberSidebar, rememberWindowChat } from './lib/windowLayout';
 import { ALL_PROJECTS_KANBAN_ID, FOCAL_CHAT_ID, writeFocalBoardOpen } from './lib/focalAgent';
 import {
   CHAT_PATH,
@@ -264,7 +278,7 @@ function UpdateButton(): React.ReactElement | null {
         if (!tag || !userAway()) return;
         if (!(await fetchAgentsIdle()) || cancelled || !userAway()) return;
         applyingRef.current = true;
-        await applyStagedUpdateNow();
+        await applyStagedUpdateNow(true);
       } catch {
         applyingRef.current = false;
       }
@@ -361,8 +375,9 @@ function AppInner(): React.ReactElement {
     }
     closeSettingsPanel();
   };
+  const [layout] = useState(readWindowLayout);
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState(
-    window.innerWidth >= DESKTOP_BREAKPOINT_PX
+    window.innerWidth >= DESKTOP_BREAKPOINT_PX && layout.sidebarOpen
   );
   const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(false);
   const [rightSidebarHeaderSlot, setRightSidebarHeaderSlot] = useState<HTMLDivElement | null>(null);
@@ -459,6 +474,32 @@ function AppInner(): React.ReactElement {
   const nativeWindowsControls = hasNativeWindowsControls();
   const showWindowsWindowControls = isWindowsDesktop && !nativeWindowsControls;
   const showMacWindowControls = desktop && desktopPlatform === 'macos';
+  const [mainWindowHidden, setMainWindowHidden] = useState(false);
+  React.useEffect(() => {
+    if (!layout.secondary || desktopShell() !== 'electron') return;
+    let active = true;
+    let changed = false;
+    const subscription = listen<boolean>('main-window-visible', (visible) => {
+      changed = true;
+      if (active) setMainWindowHidden(!visible);
+    });
+    void invoke<boolean>('main_window_visible')
+      .then((visible) => {
+        if (active && !changed) setMainWindowHidden(!visible);
+      })
+      .catch(() => {
+        // Older desktop shells do not expose main window visibility.
+      });
+    return () => {
+      active = false;
+      void subscription.then((stop) => stop());
+    };
+  }, [layout.secondary]);
+  const chatTitle = chats.find((chat) => chat.id === currentChatId)?.title;
+  React.useEffect(() => {
+    if (!desktop && !layout.secondary) return;
+    document.title = layout.secondary && chatTitle ? `${chatTitle} · Suzent` : 'Suzent';
+  }, [desktop, layout.secondary, chatTitle]);
 
   // Use refs so the interval callback always sees the latest values without re-creating the interval.
   const refreshChatListRef = React.useRef(refreshChatList);
@@ -507,11 +548,107 @@ function AppInner(): React.ReactElement {
     setMainView(target.view);
     handleSidebarNavigate();
   };
+  type PendingNotificationApprovalAction =
+    | {
+        kind: 'tool';
+        chatId: string;
+        approvals: Array<{ approvalId: string; toolCallId: string }>;
+      }
+    | {
+        kind: 'acp';
+        chatId: string;
+        requestId: string;
+        allowOptionId?: string;
+      };
+  const pendingNotificationActionsRef = React.useRef<
+    Map<string, PendingNotificationApprovalAction>
+  >(new Map());
+  const notifiedAcpPermissionIdsRef = React.useRef<Set<string>>(new Set());
+
+  const trackPendingNotificationAction = React.useCallback(
+    (notificationId: string, entry: PendingNotificationApprovalAction) => {
+      const map = pendingNotificationActionsRef.current;
+      map.delete(notificationId);
+      map.set(notificationId, entry);
+      while (map.size > 100) {
+        const oldest = map.keys().next().value;
+        if (oldest === undefined) break;
+        map.delete(oldest);
+      }
+    },
+    []
+  );
+
+  const dismissPendingApprovalNotifications = React.useCallback(
+    (chatId: string, kind: 'tool' | 'acp') => {
+      for (const [notificationId, entry] of pendingNotificationActionsRef.current.entries()) {
+        if (entry.chatId === chatId && entry.kind === kind) {
+          pendingNotificationActionsRef.current.delete(notificationId);
+          void dismissDesktopNotification(notificationId);
+        }
+      }
+    },
+    []
+  );
+
+  const handleNotificationAction = React.useCallback((payload: unknown) => {
+    const action = parseNotificationAction(payload);
+    if (!action) return;
+    if (action.actionId !== 'allow' && action.actionId !== 'deny') return;
+    const entry = pendingNotificationActionsRef.current.get(action.notificationId);
+    if (!entry) return;
+    pendingNotificationActionsRef.current.delete(action.notificationId);
+    const approved = action.actionId === 'allow';
+    if (entry.kind === 'tool') {
+      const armedWatcher = !isBusStreaming(entry.chatId);
+      if (armedWatcher) {
+        watchForReply(entry.chatId);
+      }
+      void resolveChatApprovals(entry.chatId, approved, entry.approvals)
+        .then((result) => {
+          if (armedWatcher && result.status !== 'resolved') {
+            forgetReply(entry.chatId);
+          }
+        })
+        .catch((err) => {
+          if (armedWatcher) {
+            forgetReply(entry.chatId);
+          }
+          console.warn('[notifications] failed to resolve tool approval from notification:', err);
+        });
+      return;
+    }
+    if (approved && !entry.allowOptionId) return;
+    void resolveAcpPermissionIfPending(
+      entry.requestId,
+      approved,
+      approved ? entry.allowOptionId : undefined
+    ).catch((err) => {
+      console.warn('[notifications] failed to resolve ACP permission from notification:', err);
+    });
+  }, []);
+
   const openChatFromTrayRef = React.useRef(openChatFromTray);
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    const chatId = layout.chatId;
+    if (!chatId) return;
+    rememberWindowChat(chatId);
+    url.searchParams.delete('openChat');
+    window.history.replaceState(window.history.state, '', url.href);
+    openChatFromTrayRef.current(chatId);
+  }, [layout]);
+  React.useEffect(() => {
+    if (layout.secondary && currentChatId) {
+      rememberWindowChat(currentChatId);
+    }
+  }, [layout.secondary, currentChatId]);
   const openFromNotificationRef = React.useRef(openFromNotification);
+  const handleNotificationActionRef = React.useRef(handleNotificationAction);
   React.useEffect(() => {
     openChatFromTrayRef.current = openChatFromTray;
     openFromNotificationRef.current = openFromNotification;
+    handleNotificationActionRef.current = handleNotificationAction;
   });
   React.useEffect(() => {
     if (isWeb()) return;
@@ -526,6 +663,9 @@ function AppInner(): React.ReactElement {
     }).then(keep);
     void listen<unknown>('notification-clicked', (target) => {
       openFromNotificationRef.current(target);
+    }).then(keep);
+    void listen<unknown>('notification-action', (payload) => {
+      handleNotificationActionRef.current(payload);
     }).then(keep);
     return () => {
       cancelled = true;
@@ -558,17 +698,74 @@ function AppInner(): React.ReactElement {
         }
         const runId = typeof msg.run_id === 'string' ? msg.run_id : undefined;
         if (msg.event === 'stream_started') {
+          dismissPendingApprovalNotifications(msg.chat_id, 'tool');
           bindReplyRun(msg.chat_id, runId);
           return;
         }
         if (msg.event === 'chunk' && typeof msg.data === 'string') {
           recordReplyChunk(msg.chat_id, msg.data, runId);
+          const acpEvents = extractAcpPermissionsFromChunk(msg.data);
+          for (const { request, resolved } of acpEvents) {
+            const notificationId = buildAcpApprovalNotificationId(request.requestId);
+            if (resolved) {
+              pendingNotificationActionsRef.current.delete(notificationId);
+              void dismissDesktopNotification(notificationId);
+              continue;
+            }
+            if (notifiedAcpPermissionIdsRef.current.has(request.requestId)) continue;
+            notifiedAcpPermissionIdsRef.current.add(request.requestId);
+            if (notifiedAcpPermissionIdsRef.current.size > 200) {
+              const oldest = notifiedAcpPermissionIdsRef.current.values().next().value;
+              if (oldest !== undefined) notifiedAcpPermissionIdsRef.current.delete(oldest);
+            }
+            const preferences = readNotificationPreferences();
+            if (!shouldNotifyForCompletion(preferences.when)) continue;
+            const tr = tRef.current;
+            const chat = chatsRef.current.find((c) => c.id === msg.chat_id);
+            const title = tr('backgroundNotifications.title', {
+              name: chat?.title || tr('backgroundNotifications.untitledChat'),
+            });
+            const body = formatApprovalNotificationBody(
+              [
+                {
+                  toolName: request.toolCall?.title || request.toolCall?.kind || 'tool',
+                  args: {},
+                  summaryOverride: summarizeAcpPermission(request),
+                },
+              ],
+              tr
+            );
+            const allowOptionId = selectAcpAllowOnceOptionId(request);
+            trackPendingNotificationAction(notificationId, {
+              kind: 'acp',
+              chatId: msg.chat_id,
+              requestId: request.requestId,
+              allowOptionId,
+            });
+            const actions = [
+              ...(allowOptionId
+                ? [{ id: 'allow', label: tr('backgroundNotifications.allow') }]
+                : []),
+              { id: 'deny', label: tr('backgroundNotifications.deny') },
+            ];
+            void notifyDesktop(
+              title,
+              body,
+              { chatId: msg.chat_id },
+              {
+                id: notificationId,
+                actions,
+              }
+            );
+            playNotificationSound(preferences.sound, 'approval');
+          }
           return;
         }
         if (msg.event !== 'stream_ended') return;
-        const reply = takeReplyOutcome(msg.chat_id, runId);
+        dismissPendingApprovalNotifications(msg.chat_id, 'acp');
+        const reply = takeReplyResult(msg.chat_id, runId);
         if (!reply || reply.outcome === 'stopped') return;
-        const { outcome, preview } = reply;
+        const { outcome, preview, approvals } = reply;
         const preferences = readNotificationPreferences();
         if (!shouldNotifyForCompletion(preferences.when)) return;
         const messageKeys: Record<Exclude<ReplyOutcome, 'stopped'>, string> = {
@@ -576,17 +773,56 @@ function AppInner(): React.ReactElement {
           approval: 'backgroundNotifications.replyNeedsApproval',
           failed: 'backgroundNotifications.replyFailed',
         };
+        const tr = tRef.current;
         const chat = chatsRef.current.find((c) => c.id === msg.chat_id);
+        const title = tr('backgroundNotifications.title', {
+          name: chat?.title || tr('backgroundNotifications.untitledChat'),
+        });
+        if (outcome === 'approval' && approvals.length > 0) {
+          const notificationId = buildToolApprovalNotificationId(msg.chat_id, approvals);
+          const body = formatApprovalNotificationBody(approvals, tr);
+          const multiple = approvals.length > 1;
+          trackPendingNotificationAction(notificationId, {
+            kind: 'tool',
+            chatId: msg.chat_id,
+            approvals: approvals.map((item) => ({
+              approvalId: item.approvalId,
+              toolCallId: item.toolCallId,
+            })),
+          });
+          void notifyDesktop(
+            title,
+            body,
+            { chatId: msg.chat_id },
+            {
+              id: notificationId,
+              actions: [
+                {
+                  id: 'allow',
+                  label: tr(
+                    multiple ? 'backgroundNotifications.allowAll' : 'backgroundNotifications.allow'
+                  ),
+                },
+                {
+                  id: 'deny',
+                  label: tr(
+                    multiple ? 'backgroundNotifications.denyAll' : 'backgroundNotifications.deny'
+                  ),
+                },
+              ],
+            }
+          );
+          playNotificationSound(preferences.sound, outcome);
+          return;
+        }
         void notifyDesktop(
-          tRef.current('backgroundNotifications.title', {
-            name: chat?.title || tRef.current('backgroundNotifications.untitledChat'),
-          }),
-          outcome === 'ready' && preview ? preview : tRef.current(messageKeys[outcome]),
+          title,
+          outcome === 'ready' && preview ? preview : tr(messageKeys[outcome]),
           { chatId: msg.chat_id }
         );
         playNotificationSound(preferences.sound, outcome);
       }),
-    [updateChatTitleLocally]
+    [dismissPendingApprovalNotifications, trackPendingNotificationAction, updateChatTitleLocally]
   );
 
   // Poll every 8 s: drain cron notifications + heartbeat status + refresh sidebar + reload open chat.
@@ -699,6 +935,7 @@ function AppInner(): React.ReactElement {
   }
 
   function closeLeftSidebar(): void {
+    if (isDockedSidebar && !isSettingsOpen) rememberSidebar(false);
     // Closing it by hand settles the question -- nothing to restore later.
     leftCollapsedByLayoutRef.current = false;
     setIsLeftSidebarOpen(false);
@@ -711,6 +948,7 @@ function AppInner(): React.ReactElement {
     }
 
     // Opening it by hand likewise: this is the user's choice now, not a loan.
+    if (isDockedSidebar && !isSettingsOpen) rememberSidebar(true);
     leftCollapsedByLayoutRef.current = false;
     setIsLeftSidebarOpen(true);
   }
@@ -930,7 +1168,16 @@ function AppInner(): React.ReactElement {
                     )}
                   </button>
                 )}
-                {/* The header names the conversation; secondary views get a clear back button. */}
+                {mainWindowHidden && (
+                  <BrutalButton
+                    variant="ghost"
+                    size="xs"
+                    className="mr-2 shrink-0"
+                    onClick={() => void invoke('show_main_window')}
+                  >
+                    {t('titlebar.openMainWindow')}
+                  </BrutalButton>
+                )}
                 {isSettingsOpen ? (
                   <HeaderTitle text={t('settings.title')} />
                 ) : mainView !== 'chat' ? (

@@ -4659,15 +4659,47 @@
   }
 
   .chat-msg-row-assistant .prose:not(.markdown-compact) p,
-  .chat-msg-row-assistant .prose:not(.markdown-compact) li,
   .chat-msg-row-assistant .prose:not(.markdown-compact) blockquote {
     line-height: 1.75;
   }
 
+  /* The global .prose li margin (0.75em) makes bullet lists read like
+     separate paragraphs; keep items in a list visually grouped. */
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li {
+    margin-top: 4px;
+    margin-bottom: 4px;
+    line-height: 1.6;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li > p {
+    margin-top: 4px;
+    margin-bottom: 4px;
+    line-height: inherit;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li > p:first-child {
+    margin-top: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li > p:last-child {
+    margin-bottom: 0;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) li > :is(ul, ol) {
+    margin-top: 4px;
+    margin-bottom: 4px;
+  }
+
+  .chat-msg-row-assistant .prose:not(.markdown-compact) :not(pre) > code {
+    line-height: 1.2;
+  }
+
+  /* Box-drawing characters in ASCII diagrams only join up when the line box
+     is close to the glyph height. */
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre,
   .chat-msg-row-assistant .prose:not(.markdown-compact) pre code {
     font-size: 0.75rem;
-    line-height: 1.55;
+    line-height: 1.4;
   }
 
   .chat-msg-row-user > div > div,

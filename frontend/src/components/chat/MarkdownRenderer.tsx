@@ -10,9 +10,14 @@ import { remarkTrimCjkAutolinks } from '../../lib/remarkTrimCjkAutolinks';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { CodeBlockComponent } from './CodeBlockComponent';
+import { InlineA2UIBlock } from '../a2ui/InlineA2UIBlock';
 import { ClickableContent } from '../ClickableContent';
 import { hasCitationMarker, renderTextWithCitations, useCitationSources } from './Citations';
-import { DocumentTextIcon } from '@heroicons/react/24/outline';
+import { FileExtensionIcon } from '../FileIcon';
+import { isKnownExtensionlessFile } from '../../lib/fileUtils';
+import { parseGitHubPullRequestUrl } from '../../lib/pullRequestStatus';
+import { mentionKind } from './mentionChip';
+import { PullRequestLinkChip } from './PullRequestChip';
 import { useI18n } from '../../i18n';
 import { getApiBase } from '../../lib/api';
 import { splitStreamingBlocks } from '../../lib/streamingMarkdown';
@@ -114,29 +119,28 @@ const FileButton: React.FC<{
   onFileClick: (path: string, fileName: string, shiftKey?: boolean) => void;
 }> = ({ path, displayName, onFileClick }) => {
   const { t } = useI18n();
-  const fileName = path.split('/').pop() || displayName;
+  const normalizedPath = path.replace(/\\/g, '/').replace(/\/+$/, '');
+  const fileName = normalizedPath.split('/').pop() || displayName;
+  const isFolder = mentionKind(path) === 'folder' && !isKnownExtensionlessFile(path);
 
   return (
-    <span
+    <button
+      type="button"
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
         onFileClick(path, fileName, e.shiftKey);
       }}
-      className="inline-flex max-w-full items-center gap-1 bg-brutal-yellow border-2 border-brutal-black px-2 py-0.5 font-mono text-xs font-bold text-brutal-black shadow-brutal-sm brutal-btn transition-all cursor-pointer"
+      className="group/file inline-flex max-w-full items-center gap-1 mx-[0.15em] px-1.5 py-[0.06em] align-[-0.18em] border border-neutral-300/85 dark:border-zinc-700 bg-white dark:bg-zinc-800/90 hover:border-neutral-400 hover:bg-neutral-100 dark:hover:border-zinc-500 dark:hover:bg-zinc-700/80 font-mono text-[0.84em] font-medium leading-[1.35] text-neutral-800 hover:text-neutral-950 dark:text-zinc-200 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
       title={t('fileLink.clickToView', { path })}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onFileClick(path, fileName, e.shiftKey);
-        }
-      }}
     >
-      <DocumentTextIcon className="w-3 h-3 stroke-3 shrink-0" />
-      <span className="truncate">{displayName}</span>
-    </span>
+      <FileExtensionIcon
+        path={path}
+        isFolder={isFolder}
+        className="h-[1.05em] w-[1.05em] shrink-0"
+      />
+      <span className="min-w-0 truncate">{displayName}</span>
+    </button>
   );
 };
 
@@ -160,10 +164,18 @@ function extractNodeText(children: React.ReactNode): string {
 }
 
 const MarkdownStreamingContext = React.createContext(false);
+const MarkdownCompactContext = React.createContext(false);
 
 const MarkdownCodeBlock: React.FC<{ lang: string; content: string }> = (props) => {
   const isStreaming = React.useContext(MarkdownStreamingContext);
-  return <CodeBlockComponent {...props} isStreaming={isStreaming} showCursor={false} />;
+  const isCompact = React.useContext(MarkdownCompactContext);
+  const codeBlock = <CodeBlockComponent {...props} isStreaming={isStreaming} showCursor={false} />;
+  if (!isCompact && (props.lang === 'a2ui' || props.lang === 'suzent-ui')) {
+    return (
+      <InlineA2UIBlock content={props.content} isStreaming={isStreaming} fallback={codeBlock} />
+    );
+  }
+  return codeBlock;
 };
 
 const REMARK_PLUGINS = [
@@ -442,7 +454,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           }
           return (
             <code
-              className="bg-neutral-200/70 dark:bg-zinc-800 px-1.5 py-0.5 border border-neutral-300/90 dark:border-white/10 text-[0.85em] font-mono text-neutral-800 dark:text-neutral-200 font-medium wrap-break-word wrap-anywhere whitespace-pre-wrap box-decoration-clone before:content-none after:content-none"
+              className="bg-neutral-200/55 dark:bg-zinc-800/90 mx-[0.06em] px-[0.35em] py-[0.06em] border border-neutral-200/90 dark:border-white/10 text-[0.85em] font-mono text-neutral-800 dark:text-neutral-200 font-medium wrap-anywhere whitespace-pre-wrap box-decoration-clone before:content-none after:content-none"
               {...rest}
             >
               {children}
@@ -473,6 +485,25 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
             );
           }
 
+          const prUrl = parseGitHubPullRequestUrl(hrefStr);
+          if (prUrl) {
+            return (
+              <PullRequestLinkChip
+                parsed={prUrl}
+                href={hrefStr}
+                rawText={extractNodeText(children)}
+                onClick={(e) => {
+                  if (!isExternalLink(hrefStr)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void openExternalLink(hrefStr);
+                }}
+              >
+                {applyCitations(children, 'a')}
+              </PullRequestLinkChip>
+            );
+          }
+
           // Regular external links
           return (
             <a
@@ -485,7 +516,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
                 e.stopPropagation();
                 void openExternalLink(hrefStr);
               }}
-              className="text-brutal-blue hover:bg-brutal-yellow font-bold underline wrap-break-word transition-colors duration-100"
+              className="text-brutal-blue dark:text-sky-400 underline decoration-brutal-blue/40 dark:decoration-sky-400/40 underline-offset-[3px] hover:decoration-brutal-blue dark:hover:decoration-sky-400 hover:bg-brutal-blue/8 dark:hover:bg-sky-400/10 font-medium wrap-break-word transition-colors duration-100"
             >
               {applyCitations(children, 'a')}
             </a>
@@ -541,19 +572,19 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
         ),
         ul: (p: any) => <ul className="list-disc pl-5">{p.children}</ul>,
         ol: (p: any) => <ol className="list-decimal pl-5">{p.children}</ol>,
-        li: (p: any) => <li>{applyCitations(p.children, 'li')}</li>,
+        li: (p: any) => <li>{applyCitations(p.children, 'li', true)}</li>,
         h1: (p: any) => (
-          <h1 className="text-xl font-brutal font-bold mb-2 wrap-break-word uppercase">
+          <h1 className="text-xl font-bold tracking-tight mb-2 wrap-break-word">
             {applyCitations(p.children, 'h1')}
           </h1>
         ),
         h2: (p: any) => (
-          <h2 className="text-lg font-brutal font-bold mb-2 wrap-break-word uppercase">
+          <h2 className="text-lg font-bold tracking-tight mb-2 wrap-break-word">
             {applyCitations(p.children, 'h2')}
           </h2>
         ),
         h3: (p: any) => (
-          <h3 className="text-base font-bold mb-1 wrap-break-word uppercase">
+          <h3 className="text-base font-semibold tracking-tight mb-1 wrap-break-word">
             {applyCitations(p.children, 'h3')}
           </h3>
         ),
@@ -580,7 +611,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           );
         },
         blockquote: (p: any) => (
-          <blockquote className="border-l-4 border-brutal-black pl-3 italic text-neutral-600 dark:text-neutral-400 wrap-break-word bg-neutral-50 dark:bg-zinc-800 py-1 pr-2">
+          <blockquote className="border-l-2 border-neutral-300 dark:border-zinc-600 pl-3.5 italic text-neutral-600 dark:text-zinc-400 wrap-break-word bg-neutral-50/70 dark:bg-zinc-800/50 py-1.5 pr-3">
             {p.children}
           </blockquote>
         ),
@@ -591,17 +622,19 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
 
     return (
       <MarkdownStreamingContext.Provider value={isStreaming}>
-        <div
-          className={`prose dark:prose-invert tight-lists prose-sm max-w-none wrap-break-word select-text${compact ? ' markdown-compact' : ''}${isStreaming && caret ? ' streaming-caret' : ''}`}
-        >
-          {blocks.map((block, index) => (
-            <React.Fragment key={index}>
-              {/* The newline one parse leaves between top-level blocks. */}
-              {index > 0 && '\n'}
-              <MarkdownBlock content={block} components={components} />
-            </React.Fragment>
-          ))}
-        </div>
+        <MarkdownCompactContext.Provider value={compact}>
+          <div
+            className={`prose dark:prose-invert tight-lists prose-sm max-w-none wrap-break-word select-text${compact ? ' markdown-compact' : ''}${isStreaming && caret ? ' streaming-caret' : ''}`}
+          >
+            {blocks.map((block, index) => (
+              <React.Fragment key={index}>
+                {/* The newline one parse leaves between top-level blocks. */}
+                {index > 0 && '\n'}
+                <MarkdownBlock content={block} components={components} />
+              </React.Fragment>
+            ))}
+          </div>
+        </MarkdownCompactContext.Provider>
       </MarkdownStreamingContext.Provider>
     );
   }

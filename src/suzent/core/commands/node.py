@@ -6,7 +6,7 @@ from suzent.core.commands.base import register_command
     ["/node"],
     description="Manage companion devices and nodes",
     usage="/node <list|invoke> [id]",
-    surfaces=["cli", "frontend"],
+    surfaces=["cli"],
     category="tools",
     options={
         "list": "List all connected nodes",

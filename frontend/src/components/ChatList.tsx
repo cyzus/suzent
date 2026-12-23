@@ -9,6 +9,7 @@ import {
   pickHigherChatStatus,
   resolveChatTreeParents,
   selectCascadeDeleteTargets,
+  INBOUND_PROJECT_SLUG,
   sortProjectsByName,
   useChatsNeedingInput,
   type ActiveChatStatus,
@@ -78,6 +79,13 @@ import { isImeComposing } from '../lib/ime';
 import { pollWhileVisible } from '../lib/visiblePolling';
 import { SidebarRenameInput } from './sidebar/SidebarRenameInput';
 import { CountBadge } from './CountBadge';
+import { ChatSourceIcon } from './sidebar/ChatSourceIcon';
+import {
+  chatSourceKindLabel,
+  chatSourceName,
+  groupBySource,
+  type ChatSourceGroup,
+} from '../lib/chatSources';
 
 const ALL_PROJECTS_FILTER = '__all__';
 // Long enough for the backend to finish its start-up work first.
@@ -386,6 +394,18 @@ const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
           className={isSubagentChild ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'}
         />
       </span>
+    ) : chat.source ? (
+      // Under Inbound each source has its own header, so its rows skip the icon.
+      nested && chat.projectSlug === INBOUND_PROJECT_SLUG ? null : (
+        <span
+          title={[chatSourceName(chat.source, t), chatSourceKindLabel(chat.source, t)]
+            .filter(Boolean)
+            .join(' · ')}
+          className="shrink-0 text-neutral-400 dark:text-neutral-500"
+        >
+          <ChatSourceIcon source={chat.source} />
+        </span>
+      )
     ) : chat.platform && chatKind !== 'subagent' && chatKind !== 'scheduled' ? (
       <span
         title={platformDisplayLabel ?? undefined}
@@ -700,6 +720,8 @@ export const ChatList: React.FC<ChatListProps> = ({
   }, [activeStreams, unreadSummaryKey, refreshProjects]);
 
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
+  // Inbound's source groups the user folded, by source key.
+  const [foldedSources, setFoldedSources] = useState<ReadonlySet<string>>(() => new Set());
   const [showRefreshIndicator, setShowRefreshIndicator] = useState(false);
   const [localSearchQuery, setLocalSearchQuery] = useState<string>('');
   // Unified menu state: which chat's context menu is open, and where to anchor it.
@@ -1703,6 +1725,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       const raw = (id || '').trim().toLowerCase();
       if (!raw) return 'suzent';
       if (raw.startsWith('claude')) return 'claude-code';
+      if (raw === 'antigravity-acp' || raw === 'agy') return 'antigravity';
       return raw;
     };
     const bucketMap = new Map<
@@ -1720,6 +1743,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     ensureBucket('suzent');
     ensureBucket('claude-code');
     ensureBucket('codex');
+    ensureBucket('antigravity');
     for (const c of topLevelNonScheduled) {
       ensureBucket(normalizeAgentBucket(c.acpAgentId)).chats.push(c);
     }
@@ -2385,6 +2409,64 @@ export const ChatList: React.FC<ChatListProps> = ({
       : projectHasMore
         ? Math.max(0, filteredTotal - loadedYouCount)
         : 0;
+  const loadMoreButton =
+    remaining > 0 ? (
+      <button
+        type="button"
+        onClick={() => void handleLoadMore()}
+        disabled={loadingMoreProjectChats}
+        className="w-full py-2.5 border-t border-neutral-200 dark:border-zinc-700 text-[10px] font-extrabold uppercase text-neutral-500 hover:bg-neutral-50 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white disabled:opacity-50"
+      >
+        {loadingMoreProjectChats
+          ? t('chatList.loadingMore')
+          : t('chatList.loadMore', { count: remaining })}
+      </button>
+    ) : null;
+  const projectLabel = (project: Project): string =>
+    project.slug === INBOUND_PROJECT_SLUG ? t('chatList.sources.inbound') : project.name;
+  const renderSourceGroup = <T,>(
+    sourceGroup: ChatSourceGroup<T>,
+    renderItem: (item: T) => React.ReactNode
+  ): React.ReactNode => {
+    const folded = foldedSources.has(sourceGroup.key);
+    const kindLabel = chatSourceKindLabel(sourceGroup.source, t);
+    return (
+      <div key={sourceGroup.key}>
+        <button
+          type="button"
+          aria-expanded={!folded}
+          onClick={() =>
+            setFoldedSources((current) => {
+              const next = new Set(current);
+              if (!next.delete(sourceGroup.key)) next.add(sourceGroup.key);
+              return next;
+            })
+          }
+          className="flex min-h-7 w-full items-center gap-1.5 pl-4 pr-2 py-1 text-left outline-hidden hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brutal-blue dark:hover:bg-zinc-700"
+        >
+          <span className="shrink-0 text-neutral-400 dark:text-neutral-500">
+            <ChatSourceIcon source={sourceGroup.source} />
+          </span>
+          <span className="min-w-0 truncate text-[11px] font-medium text-neutral-600 dark:text-neutral-300">
+            {chatSourceName(sourceGroup.source, t)}
+          </span>
+          {kindLabel && (
+            <span className="shrink-0 text-[10px] text-neutral-400 dark:text-neutral-500">
+              {kindLabel}
+            </span>
+          )}
+          <span className="shrink-0 text-[10px] tabular-nums text-neutral-400 dark:text-neutral-500">
+            {sourceGroup.items.length}
+          </span>
+          <ChevronRightIcon
+            aria-hidden="true"
+            className={`ml-auto h-3 w-3 shrink-0 text-neutral-400 transition-transform ${folded ? '' : 'rotate-90'}`}
+          />
+        </button>
+        {!folded && <div className="pl-3">{sourceGroup.items.map(renderItem)}</div>}
+      </div>
+    );
+  };
   const isSearching = localSearchQuery.trim().length > 0;
   const projectUnread = (project: Project): number =>
     Object.entries(project.unreadChatCounts ?? {}).reduce(
@@ -2884,7 +2966,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                     <span
                                       className={`min-w-0 truncate text-[11px] ${unread > 0 ? 'font-extrabold text-brutal-black dark:text-white' : 'font-medium text-neutral-500 dark:text-neutral-400'}`}
                                     >
-                                      {project.name}
+                                      {projectLabel(project)}
                                     </span>
                                     {!isOpen && unread > 0 && (
                                       <CountBadge
@@ -2923,9 +3005,11 @@ export const ChatList: React.FC<ChatListProps> = ({
                                     <button
                                       type="button"
                                       aria-label={t('chatList.newChatInProject', {
-                                        name: project.name,
+                                        name: projectLabel(project),
                                       })}
-                                      title={t('chatList.newChatInProject', { name: project.name })}
+                                      title={t('chatList.newChatInProject', {
+                                        name: projectLabel(project),
+                                      })}
                                       onClick={(event) => {
                                         event.stopPropagation();
                                         startChatInProject(project.id);
@@ -2977,6 +3061,28 @@ export const ChatList: React.FC<ChatListProps> = ({
                                       {t('chatList.newChat')}
                                     </button>
                                   </div>
+                                ) : project.slug === INBOUND_PROJECT_SLUG ? (
+                                  <>
+                                    {groupBySource(chatDisplayGroups, (group) => group.lead).map(
+                                      (sourceGroup) =>
+                                        renderSourceGroup(sourceGroup, (group) =>
+                                          group.treeRows.map((treeRow, idx) =>
+                                            renderChatRow(
+                                              treeRow.chat,
+                                              false,
+                                              true,
+                                              false,
+                                              treeRow,
+                                              idx === group.treeRows.length - 1
+                                            )
+                                          )
+                                        )
+                                    )}
+                                    {(externalByProject.get(project.id) ?? []).map((ext) =>
+                                      renderExternalSessionRow(ext, project.id, true)
+                                    )}
+                                    {loadMoreButton}
+                                  </>
                                 ) : (
                                   <>
                                     {[
@@ -3003,18 +3109,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                     ]
                                       .sort((a, b) => b.time - a.time)
                                       .flatMap((entry) => entry.nodes)}
-                                    {remaining > 0 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleLoadMore()}
-                                        disabled={loadingMoreProjectChats}
-                                        className="w-full py-2.5 border-t border-neutral-200 dark:border-zinc-700 text-[10px] font-extrabold uppercase text-neutral-500 hover:bg-neutral-50 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white disabled:opacity-50"
-                                      >
-                                        {loadingMoreProjectChats
-                                          ? t('chatList.loadingMore')
-                                          : t('chatList.loadMore', { count: remaining })}
-                                      </button>
-                                    )}
+                                    {loadMoreButton}
                                   </>
                                 )}
                               </div>
@@ -3373,6 +3468,14 @@ export const ChatList: React.FC<ChatListProps> = ({
           return (
             <ChatRowMenu
               anchor={openMenu.anchor}
+              chatId={chat.id}
+              onWindowOpenError={() =>
+                setDialog({
+                  title: t('chatList.menu.openInNewWindow'),
+                  message: t('chatList.menu.windowOpenFailed'),
+                  actions: [{ label: t('common.close') }],
+                })
+              }
               boundary={sidebarBoundsRef.current?.getBoundingClientRect() ?? null}
               projects={projects}
               currentProjectId={chat.projectId ?? undefined}

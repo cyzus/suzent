@@ -245,7 +245,6 @@
     <string name="activity_copy_details">Copy details</string>
     <string name="activity_full_details">Show full details</string>
     <string name="recent_chats">Recent</string>
-    <string name="other_chats">Other chats</string>
     <string name="home_list_view">Show conversations</string>
     <string name="home_list_by_project">By project</string>
     <string name="recent_view_all">View all</string>
@@ -296,6 +295,7 @@
     <string name="desktop_current_tag">Current</string>
     <string name="this_desktop">This desktop</string>
     <string name="switch_to_desktop">Switch to %1$s</string>
+    <string name="switching_to_desktop">Switching to %1$s…</string>
     <string name="forget_this_desktop">Forget this desktop</string>
     <string name="permissions">Permissions</string>
     <string name="forget_desktop">Forget</string>
@@ -567,6 +567,8 @@
     <string name="board_resolve">Resolve</string>
     <string name="board_reopen">Reopen</string>
     <string name="board_open_chat">Open chat</string>
+    <string name="board_action_answer">Answer</string>
+    <string name="board_action_review">Review</string>
     <string name="back_to_regent">Back to Regent</string>
     <string name="regent_waiting_count">%1$d waiting</string>
     <string name="regent_running_count">%1$d running</string>

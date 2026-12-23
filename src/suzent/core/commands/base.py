@@ -25,6 +25,15 @@ class CommandMeta:
     options: dict[str, str] = field(default_factory=dict)
     hidden: bool = False
     # "all" | "social" | "frontend" | "cli"
+    # Surfaces whose command menu leaves this out because their UI already has
+    # it. It still runs there when typed, and /help still lists it.
+    menu_hidden_on: list[str] = field(default_factory=list)
+    # The text after the command is prose: quotes and dashes in it are kept as
+    # typed instead of being read as shell syntax.
+    free_text: bool = False
+    # With more words than this after it, the message is an ordinary sentence
+    # that happens to start with the command, and goes to the agent.
+    max_words: int | None = None
 
 
 @dataclass
@@ -54,6 +63,9 @@ def register_command(
     category: str = "tools",
     options: dict[str, str] | None = None,
     hidden: bool = False,
+    menu_hidden_on: list[str] | None = None,
+    free_text: bool = False,
+    max_words: int | None = None,
 ):
     """
     Decorator to register a Typer-compatible command handler.
@@ -76,6 +88,9 @@ def register_command(
             category=category,
             options=options or {},
             hidden=hidden,
+            menu_hidden_on=menu_hidden_on or [],
+            free_text=free_text,
+            max_words=max_words,
         )
         _META.append(meta)
 
@@ -142,6 +157,20 @@ def list_commands(
     return [m for m in cmds if "all" in m.surfaces or surface in m.surfaces]
 
 
+def _split_command(meta: CommandMeta, content: str) -> list[str]:
+    """Split a message into the command and its arguments, as Click takes them.
+
+    Raises ValueError when a command with shell-style arguments has an unclosed
+    quotation mark.
+    """
+    if not meta.free_text:
+        return shlex.split(content)
+    command, *words = content.split()
+    if not words or words == ["--help"] or words[0] == "--":
+        return [command, *words]
+    return [command, "--", *words]
+
+
 async def dispatch(ctx: CommandContext, message: str) -> str | None:
     """
     Parse and execute a slash command using Typer.
@@ -152,12 +181,8 @@ async def dispatch(ctx: CommandContext, message: str) -> str | None:
         return None
     _load_plugin_commands()
 
-    try:
-        parts = shlex.split(content)
-    except ValueError:
-        return "Error: Unclosed quotation mark in command."
-
-    cmd_name = parts[0].lower()
+    first_word, *words = content.split()
+    cmd_name = first_word.lower()
 
     # Check if the command exists and is allowed on this surface
     meta = next((m for m in _META if cmd_name in m.aliases), None)
@@ -168,6 +193,19 @@ async def dispatch(ctx: CommandContext, message: str) -> str | None:
         # If the command is not valid for this surface, let it fall through
         # to the LLM naturally (e.g. typing "/y" on frontend).
         return None
+
+    if (
+        meta.max_words is not None
+        and len(words) > meta.max_words
+        and words != ["--help"]
+    ):
+        return None
+
+    try:
+        parts = _split_command(meta, content)
+    except ValueError:
+        return "Error: Unclosed quotation mark in command."
+    parts[0] = cmd_name
 
     ctx.invoked_alias = cmd_name
 

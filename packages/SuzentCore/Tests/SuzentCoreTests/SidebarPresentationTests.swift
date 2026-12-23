@@ -85,6 +85,26 @@ import Testing
     #expect(sidebarAncestorIDs(for: "sub", in: chats) == ["fork2", "fork1", "root"])
 }
 
+@Test func hiddenChatsLeaveTheListButTheirForksStay() throws {
+    let json = #"""
+    [
+      {"id":"board","title":"On the board"},
+      {"id":"fork","title":"Fork","forkedFromChatId":"board"},
+      {"id":"fork-sub","title":"Fork's agent","platform":"subagent","parentChatId":"fork"},
+      {"id":"sub","title":"Agent","platform":"subagent","parentChatId":"board"},
+      {"id":"sub-sub","title":"Deeper agent","platform":"subagent","parentChatId":"sub"},
+      {"id":"other","title":"Other"},
+      {"id":"other-fork","title":"Running fork","forkedFromChatId":"other"}
+    ]
+    """#
+    let chats = try JSONDecoder().decode([Chat].self, from: Data(json.utf8))
+    let rows = sidebarChats(chats, search: "", expanded: ["fork"], hiding: ["board", "other-fork"])
+    #expect(rows.map(\.id) == ["fork", "fork-sub", "other"])
+    #expect(rows.map(\.depth) == [0, 1, 0])
+    #expect(rows.first?.parentTitle == "On the board")
+    #expect(rows.last?.childCount == 0)
+}
+
 @Test func activeForkBubblesRootAndForkOfScheduledSubagentStaysRoot() throws {
     let orderedJSON = #"""
     [

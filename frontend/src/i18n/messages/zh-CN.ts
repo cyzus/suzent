@@ -935,6 +935,12 @@ export const zhCN = {
     replyNeedsApproval: '需要你的批准才能继续',
     replyFailed: '回复失败',
     untitledChat: 'Suzent',
+    allow: '允许',
+    deny: '拒绝',
+    allowAll: '全部允许',
+    denyAll: '全部拒绝',
+    highRiskPrefix: '[高风险] ',
+    multipleApprovals: '{count} 项工具待审核：{summary}',
   },
   projectSettings: {
     name: '名称',
@@ -1230,6 +1236,7 @@ export const zhCN = {
     },
   },
   titlebar: {
+    openMainWindow: '打开主窗口',
     minimize: '最小化',
     maximize: '最大化',
     restore: '还原',
@@ -1867,6 +1874,7 @@ export const zhCN = {
       claudeCode: 'Claude Code',
       codex: 'Codex',
       geminiCli: 'Gemini CLI',
+      antigravity: 'Antigravity',
       jsonApps: 'Cursor、Claude Desktop、Windsurf 等',
       jsonHint: '加到应用的 MCP 配置文件里，比如 ~/.cursor/mcp.json',
       otherApps:
@@ -2716,6 +2724,13 @@ export const zhCN = {
       searchResults: '搜索结果',
       externalSessions: '外部 CLI 会话',
     },
+    sources: {
+      inbound: '来访',
+      circle: '圈子',
+      editor: 'ACP',
+      suzent: '其他 Suzent',
+      other: '其他',
+    },
     globalSearch: {
       placeholder: '搜索会话、Artifacts、外部 CLI、记忆、项目…',
       tabs: {
@@ -2806,6 +2821,8 @@ export const zhCN = {
       title: '操作',
       settings: '设置',
       rename: '重命名',
+      openInNewWindow: '在新窗口打开',
+      windowOpenFailed: '无法打开新窗口。请完全退出 Suzent，重新启动后再试。',
       moveToProject: '移动到项目',
       delete: '删除',
       deleteFailed: '无法删除项目',
@@ -3265,6 +3282,7 @@ export const zhCN = {
     hide: '隐藏',
     emptyCanvas: '暂无画布内容',
     emptyCanvasHint: '在侧栏打开的界面会显示在这里。',
+    buildingVisual: '正在构建交互视图…',
   },
   a2uiForm: {
     typeSomethingElse: '输入其他答案…',
@@ -3273,6 +3291,19 @@ export const zhCN = {
     skip: '跳过',
     next: '下一步 →',
     submit: '提交',
+  },
+  a2uiTable: {
+    searchPlaceholder: '筛选行…',
+    clearFilter: '清除筛选',
+    noData: '暂无数据',
+    noMatches: '没有匹配的行',
+    rowCount: '{shown} / {total}',
+    sortBy: '按 {column} 排序',
+  },
+  a2uiCommon: {
+    copy: '复制',
+    copied: '已复制',
+    total: '总计',
   },
   citations: {
     sourceCount: '{count} 个来源',
@@ -3547,6 +3578,13 @@ export const zhCN = {
     gitPrReviewRequired: '待审核',
     gitPrConflict: '冲突',
     gitPrBlocked: '阻塞',
+    gitPrMenuLabel: 'Pull Request 操作',
+    gitPrOpenOnGitHub: '在 GitHub 打开',
+    gitPrOpenFilesChanged: '查看变更文件',
+    gitPrCopyLink: '复制 PR 链接',
+    gitPrCopyRef: '复制 PR 编号',
+    gitPrCopyBranch: '复制分支名',
+    gitPrRefreshStatus: '刷新 PR 状态',
   },
   codeBlock: {
     copyText: '复制文本',

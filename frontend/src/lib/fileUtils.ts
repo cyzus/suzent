@@ -150,3 +150,226 @@ export const getLanguageForFile = (filePath: string): string => {
       return 'plaintext';
   }
 };
+
+export type FileIconKind =
+  | 'folder'
+  | 'python'
+  | 'typescript'
+  | 'react'
+  | 'javascript'
+  | 'json'
+  | 'markdown'
+  | 'css'
+  | 'html'
+  | 'shell'
+  | 'config'
+  | 'rust'
+  | 'go'
+  | 'code'
+  | 'database'
+  | 'spreadsheet'
+  | 'pdf'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'archive'
+  | 'text'
+  | 'file';
+
+const KNOWN_EXTENSIONLESS_FILES = new Set([
+  'dockerfile',
+  'makefile',
+  'justfile',
+  'procfile',
+  'vagrantfile',
+  'gemfile',
+  'rakefile',
+  'readme',
+  'license',
+  'licence',
+  'changelog',
+  'authors',
+  'notice',
+]);
+
+export function isKnownExtensionlessFile(path: string): boolean {
+  const name = path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop()?.toLowerCase() ?? '';
+  if (!name) return false;
+  if (KNOWN_EXTENSIONLESS_FILES.has(name)) return true;
+  return name.startsWith('dockerfile.');
+}
+
+export function getFileIconKind(path: string, isFolder = false): FileIconKind {
+  if (isFolder) return 'folder';
+
+  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
+  const baseName = (normalized.split('/').pop() ?? '').toLowerCase();
+  if (!baseName) return 'file';
+
+  if (baseName === 'makefile' || baseName === 'justfile') return 'shell';
+  if (
+    baseName === 'dockerfile' ||
+    baseName.startsWith('dockerfile.') ||
+    baseName === '.env' ||
+    baseName.startsWith('.env.') ||
+    baseName === '.gitignore' ||
+    baseName === '.gitattributes' ||
+    baseName === '.dockerignore' ||
+    baseName === '.editorconfig' ||
+    baseName === '.npmrc' ||
+    baseName === '.prettierrc' ||
+    baseName === '.eslintrc' ||
+    baseName.endsWith('.lock')
+  ) {
+    return 'config';
+  }
+  if (
+    baseName === 'readme' ||
+    baseName === 'license' ||
+    baseName === 'licence' ||
+    baseName === 'changelog'
+  ) {
+    return 'text';
+  }
+
+  const dotIdx = baseName.lastIndexOf('.');
+  const ext = dotIdx > 0 ? baseName.slice(dotIdx + 1) : '';
+
+  switch (ext) {
+    case 'py':
+    case 'pyi':
+    case 'pyw':
+    case 'ipynb':
+      return 'python';
+    case 'ts':
+    case 'mts':
+    case 'cts':
+      return 'typescript';
+    case 'tsx':
+    case 'jsx':
+      return 'react';
+    case 'js':
+    case 'mjs':
+    case 'cjs':
+      return 'javascript';
+    case 'json':
+    case 'jsonc':
+    case 'jsonl':
+      return 'json';
+    case 'md':
+    case 'mdx':
+      return 'markdown';
+    case 'css':
+    case 'scss':
+    case 'sass':
+    case 'less':
+      return 'css';
+    case 'html':
+    case 'htm':
+    case 'xml':
+    case 'xhtml':
+      return 'html';
+    case 'sh':
+    case 'bash':
+    case 'zsh':
+    case 'fish':
+    case 'ps1':
+    case 'bat':
+    case 'cmd':
+      return 'shell';
+    case 'yml':
+    case 'yaml':
+    case 'toml':
+    case 'ini':
+    case 'cfg':
+    case 'conf':
+    case 'env':
+    case 'properties':
+      return 'config';
+    case 'rs':
+      return 'rust';
+    case 'go':
+      return 'go';
+    case 'c':
+    case 'cc':
+    case 'cpp':
+    case 'cxx':
+    case 'h':
+    case 'hpp':
+    case 'cs':
+    case 'java':
+    case 'kt':
+    case 'kts':
+    case 'swift':
+    case 'rb':
+    case 'php':
+    case 'lua':
+    case 'dart':
+    case 'vue':
+    case 'svelte':
+    case 'graphql':
+    case 'gql':
+    case 'proto':
+    case 'zig':
+    case 'scala':
+    case 'r':
+      return 'code';
+    case 'sql':
+    case 'db':
+    case 'sqlite':
+    case 'sqlite3':
+    case 'duckdb':
+      return 'database';
+    case 'csv':
+    case 'tsv':
+    case 'xls':
+    case 'xlsx':
+    case 'ods':
+      return 'spreadsheet';
+    case 'pdf':
+      return 'pdf';
+    case 'png':
+    case 'jpg':
+    case 'jpeg':
+    case 'gif':
+    case 'webp':
+    case 'svg':
+    case 'ico':
+    case 'bmp':
+    case 'avif':
+      return 'image';
+    case 'mp4':
+    case 'mov':
+    case 'webm':
+    case 'm4v':
+    case 'mkv':
+    case 'avi':
+      return 'video';
+    case 'mp3':
+    case 'wav':
+    case 'ogg':
+    case 'm4a':
+    case 'aac':
+    case 'flac':
+    case 'opus':
+      return 'audio';
+    case 'zip':
+    case 'tar':
+    case 'gz':
+    case 'tgz':
+    case 'rar':
+    case '7z':
+    case 'bz2':
+    case 'xz':
+      return 'archive';
+    case 'txt':
+    case 'log':
+    case 'rst':
+    case 'doc':
+    case 'docx':
+    case 'rtf':
+      return 'text';
+    default:
+      return 'file';
+  }
+}

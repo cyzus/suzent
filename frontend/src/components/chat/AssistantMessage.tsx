@@ -889,6 +889,9 @@ const ACP_AGENT_LABELS: Record<string, string> = {
   codex: 'Codex',
   'codex-acp': 'Codex',
   gemini: 'Gemini CLI',
+  antigravity: 'Antigravity',
+  'antigravity-acp': 'Antigravity',
+  agy: 'Antigravity',
   'github-copilot-cli': 'GitHub Copilot',
   'qwen-code': 'Qwen Code',
   'kimi-code': 'Kimi Code',
@@ -1338,7 +1341,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
     return (
       <CitationProvider sources={citationSourcesMap}>
         <div
-          className={`group w-full max-w-4xl break-all text-sm leading-relaxed relative animate-brutal-pop ${conversational ? 'conversation-message' : 'pr-4 md:pr-12'}`}
+          className={`group w-full max-w-4xl wrap-break-word text-sm leading-relaxed relative animate-brutal-pop ${conversational ? 'conversation-message' : 'pr-4 md:pr-12'}`}
           {...messageMenuProps}
         >
           {messageMenu}
@@ -1486,7 +1489,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   return (
     <CitationProvider sources={citationSourcesMap}>
       <div
-        className={`group w-full max-w-4xl break-all text-sm leading-relaxed relative animate-brutal-pop ${conversational ? 'conversation-message' : 'pr-4 md:pr-12'}`}
+        className={`group w-full max-w-4xl wrap-break-word text-sm leading-relaxed relative animate-brutal-pop ${conversational ? 'conversation-message' : 'pr-4 md:pr-12'}`}
         {...messageMenuProps}
       >
         {messageMenu}

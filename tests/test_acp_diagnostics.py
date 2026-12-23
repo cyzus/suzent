@@ -226,6 +226,7 @@ def test_expanded_builtin_registry_and_aliases(tmp_path, monkeypatch):
         "claude-code",
         "codex",
         "gemini",
+        "antigravity",
         "github-copilot-cli",
         "qwen-code",
         "kimi-code",
@@ -242,6 +243,12 @@ def test_expanded_builtin_registry_and_aliases(tmp_path, monkeypatch):
     assert registry.get("claude-acp").id == "claude-code"
     assert registry.get("claude-code-api").id == "claude-code"
     assert registry.get("grok-build").id == "grok"
+    assert registry.get("antigravity-acp").id == "antigravity"
+    assert registry.get("agy").id == "antigravity"
+    ag = registry.get("antigravity")
+    assert ag.command == ["agy", "acp"]
+    assert ag.login_command == ["agy", "login"]
+    assert ag.docs_url == "https://antigravity.google/docs/cli/acp"
 
 
 def test_dialect_auth_and_quota_error_detection():
@@ -254,6 +261,9 @@ def test_dialect_auth_and_quota_error_detection():
         "Error: User is not logged in. Please run `codex login`", code=-32603
     )
     assert err_text.auth_required is True
+
+    err_agy = ACPError("Please run `agy login` before starting ACP", code=-32603)
+    assert err_agy.auth_required is True
 
     err_quota = ACPError("HTTP 429: usage limit or quota exceeded", code=-32603)
     assert err_quota.quota_exceeded is True
@@ -273,6 +283,14 @@ def test_on_disk_local_agent_state_inspection(tmp_path, monkeypatch):
     state = dialects.inspect_local_agent_state("claude-code")
     assert state["auth_hint"] == "ok"
     assert state["usage_summary"] == "Plan: max"
+
+    ag_dir = tmp_path / ".gemini" / "antigravity-cli"
+    ag_dir.mkdir(parents=True)
+    (ag_dir / "settings.json").write_text(
+        json.dumps({"model": "neon"}), encoding="utf-8"
+    )
+    ag_state = dialects.inspect_local_agent_state("antigravity")
+    assert ag_state["auth_hint"] == "ok"
 
 
 @pytest.mark.asyncio

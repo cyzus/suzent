@@ -138,7 +138,7 @@ export const en = {
     filter: {
       all: 'All',
       notifications: 'Notifications',
-      external: 'External',
+      inbound: 'Inbound',
       agent: 'Agents',
       unrouted: 'Unrouted',
     },
@@ -1000,6 +1000,12 @@ export const en = {
     replyNeedsApproval: 'Needs your approval to continue',
     replyFailed: 'Reply failed',
     untitledChat: 'Suzent',
+    allow: 'Allow',
+    deny: 'Deny',
+    allowAll: 'Allow all',
+    denyAll: 'Deny all',
+    highRiskPrefix: '[High risk] ',
+    multipleApprovals: '{count} tools need approval: {summary}',
   },
   projectSettings: {
     name: 'Name',
@@ -1298,6 +1304,7 @@ export const en = {
     },
   },
   titlebar: {
+    openMainWindow: 'Open main window',
     minimize: 'Minimize',
     maximize: 'Maximize',
     restore: 'Restore',
@@ -1814,6 +1821,7 @@ export const en = {
       claudeCode: 'Claude Code',
       codex: 'Codex',
       geminiCli: 'Gemini CLI',
+      antigravity: 'Antigravity',
       jsonApps: 'Cursor, Claude Desktop, Windsurf and others',
       jsonHint: 'Add to the app’s MCP settings file, e.g. ~/.cursor/mcp.json',
       otherApps:
@@ -2886,6 +2894,13 @@ export const en = {
       searchResults: 'Search results',
       externalSessions: 'External CLI sessions',
     },
+    sources: {
+      inbound: 'Inbound',
+      circle: 'Circle',
+      editor: 'ACP',
+      suzent: 'Other Suzents',
+      other: 'Other',
+    },
     globalSearch: {
       placeholder: 'Search chats, artifacts, external CLI, memory, projects…',
       tabs: {
@@ -2978,6 +2993,9 @@ export const en = {
       title: 'Actions',
       settings: 'Settings',
       rename: 'Rename',
+      openInNewWindow: 'Open in new window',
+      windowOpenFailed:
+        'Could not open a new window. Quit Suzent completely, then reopen it and try again.',
       moveToProject: 'Move to project',
       delete: 'Delete',
       deleteFailed: 'Could not delete project',
@@ -3450,6 +3468,7 @@ export const en = {
     hide: 'Hide',
     emptyCanvas: 'No canvas surfaces',
     emptyCanvasHint: 'Surfaces you open in the side panel appear here.',
+    buildingVisual: 'Building interactive visual…',
   },
   a2uiForm: {
     typeSomethingElse: 'Type something else…',
@@ -3458,6 +3477,19 @@ export const en = {
     skip: 'Skip',
     next: 'Next →',
     submit: 'Submit',
+  },
+  a2uiTable: {
+    searchPlaceholder: 'Filter rows…',
+    clearFilter: 'Clear filter',
+    noData: 'No data',
+    noMatches: 'No matching rows',
+    rowCount: '{shown} / {total}',
+    sortBy: 'Sort by {column}',
+  },
+  a2uiCommon: {
+    copy: 'Copy',
+    copied: 'Copied',
+    total: 'Total',
   },
   citations: {
     sourceCount: '{count} Source',
@@ -3734,6 +3766,13 @@ export const en = {
     gitPrReviewRequired: 'Review required',
     gitPrConflict: 'Conflicts',
     gitPrBlocked: 'Blocked',
+    gitPrMenuLabel: 'Pull request actions',
+    gitPrOpenOnGitHub: 'Open on GitHub',
+    gitPrOpenFilesChanged: 'Open files changed',
+    gitPrCopyLink: 'Copy PR link',
+    gitPrCopyRef: 'Copy PR reference',
+    gitPrCopyBranch: 'Copy branch name',
+    gitPrRefreshStatus: 'Refresh PR status',
   },
   codeBlock: {
     copyText: 'Copy text',
@@ -4238,7 +4277,7 @@ export const en = {
       official: 'Bundled',
       user: 'User',
       local: 'This computer',
-      external: 'External',
+      inbound: 'Inbound',
       plugin: 'Plugin',
       repository: 'Repository',
       working: 'Working directory',

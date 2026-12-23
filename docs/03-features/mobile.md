@@ -138,8 +138,10 @@ instead of adding a second one.
 The phone is connected to one computer at a time. Its name appears under the
 **SUZENT** title, and **Chats** and **Inbox** (including scheduled tasks behind
 the clock icon) show that computer's conversations, events, and scheduled
-tasks. To switch, open **Me** (or **Settings** on a tablet), tap the computer at
-the top, and pick another one. If it can't be reached, you stay where you are.
+tasks. To switch, tap that name in **Chats** and pick another computer; the same
+list also pairs a new one. You can switch from **Me** (or **Settings** on a
+tablet) too, by tapping the computer at the top. If the other computer can't be
+reached, you stay where you are.
 Swipe left on a computer in that list to forget it on the phone.
 
 Each computer keeps its own permissions for the phone. Everything under

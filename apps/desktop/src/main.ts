@@ -46,6 +46,12 @@ import { fetchHealth, isSuzentOk, SERVICE_PORT } from './health';
 import { installShim } from './cliShim';
 import { resolveLayout, type Layout } from './layout';
 import { dismissMigrationNotice, readMigrationNotice } from './migrationNotice';
+import {
+  NotificationCenter,
+  parseNotificationActions,
+  parseNotificationId,
+  parseNotificationTarget,
+} from './notifications';
 import { extractJsonPayload, runServiceCli } from './service';
 import { decideSecondInstance } from './secondInstance';
 import { keepShellLog } from './shellLog';
@@ -96,8 +102,41 @@ keepShellLog(layout.dataDir);
 console.log(`Suzent ${appVersion} (${layout.mode}) starting from ${process.execPath}`);
 
 let mainWindow: BrowserWindow | null = null;
-let embedded: EmbeddedPages | null = null;
+const chatWindows = new Set<BrowserWindow>();
+
+function notifyMainWindowVisibility(visible: boolean): void {
+  for (const win of chatWindows) {
+    if (!win.isDestroyed()) win.webContents.send('suzent:event', 'main-window-visible', visible);
+  }
+}
+const embedded = new WeakMap<BrowserWindow, EmbeddedPages>();
+
+function senderWindow(event: IpcMainInvokeEvent): BrowserWindow {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) throw new Error('Window has closed');
+  return win;
+}
 let agentBrowser: AgentBrowser | null = null;
+const browserPanels = new Map<BrowserWindow, Record<string, number> | undefined>();
+let browserOwner: BrowserWindow | null = null;
+
+function activateBrowserPanel(win: BrowserWindow): boolean {
+  if (!agentBrowser || !browserPanels.has(win) || win.isDestroyed()) return false;
+  browserOwner = win;
+  agentBrowser.attachTo(win);
+  return agentBrowser.show(browserPanels.get(win));
+}
+
+function releaseBrowserPanel(win: BrowserWindow): void {
+  browserPanels.delete(win);
+  if (browserOwner !== win) return;
+  browserOwner = null;
+  agentBrowser?.hide();
+  if (!mainWindow || mainWindow.isDestroyed() || exiting) return;
+  const next = [...browserPanels.keys()].find((candidate) => !candidate.isDestroyed());
+  if (next) activateBrowserPanel(next);
+  else agentBrowser?.attachTo(mainWindow);
+}
 let agentLink: AgentBrowserLink | null = null;
 let desktopOverlay: DesktopOverlay | null = null;
 let tray: SuzentTray | null = null;
@@ -110,7 +149,7 @@ let relaunching = false;
 let backendStopped = false;
 let promptSeq = 0;
 let promptAcked = 0;
-const notifications = new Set<Notification>();
+let notificationCenter: NotificationCenter | null = null;
 const shortcuts = new Set<string>();
 
 function iconPath(name: string): string {
@@ -179,8 +218,7 @@ function syncOverlayForeground(): void {
   desktopOverlay?.setAppForeground(isMainWindowForeground());
 }
 
-function reveal(): void {
-  const window = mainWindow;
+function reveal(window = mainWindow): void {
   if (!window) return;
   window.show();
   if (window.isMinimized()) window.restore();
@@ -265,46 +303,26 @@ async function stopBackend(): Promise<void> {
   await current?.stop();
 }
 
-type NotificationTarget =
-  { chatId: string } | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
-
-function notificationTarget(value: unknown): NotificationTarget | null {
-  if (!value || typeof value !== 'object') return null;
-  const target = value as Record<string, unknown>;
-  if (typeof target.chatId === 'string' && target.chatId) return { chatId: target.chatId };
-  if (target.view === 'mailbox') {
-    const out: NotificationTarget = { view: 'mailbox' };
-    if (
-      typeof target.mailboxItemId === 'number' &&
-      Number.isInteger(target.mailboxItemId) &&
-      target.mailboxItemId > 0
-    ) {
-      out.mailboxItemId = target.mailboxItemId;
-    }
-    if (target.filter === 'notifications') {
-      out.filter = 'notifications';
-    }
-    return out;
+function ensureNotificationCenter(): NotificationCenter {
+  if (!notificationCenter) {
+    notificationCenter = new NotificationCenter({
+      iconPath: iconPath('128x128.png'),
+      isSupported: () => Notification.isSupported(),
+      createNotification: (options) => new Notification(options),
+      registerWindowsActivation:
+        process.platform === 'win32' && typeof Notification.handleActivation === 'function'
+          ? (cb) => Notification.handleActivation(cb)
+          : undefined,
+      onClick: (target) => {
+        reveal();
+        if (target) emit('notification-clicked', target);
+      },
+      onAction: (payload) => {
+        emit('notification-action', payload);
+      },
+    });
   }
-  return null;
-}
-
-function showNotification(title: string, body: string, target: NotificationTarget | null): void {
-  if (!Notification.isSupported()) return;
-  const notification = new Notification({ title, body, icon: iconPath('128x128.png') });
-  // Windows drops click events of notifications that were garbage collected.
-  notifications.add(notification);
-  const forget = (): void => {
-    notifications.delete(notification);
-  };
-  notification.on('click', () => {
-    reveal();
-    if (target) emit('notification-clicked', target);
-    forget();
-  });
-  notification.on('close', forget);
-  notification.on('failed', forget);
-  notification.show();
+  return notificationCenter;
 }
 
 async function serviceStatus(): Promise<string> {
@@ -469,7 +487,7 @@ const commands: Record<string, Handler> = {
     void startBackend();
   },
   is_backend_starting: () => startup !== null,
-  frontend_ready: () => reveal(),
+  frontend_ready: (_, event) => reveal(senderWindow(event)),
   bootstrap_status: () => ({
     required: false,
     workspace_dir: layout.sourceRoot ?? layout.dataDir,
@@ -495,7 +513,11 @@ const commands: Record<string, Handler> = {
     if (!updater) throw new Error(noUpdaterReason());
     await updater.installNow();
   },
-  apply_staged_update_now: async () => {
+  apply_staged_update_now: async (args, event) => {
+    // Only the single remaining renderer can establish app-wide inactivity.
+    if (args.automatic && (chatWindows.size || senderWindow(event) !== mainWindow)) {
+      throw new Error('Automatic restart deferred while chat windows are open');
+    }
     if (!updater) throw new Error('No update is ready to install');
     await updater.applyStaged();
   },
@@ -510,11 +532,17 @@ const commands: Record<string, Handler> = {
   get_migration_notice: () => readMigrationNotice(layout.dataDir),
   dismiss_migration_notice: () => dismissMigrationNotice(layout.dataDir),
   show_notification: (args) =>
-    showNotification(
-      stringArg(args, 'title'),
-      stringArg(args, 'body'),
-      notificationTarget(args.target)
-    ),
+    ensureNotificationCenter().show({
+      id: parseNotificationId(args.id),
+      title: stringArg(args, 'title'),
+      body: stringArg(args, 'body'),
+      target: parseNotificationTarget(args.target),
+      actions: parseNotificationActions(args.actions),
+    }),
+  dismiss_notification: (args) => {
+    const id = parseNotificationId(args.id);
+    if (id) notificationCenter?.dismiss(id);
+  },
   set_tray_language: (args) => tray?.setLanguage(stringArg(args, 'language')),
   ack_close_prompt: (args) => {
     const seq = Number(args.seq);
@@ -535,7 +563,7 @@ const commands: Record<string, Handler> = {
     if (choice === 'quit') quit();
     else mainWindow?.hide();
   },
-  window_set_titlebar_theme: (args) => {
+  window_set_titlebar_theme: (args, event) => {
     if (typeof args.dark !== 'boolean') return;
     const themeSource = resolveNativeThemeSource(args.dark, args.mode);
     if (nativeTheme.themeSource !== themeSource) {
@@ -544,19 +572,26 @@ const commands: Record<string, Handler> = {
     desktopOverlay?.setThemeDark(args.dark);
     if (process.platform === 'win32') {
       const color = typeof args.color === 'string' ? args.color : undefined;
-      mainWindow?.setTitleBarOverlay(windowsTitleBarOverlay(args.dark, color));
+      senderWindow(event).setTitleBarOverlay(windowsTitleBarOverlay(args.dark, color));
     }
   },
-  window_minimize: () => mainWindow?.minimize(),
-  window_is_maximized: () => mainWindow?.isMaximized() ?? false,
-  window_toggle_maximize: () => {
-    if (!mainWindow) return false;
-    if (mainWindow.isMaximized()) mainWindow.unmaximize();
-    else mainWindow.maximize();
-    return mainWindow.isMaximized();
+  open_chat_window: (args) => {
+    const chatId = stringArg(args, 'chatId');
+    if (!chatId) throw new Error('Missing chat ID');
+    createWindow(chatId);
   },
-  window_close: () => mainWindow?.close(),
-  window_show: () => reveal(),
+  window_minimize: (_, event) => senderWindow(event).minimize(),
+  window_is_maximized: (_, event) => senderWindow(event).isMaximized(),
+  window_toggle_maximize: (_, event) => {
+    const win = senderWindow(event);
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return win.isMaximized();
+  },
+  window_close: (_, event) => senderWindow(event).close(),
+  window_show: (_, event) => reveal(senderWindow(event)),
+  main_window_visible: () => mainWindow?.isVisible() ?? false,
+  show_main_window: () => reveal(),
   open_external: async (args) => {
     const url = stringArg(args, 'url');
     if (!safeExternal(url)) throw new Error(`Refusing to open ${url}`);
@@ -584,18 +619,22 @@ const commands: Record<string, Handler> = {
     const accelerator = stringArg(args, 'accelerator');
     if (shortcuts.delete(accelerator)) globalShortcut.unregister(accelerator);
   },
-  embedded_page_open: (args) =>
-    embedded?.open(
+  embedded_page_open: (args, event) =>
+    embedded.get(senderWindow(event))?.open(
       stringArg(args, 'id'),
       stringArg(args, 'url'),
       args.bounds as Record<string, number> | undefined
     ),
-  embedded_page_bounds: (args) =>
-    embedded?.setBounds(stringArg(args, 'id'), args.bounds as Record<string, number> | undefined),
-  embedded_page_close: (args) => embedded?.close(stringArg(args, 'id')),
-  agent_browser_show: (args) =>
-    agentBrowser?.show(args.bounds as Record<string, number> | undefined) ?? false,
-  agent_browser_hide: () => agentBrowser?.hide(),
+  embedded_page_bounds: (args, event) =>
+    embedded.get(senderWindow(event))?.setBounds(stringArg(args, 'id'), args.bounds as Record<string, number> | undefined),
+  embedded_page_close: (args, event) => embedded.get(senderWindow(event))?.close(stringArg(args, 'id')),
+  agent_browser_show: (args, event) => {
+    const win = senderWindow(event);
+    browserPanels.set(win, args.bounds as Record<string, number> | undefined);
+    if (browserOwner && browserOwner !== win && !win.isFocused()) return false;
+    return activateBrowserPanel(win);
+  },
+  agent_browser_hide: (_, event) => releaseBrowserPanel(senderWindow(event)),
   agent_browser_state: () => agentBrowser?.state() ?? { tabs: [], selected: null },
   agent_browser_command: (args) =>
     agentBrowser?.command(stringArg(args, 'action'), {
@@ -667,7 +706,8 @@ function onClose(event: Electron.Event): void {
     host,
     tray?.ready ?? false,
     exiting,
-    loadCloseAction(layout.dataDir, host)
+    loadCloseAction(layout.dataDir, host),
+    chatWindows.size > 0
   );
   if (decision === 'allow') return;
   event.preventDefault();
@@ -696,7 +736,7 @@ function windowIcon(): string | undefined {
   return undefined;
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(chatId?: string): BrowserWindow {
   const mac = process.platform === 'darwin';
   const windows = process.platform === 'win32';
   const window = new BrowserWindow({
@@ -730,10 +770,27 @@ function createWindow(): BrowserWindow {
   window.webContents.on('render-process-gone', (_event, details) => {
     console.error(`Page process gone: ${details.reason} (${details.exitCode})`);
   });
-  window.on('close', onClose);
+  embedded.set(window, new EmbeddedPages(window));
+  window.on('focus', () => activateBrowserPanel(window));
+  window.on('close', () => {
+    if (chatId) releaseBrowserPanel(window);
+  });
+  if (chatId) {
+    chatWindows.add(window);
+  } else {
+    window.on('close', onClose);
+    window.on('hide', () => notifyMainWindowVisibility(false));
+    window.on('show', () => notifyMainWindowVisibility(true));
+  }
   window.on('closed', () => {
+    if (chatWindows.delete(window)) {
+      if (!exiting && !chatWindows.size && (!tray?.ready || !supportsTray(host)) &&
+          mainWindow && !mainWindow.isVisible()) {
+        mainWindow.close();
+      }
+      return;
+    }
     mainWindow = null;
-    embedded = null;
     agentLink?.stop();
     agentLink = null;
     agentBrowser = null;
@@ -751,7 +808,9 @@ function createWindow(): BrowserWindow {
     if (isWebUrl(url)) void shell.openExternal(url);
   });
   const devUrl = process.env.SUZENT_DEV_URL;
-  void window.loadURL(devUrl || `${APP_ORIGIN}/index.html`);
+  const url = new URL(devUrl || `${APP_ORIGIN}/index.html`);
+  if (chatId) url.searchParams.set('openChat', chatId);
+  void window.loadURL(url.href);
   return window;
 }
 
@@ -788,7 +847,6 @@ if (!app.requestSingleInstanceLock()) {
     if (!app.isPackaged) app.dock?.setIcon(iconPath('icon-macos.png'));
     serveFrontend();
     mainWindow = createWindow();
-    embedded = new EmbeddedPages(mainWindow);
     agentBrowser = new AgentBrowser(mainWindow, reveal);
     desktopOverlay = new DesktopOverlay({
       onControl: (action) => agentLink?.emit('overlay.control', { action }),
@@ -820,7 +878,12 @@ if (!app.requestSingleInstanceLock()) {
     });
     const link = agentLink;
     agentBrowser.emit = (method, params) => link.emit(method, params);
-    agentBrowser.onState = (state) => emit('agent-browser:state', state);
+    agentBrowser.onState = (state) => {
+      emit('agent-browser:state', state);
+      for (const win of chatWindows) {
+        if (!win.isDestroyed()) win.webContents.send('suzent:event', 'agent-browser:state', state);
+      }
+    };
     agentLink.start();
     tray = new SuzentTray(
       host,
@@ -866,6 +929,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll();
+    notificationCenter?.dispose();
+    notificationCenter = null;
     desktopOverlay?.destroy();
     desktopOverlay = null;
     tray?.destroy();

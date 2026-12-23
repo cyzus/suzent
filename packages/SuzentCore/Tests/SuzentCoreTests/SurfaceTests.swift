@@ -30,13 +30,32 @@ private struct SurfaceFixtures: Decodable {
     let fixtures = try SurfaceFixtures.load()
     #expect(fixtures.surface.component.flattened.map(\.typeName) == fixtures.component_types)
     #expect(!fixtures.surface.isDeferred)
-    guard case .card(_, let children) = fixtures.surface.component, case .table(_, let rows) = children[4],
-          case .form(let fields, let submit, let action, _) = children[6] else { Issue.record("unexpected tree"); return }
+    guard case .card(_, let children) = fixtures.surface.component,
+          case .table(_, let rows, let sortable, let searchable) = children[4],
+          case .form(let fields, let submit, let action, _) = children[6],
+          case .tabs(let tabs, let defaultTab) = children[8],
+          case .collapsible(let title, let summary, let defaultOpen, let collapsibleChildren) = children[9],
+          case .metric(let metricLabel, let metricValue, _, _, _, let sparkline) = children[10],
+          case .chart(let chartType, _, let chartLabels, _, _, _) = children[11],
+          case .callout(_, let calloutContent, let tone, _) = children[12],
+          case .timeline(let timelineEvents) = children[13],
+          case .kv(let kvEntries, _) = children[14],
+          case .image(let imgSrc, _, let imgCaption, _, let imgAspect) = children[15] else {
+        Issue.record("unexpected tree"); return
+    }
+    #expect(sortable && searchable)
     #expect(rows[0]["time"]?.displayText == fixtures.cell_text["19:00"])
     #expect(rows[0]["seats"]?.displayText == fixtures.cell_text["2"])
     #expect(rows[1]["seats"]?.displayText == fixtures.cell_text["null"])
     #expect(fields.map(\.kind) == ["text", "number", "select", "multiselect", "checkbox", "textarea"])
     #expect(fields[2].allowFreeText == true && submit == "Save" && action == "notes")
+    #expect(defaultTab == "menu" && tabs.map(\.label) == ["Menu", "Wine"])
+    #expect(title == "Allergens" && summary == "2 notes" && !defaultOpen && collapsibleChildren.count == 1)
+    #expect(metricLabel == "Budget" && metricValue == "$140" && sparkline?.count == 3)
+    #expect(chartType == "bar" && chartLabels == ["19:00", "21:00"])
+    #expect(calloutContent == "Smart casual" && tone == "info")
+    #expect(timelineEvents.count == 1 && kvEntries.first?.value == "A4")
+    #expect(imgSrc == "https://example.com/watch.png" && imgCaption == "40 mm" && imgAspect == "square")
 }
 
 @Test func surfaceActionsMatchTheDesktopMessages() throws {
@@ -82,13 +101,16 @@ private struct SurfaceFixtures: Decodable {
 
 @Test func htmlDocumentFitsAPhoneAndSizesToContent() {
     let fragment = surfaceHTMLDocument("<p>Hi</p>")
-    #expect(fragment.hasPrefix("<!DOCTYPE html>\n<meta name=\"viewport\""))
+    #expect(fragment.hasPrefix("<!DOCTYPE html>\n<meta http-equiv=\"Content-Security-Policy\""))
+    #expect(fragment.contains("connect-src 'none'") && fragment.contains("--suzent-fg:"))
+    #expect(fragment.contains("<meta name=\"viewport\""))
     #expect(fragment.contains("body.scrollHeight") && fragment.contains("messageHandlers.surface") && fragment.contains("a2ui:action"))
     let own = surfaceHTMLDocument("<!doctype html><meta name='viewport' content='width=400'><p>Hi</p>")
-    #expect(own.hasPrefix("<!doctype html><style>:where(body)"))
+    #expect(own.hasPrefix("<!doctype html><meta http-equiv=\"Content-Security-Policy\""))
     #expect(!own.contains("width=device-width"))
     let bare = surfaceHTMLDocument("<!DOCTYPE html><p>Hi</p>")
-    #expect(bare.hasPrefix("<!DOCTYPE html><meta name=\"viewport\""))
+    #expect(bare.hasPrefix("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\""))
+    #expect(bare.contains("<meta name=\"viewport\""))
     #expect(fragment.range(of: ":where(body)")!.lowerBound < fragment.range(of: "<p>Hi</p>")!.lowerBound)
     #expect(fragment.contains(":where(button)"))
     // A page that styles itself keeps its own controls: phone defaults would round only the corners it filled in.

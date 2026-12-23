@@ -279,6 +279,7 @@ private struct ChatSidebarRow: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    if unread && preview == nil { SuzentCountBadge(count: chat.unreadCount ?? 0) }
                     // Desktop parity: active/rolled-up status mark replaces the age stamp.
                     if let status = effectiveStatus {
                         ChatStatusMark(kind: status.kind)
@@ -287,10 +288,14 @@ private struct ChatSidebarRow: View {
                             .foregroundStyle(Color.suzentMuted).lineLimit(1)
                     }
                 }
+                // Weight alone barely shows in dark mode, so an unread chat also shows its count.
                 if let preview {
-                    Text(preview).suzentFont(14.5).foregroundStyle(Color.suzentMuted)
-                        .lineLimit(1).truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Text(preview).suzentFont(14.5).foregroundStyle(Color.suzentMuted)
+                            .lineLimit(1).truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if unread { SuzentCountBadge(count: chat.unreadCount ?? 0) }
+                    }
                 }
                 if meta != nil || project != nil {
                     HStack(spacing: 14) {
@@ -691,6 +696,9 @@ struct ContentView: View {
             showSettings = false; path = []; detailPath = []; tab = .chats; showModelPicker = false; showProjectPicker = false; composing = false
         }
         .onChange(of: model.sentVersion) { _, _ in composing = false }
+        .sheet(isPresented: $pickingDesktop) {
+            DesktopPickerSheet(model: model) { startPairing() }
+        }
         .fullScreenCover(isPresented: $repairScanner) { PairingScanner(model: model) }
     }
 
@@ -780,9 +788,6 @@ struct ContentView: View {
                         .frame(minHeight: 44).buttonStyle(.plain)
                 }.padding(.horizontal, 24).padding(.bottom, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .sheet(isPresented: $pickingDesktop) {
-                        DesktopPickerSheet(model: model) { startPairing() }
-                    }
                     .confirmationDialog("Connection help", isPresented: $showConnectionHelp, titleVisibility: .visible) {
                         Button("Pair again") { model.beginPairing(repairActive: true); repairScanner = true }.disabled(model.busy || model.streaming)
                         Button("Forget connection", role: .destructive) { model.forget() }.disabled(model.busy)
@@ -935,8 +940,11 @@ struct ContentView: View {
         let boardStatuses = sidebarBoardStatuses(model.board)
         // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
         let boardIDs = Set(model.board.filter { $0.state != .idle }.map(\.chatId))
-        let recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses), boardIDs)
-        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses)
+        let recentRows = sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: boardIDs)
+        // A pinned chat shows once: under Waiting while it needs you, otherwise in its pinned place.
+        let waitingIDs = Set(model.board.filter { $0.state == .waiting }.map(\.chatId))
+        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: waitingIDs)
+        let board = model.board.filter { row in row.state == .waiting || !pinnedRows.contains { $0.id == row.chatId } }
         let mode = listMode
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -962,7 +970,7 @@ struct ContentView: View {
             }.frame(minHeight: 44).padding(.leading, 20).padding(.trailing, home ? 20 : 14).padding(.top, 4).padding(.bottom, home ? 0 : 4)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             if let desktop = model.activeDesktop, !model.isDemo {
-                activeDesktopLine(desktop).padding(.horizontal, 20).padding(.bottom, 4)
+                desktopSwitcher(desktop).padding(.horizontal, 20)
             }
             // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
             if !home, let regent = model.chats.first(where: { $0.isRegent }) {
@@ -1011,14 +1019,15 @@ struct ContentView: View {
                                 conversationRows(pinnedRows, scope: "pinned")
                                 pageFooter(ChatPageQuery("pinned"))
                             }
-                            boardSections
-                            // One unbroken run, as in a messaging app; a heading only parts it from the board above.
-                            if !recentRows.isEmpty && model.board.contains(where: { $0.state == .waiting || $0.state == .running }) {
-                                ChatListHeading(title: "Other chats").sidebarListRow()
+                            boardSections(board)
+                            // One unbroken run, as in a messaging app; a hairline only parts it from the board above.
+                            if !recentRows.isEmpty && board.contains(where: { $0.state == .waiting || $0.state == .running }) {
+                                Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1).padding(.vertical, 10)
+                                    .sidebarListRow().accessibilityHidden(true)
                             }
                             conversationRows(recentRows, scope: "recent")
                             pageFooter(ChatPageQuery())
-                            resolvedFold
+                            resolvedFold(board)
                             if pinnedRows.isEmpty && recentRows.isEmpty && boardIDs.isEmpty {
                                 SuzentEmptyState(systemImage: "bubble.left.and.bubble.right", message: "No chats yet").sidebarListRow()
                             }
@@ -1058,10 +1067,10 @@ struct ContentView: View {
 
     /// What waits on you first, then what is running: the desktop Regent board's order, above the
     /// ordinary Recent list. Resolved chats fold away at the bottom of the list.
-    @ViewBuilder private var boardSections: some View {
-        let waiting = model.board.filter { $0.state == .waiting }.enumerated()
+    @ViewBuilder private func boardSections(_ board: [ChatBoardRow]) -> some View {
+        let waiting = board.filter { $0.state == .waiting }.enumerated()
             .sorted { ($0.element.blocksChat ? 0 : 1, $0.offset) < ($1.element.blocksChat ? 0 : 1, $1.offset) }.map(\.element)
-        let running = model.board.filter { $0.state == .running }
+        let running = board.filter { $0.state == .running }
         let preview = 4
         if !waiting.isEmpty {
             ChatListHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
@@ -1086,8 +1095,8 @@ struct ContentView: View {
     }
 
     /// Resolved board chats, folded behind a quiet link at the end of the list.
-    @ViewBuilder private var resolvedFold: some View {
-        let resolved = model.board.filter { $0.state == .resolved }
+    @ViewBuilder private func resolvedFold(_ board: [ChatBoardRow]) -> some View {
+        let resolved = board.filter { $0.state == .resolved }
         if !resolved.isEmpty {
             Button {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { boardResolvedOpen.toggle() }
@@ -1107,22 +1116,23 @@ struct ContentView: View {
         }
     }
 
+    /// Only a chat stopped on a question or an approval gets a card; the rest stay plain rows, resolved by swipe.
     private func boardRows(_ rows: [ChatBoardRow], scope: String) -> some View {
         ForEach(rows.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
             let row = item.1
-            ChatBoardRowView(row: row, selected: wide && model.selected?.id == row.chatId && !showSettings,
-                             enabled: !model.busy, canManage: model.device?.permissions.manageChats == true,
-                             resolve: { resolved in Task { await model.resolveBoardChat(row.chatId, resolved: resolved) } }) {
-                openSidebarChat(model.chats.first { $0.id == row.chatId } ?? Chat(id: row.chatId, title: row.title))
+            let selected = wide && model.selected?.id == row.chatId && !showSettings
+            let open = { openSidebarChat(model.chats.first { $0.id == row.chatId } ?? Chat(id: row.chatId, title: row.title)) }
+            Group {
+                if row.state == .waiting && row.blocksChat {
+                    ChatBoardWaitingCard(row: row, selected: selected, enabled: !model.busy, open: open)
+                } else {
+                    ChatBoardRowView(row: row, selected: selected, enabled: !model.busy,
+                                     canManage: model.device?.permissions.manageChats == true,
+                                     resolve: { resolved in Task { await model.resolveBoardChat(row.chatId, resolved: resolved) } },
+                                     open: open)
+                }
             }.sidebarListRow(2)
         }
-    }
-
-    /// Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows
-    /// cannot unfold what sits beneath it.
-    private func withoutBoardChats(_ entries: [SidebarChatEntry], _ ids: Set<String>) -> [SidebarChatEntry] {
-        guard !ids.isEmpty else { return entries }
-        return entries.filter { $0.depth > 0 || $0.childCount > 0 || !ids.contains($0.chat.id) }
     }
 
     /// The sidebar header's create button, shared by the phone home and the iPad sidebar; drawn like the
@@ -1627,15 +1637,34 @@ struct ContentView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func activeDesktopLine(_ desktop: SavedDesktop) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "desktopcomputer").font(.system(size: 11, weight: .medium))
-            Text(desktop.name).lineLimit(1).truncationMode(.tail)
-            if model.connectionStalled { Text("· \(String(localized: "Reconnecting…"))").lineLimit(1).fixedSize() }
-        }.suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).foregroundStyle(Color.suzentMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Desktop: \(desktop.name)"))
+    /// The chat list's desktop button: names the computer in use, and opens the picker to move to another one.
+    private func desktopSwitcher(_ desktop: SavedDesktop) -> some View {
+        let target = model.desktops.first { $0.id == model.checkingDesktopId }
+        return Button { pickingDesktop = true } label: {
+            HStack(spacing: 8) {
+                if let target {
+                    ProgressView().controlSize(.small)
+                    Text("Switching to \(target.name)…").lineLimit(1).truncationMode(.tail)
+                } else {
+                    Image(systemName: "desktopcomputer").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.suzentMuted)
+                    Text(desktop.name).lineLimit(1).truncationMode(.tail)
+                    if model.connectionStalled {
+                        Text("· \(String(localized: "Reconnecting…"))").suzentFont(PresentationTokens.typeLabel)
+                            .foregroundStyle(Color.suzentMuted).lineLimit(1).fixedSize()
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                }
+            }.suzentFont(PresentationTokens.typeControl, weight: .medium).foregroundStyle(Color.suzentText)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(target != nil)
+        .accessibilityLabel(target.map { Text("Switching to \($0.name)…") } ?? Text("Desktop: \(desktop.name)"))
+        .accessibilityHint(Text("Switch desktop"))
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tabHeader(_ title: LocalizedStringKey) -> some View {

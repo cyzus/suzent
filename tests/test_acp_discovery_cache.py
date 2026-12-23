@@ -287,3 +287,147 @@ def test_bounded_metadata_cache_evicts_lru_entries():
 
     cache.clear()
     assert len(cache) == 0
+
+
+def _write_antigravity_session(
+    root: Path,
+    surface: str,
+    session_id: str,
+    *,
+    prompt: str,
+    ts: str,
+    mtime: float | None = None,
+    filename: str = "transcript.jsonl",
+) -> Path:
+    logs_dir = (
+        root / ".gemini" / surface / "brain" / session_id / ".system_generated" / "logs"
+    )
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    fpath = logs_dir / filename
+    rows = [
+        {
+            "step_index": 0,
+            "source": "USER_EXPLICIT",
+            "type": "USER_INPUT",
+            "status": "DONE",
+            "created_at": ts,
+            "content": (
+                f"<USER_REQUEST>\n{prompt}\n</USER_REQUEST>\n"
+                "<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>"
+            ),
+        },
+        {
+            "step_index": 1,
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "created_at": ts,
+            "thinking": "Checking files.",
+            "content": "Done.",
+        },
+    ]
+    fpath.write_text(
+        "\n".join(json.dumps(obj, ensure_ascii=False) for obj in rows) + "\n",
+        encoding="utf-8",
+    )
+    if mtime is not None:
+        os.utime(fpath, (mtime, mtime))
+    return fpath
+
+
+def test_antigravity_discovery_cli_app_history_and_cache(tmp_path: Path, monkeypatch):
+    cli_path = _write_antigravity_session(
+        tmp_path,
+        "antigravity-cli",
+        "ag-cli-1",
+        prompt="Support Antigravity in Suzent",
+        ts="2026-12-21T10:00:00Z",
+        mtime=1700000200,
+    )
+    _write_antigravity_session(
+        tmp_path,
+        "antigravity",
+        "ag-app-1",
+        prompt="Debug desktop tray icon",
+        ts="2026-12-21T09:00:00Z",
+        mtime=1700000100,
+    )
+    history_file = tmp_path / ".gemini" / "antigravity-cli" / "history.jsonl"
+    history_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "conversationId": "ag-cli-1",
+                        "workspace": "D:\\workspace\\suzent",
+                        "display": "Support Antigravity in Suzent",
+                        "timestamp": "2026-12-21T10:00:00Z",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "conversationId": "ag-hist-only",
+                        "workspace": "D:\\workspace\\other",
+                        "display": "History only session",
+                        "timestamp": "2026-12-21T08:00:00Z",
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    parse_calls: list[Path] = []
+    orig_parse = dialects._parse_antigravity_session_file
+
+    def spy_parse(path: Path, size: int):
+        parse_calls.append(path)
+        return orig_parse(path, size)
+
+    monkeypatch.setattr(dialects, "_parse_antigravity_session_file", spy_parse)
+
+    # Discovers sessions from CLI brain, App brain, and history-only entries
+    all_found = dialects.discover_local_agent_sessions(
+        "antigravity", None, home=tmp_path
+    )
+    assert [s["session_id"] for s in all_found] == [
+        "ag-cli-1",
+        "ag-app-1",
+        "ag-hist-only",
+    ]
+    assert all(s["agent_id"] == "antigravity" for s in all_found)
+    assert all_found[0]["cwd"] == "D:\\workspace\\suzent"
+    assert all_found[0]["title"] == "Support Antigravity in Suzent"
+    assert all_found[1]["title"] == "Debug desktop tray icon"
+    assert len(parse_calls) == 2
+
+    # Subsequent filtered calls hit cache with zero extra parses
+    by_cwd = dialects.discover_local_agent_sessions(
+        "antigravity", "D:\\workspace\\suzent", home=tmp_path
+    )
+    assert [s["session_id"] for s in by_cwd] == ["ag-cli-1", "ag-app-1"]
+
+    by_query = dialects.discover_local_agent_sessions(
+        "agy", None, query="tray", home=tmp_path
+    )
+    assert [s["session_id"] for s in by_query] == ["ag-app-1"]
+
+    excluded = dialects.discover_local_agent_sessions(
+        "antigravity", None, exclude_ids={"ag-cli-1", "ag-hist-only"}, home=tmp_path
+    )
+    assert [s["session_id"] for s in excluded] == ["ag-app-1"]
+    assert len(parse_calls) == 2
+
+    # Modifying the transcript invalidates only that file
+    _write_antigravity_session(
+        tmp_path,
+        "antigravity-cli",
+        "ag-cli-1",
+        prompt="Updated Antigravity prompt",
+        ts="2026-12-21T11:00:00Z",
+        mtime=1700000300,
+    )
+    dialects.discover_local_agent_sessions("antigravity", None, home=tmp_path)
+    assert len(parse_calls) == 3
+    assert parse_calls[-1] == cli_path

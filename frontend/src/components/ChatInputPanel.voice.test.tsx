@@ -12,7 +12,11 @@ import type { ChatConfig } from '../types/api';
 
 vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('../hooks/useAcpAgents', () => ({ useAcpAgents: () => [] }));
-vi.mock('../hooks/useSlashCommands', () => ({ useSlashCommands: () => [] }));
+vi.mock('../hooks/useSlashCommands', () => ({
+  useSlashCommands: () => [],
+  useKnownCommands: () => [],
+  usePreloadCommands: () => undefined,
+}));
 // Expose the props the composer hands the editor; the real one needs a DOM.
 vi.mock('./chat/MentionTextArea', () => ({
   MentionTextArea: React.forwardRef<

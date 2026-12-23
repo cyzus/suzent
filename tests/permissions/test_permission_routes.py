@@ -488,3 +488,202 @@ def test_permission_poll_caches_unanswered_ids_for_unchanged_state(
     assert r3.status_code == 200
     assert r3.json()["pendingApprovals"] == []
     assert decode_calls == 2
+
+
+def test_resolve_chat_approvals_submits_once_action_and_is_idempotent(
+    monkeypatch,
+) -> None:
+    import suzent.core.stream_registry as stream_registry
+
+    db = FakeDatabase()
+    db.chat.config = {
+        "model": "gpt-5",
+        "_pending_approvals": [
+            {
+                "approvalId": "req-1",
+                "toolCallId": "call-1",
+                "toolName": "run_command",
+                "args": {"content": "git status"},
+                "decision": {
+                    "behavior": "ask",
+                    "actions": [
+                        {
+                            "id": "allow_session",
+                            "behavior": "allow",
+                            "scope": "session",
+                            "permissionUpdates": [{"type": "add_rule"}],
+                        },
+                        {"id": "allow_once", "behavior": "allow", "scope": "once"},
+                        {"id": "deny_once", "behavior": "deny", "scope": "once"},
+                    ],
+                },
+            }
+        ],
+        "tool_approval_policy": {
+            "run_command": "always_deny",
+            "read_file": "always_allow",
+        },
+    }
+    db.chat.agent_state = serialize_state(
+        [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="run_command",
+                        tool_call_id="call-1",
+                        args={"content": "git status"},
+                    )
+                ]
+            )
+        ]
+    )
+
+    monkeypatch.setattr(permission_routes, "get_database", lambda: db)
+    monkeypatch.setattr(stream_registry, "is_background_streaming", lambda _cid: False)
+    permission_routes._unanswered_ids_cache.clear()
+
+    forwarded_payloads: list[dict] = []
+
+    async def fake_chat_send(req):
+        forwarded_payloads.append(await req.json())
+        from starlette.responses import JSONResponse
+
+        return JSONResponse({"chat_id": "chat-1"}, status_code=202)
+
+    monkeypatch.setattr(chat_routes, "chat_send", fake_chat_send)
+
+    app = Starlette(
+        routes=[
+            Route(
+                "/chats/{chat_id}/approvals/resolve",
+                permission_routes.resolve_chat_approvals,
+                methods=["POST"],
+            )
+        ]
+    )
+    client = TestClient(app)
+
+    res = client.post(
+        "/chats/chat-1/approvals/resolve",
+        json={
+            "approved": True,
+            "approvals": [{"approval_id": "req-1", "tool_call_id": "call-1"}],
+        },
+    )
+    assert res.status_code == 202
+    assert res.json() == {"status": "resolved", "approved": True, "chatId": "chat-1"}
+    assert len(forwarded_payloads) == 1
+    sent = forwarded_payloads[0]
+    assert sent["chat_id"] == "chat-1"
+    assert sent["message"] == ""
+    assert "_pending_approvals" not in sent["config"]
+    assert sent["config"]["tool_approval_policy"] == {"read_file": "always_allow"}
+    assert sent["resume_approvals"] == [
+        {
+            "request_id": "req-1",
+            "tool_call_id": "call-1",
+            "approved": True,
+            "remember": "",
+            "tool_name": "run_command",
+            "action_id": "allow_once",
+        }
+    ]
+
+    # Once already running, a duplicate notification click returns 200 already_resolved.
+    monkeypatch.setattr(stream_registry, "is_background_streaming", lambda _cid: True)
+    dup = client.post(
+        "/chats/chat-1/approvals/resolve",
+        json={
+            "approved": True,
+            "approvals": [{"approval_id": "req-1", "tool_call_id": "call-1"}],
+        },
+    )
+    assert dup.status_code == 200
+    assert dup.json() == {"status": "already_resolved", "reason": "chat_running"}
+    assert len(forwarded_payloads) == 1
+
+
+def test_resolve_chat_approvals_rejects_mismatched_or_expired_approvals_silently(
+    monkeypatch,
+) -> None:
+    import suzent.core.stream_registry as stream_registry
+
+    db = FakeDatabase()
+    db.chat.config = {
+        "_pending_approvals": [
+            {
+                "approvalId": "req-1",
+                "toolCallId": "call-1",
+                "toolName": "run_command",
+                "args": {"content": "git status"},
+            },
+            {
+                "approvalId": "req-2",
+                "toolCallId": "call-2",
+                "toolName": "write_file",
+                "args": {"file_path": "a.txt"},
+            },
+        ]
+    }
+    db.chat.agent_state = serialize_state(
+        [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="run_command", tool_call_id="call-1", args={}
+                    ),
+                    ToolCallPart(
+                        tool_name="write_file", tool_call_id="call-2", args={}
+                    ),
+                ]
+            )
+        ]
+    )
+    monkeypatch.setattr(permission_routes, "get_database", lambda: db)
+    monkeypatch.setattr(stream_registry, "is_background_streaming", lambda _cid: False)
+    permission_routes._unanswered_ids_cache.clear()
+
+    send_called = False
+
+    async def fake_chat_send(_req):
+        nonlocal send_called
+        send_called = True
+        from starlette.responses import JSONResponse
+
+        return JSONResponse({}, status_code=202)
+
+    monkeypatch.setattr(chat_routes, "chat_send", fake_chat_send)
+
+    app = Starlette(
+        routes=[
+            Route(
+                "/chats/{chat_id}/approvals/resolve",
+                permission_routes.resolve_chat_approvals,
+                methods=["POST"],
+            )
+        ]
+    )
+    client = TestClient(app)
+
+    # Partial batch mismatch -> stale, does not resume blindly.
+    partial = client.post(
+        "/chats/chat-1/approvals/resolve",
+        json={
+            "approved": True,
+            "approvals": [{"approval_id": "req-1", "tool_call_id": "call-1"}],
+        },
+    )
+    assert partial.status_code == 200
+    assert partial.json() == {"status": "stale", "reason": "approvals_changed"}
+
+    # Completely unknown / already-handled approval -> already_resolved.
+    unknown = client.post(
+        "/chats/chat-1/approvals/resolve",
+        json={
+            "approved": False,
+            "approvals": [{"approval_id": "req-old", "tool_call_id": "call-old"}],
+        },
+    )
+    assert unknown.status_code == 200
+    assert unknown.json() == {"status": "already_resolved", "reason": "already_handled"}
+    assert send_called is False

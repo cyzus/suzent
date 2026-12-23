@@ -1,24 +1,87 @@
+export type HtmlSurfaceTheme = 'light' | 'dark';
+
+export const A2UI_HTML_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'";
+
+const CSP_META = `<meta http-equiv="Content-Security-Policy" content="${A2UI_HTML_CSP}">`;
+
 export function htmlContentHeight(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? Math.max(40, Math.ceil(value))
     : null;
 }
 
-// Mirrors the app's light scrollbar in styles.css and defaults root backgrounds to
-// transparent so borderless surfaces blend seamlessly into the host canvas (#fafafa / #fff).
-// Injected ahead of the agent's markup so explicit dark/colored themes still win.
+// Exposes Suzent's calm neo-brutalist design tokens as CSS variables, mirrors the
+// app's scrollbar, and defaults root backgrounds to transparent so borderless
+// surfaces blend seamlessly into the host canvas. Placed before agent markup with
+// low-specificity :where() defaults so explicit agent styles still win.
 const BASE_STYLE = `<style>
+:root {
+  color-scheme: light;
+  --suzent-bg: #fafafa;
+  --suzent-surface: #ffffff;
+  --suzent-surface-subtle: #f5f5f5;
+  --suzent-fg: #18181b;
+  --suzent-fg-muted: #52525b;
+  --suzent-border: #d4d4d8;
+  --suzent-border-subtle: #e5e5e5;
+  --suzent-accent: #18181b;
+  --suzent-accent-fg: #ffffff;
+  --suzent-success: #15803d;
+  --suzent-warning: #a16207;
+  --suzent-error: #b91c1c;
+  --suzent-info: #1d4ed8;
+  --suzent-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --suzent-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --suzent-radius: 2px;
+  --suzent-scrollbar-thumb: #18181b;
+  --suzent-scrollbar-hover: #3f3f46;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --suzent-bg: #18181b;
+  --suzent-surface: #27272a;
+  --suzent-surface-subtle: #1f1f23;
+  --suzent-fg: #f4f4f5;
+  --suzent-fg-muted: #a1a1aa;
+  --suzent-border: #3f3f46;
+  --suzent-border-subtle: #27272a;
+  --suzent-accent: #f4f4f5;
+  --suzent-accent-fg: #18181b;
+  --suzent-success: #86efac;
+  --suzent-warning: #fde047;
+  --suzent-error: #fca5a5;
+  --suzent-info: #93c5fd;
+  --suzent-scrollbar-thumb: #71717a;
+  --suzent-scrollbar-hover: #a1a1aa;
+}
 html, body { background: transparent; }
-* { scrollbar-width: thin; scrollbar-color: #000 transparent; }
-::-webkit-scrollbar { width: 14px; height: 14px; }
-::-webkit-scrollbar-track { background-color: transparent; box-shadow: inset 0 0 0 3px #000; margin: 3px 0; }
-::-webkit-scrollbar-thumb { background-color: #000; border-radius: 0; border: 3px solid #000; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: #333; }
+:where(body) { color: var(--suzent-fg); font-family: var(--suzent-font-sans); line-height: 1.5; }
+:where(a) { color: var(--suzent-info); }
+:where(code, pre) { font-family: var(--suzent-font-mono); }
+* { scrollbar-width: thin; scrollbar-color: var(--suzent-scrollbar-thumb) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background-color: transparent; }
+::-webkit-scrollbar-thumb { background-color: var(--suzent-scrollbar-thumb); border-radius: 0; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--suzent-scrollbar-hover); }
 ::-webkit-scrollbar-corner { background: transparent; }
 </style>`;
 
-const BLEND_BACKGROUND_SCRIPT = `<script>
+function buildBootstrapScript(initialTheme: HtmlSurfaceTheme): string {
+  const safeTheme = initialTheme === 'dark' ? 'dark' : 'light';
+  return `<script>
 (function () {
+  function applyTheme(theme) {
+    var docEl = document.documentElement;
+    if (docEl && typeof docEl.setAttribute === 'function') {
+      docEl.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+    }
+  }
+  applyTheme('${safeTheme}');
+  function isDarkTheme() {
+    var docEl = document.documentElement;
+    return Boolean(docEl && typeof docEl.getAttribute === 'function' && docEl.getAttribute('data-theme') === 'dark');
+  }
   function isPlainLightPaper(style) {
     if (!style || style.backgroundImage !== 'none') return false;
     var m = style.backgroundColor && style.backgroundColor.match(/^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\s*\\)$/);
@@ -49,6 +112,7 @@ const BLEND_BACKGROUND_SCRIPT = `<script>
     return el.hasAttribute('data-keep-bg');
   }
   function blend() {
+    if (isDarkTheme()) return;
     var docEl = document.documentElement;
     var body = document.body;
     if (docEl) {
@@ -78,25 +142,37 @@ const BLEND_BACKGROUND_SCRIPT = `<script>
       }
     }
   }
+  window.addEventListener('message', function (event) {
+    var data = event && event.data;
+    if (data && data.type === 'a2ui:theme' && (data.theme === 'dark' || data.theme === 'light')) {
+      applyTheme(data.theme);
+      blend();
+    }
+  });
   if (document.readyState !== 'loading') blend();
   window.addEventListener('DOMContentLoaded', blend);
   window.addEventListener('load', blend);
 })();
 </script>`;
+}
 
 const DOCTYPE = /^\s*<!doctype[^>]*>/i;
 
-function withBaseStyle(html: string): string {
-  const head = `${BASE_STYLE}\n${BLEND_BACKGROUND_SCRIPT}`;
+function withBaseStyle(html: string, theme: HtmlSurfaceTheme): string {
+  const head = `${CSP_META}\n${BASE_STYLE}\n${buildBootstrapScript(theme)}`;
   const doctype = html.match(DOCTYPE);
   if (!doctype) return `${head}\n${html}`;
   return `${doctype[0]}\n${head}${html.slice(doctype[0].length)}`;
 }
 
-export function buildHtmlDocument(html: string, autoSize: boolean): string {
-  if (!autoSize) return withBaseStyle(html);
+export function buildHtmlDocument(
+  html: string,
+  autoSize: boolean,
+  theme: HtmlSurfaceTheme = 'light'
+): string {
+  if (!autoSize) return withBaseStyle(html, theme);
   // Standards mode prevents a fragment's body height from inheriting the iframe viewport.
-  const document = withBaseStyle(DOCTYPE.test(html) ? html : `<!DOCTYPE html>\n${html}`);
+  const document = withBaseStyle(DOCTYPE.test(html) ? html : `<!DOCTYPE html>\n${html}`, theme);
   return `${document}
 <style>html, body { height: auto !important; min-height: 0 !important; }</style>
 <script>

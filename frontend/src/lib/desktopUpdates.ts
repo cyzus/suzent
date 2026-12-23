@@ -51,9 +51,9 @@ export async function getStagedUpdate(): Promise<string | null> {
 }
 
 /** Restarts Suzent into the staged release; takes seconds, not a full update. */
-export async function applyStagedUpdateNow(): Promise<void> {
+export async function applyStagedUpdateNow(automatic = false): Promise<void> {
   if (isWeb()) throw new Error('Self-update is only available in the desktop app.');
-  await invoke('apply_staged_update_now');
+  await invoke('apply_staged_update_now', { automatic });
 }
 
 /** Whether no chat, stream or subagent has run on the backend for a while. */

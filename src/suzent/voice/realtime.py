@@ -256,13 +256,13 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
         )
     elif provider_id == "dashscope":
         from pydantic_ai.providers.openai import OpenAIProvider
-        from pydantic_ai.realtime.openai import OpenAIRealtimeModel
 
         from suzent.core.providers.catalog import PROVIDER_REGISTRY_BY_ID
+        from suzent.voice.dashscope import DashScopeRealtimeModel
 
         chat_base = PROVIDER_REGISTRY_BY_ID["dashscope"].base_url or ""
         model_settings["input_transcription_model"] = _DASHSCOPE_TRANSCRIPTION_MODEL
-        model = OpenAIRealtimeModel(
+        model = DashScopeRealtimeModel(
             model_name,
             provider=OpenAIProvider(
                 base_url=chat_base.replace("/compatible-mode/v1", "/api-ws/v1"),
@@ -296,7 +296,7 @@ otherwise call `desktop_look` before describing the screen (never guess).
 - Desktop control: Batch 1–12 predictable UI steps in `desktop_act` (pass `app="App Name"` when targeting an app); \
 use `desktop_find`, `desktop_check`, or `desktop_windows` as needed. For multi-turn loops or gameplay \
 (e.g. playing a game), call `delegate` immediately so main Suzent runs the fast planner loop while you stay on voice.
-- Verification: `"ok:"` only means input was sent. Check the post-action frame, `[Updated window: ...]`, \
+- Verification: `"ok:"` only means input was sent. Check any available post-action frame, `[Updated window: ...]`, \
 and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`: on `[NO_CHANGE]` or unfinished state, try an alternative \
 control/shortcut (or `desktop_check`); never repeat an ineffective action more than twice.
 - Confirmation gate: On `confirmation_required`, ask the user out loud first; pass `confirmed_by_user=True` \
@@ -375,6 +375,7 @@ def build_front_desk_agent(
     *,
     desktop_enabled: Callable[[], bool] = is_desktop_plugin_enabled,
     tool_returns_jpeg: bool = False,
+    share_frames: Callable[[], bool] = lambda: False,
     on_frame_recorded: Callable[[DesktopFrame], Any] | None = None,
     on_desktop_log: Callable[[str], Any] | None = None,
     voice_instructions: str = "",
@@ -459,7 +460,7 @@ def build_front_desk_agent(
         async def _deliver_tool_frame(
             text_out: str, frame: DesktopFrame | None
         ) -> str | ToolReturn:
-            if frame is None or not frame.jpeg:
+            if frame is None or not frame.jpeg or not share_frames():
                 return text_out
             if tool_returns_jpeg:
                 if on_frame_recorded is not None:
@@ -529,8 +530,8 @@ def build_front_desk_agent(
                     (out.splitlines()[0] if out else "")[:120]
                 )
                 on_desktop_log(f"desktop_act({cmd_sum}) -> {res_ln}")
-            # Push a fresh post-action screenshot & updated window summary immediately so the
-            # realtime voice model never operates on a stale pre-click page!
+            if not share_frames():
+                return out
             post_frame: DesktopFrame | None = None
             first_ln = out.splitlines()[0] if out else ""
             if first_ln.startswith(("ok:", "completed [")) and hasattr(
@@ -585,13 +586,13 @@ def build_front_desk_agent(
                 return f"error: {exc}"
 
         async def desktop_look(app: str | None = None) -> str | ToolReturn:
-            """Capture a live screenshot and #N controls of the active window (or `app`)."""
+            """Read active window controls, with a screenshot only during screen sharing."""
             denial = _voice_desktop_denial("observe", {"action": "observe", "app": app})
             if denial:
                 return f"denied: {denial}"
             try:
                 frame, _table, text = await desktop.observe_for_planner(
-                    app=app, include_screenshot=True, max_elements=50
+                    app=app, include_screenshot=share_frames(), max_elements=50
                 )
                 if on_desktop_log is not None:
                     win_ln = next(
@@ -858,7 +859,9 @@ class VoiceBridge:
             "desktop_context": self._build_delegation_desktop_context,
             "latest_screen_jpeg": self._take_delegation_screen_jpeg,
             "can_speak_commentary": lambda: (
-                not self._replying and not self._muted and not self._ending_call
+                not self._replying
+                and not self._muted
+                and not self._ending_call
             ),
             **(router_options or {}),
         }
@@ -1033,14 +1036,8 @@ class VoiceBridge:
         return "\n".join(parts)
 
     def _take_delegation_screen_jpeg(self) -> bytes | None:
-        """Return Live's newest fresh screen JPEG when screen watch or recent desktop inspection is active."""
-        if not self._desktop_enabled():
-            return None
-        if not (
-            self._screen_watch_enabled
-            or self.desktop_acted
-            or self._last_sent_frame is not None
-        ):
+        """Only attach screen images to delegations during active sharing."""
+        if not self._share_frames():
             return None
         store = getattr(self.desktop, "store", None)
         ring = getattr(store, "ring", None) if store is not None else None
@@ -1209,7 +1206,7 @@ class VoiceBridge:
                     pass
 
     async def _send_desktop_frame(self, frame_or_jpeg: DesktopFrame | bytes) -> None:
-        if self._session is None or not frame_or_jpeg:
+        if self._session is None or not frame_or_jpeg or not self._share_frames():
             return
         jpeg_bytes = (
             frame_or_jpeg.jpeg
@@ -1237,9 +1234,20 @@ class VoiceBridge:
         if self._update_luma_grid(frame):
             self._emit_voice_overlay(include_luma=True)
 
+    def _share_frames(self) -> bool:
+        return (
+            self._screen_watch_enabled
+            and self._desktop_enabled()
+            and not self._stopping.is_set()
+        )
+
     def _real_session_factory(self) -> SessionFactory:
+        from suzent.voice.dashscope import DashScopeRealtimeModel
+
         settings = get_voice_settings()
         model_id, model = resolve_realtime_model(settings)
+        if isinstance(model, DashScopeRealtimeModel):
+            model.share_frames = self._share_frames
         self._model_id = model_id
         raw_profile = getattr(model, "profile", None)
         supported_tool_mimes = (
@@ -1268,6 +1276,7 @@ class VoiceBridge:
                 self._send_desktop_frame,
                 desktop_enabled=self._desktop_enabled,
                 tool_returns_jpeg=tool_returns_jpeg,
+                share_frames=self._share_frames,
                 on_frame_recorded=self._record_sent_frame,
                 on_desktop_log=self._record_desktop_delta,
                 voice_instructions=settings.realtime_instructions,
@@ -1541,11 +1550,7 @@ class VoiceBridge:
                     )
                     await session.send(typed)
             elif kind in {"screen_watch", "screen_share"}:
-                enabled = bool(
-                    control.get("enabled")
-                    if "enabled" in control
-                    else control.get("active", False)
-                )
+                enabled = control.get("enabled", control.get("active")) is True
                 app_hint = control.get("app")
                 app_str = (
                     str(app_hint).strip()[:80]
@@ -1632,6 +1637,8 @@ class VoiceBridge:
     async def _push_watch_frame(
         self, session: Any, frame: DesktopFrame, *, force: bool = False
     ) -> bool:
+        if not self._share_frames():
+            return False
         now = time.monotonic()
         changed = frame_has_visual_change(self._last_sent_frame, frame)
         keepalive_due = (now - self._last_frame_sent_at) >= 5.0

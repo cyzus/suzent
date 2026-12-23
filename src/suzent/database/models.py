@@ -50,6 +50,9 @@ class ChatSummaryModel(BaseModel):
     acpAgentId: Optional[str] = None
     acpAgentName: Optional[str] = None
     acpSessionId: Optional[str] = None
+    # Who started the chat, for chats started from outside ({kind, group,
+    # group_id}, see core/chat_source.py); None for the user's own chats.
+    source: Optional[dict] = None
 
 
 class ProjectModel(SQLModel, table=True):

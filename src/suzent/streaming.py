@@ -209,10 +209,10 @@ async def remove_pending_approvals(
 
     def _remove() -> bool:
         db = get_database()
-        chat = db.get_chat(chat_id)
-        if chat is None:
+        config = db.get_chat_config(chat_id)
+        if config is None:
             return False
-        existing = (chat.config or {}).get("_pending_approvals") or []
+        existing = config.get("_pending_approvals") or []
         if not isinstance(existing, list) or not existing:
             return False
         remaining = (

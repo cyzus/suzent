@@ -11,6 +11,7 @@ vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useRef: () => ({ current: { contentWindow: state.source } }),
   useState: () => [160, state.setHeight],
+  useMemo: <T,>(factory: () => T) => factory(),
   useEffect: (effect: () => void | (() => void)) => state.effects.push(effect),
 }));
 
@@ -157,5 +158,45 @@ describe('HTML iframe resize messages', () => {
       (el: { _cs: Record<string, string> }) => el._cs
     );
     expect(sheetOverDarkSet).not.toHaveBeenCalled();
+
+    // Live theme messages update data-theme without reloading, and dark mode preserves explicit light cards.
+    const messageListeners: Array<(event: { data: unknown }) => void> = [];
+    let currentTheme = 'light';
+    const themedDocEl = {
+      hasAttribute: () => false,
+      getAttribute: (name: string) => (name === 'data-theme' ? currentTheme : null),
+      setAttribute: (name: string, value: string) => {
+        if (name === 'data-theme') currentTheme = value;
+      },
+      style: { setProperty: vi.fn() },
+      _cs: { backgroundImage: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' },
+    };
+    const darkBodySet = vi.fn();
+    const darkDoc = buildHtmlDocument(
+      '<body style="background:#fff"><p>Hi</p></body>',
+      false,
+      'dark'
+    );
+    const darkScriptMatch = darkDoc.match(/<script>\n([\s\S]*?)\n<\/script>/);
+    const runDark = new Function('window', 'document', 'getComputedStyle', darkScriptMatch![1]);
+    runDark(
+      {
+        addEventListener: (name: string, cb: (event: { data: unknown }) => void) => {
+          if (name === 'message') messageListeners.push(cb);
+        },
+      },
+      {
+        readyState: 'complete',
+        documentElement: themedDocEl,
+        body: { ...body, style: { setProperty: darkBodySet } },
+      },
+      (el: { _cs: Record<string, string> }) => el._cs
+    );
+    expect(currentTheme).toBe('dark');
+    expect(darkBodySet).not.toHaveBeenCalled();
+
+    messageListeners.forEach((cb) => cb({ data: { type: 'a2ui:theme', theme: 'light' } }));
+    expect(currentTheme).toBe('light');
+    expect(darkBodySet).toHaveBeenCalledWith('background-color', 'transparent', 'important');
   });
 });
