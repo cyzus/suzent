@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Speed up desktop CUA and Live-to-agent delegation with a lock-free screenshot-only FrameRing, direct multimodal post-action JPEG returns on DesktopTool(act), incremental canvas layout-shift baselines and direct Win32 game batch clicks, six-stage timing telemetry, and shared per-chat DesktopSession + live screen/action context handoff."
-}
