@@ -34,39 +34,53 @@ class VideoCoverTest {
     }
 
     @Test fun readsAcrossBlocksAndFetchesEachOnce() {
-        val file = ByteArray(RangeReader.BLOCK * 2 + 10) { (it % 251).toByte() }
+        val file = ByteArray(BLOCK * 2 + 10) { (it % 251).toByte() }
         val asked = mutableListOf<Long>()
-        val reader = RangeReader(file.size.toLong()) { offset, length ->
+        val reader = RangeReader(BLOCK) { offset, length ->
             asked += offset
-            file.copyOfRange(offset.toInt(), offset.toInt() + length)
+            FilePart(file.copyOfRange(offset.toInt(), minOf(file.size, offset.toInt() + length)), file.size.toLong())
         }
+        assertEquals(file.size.toLong(), reader.size)
         val read = ByteArray(file.size)
         var at = 0
-        while (at < file.size) at += reader.readAt(at.toLong(), read, at, minOf(100_000, file.size - at))
+        while (at < file.size) at += reader.readAt(at.toLong(), read, at, minOf(700, file.size - at))
         assertArrayEquals(file, read)
-        assertEquals(listOf(0L, RangeReader.BLOCK.toLong(), RangeReader.BLOCK * 2L), asked)
+        assertEquals(listOf(0L, BLOCK.toLong(), BLOCK * 2L), asked)
         assertEquals(-1, reader.readAt(file.size.toLong(), read, 0, 1))
     }
 
-    @Test fun stopsAtItsBudgetAndOnShortRanges() {
-        val capped = RangeReader(RangeReader.BLOCK * 4L, budget = RangeReader.BLOCK.toLong()) { _, length -> ByteArray(length) }
+    @Test fun stopsAtItsBudgetAndWhenTheFileChanges() {
         val buffer = ByteArray(1)
+        val capped = RangeReader(BLOCK, budget = BLOCK.toLong()) { _, length -> FilePart(ByteArray(length), BLOCK * 4L) }
         assertEquals(1, capped.readAt(0, buffer, 0, 1))
-        assertThrows(IOException::class.java) { capped.readAt(RangeReader.BLOCK.toLong(), buffer, 0, 1) }
-        val changed = RangeReader(100) { _, _ -> ByteArray(3) }
-        assertThrows(IOException::class.java) { changed.readAt(0, buffer, 0, 1) }
+        assertThrows(IOException::class.java) { capped.readAt(BLOCK.toLong(), buffer, 0, 1) }
+        val short = RangeReader(BLOCK) { _, _ -> FilePart(ByteArray(3), 100) }
+        assertThrows(IOException::class.java) { short.readAt(0, buffer, 0, 1) }
+        var total = BLOCK * 4L
+        val changed = RangeReader(BLOCK) { _, length -> FilePart(ByteArray(length), total) }
+        changed.readAt(0, buffer, 0, 1)
+        total += 1
+        assertThrows(IOException::class.java) { changed.readAt(BLOCK.toLong(), buffer, 0, 1) }
     }
 
-    @Test fun artifactRangeAsksForPartAndRefusesTheWholeFile() = runBlocking {
+    @Test fun rangesAskForPartAndRefuseTheWholeFile() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(206).setBody(Buffer().write(byteArrayOf(1, 2, 3))))
+            val part = { MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 10-12/500").setBody(Buffer().write(byteArrayOf(1, 2, 3))) }
+            server.enqueue(part())
+            server.enqueue(part())
             server.enqueue(MockResponse().setBody("everything"))
             val client = BackendClient(Backend.parse(server.url("/").toString(), true), "token")
             val id = "a".repeat(32)
-            assertArrayEquals(byteArrayOf(1, 2, 3), client.artifactRange(id, 10, 3))
+            val listed = client.artifactRange(id, 10, 3)
+            assertArrayEquals(byteArrayOf(1, 2, 3), listed.bytes)
+            assertEquals(500L, listed.total)
             assertEquals("bytes=10-12", server.takeRequest().getHeader("Range"))
+            assertEquals(500L, client.mediaRange("chat", id, 10, 3).total)
+            assertTrue(server.takeRequest().path!!.contains("chat/media/$id"))
             assertThrows(BackendClient.HttpFailure::class.java) { runBlocking { client.artifactRange(id, 0, 3) } }
             Unit
         }
     }
+
+    private companion object { const val BLOCK = 1024 }
 }
