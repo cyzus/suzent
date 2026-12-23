@@ -1,0 +1,7 @@
+:HL["/_next/static/chunks/3-eazh757dxfb.css","style"]
+:HL["/_next/static/chunks/0_2a2rmjxpskx.css","style"]
+:HL["/img/intelligent-ui-streaming.png","image"]
+3:[["children",{"s":"__PAGE__","h":160}]]
+2:[["children",{"s":{"n":"path","t":"oc","k":"blog/intelligent-ui","s":["zh-Hans"]},"h":65632,"c":"$Q3"}]]
+1:[["children",{"s":"(en)","h":131184,"c":"$Q2"}]]
+0:{"b":"__3GeKoFRG_YibE7ReAtb","t":{"t":{"s":"","h":131152,"c":"$Q1"}}}
