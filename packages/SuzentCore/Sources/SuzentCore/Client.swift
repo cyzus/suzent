@@ -579,6 +579,17 @@ public final class SuzentClient: Sendable {
         progress(1)
     }
 
+    public func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> Data {
+        guard MediaItem(id: id, kind: "file", name: "").isValid else { throw ClientError.invalidResponse }
+        var request = try request(ResourceRequests.artifactFile(artifactId: id))
+        request.setValue("bytes=\(offset)-\(offset + length - 1)", forHTTPHeaderField: "Range")
+        let (data, response) = try await session.data(for: request)
+        try validate(response)
+        // A plain 200 would be the whole file, which is what asking for a range avoids.
+        guard (response as? HTTPURLResponse)?.statusCode == 206 else { throw ClientError.invalidResponse }
+        return data
+    }
+
     /// Uploads files for one conversation and returns the ids the backend issued for them.
     public func upload(_ attachments: [PendingAttachment], chatID: String) async throws -> [String] {
         guard !chatID.contains("/"), chatID != ".", chatID != ".." else { throw ClientError.invalidResponse }

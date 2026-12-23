@@ -27,6 +27,7 @@ public struct DesktopFile: Sendable, Equatable, Hashable, Identifiable {
     /// The same naming and validation the chat's media use, so downloads share one cache layout.
     public var media: MediaItem { MediaItem(id: id, kind: kind, name: name) }
     public var isImage: Bool { kind == "image" }
+    public var isVideo: Bool { kind == "video" }
 }
 
 /// The same kinds as the desktop's Artifacts page.

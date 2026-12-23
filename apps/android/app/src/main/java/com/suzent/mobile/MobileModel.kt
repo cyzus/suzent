@@ -461,6 +461,32 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         return decoded
     }
 
+    private val videoCoverCache = LruCache<String, MediaCover>(60)
+    private val videoCoverGate = Semaphore(2)
+
+    /** Cached grid cover for a video artifact, read from the parts of the file that hold it. */
+    internal suspend fun artifactVideoCover(item: Artifact): MediaCover? {
+        if (!item.isVideo) return null
+        val desktop = Integer.toHexString((cacheDesktopId ?: "demo").hashCode())
+        val key = "$desktop/${item.id}"
+        videoCoverCache.get(key)?.let { return it }
+        val media = java.io.File(getApplication<Application>().cacheDir, "media/$desktop")
+        val downloaded = java.io.File(media, "files/${item.id}/${item.media.safeName}")
+        val api = client
+        val cover = videoCoverGate.withPermit {
+            val folder = java.io.File(media, "file-thumbs/${item.id}").apply { mkdirs() }
+            videoCover(folder) { retriever ->
+                if (downloaded.isFile) retriever.setDataSource(downloaded.path)
+                else retriever.setDataSource(RangeDataSource(RangeReader(item.size) { offset, length ->
+                    // The retriever asks from its own thread and needs the bytes before it can go on.
+                    kotlinx.coroutines.runBlocking { api?.artifactRange(item.id, offset, length) } ?: throw java.io.IOException("Not connected")
+                }))
+            }
+        }
+        if (cover != null) videoCoverCache.put(key, cover)
+        return cover
+    }
+
     private val toolDetails = object : LinkedHashMap<String, ToolDetail>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ToolDetail>?): Boolean = size > 8
     }

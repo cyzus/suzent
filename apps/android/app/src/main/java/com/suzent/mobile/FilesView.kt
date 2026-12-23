@@ -4,7 +4,6 @@ import androidx.compose.ui.draw.clip
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.Image
@@ -30,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -128,15 +128,17 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
                     item(span = { GridItemSpan(2) }) { FilesEmptyState(filter, supported || !model.filesLoaded) }
                 }
                 if (firstLoad) item(key = "loading", span = { GridItemSpan(2) }) { FilesLoading(filter) }
-                // Each day shows its pictures as thumbnails first, then its documents as rows.
+                // Each day shows its pictures and videos as thumbnails first, then its documents as rows.
                 fileDayGroups(shown, java.time.ZoneId.systemDefault()).forEach { group ->
                     item(key = "day:${group.day}", span = { GridItemSpan(2) }) {
                         Text(dayHeadingText(group.day), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp).semantics { heading() })
                     }
-                    items(group.images, key = { it.id }) { item ->
-                        ImageTile(item, thumbnailLoader = { model.artifactThumbnail(it, 480) }) { previewing = item }
+                    items(group.visuals, key = { it.id }) { item ->
+                        VisualTile(item, coverLoader = {
+                            if (it.isVideo) model.artifactVideoCover(it) else model.artifactThumbnail(it, 480)?.let { image -> MediaCover(image) }
+                        }) { previewing = item }
                     }
                     group.documents.forEachIndexed { index, item ->
                         item(key = item.id, span = { GridItemSpan(2) }) {
@@ -151,6 +153,7 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
         val chat = item.chatId?.let { id -> model.fileChats[id] ?: Chat(id, item.chatTitle.orEmpty(), false, emptyList()) }
         val openConversation = chat?.let { { previewing = null; openChat(it) } }
         if (item.isImage) ImagePreview(item, model, openConversation) { previewing = null }
+        else if (item.isVideo) VideoPreview(item, model, openConversation) { previewing = null }
         else DocumentPreview(item, model, openConversation) { previewing = null }
     }
 }
@@ -162,7 +165,7 @@ private fun FilesLoading(filter: FileFilter) {
     val line = RoundedCornerShape(4.dp)
     Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label }) {
         SuzentShimmer(Modifier.padding(start = 4.dp, top = 23.dp, bottom = 14.dp).size(64.dp, 12.dp), line)
-        if (filter == FileFilter.ALL || filter == FileFilter.IMAGES) repeat(if (filter == FileFilter.IMAGES) 3 else 1) {
+        if (filter != FileFilter.FILES) repeat(if (filter == FileFilter.IMAGES) 3 else 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 repeat(2) {
                     Column(Modifier.weight(1f).padding(bottom = 19.dp)) {
@@ -173,7 +176,7 @@ private fun FilesLoading(filter: FileFilter) {
                 }
             }
         }
-        if (filter != FileFilter.IMAGES) repeat(if (filter == FileFilter.ALL) 4 else 7) { index ->
+        if (filter != FileFilter.IMAGES) repeat(if (filter == FileFilter.FILES) 7 else 4) { index ->
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 17.dp, bottom = 17.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SuzentShimmer(Modifier.size(22.dp), line)
@@ -203,9 +206,9 @@ private fun FilesEmptyState(filter: FileFilter, supported: Boolean) {
     }
 }
 
-/** One picture: its thumbnail in a hairline frame, then its name and the chat that made it. */
+/** One picture or video: its thumbnail in a hairline frame, then its name and the chat that made it. */
 @Composable
-private fun ImageTile(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bitmap?, open: () -> Unit) {
+private fun VisualTile(item: Artifact, coverLoader: suspend (Artifact) -> MediaCover?, open: () -> Unit) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(MobileRadius.control)
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)
@@ -213,7 +216,15 @@ private fun ImageTile(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bit
         .semantics { contentDescription = item.name }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.2f).clip(shape).background(MaterialTheme.colorScheme.surface, shape)
             .border(1.dp, suzentHairline, shape), contentAlignment = Alignment.Center) {
-            ImageThumbnail(item, thumbnailLoader)
+            var loading by remember(item.id) { mutableStateOf(true) }
+            val cover by produceState<MediaCover?>(null, item.id) {
+                value = coverLoader(item)
+                loading = false
+            }
+            androidx.compose.animation.Crossfade(cover to loading, label = "thumbnail") { (shown, waiting) ->
+                Box(Modifier.fillMaxSize().background(if (item.isVideo && shown != null) Color.Black else Color.Transparent),
+                    contentAlignment = Alignment.Center) { MediaCoverImage(shown, item.isVideo, waiting) }
+            }
         }
         Text(item.name, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.padding(top = 6.dp))
@@ -258,31 +269,12 @@ private fun fileTypeTint(extension: String): Color {
     return if (isSystemInDarkTheme()) cover else lerp(cover, Color.Black, .55f)
 }
 
-/** A day's files, pictures split from documents so each lays out its own way. */
-private data class FileDayGroup(val day: java.time.LocalDate, val images: List<Artifact>, val documents: List<Artifact>)
+/** A day's files, pictures and videos split from documents so each lays out its own way. */
+private data class FileDayGroup(val day: java.time.LocalDate, val visuals: List<Artifact>, val documents: List<Artifact>)
 
 private fun fileDayGroups(items: List<Artifact>, zone: java.time.ZoneId): List<FileDayGroup> =
     items.groupBy { java.time.Instant.ofEpochMilli((it.modified * 1000).toLong()).atZone(zone).toLocalDate() }
-        .map { (day, files) -> FileDayGroup(day, files.filter { it.isImage }, files.filterNot { it.isImage }) }
-
-@Composable
-private fun ImageThumbnail(item: Artifact, thumbnailLoader: suspend (Artifact) -> Bitmap?) {
-    var loading by remember(item.id) { mutableStateOf(true) }
-    val preview by produceState<Bitmap?>(null, item.id) {
-        value = thumbnailLoader(item)
-        loading = false
-    }
-    val image = preview
-    androidx.compose.animation.Crossfade(if (image != null) 2 else if (loading) 1 else 0, label = "thumbnail") { state ->
-        when (state) {
-            2 -> if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            1 -> SuzentShimmer(Modifier.fillMaxSize(), androidx.compose.ui.graphics.RectangleShape)
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_tool_photo), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
+        .map { (day, files) -> files.partition { it.isImage || it.isVideo }.let { (visuals, documents) -> FileDayGroup(day, visuals, documents) } }
 
 private fun documentIcon(item: Artifact): Int = when {
     item.kind == "video" || item.kind == "audio" -> R.drawable.ic_media_play
@@ -296,6 +288,46 @@ private fun ImagePreview(item: Artifact, model: MobileModel, openConversation: (
     val ready = file
     if (ready != null) FileImageViewer(ready, item.name, close, openConversation)
     else DocumentPreview(item, model, openConversation, close)
+}
+
+/** A video full screen: its cover and the download's progress, then the player. */
+@Composable
+private fun VideoPreview(item: Artifact, model: MobileModel, openConversation: (() -> Unit)?, close: () -> Unit) {
+    var attempt by remember(item.id) { mutableStateOf(0) }
+    var progress by remember(item.id) { mutableStateOf<Float?>(null) }
+    var failed by remember(item.id) { mutableStateOf(false) }
+    var file by remember(item.id) { mutableStateOf<File?>(null) }
+    val cover by produceState<MediaCover?>(null, item.id) { value = model.artifactVideoCover(item) }
+    LaunchedEffect(item.id, attempt) {
+        failed = false
+        progress = null
+        file = model.artifactFile(item) { progress = it }
+        failed = file == null
+    }
+    ImmersiveViewer(close, canDrag = { true },
+        toolbar = { ViewerToolbar(item.name, item.name, close, file, openConversation) }) {
+        Box(Modifier.fillMaxSize().padding(top = ViewerToolbarHeight), contentAlignment = Alignment.Center) {
+            val ready = file
+            if (ready != null) VideoPlayer(ready, item.name, cover, autoplay = true, Modifier.fillMaxSize())
+            else {
+                cover?.let { Image(it.image.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, alpha = .5f) }
+                Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (failed) {
+                        Text(stringResource(R.string.files_download_failed), color = Color.White, fontSize = PresentationTokens.typeCaption.sp)
+                        SuzentAction(stringResource(R.string.files_retry), { attempt++ }, compact = true)
+                    } else {
+                        val fraction = progress
+                        if (fraction == null) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+                        else CircularProgressIndicator({ fraction }, Modifier.size(32.dp), color = Color.White, trackColor = Color.White.copy(alpha = .3f))
+                        Text(if (fraction == null) stringResource(R.string.files_downloading)
+                            else stringResource(R.string.files_downloading_percent, (fraction * 100).toInt()),
+                            color = Color.White, fontSize = PresentationTokens.typeMeta.sp)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Downloads a document with progress, then hands it to a viewer app; Share and the source chat stay at hand. */
@@ -364,7 +396,7 @@ private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation
 }
 
 /** Opens a downloaded file in whichever app views its type; false when none can. */
-private fun viewFile(context: Context, file: File, contentType: String): Boolean {
+internal fun viewFile(context: Context, file: File, contentType: String): Boolean {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.attachments", file)
     val type = contentType.takeIf { it != "application/octet-stream" }
         ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"

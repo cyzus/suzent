@@ -217,6 +217,8 @@ private actor DownloadGate {
         return cache
     }()
     @ObservationIgnored private let thumbnailGate = DownloadGate(limit: 4)
+    @ObservationIgnored private var videoCovers: [String: VideoCover] = [:]
+    @ObservationIgnored private let videoCoverGate = DownloadGate(limit: 2)
     private(set) var queues = MessageQueues()
     private var releasing = false
     let voice = VoiceSession()
@@ -417,6 +419,24 @@ private actor DownloadGate {
         let decoded = await Task.detached(priority: .utility) { downsampledImage(url, maxSide: maxSide) }.value
         if let decoded { fileThumbnailCache.setObject(decoded, forKey: cacheKey) }
         return decoded
+    }
+
+    /// Cached grid cover for a video artifact; a video not downloaded yet is read in part, not whole.
+    func desktopVideoCover(_ item: DesktopFile) async -> VideoCover? {
+        guard item.isVideo, item.media.isValid, let folder = cacheFolder("file-thumbs", item.id) else { return nil }
+        let key = "\(store.activeId ?? "demo")/\(item.id)"
+        if let hit = videoCovers[key] { return hit }
+        let downloaded = cacheFolder("files", item.id)?.appendingPathComponent(item.media.safeName)
+        let client = client
+        let cover = await videoCoverGate.run { () -> VideoCover? in
+            if let downloaded, FileManager.default.fileExists(atPath: downloaded.path) { return await localVideoCover(downloaded) }
+            guard let client else { return nil }
+            return await remoteVideoCover(item.media, size: item.size, folder: folder) { offset, length in
+                try await client.desktopFileRange(item.id, offset: offset, length: length)
+            }
+        }
+        if let cover { videoCovers[key] = cover }
+        return cover
     }
 
     func startVoice() {
@@ -2575,7 +2595,7 @@ private actor DownloadGate {
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxScope = .all; mailboxUnreadSupported = false; mailboxItemSupported = false; mailboxUnreadCount = 0; mailboxVisible = false; mailboxUndo = nil; mailboxPayloads = [:]
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        projects = []; board = []; boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; artifactThumbsSupported = false; desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = false; desktopFilesFailed = false; fileThumbnailCache.removeAllObjects()
+        projects = []; board = []; boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; artifactThumbsSupported = false; desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = false; desktopFilesFailed = false; fileThumbnailCache.removeAllObjects(); videoCovers = [:]
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1
         generation = UUID()
