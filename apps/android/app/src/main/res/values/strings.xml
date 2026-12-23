@@ -389,6 +389,10 @@
     <string name="media_pause">Pause %1$s</string>
     <string name="sent_files_heading">Files for you · %1$d</string>
     <string name="sent_file_tap_to_share">Tap to share</string>
+    <string name="sent_file_tap_to_open">Tap to open</string>
+    <string name="pdf_page">Page %1$d of %2$d</string>
+    <string name="pdf_unavailable">This PDF can\'t be shown here. It may be damaged or need a password.</string>
+    <string name="pdf_open_elsewhere">Open in another app</string>
     <string name="media_loading_short">Loading…</string>
     <string name="media_share">Share %1$s</string>
     <string name="media_open">Open %1$s full screen</string>

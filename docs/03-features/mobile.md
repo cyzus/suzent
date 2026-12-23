@@ -237,15 +237,17 @@ old one; pair the phone again afterwards. The same relay also gives
   its reply as on the computer. Tap an image to open it full screen, where you
   can pinch or double-tap to zoom, and touch and hold an image to save it to
   your photos or share it. Videos and audio play with the phone's own
-  player. For other files, tap the download button, then share or open them. Each file is
-  fetched from your computer the first time you see it, so it needs the
-  computer to be reachable then, and it works through your relay too.
+  player. Tap a PDF to read it in the app. For other files, tap the download
+  button, then share or open them. Each file is fetched from your computer the
+  first time you see it, so it needs the computer to be reachable then, and it
+  works through your relay too.
 - **Browse every file.** On a phone, open **Files** in the tab bar to see the
   images, documents and other files the agent made, newest first, with the
   chat each came from. Filter by **All**, **Images** or **Documents**, and pull
   down to refresh. Tap an image to view it full screen; tap a document to
-  download and preview it. Each preview has **Share** and **Open
-  conversation**. A phone that may read only some conversations sees only the
+  download and preview it. PDFs open in the app, where you can scroll through
+  the pages and pinch or double-tap to zoom. Each preview has **Share** and
+  **Open conversation**. A phone that may read only some conversations sees only the
   files those conversations made; files in a project's library that no chat
   produced appear only on phones that may read every conversation. The tab
   needs your computer to be on a Suzent version that lists files for phones.

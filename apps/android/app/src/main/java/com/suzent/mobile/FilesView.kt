@@ -256,7 +256,7 @@ private fun ImagePreview(item: Artifact, model: MobileModel, openConversation: (
     else DocumentPreview(item, model, openConversation, close)
 }
 
-/** Downloads a document with progress, then hands it to a viewer app; Share and the source chat stay at hand. */
+/** Downloads a document with progress, then shows a PDF here or hands anything else to a viewer app; Share and the source chat stay at hand. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation: (() -> Unit)?, close: () -> Unit) {
@@ -271,7 +271,11 @@ private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation
         val ready = model.artifactFile(item) { progress = it }
         file = ready
         if (ready == null) failed = true
-        else if (!item.isImage) noViewer = !viewFile(context, ready, item.contentType)
+        else if (!item.isImage && !isPdf(ready.name)) noViewer = !viewFile(context, ready, item.contentType)
+    }
+    file?.takeIf { isPdf(it.name) }?.let { pdf ->
+        PdfViewer(pdf, item.name, close, openConversation)
+        return
     }
     ModalBottomSheet(onDismissRequest = close, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -322,7 +326,7 @@ private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation
 }
 
 /** Opens a downloaded file in whichever app views its type; false when none can. */
-private fun viewFile(context: Context, file: File, contentType: String): Boolean {
+internal fun viewFile(context: Context, file: File, contentType: String): Boolean {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.attachments", file)
     val type = contentType.takeIf { it != "application/octet-stream" }
         ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"

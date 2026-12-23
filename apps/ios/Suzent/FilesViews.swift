@@ -403,7 +403,7 @@ private struct DocumentPreviewSheet: View {
 }
 
 /// PDFKit draws PDFs in place; Quick Look embedded in a sheet leaves them blank.
-private struct PDFPreview: UIViewRepresentable {
+struct PDFPreview: UIViewRepresentable {
     let url: URL
 
     func makeUIView(context: Context) -> PDFView {

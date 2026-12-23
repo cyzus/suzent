@@ -167,13 +167,22 @@ struct SentFilesSection: View {
     }
 }
 
-/// A sent document or archive: fetched only when the user asks for it, then shared.
+/// A sent document or archive: fetched only when the user asks for it. A PDF then opens here; anything else is shared.
 private struct FileRow: View {
     let item: MediaItem
     let loader: MediaLoader
     @State private var file: URL?
     @State private var loading = false
     @State private var failed = false
+    @State private var reading = false
+
+    private var isPDF: Bool { item.fileExtension == "pdf" }
+
+    private var status: String {
+        if loading { return String(localized: "Loading \(item.name)…") }
+        if isPDF { return String(localized: "Tap to open") }
+        return file == nil ? String(localized: "Tap to download") : String(localized: "Ready to share")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -188,7 +197,7 @@ private struct FileRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name).suzentFont(PresentationTokens.typeChat, weight: .semibold)
                         .lineLimit(1).truncationMode(.middle)
-                    Text(loading ? String(localized: "Loading \(item.name)…") : file == nil ? String(localized: "Tap to download") : String(localized: "Ready to share"))
+                    Text(status)
                         .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -203,11 +212,12 @@ private struct FileRow: View {
             }
             .padding(.leading, 10).padding(.vertical, 10).padding(.trailing, 4)
             .contentShape(Rectangle())
-            .onTapGesture { if file == nil && !loading { download() } }
-            .accessibilityElement(children: file == nil ? .ignore : .contain)
-            .accessibilityLabel(file == nil ? Text("Download \(item.name)") : Text(item.name))
-            .accessibilityAddTraits(file == nil ? .isButton : [])
-            .accessibilityAction { if file == nil && !loading { download() } }
+            .onTapGesture { activate() }
+            .accessibilityElement(children: file == nil || isPDF ? .ignore : .contain)
+            .accessibilityLabel(file == nil && !isPDF ? Text("Download \(item.name)") : Text(item.name))
+            .accessibilityValue(isPDF ? Text(status) : Text(verbatim: ""))
+            .accessibilityAddTraits(file == nil || isPDF ? .isButton : [])
+            .accessibilityAction { activate() }
             if failed {
                 Text(String(localized: "\(item.name) can't be opened. It may have been moved or deleted on your computer."))
                     .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).padding([.horizontal, .bottom], 12)
@@ -217,6 +227,14 @@ private struct FileRow: View {
         .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
             .stroke(Color.suzentOutline, lineWidth: 1.5))
+        .sheet(isPresented: $reading) {
+            if let file { PDFReaderSheet(url: file, name: item.name) }
+        }
+    }
+
+    private func activate() {
+        guard !loading else { return }
+        if file == nil { download() } else if isPDF { reading = true }
     }
 
     private func download() {
@@ -226,7 +244,29 @@ private struct FileRow: View {
             file = await loader.load(item)
             failed = file == nil
             loading = false
+            reading = isPDF && file != nil
         }
+    }
+}
+
+/// A sent PDF's pages, with Share at hand; the Files tab's preview without its link back to the conversation.
+private struct PDFReaderSheet: View {
+    let url: URL
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            PDFPreview(url: url).accessibilityLabel(Text(name))
+                .background(Color.suzentBackground)
+                .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        ShareLink(item: url).accessibilityLabel(Text("Share \(name)"))
+                    }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }.tint(Color.suzentText)
     }
 }
 
