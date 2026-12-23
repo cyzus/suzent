@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useChatCoreStore } from '../hooks/useChatStore';
+import type { ChatSummary } from '../types/api';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { useHeartbeatToggle } from '../hooks/useHeartbeatToggle';
@@ -528,11 +529,22 @@ function BackendServiceWidget() {
   );
 }
 
+/**
+ * The open chat's summary and title. The chat list holds only its loaded page
+ * and leaves pinned chats out, so a pinned or older chat is looked up there too.
+ */
+function useOpenChat(): { summary?: ChatSummary; title?: string } {
+  const { currentChatId, chats, pinnedChats, loadedChatMetadata } = useChatCoreStore();
+  if (!currentChatId) return {};
+  const summary =
+    chats.find((chat) => chat.id === currentChatId) ??
+    pinnedChats.find((chat) => chat.id === currentChatId);
+  const title = summary?.title?.trim() || loadedChatMetadata[currentChatId]?.title?.trim();
+  return { summary, title: title || undefined };
+}
+
 function ActiveChatTitle() {
-  const { currentChatId, chats } = useChatCoreStore();
-  const activeTitle = currentChatId
-    ? chats.find((chat) => chat.id === currentChatId)?.title.trim()
-    : null;
+  const activeTitle = useOpenChat().title;
 
   if (!activeTitle) return null;
 
@@ -559,7 +571,8 @@ function ActiveChatTitle() {
  * Returns null on a new, unsaved chat, where the header keeps the brand title.
  */
 export function ConversationIdentity(): React.ReactElement | null {
-  const { currentChatId, chats, loadChat } = useChatCoreStore();
+  const { currentChatId, loadChat } = useChatCoreStore();
+  const openChat = useOpenChat();
   const openedFromRegent = useOpenedFromRegent();
   useEffect(() => {
     forgetRegentReturnUnless(currentChatId);
@@ -569,8 +582,8 @@ export function ConversationIdentity(): React.ReactElement | null {
   return (
     <ChatIdentity
       chatId={currentChatId}
-      title={chats.find((item) => item.id === currentChatId)?.title}
-      projectName={chats.find((item) => item.id === currentChatId)?.projectName}
+      title={openChat.title}
+      projectName={openChat.summary?.projectName}
       onBackToRegent={
         openedFromRegent === currentChatId
           ? () =>
