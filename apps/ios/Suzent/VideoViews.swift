@@ -213,7 +213,8 @@ struct VideoStage: View {
             guard playable else { return }
             let ready = AVPlayer(url: file)
             player = ready
-            if autoplay, scenePhase != .background { ready.play() }
+            // Asked live: this task's copy of `scenePhase` dates from when it started.
+            if autoplay, UIApplication.shared.applicationState != .background { ready.play() }
         }
         .onChange(of: scenePhase) { _, phase in if phase == .background { player?.pause() } }
         .onDisappear { stop() }
