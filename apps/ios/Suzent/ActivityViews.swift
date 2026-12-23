@@ -339,7 +339,7 @@ struct ToolActivityBlock: View {
                         .overlay {
                             if surface != nil {
                                 RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
-                                    .strokeBorder(Color.suzentText, lineWidth: 2)
+                                    .strokeBorder(Color.suzentLine, lineWidth: 1)
                             }
                         }
                 }.buttonStyle(.plain).accessibilityValue(Text(status))
