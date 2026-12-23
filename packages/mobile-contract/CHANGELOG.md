@@ -6,6 +6,8 @@
 - Android uses a cleaner pushpin icon for pinning chats.
 - Upgrade Canvas (A2UI) with strict HTML sandbox CSP, live host design tokens and dark mode sync, client-side interactive primitives (sortable/searchable tables, tabs, collapsible sections, sparkline metrics, native charts, callouts, timelines, copyable key-value grids, and images), and progressive zero-tool-call ```a2ui inline streaming.
 - Fix narrow-column Canvas kv list overflow, metric text truncation on long CJK values, and automatic X-axis tick thinning for dense multi-point charts.
+- The Files tab on phones now sorts files the way the desktop does: Images, Video and audio, and Files.
+- The Files tab on phones now shows an animated placeholder while your files load.
 - Tap the computer's name at the top of Chats to switch to another paired computer, or pair a new one, without opening Settings.
 - Unread chats on the mobile home now show their unread count, so they stand out in dark mode.
 

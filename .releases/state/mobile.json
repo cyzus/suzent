@@ -83,6 +83,8 @@
     ".releases/changes/mobile-device-name.json",
     ".releases/changes/mobile-event-label-names.json",
     ".releases/changes/mobile-event-status-clarity.json",
+    ".releases/changes/mobile-files-kinds.json",
+    ".releases/changes/mobile-files-loading.json",
     ".releases/changes/mobile-files-tab.json",
     ".releases/changes/mobile-floating-tab-bar.json",
     ".releases/changes/mobile-greeting-cube.json",
