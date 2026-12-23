@@ -1001,7 +1001,6 @@ export const zhCN = {
     hoursAgo: '{n} 小时前',
     daysAgo: '{n} 天前',
     inviteFailed: '没能生成邀请链接。',
-    closePanel: '关闭',
     agentWorking: '工作中',
     agentOnline: '在线',
     agentIdle: '空闲',

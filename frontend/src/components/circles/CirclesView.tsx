@@ -7,8 +7,6 @@ import {
   FolderIcon,
   LockClosedIcon,
   UserPlusIcon,
-  UsersIcon,
-  XMarkIcon,
 } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
@@ -28,7 +26,8 @@ import {
 } from '../../lib/circlesApi';
 import { openExternal } from '../../lib/desktop';
 import { isImeComposing } from '../../lib/ime';
-import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { BrutalButton } from '../BrutalButton';
+import { SidebarToggleIcon } from '../SidebarToggleIcon';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { useCircles } from './CirclesProvider';
@@ -513,13 +512,7 @@ function MembersTree({
   );
 }
 
-function SidePanel({
-  circleId,
-  onClose,
-}: {
-  circleId: string;
-  onClose: () => void;
-}): React.ReactElement {
+function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
   const { t } = useI18n();
   const [tab, setTab] = React.useState<PanelTab>('members');
   const [members, setMembers] = React.useState<CircleMember[] | null>(null);
@@ -571,7 +564,7 @@ function SidePanel({
       <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-200/80 px-2.5 py-2 dark:border-zinc-800">
         <BrutalSegmentedTabs
           ariaLabel={t('circles.panel')}
-          className="min-w-0 flex-1"
+          className="w-full"
           tabClassName="flex-1 px-2.5 py-1 font-sans text-[11px] font-normal"
           value={tab}
           onChange={setTab}
@@ -580,9 +573,6 @@ function SidePanel({
             label: t(`circles.${key}`),
           }))}
         />
-        <BrutalIconButton label={t('circles.closePanel')} onClick={onClose}>
-          <XMarkIcon className="h-4 w-4" aria-hidden="true" />
-        </BrutalIconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === 'members' && members && (
@@ -779,13 +769,16 @@ function CircleChat(): React.ReactElement | null {
               )}
             </div>
           </div>
-          <BrutalIconButton
-            label={t('circles.panel')}
-            aria-pressed={panelOpen}
+          <button
+            type="button"
             onClick={() => setPanelOpen((open) => !open)}
+            title={t('sidebar.toggleRightSidebar')}
+            aria-label={t('sidebar.toggleRightSidebar')}
+            aria-pressed={panelOpen}
+            className="relative flex h-7 w-7 items-center justify-center rounded-sm text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-700 dark:hover:text-white"
           >
-            <UsersIcon className="h-4 w-4" aria-hidden="true" />
-          </BrutalIconButton>
+            <SidebarToggleIcon side="right" open={panelOpen} className="h-4 w-4" />
+          </button>
         </div>
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pb-3">
           <div className="chat-transcript-column mx-auto">
@@ -819,7 +812,7 @@ function CircleChat(): React.ReactElement | null {
           circleName={circle.circle_name}
         />
       </div>
-      {panelOpen && <SidePanel circleId={circle.circle_id} onClose={() => setPanelOpen(false)} />}
+      {panelOpen && <SidePanel circleId={circle.circle_id} />}
     </div>
   );
 }

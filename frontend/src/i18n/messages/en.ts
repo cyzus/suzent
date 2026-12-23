@@ -1068,7 +1068,6 @@ export const en = {
     hoursAgo: '{n} h ago',
     daysAgo: '{n} d ago',
     inviteFailed: 'Could not create an invite.',
-    closePanel: 'Close',
     agentWorking: 'Working',
     agentOnline: 'Online',
     agentIdle: 'Idle',
