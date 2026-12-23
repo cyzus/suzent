@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Try again on the loading screen now reconnects right away instead of waiting for a stalled request to time out."
-}

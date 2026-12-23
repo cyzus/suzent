@@ -1,7 +1,0 @@
-{
-  "products": {
-    "mobile": "minor",
-    "desktop": "patch"
-  },
-  "summary": "Refresh the phone apps' look: rounded chats, composer and buttons, a calmer chat list with last-message previews and progress rings, smoother navigation, and agent cards and questions that match the desktop."
-}
