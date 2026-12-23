@@ -8,6 +8,11 @@ import defaultComponents from "fumadocs-ui/mdx";
 import { Tabs, Tab } from "fumadocs-ui/components/tabs";
 import { Callout } from "fumadocs-ui/components/callout";
 import { IdentityStarChartDemo } from "./blog/IdentityStarChartDemo";
+import { IntelligentUIHistoryDemo } from "./blog/intelligent-ui/HistoryDemo";
+import { IntelligentUIStreamDemo } from "./blog/intelligent-ui/StreamDemo";
+import { IntelligentUIClicksDemo } from "./blog/intelligent-ui/ClicksDemo";
+import { IntelligentUIBoardDemo } from "./blog/intelligent-ui/BoardDemo";
+import { IntelligentUISandboxDemo } from "./blog/intelligent-ui/SandboxDemo";
 function ContentTabs({
   children,
   groupId,
@@ -38,6 +43,11 @@ export async function Markdown({ content }: { content: string }) {
         TabItem,
         Callout,
         IdentityStarChartDemo,
+        IntelligentUIHistoryDemo,
+        IntelligentUIStreamDemo,
+        IntelligentUIClicksDemo,
+        IntelligentUIBoardDemo,
+        IntelligentUISandboxDemo,
       }}
       options={{
         mdxOptions: {

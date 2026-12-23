@@ -16,12 +16,28 @@ with a sentence, shows the figures and a chart, points at the weeks worth
 worrying about, and carries on in prose. We call this **Intelligent UI**: the
 agent picks the form of the answer along with the words.
 
-<img src="/img/intelligent-ui-reply.png" width="700" alt="A reply that opens with one sentence, then shows three figures with small trend lines, a bar chart of kilometres per week, a highlighted warning about the last three weeks, and a closing question." />
+<IntelligentUIStreamDemo />
 
-The screenshots in this post come from Suzent's own desktop components, filled
-with made-up data.
+Pick another example above and watch it get built. Everything in this post that
+looks clickable is.
 
 <!-- truncate -->
+
+## How we got here
+
+It took about a year and a half. Suzent started as a chat page that could only
+answer in text. Each step since then moved a decision about the interface from
+us to the agent: first what goes in a panel, then what the panel looks like,
+and now where in the answer it belongs.
+
+Here is the same question at every step along the way.
+
+<IntelligentUIHistoryDemo />
+
+The biggest turn was in October. Until then the Canvas opened beside the chat,
+so the agent talked in one place and showed things in another. Moving panels
+into the reply made it obvious what was still missing: they had to arrive as
+quickly as the words around them.
 
 ## It is part of the reply
 
@@ -60,7 +76,10 @@ answer should be.
 So on every update Suzent repairs what it has. It closes the open strings and
 brackets, drops a trailing key that has no value yet, and draws every
 component that is already usable. Figures appear one after another, and a chart
-gains bars as its numbers come in.
+gains bars as its numbers come in. The demo at the top works the same way: hit
+**Replay** and compare the strip of raw JSON with what is already on screen.
+
+Here are three moments from Suzent's own desktop components:
 
 <img src="/img/intelligent-ui-streaming.png" width="1300" alt="The same block at three moments. First two figures, the second still without its trend line. Then all three figures and a chart with half its bars. Finally the full chart and the warning below it. The raw JSON received so far is shown above each stage." />
 
@@ -109,15 +128,18 @@ conversation as a message with the details attached, so "Take the 08:30"
 reaches the agent as that choice, for that train. You don't have to type out
 which row you meant.
 
-<img src="/img/intelligent-ui-controls.png" width="700" alt="A reply about trains with tabs, a filter box, a table sorted by price, and two buttons: Take the 08:30, and Look at Saturday instead." />
+Try both kinds and watch the two counters:
+
+<IntelligentUIClicksDemo />
 
 ## When the blocks run out
 
 Some answers want something nobody built a component for, like a savings
 calculator with three sliders or a small physics simulation. For those the
-agent writes a complete HTML page, and Suzent runs it inside the chat.
+agent writes a complete HTML page, and Suzent runs it inside the chat. Move the
+sliders, launch something into orbit, then let the last page try to misbehave:
 
-<img src="/img/intelligent-ui-simulator.png" width="1040" alt="A savings calculator with sliders for monthly amount, yearly return and years, and a growth curve below. It is shown twice, in light and in dark mode." />
+<IntelligentUISandboxDemo />
 
 Code a model has just written, possibly after reading a stranger's web page,
 should not be trusted with much. So the page runs in a sealed frame:
@@ -141,8 +163,12 @@ move it to the **Canvas** tab in the side panel and keep it in view while you
 talk. What you typed or selected moves with it.
 
 For something that changes while the agent works, such as a progress board, the
-agent can put it in the side panel from the start and update it in place. From
-the Canvas you can also save it as a web page in your project's
+agent can put it in the side panel from the start and update it in place. You
+keep chatting, and the panel keeps moving.
+
+<IntelligentUIBoardDemo />
+
+From the Canvas you can also save it as a web page in your project's
 `artifacts/canvas/` folder.
 
 ## Most answers are still text
