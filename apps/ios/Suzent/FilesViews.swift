@@ -75,9 +75,24 @@ struct FilesTabView: View {
             ContentUnavailableView("No files yet", systemImage: "doc.on.doc",
                                    description: Text("Images, documents and other files Suzent makes will appear here."))
         } else {
-            ContentUnavailableView(filter == .images ? "No images" : "No documents",
-                                   systemImage: filter == .images ? "photo" : "doc",
+            ContentUnavailableView(emptyTitle, systemImage: emptySymbol,
                                    description: Text("Try another filter."))
+        }
+    }
+
+    private var emptyTitle: LocalizedStringKey {
+        switch filter {
+        case .images: "No images"
+        case .media: "No video or audio"
+        case .all, .files: "No files"
+        }
+    }
+
+    private var emptySymbol: String {
+        switch filter {
+        case .images: "photo"
+        case .media: "film"
+        case .all, .files: "doc"
         }
     }
 
@@ -85,7 +100,8 @@ struct FilesTabView: View {
         switch filter {
         case .all: "All"
         case .images: "Images"
-        case .documents: "Documents"
+        case .media: "Video and audio"
+        case .files: "Files"
         }
     }
 
@@ -104,7 +120,7 @@ private struct FilesLoading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             line(64, 12).padding(.leading, 4).padding(.top, 18).padding(.bottom, 10)
-            if filter != .documents {
+            if filter == .all || filter == .images {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 0) {
                     ForEach(0..<(filter == .images ? 6 : 2), id: \.self) { _ in
                         VStack(alignment: .leading, spacing: 0) {
@@ -117,7 +133,7 @@ private struct FilesLoading: View {
                 }
             }
             if filter != .images {
-                ForEach(0..<(filter == .documents ? 7 : 4), id: \.self) { index in
+                ForEach(0..<(filter == .all ? 4 : 7), id: \.self) { index in
                     HStack(spacing: 12) {
                         line(22, 22)
                         VStack(alignment: .leading, spacing: 8) {

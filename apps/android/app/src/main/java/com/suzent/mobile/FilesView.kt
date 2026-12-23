@@ -70,15 +70,18 @@ import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.launch
 
+/** The same kinds as the desktop's Artifacts page. */
 private enum class FileFilter(val label: Int, val empty: Int) {
     ALL(R.string.files_filter_all, R.string.files_empty_title),
     IMAGES(R.string.files_filter_images, R.string.files_empty_images),
-    DOCUMENTS(R.string.files_filter_documents, R.string.files_empty_documents);
+    MEDIA(R.string.files_filter_media, R.string.files_empty_media),
+    FILES(R.string.files_filter_files, R.string.files_empty_title);
 
     fun admits(item: Artifact): Boolean = when (this) {
         ALL -> true
         IMAGES -> item.isImage
-        DOCUMENTS -> !item.isImage
+        MEDIA -> item.kind == "video" || item.kind == "audio"
+        FILES -> item.kind == "file"
     }
 }
 
@@ -159,7 +162,7 @@ private fun FilesLoading(filter: FileFilter) {
     val line = RoundedCornerShape(4.dp)
     Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label }) {
         SuzentShimmer(Modifier.padding(start = 4.dp, top = 23.dp, bottom = 14.dp).size(64.dp, 12.dp), line)
-        if (filter != FileFilter.DOCUMENTS) repeat(if (filter == FileFilter.IMAGES) 3 else 1) {
+        if (filter == FileFilter.ALL || filter == FileFilter.IMAGES) repeat(if (filter == FileFilter.IMAGES) 3 else 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 repeat(2) {
                     Column(Modifier.weight(1f).padding(bottom = 19.dp)) {
@@ -170,7 +173,7 @@ private fun FilesLoading(filter: FileFilter) {
                 }
             }
         }
-        if (filter != FileFilter.IMAGES) repeat(if (filter == FileFilter.DOCUMENTS) 7 else 4) { index ->
+        if (filter != FileFilter.IMAGES) repeat(if (filter == FileFilter.ALL) 4 else 7) { index ->
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 17.dp, bottom = 17.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SuzentShimmer(Modifier.size(22.dp), line)
@@ -187,7 +190,11 @@ private fun FilesLoading(filter: FileFilter) {
 private fun FilesEmptyState(filter: FileFilter, supported: Boolean) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 96.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(painterResource(if (filter == FileFilter.IMAGES) R.drawable.ic_tool_photo else R.drawable.ic_tool_document_text),
+        Icon(painterResource(when (filter) {
+            FileFilter.IMAGES -> R.drawable.ic_tool_photo
+            FileFilter.MEDIA -> R.drawable.ic_media_play
+            else -> R.drawable.ic_tool_document_text
+        }),
             contentDescription = null, modifier = Modifier.size(36.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
         Text(stringResource(filter.empty), fontSize = 18.sp, fontWeight = FontWeight.Bold)

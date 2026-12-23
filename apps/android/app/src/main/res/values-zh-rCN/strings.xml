@@ -268,9 +268,10 @@
     <string name="files_empty_body">Suzent 生成的图片、文档和其他文件会显示在这里。</string>
     <string name="files_filter_all">全部</string>
     <string name="files_filter_images">图片</string>
-    <string name="files_filter_documents">文档</string>
+    <string name="files_filter_media">视频和音频</string>
+    <string name="files_filter_files">文件</string>
     <string name="files_empty_images">还没有图片</string>
-    <string name="files_empty_documents">还没有文档</string>
+    <string name="files_empty_media">还没有视频或音频</string>
     <string name="files_unsupported">请更新电脑上的 Suzent，以在这里查看它的文件。</string>
     <string name="files_sync_error">无法从电脑加载文件。</string>
     <string name="files_open">打开</string>

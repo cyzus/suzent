@@ -269,9 +269,10 @@
     <string name="files_empty_body">Images, documents and other files Suzent makes will appear here.</string>
     <string name="files_filter_all">All</string>
     <string name="files_filter_images">Images</string>
-    <string name="files_filter_documents">Documents</string>
+    <string name="files_filter_media">Video and audio</string>
+    <string name="files_filter_files">Files</string>
     <string name="files_empty_images">No images yet</string>
-    <string name="files_empty_documents">No documents yet</string>
+    <string name="files_empty_media">No video or audio yet</string>
     <string name="files_unsupported">Update Suzent on your computer to see its files here.</string>
     <string name="files_sync_error">Couldn\'t load files from your computer.</string>
     <string name="files_open">Open</string>
