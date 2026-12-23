@@ -274,3 +274,22 @@ import Testing
     #expect(presentMessages(messages, liveToolIds: ["t1"], hideDrafts: true).map(\.role) == ["user"])
     #expect(presentMessages(messages).map(\.role) == ["user", "assistant"])
 }
+
+@Test func liveTurnCarriesOnThePausedReplyAboveIt() throws {
+    func rows(_ messages: String) throws -> [DisplayMessage] {
+        presentMessages(try JSONDecoder().decode([ChatMessage].self, from: Data(messages.utf8)))
+    }
+    let paused = #"{"role":"assistant","content":"","timestamp":"2026-12-23T02:00:00Z","parts":[{"type":"tool","toolName":"bash","toolCallId":"one","output":"ok"}]}"#
+    let live = try JSONDecoder().decode([MessagePart].self, from: Data(#"[{"type":"tool","toolName":"bash","toolCallId":"two","state":"running"}]"#.utf8))
+    let incoming = try JSONDecoder().decode([MessagePart].self, from: Data(#"[{"type":"incoming-message","text":"Hi"}]"#.utf8))
+    let saved = try rows(#"[{"role":"user","content":"Go on"},"# + paused + "]")
+    #expect(isWorkOnly(try #require(saved.last)))
+    #expect(continuedReply(saved, live: live)?.timestamp == "2026-12-23T02:00:00Z")
+    #expect(continuedReply(saved, live: []) == nil)
+    // A new prompt, a trigger or a finished answer starts a turn of its own.
+    #expect(continuedReply(try rows("[" + paused + #",{"role":"user","content":"Next"}]"#), live: live) == nil)
+    #expect(continuedReply(saved, live: incoming + live) == nil)
+    let answered = try rows(#"[{"role":"user","content":"Go on"},{"role":"assistant","content":"Done"}]"#)
+    #expect(!isWorkOnly(try #require(answered.last)))
+    #expect(continuedReply(answered, live: live) == nil)
+}

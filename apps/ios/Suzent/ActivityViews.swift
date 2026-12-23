@@ -123,6 +123,8 @@ struct ActivityTurn: View {
     var bubbleMenu: AnyView?
     /// A reply that just finished streaming arrives open, as the live turn looked, and then folds its work away.
     var foldOnAppear = false
+    /// Shown at the end of the work's line, for a reply with nothing below it to carry a footer.
+    var timestamp: String?
     @State private var expandedChoice: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.railSheet) private var railSheet
@@ -146,34 +148,43 @@ struct ActivityTurn: View {
             if placement == .assembly {
                 AssemblyBadge(thinking: true).transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
             }
-            if showDisclosure {
-                Button {
-                    if let railSheet, let singleRail, !pending {
-                        let key = railChunkKey(singleRail, index: 0)
-                        railSheet.open(RailSheetTarget(key: railChoices != nil && !railScope.isEmpty ? "\(railScope):\(key)" : key,
-                                                       parts: singleRail, live: false, current: true))
-                    } else {
-                        withAnimation(reduceMotion ? nil : activityDisclosureAnimation) { expandedChoice = !expanded }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(workedSeconds.map { String(localized: "Worked for \(activityDuration($0))") } ?? String(localized: "Activity"))
-                        Image(systemName: "chevron.right").rotationEffect(.degrees(expanded || pending ? 90 : 0))
-                    }.suzentFont(PresentationTokens.typeMeta, design: .monospaced).foregroundStyle(Color.suzentMuted)
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityValue(expanded || pending ? Text("Expanded") : Text("Collapsed"))
-            }
             if live { ActivityContent(parts: parts, live: true, citationSources: citationSources, regent: regent, showBot: placement == .rail) }
             else {
-                // The gap below the disclosed work lives inside the reveal, so a collapsed reveal adds no spacing.
+                // Each gap lives inside what it leads to, so a collapsed reveal or an empty reply adds no spacing.
                 VStack(alignment: .leading, spacing: 0) {
+                    if showDisclosure {
+                        HStack(spacing: 8) {
+                            Button {
+                                if let railSheet, let singleRail, !pending {
+                                    let key = railChunkKey(singleRail, index: 0)
+                                    railSheet.open(RailSheetTarget(key: railChoices != nil && !railScope.isEmpty ? "\(railScope):\(key)" : key,
+                                                                   parts: singleRail, live: false, current: true))
+                                } else {
+                                    withAnimation(reduceMotion ? nil : activityDisclosureAnimation) { expandedChoice = !expanded }
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(workedSeconds.map { String(localized: "Worked for \(activityDuration($0))") } ?? String(localized: "Activity"))
+                                    Image(systemName: "chevron.right").rotationEffect(.degrees(expanded || pending ? 90 : 0))
+                                }.suzentFont(PresentationTokens.typeMeta, design: .monospaced).foregroundStyle(Color.suzentMuted)
+                                    .frame(minHeight: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityValue(expanded || pending ? Text("Expanded") : Text("Collapsed"))
+                            if let timestamp {
+                                Spacer(minLength: 0)
+                                Text(suzentParseDate(timestamp)?.suzentStamp ?? timestamp).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                            }
+                        }
+                    }
                     ActivityReveal(expanded: expanded || pending, opensInPlace: folding) {
-                        ActivityContent(parts: work, citationSources: citationSources, regent: regent, showBot: placement == .rail).padding(.bottom, 10)
+                        ActivityContent(parts: work, citationSources: citationSources, regent: regent, showBot: placement == .rail).padding(.top, 10)
                     }
                     let media = mediaItems(parts)
-                    if !media.isEmpty { MediaGallery(items: media).padding(.bottom, 10) }
-                    ActivityContent(parts: persistent + Array(parts.dropFirst(start)), citationSources: citationSources, regent: regent,
-                                    bubbleMenu: bubbleMenu)
+                    if !media.isEmpty { MediaGallery(items: media).padding(.top, showDisclosure ? 10 : 0) }
+                    let reply = persistent + Array(parts.dropFirst(start))
+                    if !reply.isEmpty {
+                        ActivityContent(parts: reply, citationSources: citationSources, regent: regent, bubbleMenu: bubbleMenu)
+                            .padding(.top, showDisclosure || !media.isEmpty ? 10 : 0)
+                    }
                 }
             }
             if live && placement == .footer {

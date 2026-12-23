@@ -1,0 +1,1 @@
+{"products": {"mobile": "patch"}, "summary": "While a reply streams, a turn that paused for an approval stays one turn, and replies stopped before they said anything no longer leave large empty gaps in the conversation."}
