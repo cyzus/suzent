@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Make /clear actually empty the context sent to the model, and shorten the desktop slash menu by leaving out commands the app already has buttons for.
 - The chat header shows the title again for pinned chats and older chats further down the list.
 - Chats started from outside (chat apps, enoxian circles, ACP editors, other people's Suzents) now live in an Inbound project grouped by where they came from, instead of mixing with your own chats.
+- On a Mac, ⌘+Enter now approves a tool request, and the Allow button shows that shortcut. Ctrl+Enter still works.
 - Bullet lists in replies sit closer together, and ASCII diagrams in code blocks no longer look stretched.
 - Fixed an error that prevented saving changes to the realtime voice model and other voice settings.
 - Typing /fork now opens the copy, goals and compaction notes may contain apostrophes, and a sentence that starts with a command such as /status goes to the agent instead of failing.
