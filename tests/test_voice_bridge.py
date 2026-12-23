@@ -843,3 +843,12 @@ async def test_end_call_preserves_running_delegated_background_task():
     release_turn.set()
     await asyncio.wait_for(turn_finished.wait(), 1.5)
     await asyncio.wait_for(bridge.router._task, 1.5)
+
+
+async def test_commentary_waits_while_the_user_is_speaking():
+    ws = FakeWebSocket()
+    bridge = make_bridge(ws, FakeSession())
+    await bridge._set_state("listening")
+    assert bridge.router._can_speak_commentary()
+    await bridge._set_state("user_speaking")
+    assert not bridge.router._can_speak_commentary()
