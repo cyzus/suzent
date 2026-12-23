@@ -2915,6 +2915,10 @@ The phone always tries your computer's direct addresses first and only uses
 the relay when none of them answers. A phone paired before you set up the relay
 learns about it the next time it connects to your computer directly.
 
+If your computer's address changes, for example on another Wi-Fi, the phone
+picks up the new one the next time it connects, even through the relay. When both
+are on the same network it then switches to the direct connection by itself.
+
 **Reset relay addresses** issues new relay addresses. Use it if another Suzent
 took over the address, or to cut off phones and webhook callers that have the
 old one; pair the phone again afterwards. The same relay also gives
@@ -12492,7 +12496,10 @@ runs only after local pairing has been enabled. Keep `mobile_tls` in the user
 configuration directory across upgrades; it contains the private device identity.
 Its server certificate renews without requiring new pairing. Saved addresses are
 retried on reconnect; `.local` name resolution can help after an IP change but is
-network-dependent. Rescan if none of the saved addresses resolve to the desktop.
+network-dependent. Each session also carries the desktop's current addresses
+(`direct`), so a phone that connected through the relay or an old address follows
+it to the new one. Rescan if none of the saved addresses resolve to the desktop and
+there is no relay.
 
 A new device identity is never accepted during reconnect. If the desktop's keys
 were intentionally replaced, scan a fresh QR to authorize it again. Public HTTPS,
