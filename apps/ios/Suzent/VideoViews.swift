@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import SwiftUI
 import SuzentCore
 import UniformTypeIdentifiers
@@ -275,20 +276,27 @@ struct VideoStage: View {
                 problem = opened.unreachable ? .unreachable : .unplayable
                 return
             }
-            let ready = AVPlayer(playerItem: AVPlayerItem(asset: opened.asset))
+            let item = AVPlayerItem(asset: opened.asset)
+            let ready = AVPlayer(playerItem: item)
             video = opened
             player = ready
             // Asked live: this task's copy of `scenePhase` dates from when it started.
             if autoplay, UIApplication.shared.applicationState != .background { ready.play() }
+            // An item that fails before it can play posts no notification.
+            for await status in item.publisher(for: \.status).values where status == .failed { fail(item) }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification)) { note in
-            guard let item = note.object as? AVPlayerItem, item === player?.currentItem else { return }
-            let lost = video?.unreachable == true
-            stop()
-            problem = lost ? .unreachable : .unplayable
+            if let item = note.object as? AVPlayerItem { fail(item) }
         }
         .onChange(of: scenePhase) { _, phase in if phase == .background { player?.pause() } }
         .onDisappear { stop() }
+    }
+
+    private func fail(_ item: AVPlayerItem) {
+        guard item === player?.currentItem else { return }
+        let lost = video?.unreachable == true
+        stop()
+        problem = lost ? .unreachable : .unplayable
     }
 
     private func stop() {
