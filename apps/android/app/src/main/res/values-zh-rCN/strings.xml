@@ -389,6 +389,9 @@
     <string name="media_pause">暂停 %1$s</string>
     <string name="sent_files_heading">交付文件 · %1$d</string>
     <string name="sent_file_tap_to_share">轻点分享</string>
+    <string name="sent_file_tap_to_open">轻点打开</string>
+    <string name="pdf_page">第 %1$d 页，共 %2$d 页</string>
+    <string name="pdf_unavailable">无法在这里显示此 PDF，它可能已损坏或需要密码。</string>
     <string name="media_stopped">%1$s 加载失败，请确认电脑已开机并联网。</string>
     <string name="media_cannot_play">这台手机无法播放 %1$s。</string>
     <string name="media_open_elsewhere">用其他应用打开</string>

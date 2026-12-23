@@ -191,55 +191,63 @@ struct SentFilesSection: View {
                 Text("Files for you")
                 Text(verbatim: "\(items.count)").monospacedDigit()
             }
-            .suzentFont(PresentationTokens.typeMeta, weight: .bold, design: .monospaced)
-            .textCase(.uppercase).foregroundStyle(Color.suzentMuted)
+            .suzentFont(PresentationTokens.typeCaption, weight: .semibold)
+            .foregroundStyle(Color.suzentMuted)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             MediaGallery(items: items)
         }
     }
 }
 
-/// A sent document or archive: fetched only when the user asks for it, then shared.
+/// A sent document or archive: fetched only when the user asks for it. A PDF then opens here; anything else is shared.
 private struct FileRow: View {
     let item: MediaItem
     let loader: MediaLoader
     @State private var file: URL?
     @State private var loading = false
     @State private var failed = false
+    @State private var reading = false
+
+    private var isPDF: Bool { item.fileExtension == "pdf" }
+
+    private var status: String {
+        if loading { return String(localized: "Loading \(item.name)…") }
+        if isPDF { return String(localized: "Tap to open") }
+        return file == nil ? String(localized: "Tap to download") : String(localized: "Ready to share")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Text(verbatim: ".\(item.fileExtension)".uppercased())
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.suzentText).lineLimit(1).minimumScaleFactor(0.7)
+                Image(systemName: documentSymbol(item.fileExtension)).font(.system(size: 18, weight: .light))
+                    .foregroundStyle(fileTypeTint(item.fileExtension))
                     .frame(width: 40, height: 40)
-                    .background(Color.suzentFileCover(item.fileExtension), in: RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: MobileRadius.badge, style: .continuous).stroke(Color.suzentOutline, lineWidth: 1))
+                    .background(Color.suzentFileCover(item.fileExtension), in: RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).suzentFont(PresentationTokens.typeChat, weight: .semibold)
+                    Text(item.name).suzentFont(PresentationTokens.typeChat, weight: .medium)
                         .lineLimit(1).truncationMode(.middle)
-                    Text(loading ? String(localized: "Loading \(item.name)…") : file == nil ? String(localized: "Tap to download") : String(localized: "Ready to share"))
+                    Text(verbatim: "\(item.fileExtension.uppercased()) · \(status)")
                         .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if let file {
-                    ShareLink(item: file) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
+                    ShareLink(item: file) { Image(systemName: "square.and.arrow.up").foregroundStyle(Color.suzentMuted).frame(width: 44, height: 44) }
                         .accessibilityLabel(Text("Share \(item.name)"))
                 } else if loading {
                     ProgressView().frame(width: 44, height: 44)
                 } else {
-                    Image(systemName: "arrow.down.circle").frame(width: 44, height: 44).accessibilityHidden(true)
+                    Image(systemName: "arrow.down.circle").foregroundStyle(Color.suzentMuted).frame(width: 44, height: 44).accessibilityHidden(true)
                 }
             }
             .padding(.leading, 10).padding(.vertical, 10).padding(.trailing, 4)
             .contentShape(Rectangle())
-            .onTapGesture { if file == nil && !loading { download() } }
-            .accessibilityElement(children: file == nil ? .ignore : .contain)
-            .accessibilityLabel(file == nil ? Text("Download \(item.name)") : Text(item.name))
-            .accessibilityAddTraits(file == nil ? .isButton : [])
-            .accessibilityAction { if file == nil && !loading { download() } }
+            .onTapGesture { activate() }
+            .accessibilityElement(children: file == nil || isPDF ? .ignore : .contain)
+            .accessibilityLabel(file == nil && !isPDF ? Text("Download \(item.name)") : Text(item.name))
+            .accessibilityValue(isPDF ? Text(status) : Text(verbatim: ""))
+            .accessibilityAddTraits(file == nil || isPDF ? .isButton : [])
+            .accessibilityAction { activate() }
             if failed {
                 Text(String(localized: "\(item.name) can't be opened. It may have been moved or deleted on your computer."))
                     .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).padding([.horizontal, .bottom], 12)
@@ -248,7 +256,15 @@ private struct FileRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
-            .stroke(Color.suzentOutline, lineWidth: 1.5))
+            .strokeBorder(Color.suzentLine, lineWidth: 1))
+        .sheet(isPresented: $reading) {
+            if let file { PDFReaderSheet(url: file, name: item.name) }
+        }
+    }
+
+    private func activate() {
+        guard !loading else { return }
+        if file == nil { download() } else if isPDF { reading = true }
     }
 
     private func download() {
@@ -258,7 +274,29 @@ private struct FileRow: View {
             file = await loader.load(item)
             failed = file == nil
             loading = false
+            reading = isPDF && file != nil
         }
+    }
+}
+
+/// A sent PDF's pages, with Share at hand; the Files tab's preview without its link back to the conversation.
+private struct PDFReaderSheet: View {
+    let url: URL
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            PDFPreview(url: url).accessibilityLabel(Text(name))
+                .background(Color.suzentBackground)
+                .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        ShareLink(item: url).accessibilityLabel(Text("Share \(name)"))
+                    }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }.tint(Color.suzentText)
     }
 }
 
