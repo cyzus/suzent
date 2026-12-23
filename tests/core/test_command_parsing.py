@@ -1,10 +1,14 @@
 from collections.abc import Iterator
 
+import json
+from types import SimpleNamespace
+
 import pytest
 import typer
 
 from suzent.core.commands import CommandContext, dispatch
 from suzent.core.commands import base
+from suzent.routes.commands_routes import get_commands
 
 
 @pytest.fixture
@@ -84,3 +88,10 @@ async def test_node_is_not_a_desktop_command() -> None:
 async def test_shell_style_arguments_still_report_an_open_quote() -> None:
     reply = await dispatch(_context("cli"), "/node invoke phone 'open")
     assert reply == "Error: Unclosed quotation mark in command."
+
+
+async def test_the_menu_says_which_commands_take_no_text() -> None:
+    response = await get_commands(SimpleNamespace(query_params={"surface": "frontend"}))
+    limits = {c["name"]: c["max_words"] for c in json.loads(response.body)}
+    assert limits["clear"] == 0
+    assert limits["goal"] is None

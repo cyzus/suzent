@@ -21,6 +21,7 @@ async def get_commands(request: Request) -> JSONResponse:
                 "surfaces": m.surfaces,
                 "category": m.category,
                 "options": m.options,
+                "max_words": m.max_words,
             }
             for m in commands
             if surface not in m.menu_hidden_on
