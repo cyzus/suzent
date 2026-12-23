@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -69,15 +70,18 @@ import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.launch
 
+/** The same kinds as the desktop's Artifacts page. */
 private enum class FileFilter(val label: Int, val empty: Int) {
     ALL(R.string.files_filter_all, R.string.files_empty_title),
     IMAGES(R.string.files_filter_images, R.string.files_empty_images),
-    DOCUMENTS(R.string.files_filter_documents, R.string.files_empty_documents);
+    MEDIA(R.string.files_filter_media, R.string.files_empty_media),
+    FILES(R.string.files_filter_files, R.string.files_empty_title);
 
     fun admits(item: Artifact): Boolean = when (this) {
         ALL -> true
         IMAGES -> item.isImage
-        DOCUMENTS -> !item.isImage
+        MEDIA -> item.kind == "video" || item.kind == "audio"
+        FILES -> item.kind == "file"
     }
 }
 
@@ -92,6 +96,7 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
     LaunchedEffect(model.connected, model.isDemo, model.device) { if (model.connected) model.refreshFiles() }
     val supported = model.filesSupported
     val shown = model.files.filter(filter::admits)
+    val firstLoad = model.connected && !model.filesLoaded && model.files.isEmpty() && model.filesError == null
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // Left-aligned like the Chats and Inbox tabs.
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp)) {
@@ -99,7 +104,8 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
                 modifier = Modifier.semantics { heading() })
             ActiveDesktopLabel(model)
         }
-        if (supported && model.files.isNotEmpty()) {
+        // Shown while loading too, so the list doesn't jump down when the files arrive.
+        if (firstLoad || (supported && model.files.isNotEmpty())) {
             SuzentTextTabs(FileFilter.entries, filter, { filter = it }, { stringResource(it.label) },
                 Modifier.padding(horizontal = 8.dp))
         }
@@ -121,6 +127,7 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
                 if (shown.isEmpty() && settled && !model.filesLoading && model.filesError == null) {
                     item(span = { GridItemSpan(2) }) { FilesEmptyState(filter, supported || !model.filesLoaded) }
                 }
+                if (firstLoad) item(key = "loading", span = { GridItemSpan(2) }) { FilesLoading(filter) }
                 // Each day shows its pictures as thumbnails first, then its documents as rows.
                 fileDayGroups(shown, java.time.ZoneId.systemDefault()).forEach { group ->
                     item(key = "day:${group.day}", span = { GridItemSpan(2) }) {
@@ -148,11 +155,46 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
     }
 }
 
+/** A placeholder day while the first list loads, shaped like the real one for the chosen filter. */
+@Composable
+private fun FilesLoading(filter: FileFilter) {
+    val label = stringResource(R.string.files_loading)
+    val line = RoundedCornerShape(4.dp)
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label }) {
+        SuzentShimmer(Modifier.padding(start = 4.dp, top = 23.dp, bottom = 14.dp).size(64.dp, 12.dp), line)
+        if (filter == FileFilter.ALL || filter == FileFilter.IMAGES) repeat(if (filter == FileFilter.IMAGES) 3 else 1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(2) {
+                    Column(Modifier.weight(1f).padding(bottom = 19.dp)) {
+                        SuzentShimmer(Modifier.fillMaxWidth().aspectRatio(1.2f), RoundedCornerShape(MobileRadius.control))
+                        SuzentShimmer(Modifier.padding(top = 15.dp).fillMaxWidth(.75f).height(11.dp), line)
+                        SuzentShimmer(Modifier.padding(top = 16.dp).fillMaxWidth(.5f).height(9.dp), line)
+                    }
+                }
+            }
+        }
+        if (filter != FileFilter.IMAGES) repeat(if (filter == FileFilter.ALL) 4 else 7) { index ->
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 17.dp, bottom = 17.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SuzentShimmer(Modifier.size(22.dp), line)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                    SuzentShimmer(Modifier.fillMaxWidth(if (index % 2 == 0) .7f else .55f).height(13.dp), line)
+                    SuzentShimmer(Modifier.fillMaxWidth(if (index % 2 == 0) .4f else .45f).height(10.dp), line)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FilesEmptyState(filter: FileFilter, supported: Boolean) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 96.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(painterResource(if (filter == FileFilter.IMAGES) R.drawable.ic_tool_photo else R.drawable.ic_tool_document_text),
+        Icon(painterResource(when (filter) {
+            FileFilter.IMAGES -> R.drawable.ic_tool_photo
+            FileFilter.MEDIA -> R.drawable.ic_media_play
+            else -> R.drawable.ic_tool_document_text
+        }),
             contentDescription = null, modifier = Modifier.size(36.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
         Text(stringResource(filter.empty), fontSize = 18.sp, fontWeight = FontWeight.Bold)

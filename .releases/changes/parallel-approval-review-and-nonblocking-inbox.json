@@ -1,1 +1,0 @@
-{"products": {"desktop": "patch"}, "summary": "Evaluate parallel deferred tool approvals concurrently, offload agent inbox SQLite calls off the event loop to avoid 10s stalls, and log explicit decision-model timeouts."}

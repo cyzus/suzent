@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate release declarations and prepare independent product release plans."""
+"""Prepare independent product releases from the changes merged into main."""
 
 from __future__ import annotations
 
@@ -19,27 +19,25 @@ else:
     import bump_version as desktop
     from generate_mobile_version import version_outputs
 
+SCHEMA = 2
 PRODUCTS = ("desktop", "mobile", "browser")
 TAG_PREFIXES = {"desktop": "v", "mobile": "mobile-v", "browser": "browser-v"}
 DESKTOP_SOURCE = desktop.CANONICAL_VERSION_FILE
 BROWSER_SOURCE = "extensions/browser/manifest.json"
-RANK = {"none": 0, "patch": 1, "minor": 2, "major": 3}
-CHANGES = ".releases/changes/"
 MOBILE_SOURCE = "packages/mobile-contract/version.json"
 MOBILE_FILES = (
     MOBILE_SOURCE,
     "apps/ios/Config/Version.xcconfig",
     "apps/android/version.properties",
 )
-# Files a dependency bot rewrites. Its PRs ship with the next declared release.
-DEPENDENCY_FILES = {
-    "pyproject.toml",
-    "uv.lock",
-    "package.json",
-    "package-lock.json",
-    "Cargo.toml",
-    "Cargo.lock",
-}
+# Shipped with the next release, but never announced and never a reason to release.
+HIDDEN_TYPES = {"build", "chore", "ci", "docs", "refactor", "test"}
+TITLE = re.compile(r"(?P<type>[a-z]+)(?:\([^)]*\))?!?:\s*(?P<text>.+)", re.IGNORECASE)
+PR_NUMBER = re.compile(r"\s*\(#\d+\)$")
+REVERT = re.compile(r'Revert "(?P<title>.+)"')
+TEST_FILE = re.compile(
+    r"(?:^|/)(?:tests?|Tests|__tests__|androidTest)/|\.(?:test|spec)\.[jt]sx?$"
+)
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
@@ -94,58 +92,8 @@ def version_tuple(value: str) -> tuple[int, ...]:
     return tuple(map(int, value.split(".")))
 
 
-def declarations(root: Path, source: str | None = None) -> dict[str, dict[str, Any]]:
-    paths = (
-        git(root, "ls-tree", "-r", "--name-only", source, "--", CHANGES).splitlines()
-        if source
-        else [
-            p.relative_to(root).as_posix()
-            for p in (root / CHANGES).rglob("*")
-            if p.is_file()
-        ]
-    )
-    result = {}
-    for path in sorted(paths):
-        if not re.fullmatch(r"\.releases/changes/[a-z0-9][a-z0-9-]*\.json", path):
-            raise ValueError(f"Invalid declaration filename: {path}")
-        item = load(root, path, source)
-        if not isinstance(item, dict) or set(item) - {
-            "products",
-            "summary",
-            "reason",
-            "supersedes",
-        }:
-            raise ValueError(f"Invalid declaration fields: {path}")
-        products = item.get("products")
-        if (
-            not isinstance(products, dict)
-            or not products
-            or set(products) - set(PRODUCTS)
-        ):
-            raise ValueError(f"Invalid products: {path}")
-        if any(not isinstance(v, str) or v not in RANK for v in products.values()):
-            raise ValueError(f"Invalid release impact: {path}")
-        if not isinstance(item.get("summary"), str) or not item["summary"].strip():
-            raise ValueError(f"A summary is required: {path}")
-        if "none" in products.values() and (
-            not isinstance(item.get("reason"), str) or not item["reason"].strip()
-        ):
-            raise ValueError(f"A reason is required for none: {path}")
-        supersedes = item.get("supersedes", [])
-        if (
-            not isinstance(supersedes, list)
-            or not all(isinstance(p, str) for p in supersedes)
-            or len(set(supersedes)) != len(supersedes)
-            or path in supersedes
-        ):
-            raise ValueError(f"Invalid supersedes: {path}")
-        result[path] = item
-    for path, item in result.items():
-        if missing := set(item.get("supersedes", [])) - result.keys():
-            raise ValueError(
-                f"{path} supersedes unknown declarations: {sorted(missing)}"
-            )
-    return result
+def state_path(product: str) -> str:
+    return f".releases/state/{product}.json"
 
 
 def product_version(root: Path, product: str, source: str | None = None) -> str:
@@ -166,7 +114,7 @@ def owned_files(product: str) -> list[str]:
         versions = list(MOBILE_FILES)
     else:
         versions = [BROWSER_SOURCE]
-    return versions + [changelog_path(product), f".releases/state/{product}.json"]
+    return versions + [changelog_path(product), state_path(product)]
 
 
 def changelog_path(product: str) -> str:
@@ -177,30 +125,58 @@ def changelog_path(product: str) -> str:
     }[product]
 
 
-def legacy_commits(root: Path, source: str) -> list[tuple[str, str]]:
-    # The first-parent adoption commit includes every old PR merged before the
-    # policy became active, even if those PRs landed while this PR was in review.
-    adoption = git(
+def merged_titles(root: Path, since: str, source: str) -> list[tuple[str, set[str]]]:
+    """Title and affected products of each change merged after ``since``, oldest first."""
+    log = git(
         root,
+        "-c",
+        "core.quotepath=off",
         "log",
         "--first-parent",
-        "--diff-filter=A",
-        "--format=%H",
-        source,
-        "--",
-        ".releases/config.json",
-    ).splitlines()
-    if not adoption:
-        raise ValueError("Release policy must be committed before preparing a release")
-    parents = git(root, "rev-list", "--parents", "-n", "1", adoption[-1]).split()
-    if len(parents) < 2:
-        return []
-    end = parents[1]
-    tags = git(
-        root, "tag", "--merged", source, "--list", "v*", "--sort=-v:refname"
-    ).splitlines()
-    tag = next((t for t in tags if VERSION.fullmatch(t[1:])), None)
-    return desktop._commits_in_range(root, f"{tag}..{end}" if tag else end)
+        "--reverse",
+        "--diff-merges=first-parent",
+        "--name-only",
+        "--format=%x1e%s%x1f%b%x1f",
+        f"{since}..{source}",
+    )
+    changes = []
+    for record in log.split("\x1e")[1:]:
+        subject, body, names = record.split("\x1f")
+        paths = names.split("\n")
+        # Only release PRs move a ledger; their version bumps are not changes.
+        if any(path.startswith(".releases/state/") for path in paths):
+            continue
+        # A merge commit names the branch and keeps the PR title in its body.
+        if subject.startswith("Merge pull request ") and body.strip():
+            subject = body.strip().splitlines()[0]
+        title = PR_NUMBER.sub("", subject.strip())
+        changes.append((title, affected_products(paths)))
+    return changes
+
+
+def announced(title: str) -> str | None:
+    """The line users read for a merged change, or None for internal work."""
+    match = TITLE.fullmatch(title)
+    if match:
+        if match["type"].lower() in HIDDEN_TYPES:
+            return None
+        title = match["text"]
+    return title[0].upper() + title[1:]
+
+
+def pending_notes(root: Path, product: str, since: str, source: str) -> list[str]:
+    titles: list[str] = []
+    for title, products in merged_titles(root, since, source):
+        if product not in products:
+            continue
+        reverted = REVERT.fullmatch(title)
+        # The revert commit quotes the full subject, including the PR number.
+        original = PR_NUMBER.sub("", reverted["title"]) if reverted else None
+        if original in titles:
+            titles.remove(original)
+        elif title not in titles:
+            titles.append(title)
+    return [note for title in titles if (note := announced(title))]
 
 
 def load_override(root: Path, product: str) -> dict[str, str] | None:
@@ -220,64 +196,16 @@ def load_override(root: Path, product: str) -> dict[str, str] | None:
 
 
 def plan(root: Path, product: str, source: str) -> dict[str, Any]:
+    source = git(root, "rev-parse", "--verify", f"{source}^{{commit}}")
     baseline = product_version(root, product, source)
-    path = f".releases/state/{product}.json"
-    state = (
-        load(root, path, source)
-        if exists(root, path, source)
-        else {"version": baseline, "consumed": [], "legacy_complete": False}
-    )
+    state = load(root, state_path(product), source)
     if state["version"] != baseline:
         raise ValueError(f"{product}: release ledger does not match version files")
-    notes = declarations(root, source)
-    consumed = set(state["consumed"])
-    if not consumed <= notes.keys():
-        raise ValueError("Released declarations must not be deleted")
-    pending = {
-        p: n for p, n in notes.items() if p not in consumed and product in n["products"]
-    }
-    # A superseded declaration is still consumed, but neither bumps the version
-    # nor appears in the notes: it records a change withdrawn before release.
-    # Only withdrawals that name this product supersede anything for it.
-    superseded = {
-        p
-        for n in notes.values()
-        if product in n["products"]
-        for p in n.get("supersedes", [])
-    }
-    for path, item in pending.items():
-        if shipped := consumed & set(item.get("supersedes", [])):
-            raise ValueError(
-                f"{path} supersedes declarations already released for {product}: "
-                f"{sorted(shipped)}"
-            )
-    impact = max(
-        (n["products"][product] for p, n in pending.items() if p not in superseded),
-        key=RANK.get,
-        default="none",
-    )
-    legacy = (
-        legacy_commits(root, source)
-        if product == "desktop" and not state["legacy_complete"]
-        else []
-    )
-    if legacy:
-        old_impact, _ = desktop.infer_bump(legacy, baseline)
-        user_visible = any(
-            desktop.BREAKING_SUBJECT.match(s)
-            or desktop.BREAKING_FOOTER.search(b)
-            or (m := desktop.COMMIT_TYPE.match(s))
-            and m.group(1).lower() in desktop.BUMP_BY_TYPE
-            for s, b in legacy
-        )
-        if user_visible:
-            impact = max((impact, old_impact), key=RANK.get)
-    version = desktop.bump_semver(baseline, impact) if impact != "none" else baseline
+    notes = pending_notes(root, product, state["source"], source)
+    version = desktop.bump_semver(baseline, "patch") if notes else baseline
     override = load_override(root, product)
     if override:
         if override["baseline"] == baseline:
-            if version_tuple(override["version"]) <= version_tuple(baseline):
-                raise ValueError("Override must advance the released version")
             version = override["version"]
         elif version_tuple(override["version"]) > version_tuple(baseline):
             raise ValueError("Override baseline is stale; review it before refreshing")
@@ -286,15 +214,8 @@ def plan(root: Path, product: str, source: str) -> dict[str, Any]:
         "baseline": baseline,
         "version": version,
         "releasable": version != baseline,
-        "impact": impact,
-        "pending": pending,
-        "superseded": sorted(superseded & pending.keys()),
-        "legacy": legacy,
-        "state": {
-            "version": version,
-            "consumed": sorted(consumed | pending.keys()),
-            "legacy_complete": True,
-        },
+        "notes": notes,
+        "state": {"version": version, "source": source},
     }
 
 
@@ -307,24 +228,10 @@ def render_notes(root: Path, data: dict[str, Any], source: str) -> str:
         else f"# {product.title()} changelog\n"
     )
     prefix = TAG_PREFIXES[product]
-    draft = (
-        desktop.generate_changelog_draft(
-            version, root, subjects=[s for s, _ in data["legacy"]]
-        )
-        if data["legacy"]
-        else f"## [v{version}]\n"
-    )
-    summaries = [
-        n["summary"].strip()
-        for p, n in data["pending"].items()
-        if n["products"][product] != "none" and p not in data["superseded"]
-    ]
-    if summaries:
-        draft += "\n### Release notes\n" + "\n".join(f"- {s}" for s in summaries) + "\n"
-    if not summaries and not data["legacy"]:
-        draft += "\n### Release notes\n- Release maintenance\n"
+    lines = data["notes"] or ["Release maintenance"]
     date = git(root, "show", "-s", "--format=%cs", source)
-    draft = re.sub(r"^## .*", f"## [{prefix}{version}] - {date}", draft, count=1)
+    draft = f"## [{prefix}{version}] - {date}\n\n### Release notes\n"
+    draft += "".join(f"- {line}\n" for line in lines)
     if exists(root, path):
         current = read(root, path)
         match = re.search(
@@ -381,13 +288,15 @@ def apply(root: Path, product: str, source: str) -> dict[str, Any]:
     changelog = root / changelog_path(product)
     changelog.parent.mkdir(parents=True, exist_ok=True)
     changelog.write_text(notes, encoding="utf-8")
-    write(root, f".releases/state/{product}.json", data["state"])
+    write(root, state_path(product), data["state"])
     return data
 
 
 def affected_products(paths: list[str]) -> set[str]:
     affected = set()
     for path in paths:
+        if TEST_FILE.search(path):
+            continue
         if (
             path.startswith("extensions/browser/")
             or path == "scripts/build_browser_extension.py"
@@ -406,10 +315,14 @@ def affected_products(paths: list[str]) -> set[str]:
             (
                 "src/",
                 "frontend/",
+                "packages/suzent-bot-core/",
                 "src-tauri/",
                 "apps/suzent-installer/",
                 "apps/desktop/",
                 "apps/desktop-setup/",
+                "config/",
+                "plugins/",
+                "skills/",
             )
         ) or path in {"pyproject.toml", "uv.lock"}:
             affected.add("desktop")
@@ -427,22 +340,14 @@ def check(
     root: Path,
     base: str | None = None,
     release_product: str | None = None,
-    dependency_update: bool = False,
 ) -> None:
-    if load(root, ".releases/config.json") != {"schema": 1}:
+    if load(root, ".releases/config.json") != {"schema": SCHEMA}:
         raise ValueError("Unsupported release policy")
-    notes = declarations(root)
     for product in PRODUCTS:
         load_override(root, product)
     if not base:
         return
     base = git(root, "rev-parse", "--verify", f"{base}^{{commit}}")
-    before = declarations(root, base)
-    for path, item in before.items():
-        if notes.get(path) != item:
-            raise ValueError(
-                f"Merged declarations are immutable: {path}; correct an unreleased version with an override"
-            )
     paths = git(root, "diff", "--name-only", base, "--").splitlines()
     if release_product:
         data = plan(root, release_product, base)
@@ -451,7 +356,7 @@ def check(
             or product_version(root, release_product) != data["version"]
         ):
             raise ValueError("Release version differs from the reviewed plan")
-        if load(root, f".releases/state/{release_product}.json") != data["state"]:
+        if load(root, state_path(release_product)) != data["state"]:
             raise ValueError("Release ledger differs from the reviewed plan")
         if read(root, changelog_path(release_product)) != render_notes(
             root, data, base
@@ -491,26 +396,9 @@ def check(
                 f"Unexpected changes in release PR: {sorted(set(paths) - allowed)}"
             )
         return
-    if any(p.startswith(".releases/state/") for p in paths):
-        raise ValueError("Only release PRs may change the consumed-declaration ledger")
-    declared = set().union(
-        *(set(n["products"]) for p, n in notes.items() if p not in before)
-    )
-    if dependency_update:
-        paths = [p for p in paths if Path(p).name not in DEPENDENCY_FILES]
-    missing = affected_products(paths) - declared
-    if missing:
-        example = json.dumps(
-            {
-                "products": dict.fromkeys(sorted(missing), "patch"),
-                "summary": "Describe the user-visible change.",
-            }
-        )
-        raise ValueError(
-            f"Add a release declaration for: {', '.join(sorted(missing))}. "
-            f"Commit a new .releases/changes/<short-slug>.json such as {example}; "
-            'use "none" with a "reason" when no release is needed (see .releases/README.md)'
-        )
+    adopting = load(root, ".releases/config.json", base) != {"schema": SCHEMA}
+    if not adopting and any(p.startswith(".releases/state/") for p in paths):
+        raise ValueError("Only release PRs may change the release ledger")
     for product in PRODUCTS:
         if product_version(root, product) != product_version(root, product, base):
             raise ValueError(
@@ -527,18 +415,13 @@ def main() -> None:
     parser.add_argument("--source", default="HEAD")
     parser.add_argument("--base")
     parser.add_argument("--release-product", choices=PRODUCTS)
-    parser.add_argument(
-        "--dependency-update",
-        action="store_true",
-        help="Dependency bot PR: manifest and lockfile changes need no declaration",
-    )
     parser.add_argument("--version")
     parser.add_argument("--reason")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     try:
         if args.command == "check":
-            check(root, args.base, args.release_product, args.dependency_update)
+            check(root, args.base, args.release_product)
         elif args.command == "notes":
             print(release_notes(root, args.product), end="")
         elif args.command == "files":

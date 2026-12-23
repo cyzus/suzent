@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -142,31 +143,30 @@ private fun VisualMediaCard(item: MediaItem, loader: suspend (MediaItem) -> File
 private fun MediaGalleryViewer(items: List<MediaItem>, initial: Int, loader: suspend (MediaItem) -> File?, close: () -> Unit) {
     if (items.isEmpty()) return
     val pager = rememberPagerState(initialPage = initial.coerceIn(items.indices), pageCount = { items.size })
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        androidx.compose.runtime.SideEffect { window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK)) }
-        HorizontalPager(pager, Modifier.fillMaxSize().background(Color.Black), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
+    val zooms = remember { mutableMapOf<String, ImageZoom>() }
+    val files = remember { mutableStateMapOf<String, File>() }
+    val current = items[pager.currentPage.coerceIn(items.indices)]
+    ImmersiveViewer(close,
+        canDrag = { !pager.isScrollInProgress && (zooms[items[pager.currentPage].id]?.scale ?: 1f) <= 1f },
+        toolbar = {
+            ViewerToolbar("${pager.currentPage + 1} / ${items.size}", current.name, close, files[current.id],
+                imageActions = current.kind == "image")
+        }) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
             val item = items[page]
             key(item.id) {
                 val state by produceState<MediaState>(MediaState.Loading, item.id) {
                     value = loader(item)?.let { MediaState.Ready(it) } ?: MediaState.Failed
+                    (value as? MediaState.Ready)?.let { files[item.id] = it.file }
                 }
-                Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-                    val ready = (state as? MediaState.Ready)?.file
-                    if (item.kind == "image" && ready != null) {
-                        ImageViewerContent(ready, item.name, "${page + 1} / ${items.size}", close)
-                    } else {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${page + 1} / ${items.size}", Modifier.weight(1f).padding(start = 12.dp), color = Color.White)
-                            SuzentIconButton(close, stringResource(R.string.media_close)) {
-                                Icon(painterResource(R.drawable.ic_close), null, Modifier.size(20.dp), tint = Color.White)
-                            }
-                        }
-                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            if (ready != null && page == pager.settledPage) VideoPlayer(ready, item.name, Modifier.fillMaxSize())
-                            else if (ready != null) VisualMediaCard(item, loader, Modifier.fillMaxSize(), viewer = true) {}
-                            else MediaNote(stringResource(if (state == MediaState.Failed) R.string.media_unavailable else R.string.media_loading, item.name), Modifier)
-                        }
+                val ready = (state as? MediaState.Ready)?.file
+                if (item.kind == "image" && ready != null) {
+                    ZoomableImage(ready, item.name, zooms.getOrPut(item.id) { ImageZoom() })
+                } else {
+                    Box(Modifier.fillMaxSize().padding(top = ViewerToolbarHeight), contentAlignment = Alignment.Center) {
+                        if (ready != null && page == pager.settledPage) VideoPlayer(ready, item.name, Modifier.fillMaxSize())
+                        else if (ready != null) VisualMediaCard(item, loader, Modifier.fillMaxSize(), viewer = true) {}
+                        else MediaNote(stringResource(if (state == MediaState.Failed) R.string.media_unavailable else R.string.media_loading, item.name), Modifier)
                     }
                 }
             }
@@ -347,94 +347,108 @@ private fun ImageActions(file: File, expanded: Boolean, anchorInWindow: Offset?,
     }
 }
 
+private class ImageZoom {
+    var scale by mutableFloatStateOf(1f)
+    var offset by mutableStateOf(Offset.Zero)
+}
+
 @Composable
-private fun ImageViewerContent(file: File, name: String, title: String, close: () -> Unit,
+private fun ZoomableImage(file: File, name: String, zoom: ImageZoom) {
+    val image by produceState<Bitmap?>(null, file) { value = withContext(Dispatchers.IO) { decodeImage(file, 2560) } }
+    var actions by remember(file) { mutableStateOf(false) }
+    var menuAnchor by remember(file) { mutableStateOf<Offset?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        image?.let { bitmap ->
+            Image(bitmap.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+                    .recordPressInWindow { menuAnchor = it }
+                    .pointerInput(file) {
+                        // A one-finger drag only pans once the image is zoomed. Until then it is left
+                        // unconsumed, so the pager can turn the page and a vertical drag can put the image away.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val lock = SwipeAxisLock()
+                            // A drag that starts zoomed pans both ways. The axis lock only applies at 1x.
+                            var pinching = zoom.scale > 1f
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                if (pressed.size > 1 || zoomChange != 1f) pinching = true
+                                val total = pressed.first().position - down.position
+                                val axis = if (pinching) SwipeAxisLock.Axis.HORIZONTAL
+                                else lock.update(total.x.toDp().value.toDouble(), total.y.toDp().value.toDouble())
+                                if (SwipeAxisLock.imageDragYieldsToScroll(zoom.scale, pinching, axis)) break
+                                if (pinching || zoom.scale > 1f) {
+                                    zoom.scale = (zoom.scale * zoomChange).coerceIn(1f, 6f)
+                                    zoom.offset = if (zoom.scale == 1f) Offset.Zero else zoom.offset + panChange
+                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                }
+                            } while (true)
+                        }
+                    }
+                    .pointerInput(file) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (zoom.scale > 1f) { zoom.scale = 1f; zoom.offset = Offset.Zero } else zoom.scale = 2.5f
+                            },
+                            onLongPress = { actions = true })
+                    }
+                    .graphicsLayer {
+                        scaleX = zoom.scale; scaleY = zoom.scale
+                        translationX = zoom.offset.x; translationY = zoom.offset.y
+                    })
+        }
+        ImageActions(file, actions, menuAnchor) { actions = false }
+    }
+}
+
+private val ViewerToolbarHeight = (PresentationTokens.controlHeight + 8).dp
+
+/** The viewer's fixed controls. [file] is null until the media on screen has been fetched. */
+@Composable
+private fun ViewerToolbar(title: String, name: String, close: () -> Unit, file: File?, imageActions: Boolean = true,
     openConversation: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val image by produceState<Bitmap?>(null, file) { value = withContext(Dispatchers.IO) { decodeImage(file, 2560) } }
-    var scale by remember(file) { mutableFloatStateOf(1f) }
-    var offset by remember(file) { mutableStateOf(Offset.Zero) }
-    var actions by remember(file) { mutableStateOf(false) }
-    var menuAnchor by remember(file) { mutableStateOf<Offset?>(null) }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            image?.let { bitmap ->
-                Image(bitmap.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                        .recordPressInWindow { menuAnchor = it }
-                        .pointerInput(file) {
-                            // A one-finger drag only pans once the image is zoomed. Until then it is
-                            // left unconsumed so a vertical move is not claimed as a horizontal swipe.
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val lock = SwipeAxisLock()
-                                // A drag that starts zoomed pans both ways. The axis lock only applies at 1x.
-                                var pinching = scale > 1f
-                                do {
-                                    val event = awaitPointerEvent()
-                                    val pressed = event.changes.filter { it.pressed }
-                                    if (pressed.isEmpty()) break
-                                    val zoomChange = event.calculateZoom()
-                                    val panChange = event.calculatePan()
-                                    if (pressed.size > 1 || zoomChange != 1f) pinching = true
-                                    val total = pressed.first().position - down.position
-                                    val axis = if (pinching) SwipeAxisLock.Axis.HORIZONTAL
-                                    else lock.update(total.x.toDouble(), total.y.toDouble())
-                                    if (SwipeAxisLock.imageDragYieldsToScroll(scale, pinching, axis)) break
-                                    if (pinching || scale > 1f) {
-                                        scale = (scale * zoomChange).coerceIn(1f, 6f)
-                                        offset = if (scale == 1f) Offset.Zero else offset + panChange
-                                        event.changes.forEach { if (it.pressed) it.consume() }
-                                    }
-                                } while (true)
-                            }
-                        }
-                        .pointerInput(file) {
-                            detectTapGestures(
-                                onDoubleTap = {
-                                    if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
-                                },
-                                onLongPress = { actions = true })
-                        }
-                        .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y })
-            }
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SuzentIconButton(onClick = close, label = stringResource(R.string.media_close)) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = Color.White,
-                        modifier = Modifier.size(20.dp))
-                }
-                Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), color = Color.White,
-                    fontSize = PresentationTokens.typeMeta.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (canSaveToPhotos()) SuzentIconButton(onClick = {
-                    scope.launch { announceSave(context, saveToPhotos(context, file)) }
-                }, label = stringResource(R.string.media_save)) {
-                    Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), contentDescription = null,
-                        tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                SuzentIconButton(onClick = { shareFile(context, file) }, label = stringResource(R.string.media_share, name)) {
-                    Icon(painterResource(R.drawable.ic_share), contentDescription = null, tint = Color.White,
-                        modifier = Modifier.size(20.dp))
-                }
-                openConversation?.let { open ->
-                    SuzentIconButton(onClick = open, label = stringResource(R.string.files_open_conversation)) {
-                        Icon(painterResource(R.drawable.ic_tool_chat_bubble_left_right), contentDescription = null,
-                            tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-            ImageActions(file, actions, menuAnchor) { actions = false }
+    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SuzentIconButton(onClick = close, label = stringResource(R.string.media_close)) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = Color.White,
+                modifier = Modifier.size(20.dp))
         }
+        Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), color = Color.White,
+            fontSize = PresentationTokens.typeMeta.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (imageActions) {
+            if (canSaveToPhotos()) SuzentIconButton(onClick = {
+                file?.let { scope.launch { announceSave(context, saveToPhotos(context, it)) } }
+            }, label = stringResource(R.string.media_save), enabled = file != null) {
+                Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), contentDescription = null,
+                    tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            SuzentIconButton(onClick = { file?.let { shareFile(context, it) } },
+                label = stringResource(R.string.media_share, name), enabled = file != null) {
+                Icon(painterResource(R.drawable.ic_share), contentDescription = null, tint = Color.White,
+                    modifier = Modifier.size(20.dp))
+            }
+        }
+        openConversation?.let { open ->
+            SuzentIconButton(onClick = open, label = stringResource(R.string.files_open_conversation)) {
+                Icon(painterResource(R.drawable.ic_tool_chat_bubble_left_right), contentDescription = null,
+                    tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
 }
 
 /** One downloaded image full screen, with the same zoom, save and share as a conversation's gallery. */
 @Composable
 internal fun FileImageViewer(file: File, name: String, close: () -> Unit, openConversation: (() -> Unit)? = null) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        androidx.compose.runtime.SideEffect { window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK)) }
-        Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-            ImageViewerContent(file, name, name, close, openConversation)
-        }
+    val zoom = remember(file) { ImageZoom() }
+    ImmersiveViewer(close, canDrag = { zoom.scale <= 1f },
+        toolbar = { ViewerToolbar(name, name, close, file, openConversation = openConversation) }) {
+        ZoomableImage(file, name, zoom)
     }
 }
 
