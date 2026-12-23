@@ -295,7 +295,9 @@ The command downloads the same app as the desktop installer and installs it with
 - **Windows:** into `%LOCALAPPDATA%\Programs\Suzent`, with Start menu and desktop shortcuts. Set `$env:SUZENT_APP_DIR` first to pick another folder.
 - **Mac:** into Applications (or the Applications folder in your home folder when the main one is not writable).
 - **Linux with a desktop:** the `.deb` package on Debian and Ubuntu (it asks for your password), otherwise a portable copy in `~/.local/share/suzent/app` with an app menu entry.
-- **Linux server with no display:** the same portable copy. Run `suzent serve` for the backend, or `suzent web` to use Suzent from a browser. Run the command again to update.
+- **Linux server with no display:** the same portable copy. Run `suzent serve` for the backend, or `suzent web` to use Suzent from a browser.
+
+The portable copy updates itself like the app: in the background, installing while nobody is using Suzent. Run `suzent update` to update right away.
 
 After that the app keeps itself up to date. Your data stays in `~/.suzent`, whichever way you installed.
 
@@ -9806,6 +9808,15 @@ the installed app and, on Windows, uninstalls it again. Run it by hand with
   mirror (`DEFAULT_UPDATE_MIRROR = 'https://dl.suzent.com/desktop'`, or a custom
   mirror file in `~/.suzent/desktop/update-mirror`). Microsoft Store builds skip
   self-update because the Store manages updates.
+- **Portable Linux updates (`src/suzent/service/portable_update.py`,
+  `apps/desktop/src/portableUpdater.ts`):** `electron-updater` cannot replace the
+  AppImage unpacked into `~/.local/share/suzent/app` (setup.sh on servers and
+  non-Debian desktops, and Git installs that moved). `suzent update` there reads
+  the same `latest-linux.yml` feeds, checks the AppImage's sha512, unpacks it
+  into `~/.local/share/suzent/.update/app`, and swaps the two folders. The app
+  drives it through `PortableUpdater`, which has `autoUpdater`'s shape; a service
+  or terminal backend (no `SUZENT_PACKAGED=1`) prefetches every 6 hours and
+  swaps between 03:00 and 05:00 when idle, then restarts in place.
 - **OS user verification (`apps/desktop/src/userVerification.ts`):** Prompts the
   operating system before sensitive identity actions (viewing the recovery
   phrase, removing a device) — Touch ID on macOS via
@@ -16193,7 +16204,11 @@ fails closed and skips migration). Eligible installs are gated by `min_version`,
 downloading or verifying the installer fails, the updater logs a warning and
 falls back to an ordinary Git update; old launchers, `suzent` shims, and the old
 background service are only removed after the new app installs successfully
-(`~/.suzent` is shared, so data carries over).
+(`~/.suzent` is shared, so data carries over). Linux unpacks the AppImage into
+`~/.local/share/suzent/app`, the folder setup.sh uses, and points the `suzent`
+command and the background service there; desktops whose AppArmor only lets
+profiled apps use user namespaces (Ubuntu 24.04 and later) keep the Git install,
+since an unpacked app has no profile for Chromium's sandbox.
 
 The release workflow attaches `.releases/installer-migration.json` from the
 tagged commit to every desktop release, so the policy carries over to each new

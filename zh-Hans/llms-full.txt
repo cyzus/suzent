@@ -282,7 +282,9 @@ curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh 
 - **Windows：** 装到 `%LOCALAPPDATA%\Programs\Suzent`，并创建开始菜单和桌面快捷方式。想换目录，先设置 `$env:SUZENT_APP_DIR`。
 - **Mac：** 装到“应用程序”（主“应用程序”文件夹不可写时，装到个人目录下的“应用程序”）。
 - **有桌面的 Linux：** Debian 和 Ubuntu 上安装 `.deb` 包（会要求输入密码），其他发行版在 `~/.local/share/suzent/app` 放一份便携版，并加入应用菜单。
-- **没有显示器的 Linux 服务器：** 同样是便携版。运行 `suzent serve` 启动后端，或运行 `suzent web` 在浏览器里使用。再运行一次这条命令即可更新。
+- **没有显示器的 Linux 服务器：** 同样是便携版。运行 `suzent serve` 启动后端，或运行 `suzent web` 在浏览器里使用。
+
+便携版和 app 一样会自动更新：在后台下载，没人使用 Suzent 时安装。想马上更新，运行 `suzent update`。
 
 之后应用会自己保持更新。无论用哪种方式安装，数据都在 `~/.suzent`。
 
@@ -9466,6 +9468,15 @@ the installed app and, on Windows, uninstalls it again. Run it by hand with
   mirror (`DEFAULT_UPDATE_MIRROR = 'https://dl.suzent.com/desktop'`, or a custom
   mirror file in `~/.suzent/desktop/update-mirror`). Microsoft Store builds skip
   self-update because the Store manages updates.
+- **Portable Linux updates (`src/suzent/service/portable_update.py`,
+  `apps/desktop/src/portableUpdater.ts`):** `electron-updater` cannot replace the
+  AppImage unpacked into `~/.local/share/suzent/app` (setup.sh on servers and
+  non-Debian desktops, and Git installs that moved). `suzent update` there reads
+  the same `latest-linux.yml` feeds, checks the AppImage's sha512, unpacks it
+  into `~/.local/share/suzent/.update/app`, and swaps the two folders. The app
+  drives it through `PortableUpdater`, which has `autoUpdater`'s shape; a service
+  or terminal backend (no `SUZENT_PACKAGED=1`) prefetches every 6 hours and
+  swaps between 03:00 and 05:00 when idle, then restarts in place.
 - **OS user verification (`apps/desktop/src/userVerification.ts`):** Prompts the
   operating system before sensitive identity actions (viewing the recovery
   phrase, removing a device) — Touch ID on macOS via
@@ -15853,7 +15864,11 @@ fails closed and skips migration). Eligible installs are gated by `min_version`,
 downloading or verifying the installer fails, the updater logs a warning and
 falls back to an ordinary Git update; old launchers, `suzent` shims, and the old
 background service are only removed after the new app installs successfully
-(`~/.suzent` is shared, so data carries over).
+(`~/.suzent` is shared, so data carries over). Linux unpacks the AppImage into
+`~/.local/share/suzent/app`, the folder setup.sh uses, and points the `suzent`
+command and the background service there; desktops whose AppArmor only lets
+profiled apps use user namespaces (Ubuntu 24.04 and later) keep the Git install,
+since an unpacked app has no profile for Chromium's sandbox.
 
 The release workflow attaches `.releases/installer-migration.json` from the
 tagged commit to every desktop release, so the policy carries over to each new
