@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Approve tool requests with ⌘+Enter on Mac
 - Fix the floating voice companion getting stuck when hidden during a drag
 - Connect directly on the same Wi-Fi after your computer's address changes
+- Prepare macOS and Linux for the move to the desktop app
 
 ## [v0.34.1] - 2026-12-22
 
