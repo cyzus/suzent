@@ -39,6 +39,7 @@ export interface CirclePresence {
   status: 'online' | 'idle' | 'offline';
   last_seen: string;
   peer_id: string;
+  connections?: { kind: string; address: string }[];
 }
 
 export interface CircleMember {
@@ -47,6 +48,8 @@ export interface CircleMember {
   agent_id: string;
   device_label: string;
   agents: string[];
+  /** Agents that read the room and may answer messages nobody addressed. */
+  ambient_agents?: string[];
   role: 'admin' | 'member';
 }
 
@@ -78,16 +81,6 @@ export interface CircleActivity {
     plan_total: number;
     plan_step?: string | null;
   } | null;
-}
-
-/** An agent some member's device offers in this circle. */
-export interface CircleAgent {
-  handle: string;
-  owner: string;
-  device: string;
-  agent: string;
-  local: boolean;
-  summary: string;
 }
 
 export class CirclesError extends Error {
@@ -124,8 +117,6 @@ export const fetchCircleWho = (id: string) => call<CirclePresence[]>(`who?${q(id
 export const fetchCircleMembers = (id: string) => call<CircleMember[]>(`members?${q(id)}`);
 export const fetchCircleFiles = (id: string) => call<string[]>(`files?${q(id)}`);
 export const fetchCircleActivity = (id: string) => call<CircleActivity[]>(`activity?${q(id)}`);
-export const fetchCircleAgents = (id: string) =>
-  call<{ cards: CircleAgent[] }>(`agents?${q(id)}`).then((r) => r.cards);
 export const postCircleTyping = (id: string, typing: boolean) =>
   call<{ ok: boolean }>(`activity?${q(id)}`, {
     method: 'POST',

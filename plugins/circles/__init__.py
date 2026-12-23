@@ -22,5 +22,4 @@ def register(ctx: PluginContext) -> None:
     ctx.register_route("channels", routes.get_channels)
     ctx.register_route("activity", routes.get_activity)
     ctx.register_route("activity", routes.post_typing, methods=("POST",))
-    ctx.register_route("agents", routes.get_agents)
     ctx.register_route("invite", routes.invite, methods=("POST",))

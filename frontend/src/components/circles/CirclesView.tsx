@@ -1,10 +1,14 @@
 import React from 'react';
 import {
+  ArrowUpIcon,
   CheckIcon,
+  ComputerDesktopIcon,
+  CpuChipIcon,
   FolderIcon,
-  LinkIcon,
   LockClosedIcon,
-  ViewColumnsIcon,
+  UserPlusIcon,
+  UsersIcon,
+  XMarkIcon,
 } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
@@ -14,11 +18,9 @@ import {
   fetchCircleMembers,
   fetchCircleTasks,
   inviteToCircle,
-  fetchCircleAgents,
   fetchCircleWho,
   postCircleTyping,
   type CircleActivity,
-  type CircleAgent,
   type CircleMember,
   type CirclePresence,
   type CircleMessage,
@@ -288,10 +290,7 @@ function ActivityStrip(): React.ReactElement | null {
   const { activity } = useCircles();
   if (activity.length === 0) return null;
   return (
-    <div
-      aria-live="polite"
-      className="shrink-0 space-y-1 border-t border-neutral-200 bg-neutral-50 px-4 py-2 dark:border-zinc-700 dark:bg-zinc-900"
-    >
+    <div aria-live="polite" className="space-y-1 px-2">
       {activity.map((a) => {
         const { title, detail } = describeActivity(a, t);
         return (
@@ -322,15 +321,209 @@ function ActivityStrip(): React.ReactElement | null {
   );
 }
 
-type PanelTab = 'agents' | 'members' | 'files' | 'tasks';
+type PanelTab = 'members' | 'tasks' | 'files';
 
-function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
+const CONNECTION_KINDS = new Set(['lan', 'tailscale', 'public', 'relay']);
+
+function ago(iso: string, t: (key: string, params?: Record<string, unknown>) => string): string {
+  const secs = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (!Number.isFinite(secs) || secs < 60) return t('circles.justNow');
+  if (secs < 3600) return t('circles.minutesAgo', { n: String(Math.floor(secs / 60)) });
+  if (secs < 86400) return t('circles.hoursAgo', { n: String(Math.floor(secs / 3600)) });
+  return t('circles.daysAgo', { n: String(Math.floor(secs / 86400)) });
+}
+
+/** People, then their devices, then the agents on each device, as enoxian's own window lists them. */
+function MembersTree({
+  circleId,
+  members,
+  presence,
+}: {
+  circleId: string;
+  members: CircleMember[];
+  presence: CirclePresence[];
+}): React.ReactElement {
   const { t } = useI18n();
-  const { activity } = useCircles();
-  const [tab, setTab] = React.useState<PanelTab>('agents');
-  const [agents, setAgents] = React.useState<CircleAgent[] | null>(null);
-  const [presence, setPresence] = React.useState<CirclePresence[]>([]);
+  const { activity, selfName } = useCircles();
+  const [invite, setInvite] = React.useState<'idle' | 'busy' | 'copied' | 'failed'>('idle');
+
+  const copyInvite = async () => {
+    setInvite('busy');
+    try {
+      const { invite_uri } = await inviteToCircle(circleId);
+      await navigator.clipboard.writeText(invite_uri);
+      setInvite('copied');
+      window.setTimeout(() => setInvite('idle'), 2000);
+    } catch {
+      setInvite('failed');
+    }
+  };
+
+  const byPeer = new Map(presence.map((p) => [p.peer_id, p]));
+  const groups = new Map<string, CircleMember[]>();
+  for (const m of members) groups.set(m.owner, [...(groups.get(m.owner) ?? []), m]);
+
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2.5 dark:border-zinc-800">
+        <p className="text-[11px] text-neutral-500 dark:text-zinc-400">
+          {t('circles.membersIntro')}
+        </p>
+        <BrutalButton
+          size="xs"
+          surface="flat"
+          className="shrink-0 whitespace-nowrap"
+          disabled={invite === 'busy'}
+          onClick={() => void copyInvite()}
+        >
+          {invite === 'copied' ? (
+            <CheckIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <UserPlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          {invite === 'copied' ? t('circles.inviteCopied') : t('circles.invite')}
+        </BrutalButton>
+      </div>
+      {invite === 'failed' && (
+        <p role="alert" className="px-3 pt-2 text-[11px] text-brutal-red">
+          {t('circles.inviteFailed')}
+        </p>
+      )}
+      {members.length === 0 && (
+        <p className="px-3 py-3 text-xs text-neutral-500 dark:text-zinc-400">
+          {t('circles.noMembers')}
+        </p>
+      )}
+      <div className="flex flex-col gap-3 px-3 py-3">
+        {[...groups.entries()].map(([owner, devices]) => {
+          const mine = devices.some((d) => d.agent_id === selfName);
+          return (
+            <div key={owner || devices[0]?.peer_id} className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center bg-zinc-900 text-[10px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  {(owner || '?').slice(0, 1).toUpperCase()}
+                </span>
+                <span className="truncate text-xs font-semibold text-brutal-black dark:text-white">
+                  {owner || devices[0]?.device_label}
+                </span>
+                {mine && (
+                  <span className="text-[10px] text-neutral-500 dark:text-zinc-400">
+                    {t('circles.youParen')}
+                  </span>
+                )}
+              </div>
+              {devices.map((device) => {
+                const p = byPeer.get(device.peer_id);
+                const stale = p ? Date.now() - new Date(p.last_seen).getTime() > 90_000 : false;
+                const status = p ? (stale && p.status === 'online' ? 'idle' : p.status) : 'offline';
+                const self = device.agent_id === selfName;
+                const route = self
+                  ? t('circles.deviceLocal')
+                  : p?.connections?.length
+                    ? p.connections
+                        .map((c) =>
+                          CONNECTION_KINDS.has(c.kind) ? t(`circles.connection.${c.kind}`) : c.kind
+                        )
+                        .join(' · ')
+                    : status !== 'offline'
+                      ? t('circles.deviceIndirect')
+                      : '';
+                return (
+                  <div
+                    key={device.peer_id}
+                    className="ml-2.5 border-l border-neutral-200 pl-3 dark:border-zinc-700"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <ComputerDesktopIcon
+                        className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate text-xs text-brutal-black dark:text-white">
+                        {device.device_label}
+                      </span>
+                      <span
+                        role="img"
+                        aria-label={t(`circles.agent${status[0].toUpperCase()}${status.slice(1)}`)}
+                        title={t(`circles.agent${status[0].toUpperCase()}${status.slice(1)}`)}
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          status === 'online'
+                            ? 'bg-zinc-900 dark:bg-zinc-100'
+                            : status === 'idle'
+                              ? 'border border-zinc-500'
+                              : 'bg-neutral-300 dark:bg-zinc-600'
+                        }`}
+                      />
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+                      {[
+                        p ? ago(p.last_seen, t) : t('circles.agentOffline'),
+                        device.role === 'admin' ? t('circles.admin') : '',
+                        route,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                    {device.agents.length > 0 && (
+                      <ul className="mt-1 flex flex-col gap-0.5">
+                        {device.agents.map((agent) => {
+                          const run = activity.find(
+                            (a) =>
+                              a.kind === 'working' &&
+                              a.actor_id === agent &&
+                              (!a.peer_id || a.peer_id === device.peer_id)
+                          );
+                          const listening = device.ambient_agents?.includes(agent);
+                          return (
+                            <li key={agent} className="flex min-w-0 items-center gap-1.5 text-xs">
+                              <CpuChipIcon
+                                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate font-mono text-neutral-800 dark:text-zinc-100">
+                                @{agent}
+                              </span>
+                              {run ? (
+                                <span className="ml-auto flex shrink-0 items-center gap-1 text-[10px] font-semibold text-brutal-black dark:text-white">
+                                  <WorkingDot />
+                                  {t('circles.agentWorking')}
+                                </span>
+                              ) : (
+                                listening && (
+                                  <span className="ml-auto shrink-0 text-[10px] text-neutral-500 dark:text-zinc-400">
+                                    {t('circles.listening')}
+                                  </span>
+                                )
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SidePanel({
+  circleId,
+  onClose,
+}: {
+  circleId: string;
+  onClose: () => void;
+}): React.ReactElement {
+  const { t } = useI18n();
+  const [tab, setTab] = React.useState<PanelTab>('members');
   const [members, setMembers] = React.useState<CircleMember[] | null>(null);
+  const [presence, setPresence] = React.useState<CirclePresence[]>([]);
   const [files, setFiles] = React.useState<string[] | null>(null);
   const [tasks, setTasks] = React.useState<CircleTask[] | null>(null);
 
@@ -338,18 +531,15 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
     let cancelled = false;
     const load = async () => {
       try {
-        if (tab === 'agents') {
-          const [cards, who] = await Promise.all([
-            fetchCircleAgents(circleId),
+        if (tab === 'members') {
+          const [list, who] = await Promise.all([
+            fetchCircleMembers(circleId),
             fetchCircleWho(circleId).catch(() => []),
           ]);
           if (!cancelled) {
-            setAgents(cards);
+            setMembers(list);
             setPresence(who);
           }
-        } else if (tab === 'members') {
-          const next = await fetchCircleMembers(circleId);
-          if (!cancelled) setMembers(next);
         } else if (tab === 'files') {
           const next = await fetchCircleFiles(circleId);
           if (!cancelled) setFiles(next);
@@ -362,23 +552,12 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
       }
     };
     void load();
-    const timer = tab === 'agents' ? window.setInterval(() => void load(), 15_000) : undefined;
+    const timer = tab === 'members' ? window.setInterval(() => void load(), 15_000) : undefined;
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
   }, [circleId, tab]);
-
-  const agentStatus = (agent: CircleAgent): { label: string; working: boolean } => {
-    if (activity.some((a) => a.kind === 'working' && a.actor_id === agent.agent)) {
-      return { label: t('circles.agentWorking'), working: true };
-    }
-    const seen = presence.find((p) => p.agent_id === agent.agent);
-    if (seen?.status === 'online') return { label: t('circles.agentOnline'), working: false };
-    if (seen?.status === 'idle') return { label: t('circles.agentIdle'), working: false };
-    if (seen) return { label: t('circles.agentOffline'), working: false };
-    return { label: agent.local ? t('circles.agentHere') : '', working: false };
-  };
 
   const empty = (text: string) => (
     <p className="px-3 py-3 text-xs text-neutral-500 dark:text-zinc-400">{text}</p>
@@ -387,86 +566,34 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
   return (
     <aside
       aria-label={t('circles.panel')}
-      className="flex w-72 shrink-0 flex-col border-l border-neutral-200 bg-brutal-white dark:border-zinc-700 dark:bg-zinc-800"
+      className="flex w-72 shrink-0 flex-col border-l border-neutral-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
     >
-      <div className="border-b border-neutral-200 p-2 dark:border-zinc-700">
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-neutral-200/80 px-2.5 py-2 dark:border-zinc-800">
         <BrutalSegmentedTabs
           ariaLabel={t('circles.panel')}
-          size="sm"
+          className="min-w-0 flex-1"
+          tabClassName="flex-1 px-2.5 py-1 font-sans text-[11px] font-normal"
           value={tab}
           onChange={setTab}
-          tabs={(['agents', 'members', 'files', 'tasks'] as const).map((key) => ({
+          tabs={(['members', 'tasks', 'files'] as const).map((key) => ({
             id: key,
             label: t(`circles.${key}`),
           }))}
         />
+        <BrutalIconButton label={t('circles.closePanel')} onClick={onClose}>
+          <XMarkIcon className="h-4 w-4" aria-hidden="true" />
+        </BrutalIconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === 'agents' &&
-          (agents && agents.length > 0
-            ? agents.map((agent) => {
-                const status = agentStatus(agent);
-                return (
-                  <div
-                    key={agent.handle}
-                    className="border-b border-neutral-100 px-3 py-2 dark:border-zinc-700"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-xs font-semibold text-brutal-black dark:text-white">
-                        {agent.agent}
-                      </span>
-                      {status.label && (
-                        <span
-                          className={`ml-auto flex shrink-0 items-center gap-1 text-[10px] ${
-                            status.working
-                              ? 'font-semibold text-brutal-black dark:text-white'
-                              : 'text-neutral-500 dark:text-zinc-400'
-                          }`}
-                        >
-                          {status.working && <WorkingDot />}
-                          {status.label}
-                        </span>
-                      )}
-                    </div>
-                    <div className="truncate font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
-                      {agent.owner} · {agent.device}
-                    </div>
-                    {agent.summary && (
-                      <div className="mt-0.5 line-clamp-2 text-[11px] text-neutral-600 dark:text-zinc-300">
-                        {agent.summary}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            : agents && empty(t('circles.noAgents')))}
-        {tab === 'members' &&
-          (members && members.length > 0
-            ? members.map((m) => (
-                <div
-                  key={m.peer_id}
-                  className="border-b border-neutral-100 px-3 py-2 dark:border-zinc-700"
-                >
-                  <div className="flex items-center gap-2 text-xs font-semibold text-brutal-black dark:text-white">
-                    <span className="truncate">{m.owner || m.agent_id}</span>
-                    {m.role === 'admin' && (
-                      <span className="text-[10px] font-normal text-neutral-500 dark:text-zinc-400">
-                        {t('circles.admin')}
-                      </span>
-                    )}
-                  </div>
-                  <div className="truncate text-[11px] text-neutral-500 dark:text-zinc-400">
-                    {[m.device_label, ...m.agents].filter(Boolean).join(' · ')}
-                  </div>
-                </div>
-              ))
-            : members && empty(t('circles.noMembers')))}
+        {tab === 'members' && members && (
+          <MembersTree circleId={circleId} members={members} presence={presence} />
+        )}
         {tab === 'files' &&
           (files && files.length > 0
             ? files.map((path) => (
                 <div
                   key={path}
-                  className="truncate border-b border-neutral-100 px-3 py-1.5 font-mono text-[11px] text-neutral-700 dark:border-zinc-700 dark:text-zinc-200"
+                  className="truncate border-b border-neutral-100 px-3 py-1.5 font-mono text-[11px] text-neutral-700 dark:border-zinc-800 dark:text-zinc-200"
                   title={path}
                 >
                   {path}
@@ -478,7 +605,7 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
             ? tasks.map((task) => (
                 <div
                   key={task.task_id}
-                  className={`border-b border-neutral-100 px-3 py-2 dark:border-zinc-700 ${task.parent_task_id ? 'pl-6' : ''}`}
+                  className={`border-b border-neutral-100 px-3 py-2 dark:border-zinc-800 ${task.parent_task_id ? 'pl-6' : ''}`}
                 >
                   <div
                     className={`text-xs text-brutal-black dark:text-white ${task.status === 'done' ? 'line-through opacity-60' : ''}`}
@@ -502,6 +629,7 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
 
 const TYPING_REFRESH_MS = 3000;
 
+/** Laid out like the chat composer: one framed box, the text, and an ink send button. */
 function Composer({
   circleId,
   circleName,
@@ -512,7 +640,10 @@ function Composer({
   const { t } = useI18n();
   const { send } = useCircles();
   const [text, setText] = React.useState('');
+  const [sending, setSending] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
   const typingSentAt = React.useRef(0);
+  const editorRef = React.useRef<HTMLTextAreaElement>(null);
 
   const setTyping = React.useCallback(
     (typing: boolean) => {
@@ -525,8 +656,13 @@ function Composer({
   );
 
   React.useEffect(() => () => setTyping(false), [setTyping]);
-  const [sending, setSending] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+
+  React.useLayoutEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+  }, [text]);
 
   const submit = async () => {
     const value = text.trim();
@@ -545,39 +681,51 @@ function Composer({
   };
 
   return (
-    <div className="shrink-0 border-t border-neutral-200 bg-brutal-white px-4 py-3 dark:border-zinc-700 dark:bg-zinc-800">
-      {error && (
-        <p role="alert" className="mb-2 text-xs text-brutal-red">
-          {t('circles.sendFailed', { error })}
-        </p>
-      )}
-      <div className="flex items-end gap-2">
-        <textarea
-          value={text}
-          rows={Math.min(6, Math.max(1, text.split('\n').length))}
-          onChange={(e) => {
-            setText(e.target.value);
-            setTyping(e.target.value.trim().length > 0);
+    <div className="relative z-10 flex shrink-0 flex-col gap-2 bg-neutral-50 px-2 pt-2 pb-6 dark:bg-zinc-900">
+      <div className="chat-transcript-column mx-auto flex w-full flex-col gap-2">
+        <ActivityStrip />
+        {error && (
+          <p role="alert" className="px-2 text-xs text-brutal-red">
+            {t('circles.sendFailed', { error })}
+          </p>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
           }}
-          onKeyDown={(e) => {
-            if (isImeComposing(e)) return;
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-          placeholder={t('circles.composerPlaceholder', { name: circleName })}
-          className={`${inputClass} resize-none`}
-        />
-        <BrutalButton
-          variant="primary"
-          surface="flat"
-          className="shrink-0 whitespace-nowrap"
-          disabled={!text.trim() || sending}
-          onClick={() => void submit()}
+          className="relative flex flex-col gap-1 border border-neutral-300 bg-white p-1.5 text-left shadow-sm transition-colors duration-200 focus-within:border-neutral-400 dark:border-zinc-600 dark:bg-zinc-800 dark:focus-within:border-zinc-500"
         >
-          {t('circles.send')}
-        </BrutalButton>
+          <textarea
+            ref={editorRef}
+            value={text}
+            rows={1}
+            onChange={(e) => {
+              setText(e.target.value);
+              setTyping(e.target.value.trim().length > 0);
+            }}
+            onKeyDown={(e) => {
+              if (isImeComposing(e)) return;
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+            placeholder={t('circles.composerPlaceholder', { name: circleName })}
+            className="block min-h-[40px] w-full resize-none overflow-y-auto border-none bg-transparent px-2 py-1.5 font-sans text-lg leading-7 font-medium tracking-normal text-brutal-black caret-brutal-black placeholder:text-neutral-400 focus:outline-hidden dark:text-white dark:caret-white dark:placeholder:text-zinc-500"
+          />
+          <div className="flex items-center justify-end">
+            <button
+              type="submit"
+              disabled={!text.trim() || sending}
+              title={t('circles.send')}
+              aria-label={t('circles.send')}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center bg-neutral-900 p-0 text-white transition-colors hover:bg-neutral-800 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue disabled:cursor-not-allowed disabled:opacity-35 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+            >
+              <ArrowUpIcon className="h-4 w-4 stroke-[2.25]" aria-hidden="true" />
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );
@@ -588,7 +736,6 @@ function CircleChat(): React.ReactElement | null {
   const { circles, selectedId, messages, selfName } = useCircles();
   const [panelOpen, setPanelOpen] = React.useState(false);
   const [workspace, setWorkspace] = React.useState('');
-  const [copied, setCopied] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const circle = circles.find((c) => c.circle_id === selectedId);
 
@@ -610,17 +757,6 @@ function CircleChat(): React.ReactElement | null {
   }, [selectedId, messages.length]);
 
   if (!circle) return null;
-
-  const copyInvite = async () => {
-    try {
-      const { invite_uri } = await inviteToCircle(circle.circle_id);
-      await navigator.clipboard.writeText(invite_uri);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -644,55 +780,46 @@ function CircleChat(): React.ReactElement | null {
             </div>
           </div>
           <BrutalIconButton
-            label={copied ? t('circles.inviteCopied') : t('circles.invite')}
-            onClick={() => void copyInvite()}
-          >
-            {copied ? (
-              <CheckIcon className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <LinkIcon className="h-4 w-4" aria-hidden="true" />
-            )}
-          </BrutalIconButton>
-          <BrutalIconButton
             label={t('circles.panel')}
             aria-pressed={panelOpen}
             onClick={() => setPanelOpen((open) => !open)}
           >
-            <ViewColumnsIcon className="h-4 w-4" aria-hidden="true" />
+            <UsersIcon className="h-4 w-4" aria-hidden="true" />
           </BrutalIconButton>
         </div>
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pb-3">
-          {messages.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-neutral-500 dark:text-zinc-400">
-              {t('circles.noMessages')}
-            </p>
-          ) : (
-            messages.map((message, index) => {
-              const prev = messages[index - 1];
-              const continued =
-                !!prev &&
-                prev.agent_id === message.agent_id &&
-                prev.author === message.author &&
-                message.ts - prev.ts < 300;
-              return (
-                <MessageRow
-                  key={message.id}
-                  message={message}
-                  self={message.author === 'human' && message.agent_id === selfName}
-                  continued={continued}
-                />
-              );
-            })
-          )}
+          <div className="chat-transcript-column mx-auto">
+            {messages.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-neutral-500 dark:text-zinc-400">
+                {t('circles.noMessages')}
+              </p>
+            ) : (
+              messages.map((message, index) => {
+                const prev = messages[index - 1];
+                const continued =
+                  !!prev &&
+                  prev.agent_id === message.agent_id &&
+                  prev.author === message.author &&
+                  message.ts - prev.ts < 300;
+                return (
+                  <MessageRow
+                    key={message.id}
+                    message={message}
+                    self={message.author === 'human' && message.agent_id === selfName}
+                    continued={continued}
+                  />
+                );
+              })
+            )}
+          </div>
         </div>
-        <ActivityStrip />
         <Composer
           key={circle.circle_id}
           circleId={circle.circle_id}
           circleName={circle.circle_name}
         />
       </div>
-      {panelOpen && <SidePanel circleId={circle.circle_id} />}
+      {panelOpen && <SidePanel circleId={circle.circle_id} onClose={() => setPanelOpen(false)} />}
     </div>
   );
 }

@@ -111,7 +111,6 @@ get_files = _circle_get("/circles/{circle}/api/files")
 get_tasks = _circle_get("/circles/{circle}/api/tasks")
 get_channels = _circle_get("/circles/{circle}/api/channels")
 get_activity = _circle_get("/circles/{circle}/api/chat/activity")
-get_agents = _circle_get("/circles/{circle}/api/agent-cards")
 
 
 async def _self_name(circle: str) -> str | Response:

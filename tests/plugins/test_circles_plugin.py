@@ -167,15 +167,9 @@ def test_typing_is_sent_under_the_daemons_own_name(
     assert body == {"actor_id": "suzy", "typing": True}
 
 
-def test_agents_and_activity_are_read_through(
-    fake: FakeDaemon, client: TestClient
-) -> None:
-    client.get("/plugins/circles/api/agents?circle=c1")
+def test_activity_is_read_through(fake: FakeDaemon, client: TestClient) -> None:
     client.get("/plugins/circles/api/activity?circle=c1")
-    assert [c[:2] for c in fake.calls[-2:]] == [
-        ("GET", "/circles/c1/api/agent-cards"),
-        ("GET", "/circles/c1/api/chat/activity"),
-    ]
+    assert fake.calls[-1][:2] == ("GET", "/circles/c1/api/chat/activity")
 
 
 def test_post_needs_text(fake: FakeDaemon, client: TestClient) -> None:
@@ -238,7 +232,6 @@ def test_only_the_page_routes_are_registered(client: TestClient) -> None:
         "tasks",
         "channels",
         "activity",
-        "agents",
         "invite",
     }
 
