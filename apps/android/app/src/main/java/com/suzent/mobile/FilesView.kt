@@ -271,9 +271,9 @@ private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation
         val ready = model.artifactFile(item) { progress = it }
         file = ready
         if (ready == null) failed = true
-        else if (!item.isImage && !isPdf(ready.name)) noViewer = !viewFile(context, ready, item.contentType)
+        else if (!item.isImage && !isPdf(item.name)) noViewer = !viewFile(context, ready, item.contentType)
     }
-    file?.takeIf { isPdf(it.name) }?.let { pdf ->
+    file?.takeIf { isPdf(item.name) }?.let { pdf ->
         PdfViewer(pdf, item.name, close, openConversation)
         return
     }

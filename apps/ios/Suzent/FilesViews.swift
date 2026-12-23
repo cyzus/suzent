@@ -358,7 +358,7 @@ private struct DocumentPreviewSheet: View {
             VStack(spacing: 0) {
                 Rectangle().fill(Color.suzentLine).frame(height: 1)
                 Group {
-                    if let url, url.pathExtension.lowercased() == "pdf" {
+                    if let url, file.media.fileExtension == "pdf" {
                         PDFPreview(url: url).accessibilityLabel(Text(file.name))
                     } else if let url {
                         QuickLookPreview(url: url).accessibilityLabel(Text(file.name))
