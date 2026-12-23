@@ -1,5 +1,18 @@
 import typer
 from suzent.core.commands.base import register_command, CommandContext
+from suzent.logger import get_logger
+
+logger = get_logger(__name__)
+
+_EMPTY_CONTEXT_USAGE = {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "total_tokens": 0,
+    "context_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "requests": 0,
+}
 
 
 @register_command(
@@ -8,6 +21,7 @@ from suzent.core.commands.base import register_command, CommandContext
     usage="/status",
     surfaces=["cli", "frontend", "social"],
     category="session",
+    menu_hidden_on=["frontend"],
 )
 def handle_status(ctx: typer.Context):
     async def _impl():
@@ -96,14 +110,31 @@ def handle_status(ctx: typer.Context):
 def handle_clear(ctx: typer.Context):
     async def _impl():
         cmd_ctx: CommandContext = ctx.obj
+        from suzent.core.agent_serializer import serialize_state
+        from suzent.core.retry import discard_retry_checkpoint
+        from suzent.core.task_registry import wait_for_background_task_prefix
         from suzent.database import get_database
+        from suzent.streaming import remove_pending_approvals
+
+        chat_id = cmd_ctx.chat_id
+        # The previous turn's post-processing would write its history back.
+        try:
+            await wait_for_background_task_prefix(
+                f"post_process_{chat_id}_", timeout=10.0
+            )
+        except Exception as e:
+            logger.warning("[/clear] error waiting for previous post-processing: {}", e)
 
         db = get_database()
-        chat = db.get_chat(cmd_ctx.chat_id)
-        if not chat:
+        # An empty state rather than None: without a state, the next turn would
+        # rebuild history from the display rows, which include this command.
+        # The rewrite also bumps the revision, so a late save is rejected.
+        if not db.rewrite_chat_messages(chat_id, [], agent_state=serialize_state([])):
             return "No active session to clear."
-
-        db.update_chat(cmd_ctx.chat_id, messages=[])
+        # Zeros rather than {}: clients keep their last count for missing fields.
+        db.update_chat(chat_id, context_usage=dict(_EMPTY_CONTEXT_USAGE))
+        discard_retry_checkpoint(chat_id)
+        await remove_pending_approvals(chat_id)
         return "🧹 Conversation history cleared. New messages will start with an empty context."
 
     return _impl

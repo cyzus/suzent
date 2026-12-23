@@ -8,8 +8,10 @@ description: Every command you can type into a chat, what it does, and whether i
 
 Type a slash command as a message, starting with `/`. Suzent handles it
 directly instead of sending it to the model. In the desktop app, typing `/`
-in the message box shows the commands available there, and `/help` lists them
-anywhere.
+in the message box shows the ones that do something the app has no button for,
+and `/help` lists every command anywhere. `/help`, `/status`, `/model`, `/fork`,
+and `/node` are left out of the desktop menu because the app already covers
+them, but they still work when typed.
 
 The **Works in** column uses these names:
 
@@ -31,7 +33,7 @@ message.
 | `/model ls` | List your enabled models (with interactive picker buttons on chat apps that support them). | Everywhere |
 | `/model <model-id>` | Switch this conversation to another model. Part of a name is enough if it matches only one model. | Everywhere |
 | `/compact [focus]` | Summarize the conversation so far to free up context. Add text to say what the summary should focus on. | Everywhere |
-| `/clear` (also `/reset`) | Clear this conversation's history so new messages start fresh. | Desktop, Terminal |
+| `/clear` (also `/reset`) | Clear this conversation's messages and what the model remembers of them, so new messages start fresh. This can't be undone, and the last turn can no longer be retried. | Desktop, Terminal |
 | `/fork` | Make an independent copy of this conversation. In a chat app, you are switched to the copy. | Everywhere |
 | `/exit` | Leave `suzent agent chat` (same as typing `exit` or pressing Ctrl+C). | Terminal |
 
