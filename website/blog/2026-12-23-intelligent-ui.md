@@ -193,7 +193,7 @@ There are limits today:
 
 ## Try it
 
-Intelligent UI arrives with Suzent desktop 0.35 and mobile 0.17. There is
+Intelligent UI arrives with Suzent desktop 0.34.2 and mobile 0.16.2. There is
 nothing to set up. Ask for something that has a shape:
 
 - "Compare these three laptops, and let me sort by price."
