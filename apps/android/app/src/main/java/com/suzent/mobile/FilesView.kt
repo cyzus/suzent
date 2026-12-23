@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -290,42 +289,17 @@ private fun ImagePreview(item: Artifact, model: MobileModel, openConversation: (
     else DocumentPreview(item, model, openConversation, close)
 }
 
-/** A video full screen: its cover and the download's progress, then the player. */
+/** A video full screen, played from the desktop. */
 @Composable
 private fun VideoPreview(item: Artifact, model: MobileModel, openConversation: (() -> Unit)?, close: () -> Unit) {
-    var attempt by remember(item.id) { mutableStateOf(0) }
-    var progress by remember(item.id) { mutableStateOf<Float?>(null) }
-    var failed by remember(item.id) { mutableStateOf(false) }
-    var file by remember(item.id) { mutableStateOf<File?>(null) }
+    val source = remember(item.id) { model.artifactVideo(item) }
     val cover by produceState<MediaCover?>(null, item.id) { value = model.artifactVideoCover(item) }
-    LaunchedEffect(item.id, attempt) {
-        failed = false
-        progress = null
-        file = model.artifactFile(item) { progress = it }
-        failed = file == null
-    }
+    val download: suspend () -> File? = { model.artifactFile(item) }
     ImmersiveViewer(close, canDrag = { true },
-        toolbar = { ViewerToolbar(item.name, item.name, close, file, openConversation) }) {
+        toolbar = { ViewerToolbar(item.name, item.name, close, download, openConversation) }) {
         Box(Modifier.fillMaxSize().padding(top = ViewerToolbarHeight), contentAlignment = Alignment.Center) {
-            val ready = file
-            if (ready != null) VideoPlayer(ready, item.name, cover, autoplay = true, Modifier.fillMaxSize())
-            else {
-                cover?.let { Image(it.image.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, alpha = .5f) }
-                Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (failed) {
-                        Text(stringResource(R.string.files_download_failed), color = Color.White, fontSize = PresentationTokens.typeCaption.sp)
-                        SuzentAction(stringResource(R.string.files_retry), { attempt++ }, compact = true)
-                    } else {
-                        val fraction = progress
-                        if (fraction == null) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                        else CircularProgressIndicator({ fraction }, Modifier.size(32.dp), color = Color.White, trackColor = Color.White.copy(alpha = .3f))
-                        Text(if (fraction == null) stringResource(R.string.files_downloading)
-                            else stringResource(R.string.files_downloading_percent, (fraction * 100).toInt()),
-                            color = Color.White, fontSize = PresentationTokens.typeMeta.sp)
-                    }
-                }
-            }
+            if (source != null) VideoPlayer(source, item.name, cover, autoplay = true, download, Modifier.fillMaxSize())
+            else Text(stringResource(R.string.media_stopped, item.name), color = Color.White, fontSize = PresentationTokens.typeCaption.sp)
         }
     }
 }

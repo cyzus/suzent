@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 /// Fetches a tool's media for the conversation on screen.
 struct MediaLoader {
     let load: @MainActor (MediaItem) async -> URL?
+    /// Where a video plays from, without downloading it first.
+    let video: @MainActor (MediaItem) -> VideoSource?
 }
 
 private struct MediaLoaderKey: EnvironmentKey {
@@ -73,9 +75,9 @@ private struct VisualMediaCard: View {
         }.buttonStyle(.plain).accessibilityLabel(Text(item.name))
             .task(id: item.id) {
                 defer { settled = true }
+                if item.kind == "video" { cover = await loader.video(item)?.cover(); return }
                 guard let file = await loader.load(item), !Task.isCancelled else { return }
-                if item.kind == "video" { cover = await localVideoCover(file) }
-                else { preview = await Task.detached(priority: .utility) { downsampledImage(file, maxSide: 480) }.value }
+                preview = await Task.detached(priority: .utility) { downsampledImage(file, maxSide: 480) }.value
             }
     }
 
@@ -132,7 +134,8 @@ private struct MediaGalleryViewer: View {
         } toolbar: { saveNote in
             if items.indices.contains(selected) {
                 let item = items[selected]
-                ViewerToolbar(caption: "\(selected + 1) / \(items.count)", name: item.name, file: files[item.id], saveNote: saveNote)
+                ViewerToolbar(caption: "\(selected + 1) / \(items.count)", name: item.name, file: files[item.id],
+                              fetch: { await loader.load(item) }, saveNote: saveNote)
             }
         }
     }
@@ -145,6 +148,7 @@ private struct MediaGalleryPage: View {
     let autoplay: Bool
     @Binding var file: URL?
     @Binding var zoomed: Bool
+    @State private var source: VideoSource?
     @State private var cover: VideoCover?
     @State private var failed = false
 
@@ -154,7 +158,7 @@ private struct MediaGalleryPage: View {
                 ZoomableImage(file: file, name: item.name, zoomed: $zoomed)
             } else {
                 Group {
-                    if let file { VideoStage(file: file, name: item.name, cover: cover, active: active, autoplay: autoplay) }
+                    if let source { VideoStage(source: source, name: item.name, cover: cover, active: active, autoplay: autoplay) }
                     else if failed { Image(systemName: "exclamationmark.triangle").foregroundStyle(.white) }
                     else { ProgressView().tint(.white) }
                 }
@@ -162,11 +166,16 @@ private struct MediaGalleryPage: View {
             }
         }
             .task(id: active) {
+                if item.kind == "video" {
+                    if source == nil { source = loader.video(item) }
+                    failed = source == nil
+                    if cover == nil { cover = await source?.cover() }
+                    return
+                }
                 guard active else { return }
                 if file == nil { file = await loader.load(item) }
                 guard !Task.isCancelled else { return }
                 failed = file == nil
-                if let file, item.kind == "video", cover == nil { cover = await localVideoCover(file) }
             }
     }
 }
@@ -481,7 +490,10 @@ struct ViewerToolbar: View {
     let caption: String
     let name: String
     let file: URL?
+    /// Gets the file when saving or sharing is the first to need it whole.
+    var fetch: (@MainActor () async -> URL?)?
     @Binding var saveNote: String?
+    @State private var saving = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -490,15 +502,27 @@ struct ViewerToolbar: View {
                 .accessibilityLabel(Text("Close"))
             Text(caption).suzentFont(PresentationTokens.typeMeta).lineLimit(1)
             Spacer(minLength: 0)
-            if let file {
-                Button { Task { saveNote = await PhotoSaver.saveNote(file) } } label: {
-                    Image(systemName: "square.and.arrow.down").frame(width: 44, height: 44)
-                }.accessibilityLabel(Text("Save to Photos"))
-                ShareLink(item: file) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }
-                    .accessibilityLabel(Text("Share \(name)"))
+            if file != nil || fetch != nil {
+                Button { Task { await save() } } label: {
+                    Image(systemName: "square.and.arrow.down").opacity(saving ? 0 : 1)
+                        .overlay { if saving { ProgressView() } }.frame(width: 44, height: 44)
+                }.disabled(saving).accessibilityLabel(Text("Save to Photos"))
+                ShareFileButton(name: name, file: file, fetch: fetch) {
+                    Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                }
             }
         }
+        .tint(.white)
         .foregroundStyle(.white).padding(.horizontal, 8)
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        var target = file
+        if target == nil { target = await fetch?() }
+        guard let target else { saveNote = String(localized: "Couldn't save to Photos"); return }
+        saveNote = await PhotoSaver.saveNote(target)
     }
 }
 

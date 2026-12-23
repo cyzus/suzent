@@ -1,11 +1,9 @@
 package com.suzent.mobile
 
 import android.graphics.Bitmap
-import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,45 +67,4 @@ private fun MediaMetadataRetriever.frame(timeMs: Long, exact: Boolean): Bitmap? 
     val factor = COVER_SIDE.toFloat() / maxOf(full.width, full.height)
     return if (factor >= 1f) full
     else Bitmap.createScaledBitmap(full, (full.width * factor).toInt().coerceAtLeast(1), (full.height * factor).toInt().coerceAtLeast(1), true)
-}
-
-/**
- * Reads a file on the desktop a block at a time, so a cover costs the start of a video rather than all of it.
- * Gives up past [budget] bytes: a file that needs more is better downloaded when it is opened.
- */
-internal class RangeReader(val size: Long, private val budget: Long = 8L shl 20, private val fetch: (offset: Long, length: Int) -> ByteArray) {
-    private val blocks = object : LinkedHashMap<Long, ByteArray>(8, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean = this.size > 8
-    }
-    private var fetched = 0L
-
-    @Synchronized fun readAt(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
-        if (position < 0 || position >= size) return -1
-        if (length == 0) return 0
-        val index = position / BLOCK
-        val block = blocks[index] ?: load(index)
-        val from = (position - index * BLOCK).toInt()
-        val count = minOf(length, block.size - from)
-        block.copyInto(buffer, offset, from, from + count)
-        return count
-    }
-
-    private fun load(index: Long): ByteArray {
-        val start = index * BLOCK
-        val length = minOf(BLOCK.toLong(), size - start).toInt()
-        fetched += length
-        if (fetched > budget) throw IOException("Cover needs too much of the file")
-        val block = fetch(start, length)
-        if (block.size != length) throw IOException("Unexpected range length")
-        blocks[index] = block
-        return block
-    }
-
-    companion object { const val BLOCK = 256 * 1024 }
-}
-
-internal class RangeDataSource(private val reader: RangeReader) : MediaDataSource() {
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int = reader.readAt(position, buffer, offset, size)
-    override fun getSize(): Long = reader.size
-    override fun close() = Unit
 }

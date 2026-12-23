@@ -51,8 +51,17 @@ public protocol MobileClient: Sendable {
     func fetchDesktopFiles(ifNoneMatch: String?) async throws -> ArtifactsFetch
     /// Downloads one listed file (or resized image thumbnail when `maxWidth` is set) to `destination`.
     func desktopFile(_ id: String, to destination: URL, maxWidth: Int?, progress: @escaping @Sendable (Double) -> Void) async throws
-    /// Part of one listed file, so a video's cover doesn't cost the whole download.
-    func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> Data
+    /// Part of one listed file, so a video plays without the whole download.
+    func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> FilePart
+    /// Part of a tool's video, as `desktopFileRange` reads a listed file.
+    func mediaRange(_ chatID: String, mediaID: String, offset: Int, length: Int) async throws -> FilePart
+}
+
+/// Some bytes of a file on the desktop, and how long the whole file is.
+public struct FilePart: Sendable, Equatable {
+    public let data: Data
+    public let total: Int
+    public init(data: Data, total: Int) { self.data = data; self.total = total }
 }
 
 public enum ArtifactsFetch: Sendable {
@@ -97,7 +106,8 @@ public extension MobileClient {
     }
     func chatBoard() async throws -> [ChatBoardRow] { throw ClientError.invalidResponse }
     func desktopFile(_ id: String, to destination: URL, maxWidth: Int?, progress: @escaping @Sendable (Double) -> Void) async throws { throw ClientError.invalidResponse }
-    func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> Data { throw ClientError.invalidResponse }
+    func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> FilePart { throw ClientError.invalidResponse }
+    func mediaRange(_ chatID: String, mediaID: String, offset: Int, length: Int) async throws -> FilePart { throw ClientError.invalidResponse }
     func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         try await desktopFile(id, to: destination, maxWidth: nil, progress: progress)
     }

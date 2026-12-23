@@ -1778,9 +1778,10 @@ private fun ColumnScope.Conversation(
         }
     }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }
+    val videoSources: (MediaItem) -> VideoSource? = remember(chat.id) { { item -> model.mediaVideo(chat.id, item) } }
     val railSheet = remember(chat.id) { RailSheetState() }
     val toolDetails: suspend (String) -> ToolDetail? = remember(chat.id) { { id -> model.toolDetail(chat.id, id) } }
-    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader,
+    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader, LocalVideoSources provides videoSources,
         LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
     RailSheet(railSheet)
     // A plain Box: BoxWithConstraints recomposed the whole conversation on every frame of the keyboard

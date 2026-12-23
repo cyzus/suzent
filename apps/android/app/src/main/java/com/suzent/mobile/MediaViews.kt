@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +55,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -84,14 +84,15 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import java.io.File
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Fetches a tool's media for the conversation on screen; absent where nothing can be fetched. */
 val LocalMediaLoader = staticCompositionLocalOf<(suspend (MediaItem) -> File?)?> { null }
+
+/** Where a tool's video plays from for the conversation on screen. */
+internal val LocalVideoSources = staticCompositionLocalOf<(MediaItem) -> VideoSource?> { { null } }
 
 private sealed interface MediaState {
     data object Loading : MediaState
@@ -123,8 +124,13 @@ fun MediaGallery(items: List<MediaItem>) {
 /** An image or video in the conversation. The frame's size never depends on the picture, so nothing jumps when it arrives. */
 @Composable
 private fun VisualMediaCard(item: MediaItem, loader: suspend (MediaItem) -> File?, open: () -> Unit) {
+    val videos = LocalVideoSources.current
     var settled by remember(item.id) { mutableStateOf(false) }
-    val cover by produceState<MediaCover?>(null, item.id) { value = mediaCover(item, loader); settled = true }
+    val cover by produceState<MediaCover?>(null, item.id) {
+        value = if (item.kind == "video") videos(item)?.cover()
+            else loader(item)?.let { file -> withContext(Dispatchers.IO) { decodeImage(file, 480) } }?.let { MediaCover(it) }
+        settled = true
+    }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)
     val video = item.kind == "video"
     Box((if (video) Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(16f / 9f) else Modifier.fillMaxWidth().height(200.dp))
@@ -157,24 +163,11 @@ internal fun BoxScope.MediaCoverImage(cover: MediaCover?, video: Boolean, loadin
         tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-private val videoCoverSlots = Semaphore(2)
-
-private suspend fun mediaCover(item: MediaItem, loader: suspend (MediaItem) -> File?): MediaCover? {
-    val file = loader(item) ?: return null
-    if (item.kind != "video") return withContext(Dispatchers.IO) { decodeImage(file, 480) }?.let { MediaCover(it) }
-    return localVideoCover(file)
-}
-
-/** The cover of a video that is already on this phone. */
-internal suspend fun localVideoCover(file: File): MediaCover? =
-    videoCoverSlots.withPermit { videoCover(file.parentFile ?: return@withPermit null) { it.setDataSource(file.path) } }
-
 @Composable
 private fun MediaGalleryViewer(items: List<MediaItem>, initial: Int, loader: suspend (MediaItem) -> File?, close: () -> Unit) {
     if (items.isEmpty()) return
     val pager = rememberPagerState(initialPage = initial.coerceIn(items.indices), pageCount = { items.size })
     val zooms = remember { mutableMapOf<String, ImageZoom>() }
-    val files = remember { mutableStateMapOf<String, File>() }
     // Opening a video plays it; one reached by swiping waits to be asked.
     var autoplay by remember { mutableStateOf(true) }
     LaunchedEffect(pager.settledPage) { if (pager.settledPage != initial) autoplay = false }
@@ -182,28 +175,39 @@ private fun MediaGalleryViewer(items: List<MediaItem>, initial: Int, loader: sus
     ImmersiveViewer(close,
         canDrag = { !pager.isScrollInProgress && (zooms[items[pager.currentPage].id]?.scale ?: 1f) <= 1f },
         toolbar = {
-            ViewerToolbar("${pager.currentPage + 1} / ${items.size}", current.name, close, files[current.id])
+            ViewerToolbar("${pager.currentPage + 1} / ${items.size}", current.name, close, { loader(current) })
         }) {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
             val item = items[page]
             key(item.id) {
-                val state by produceState<MediaState>(MediaState.Loading, item.id) {
-                    value = loader(item)?.let { MediaState.Ready(it) } ?: MediaState.Failed
-                    (value as? MediaState.Ready)?.let { files[item.id] = it.file }
-                }
-                val ready = (state as? MediaState.Ready)?.file
-                if (item.kind == "image" && ready != null) {
-                    ZoomableImage(ready, item.name, zooms.getOrPut(item.id) { ImageZoom() })
-                } else {
-                    val cover by produceState<MediaCover?>(null, ready) { if (ready != null) value = localVideoCover(ready) }
-                    Box(Modifier.fillMaxSize().padding(top = ViewerToolbarHeight), contentAlignment = Alignment.Center) {
-                        if (ready != null && page == pager.settledPage) VideoPlayer(ready, item.name, cover, autoplay && page == initial, Modifier.fillMaxSize())
-                        else if (ready != null) cover?.let { Image(it.image.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                        else MediaNote(stringResource(if (state == MediaState.Failed) R.string.media_unavailable else R.string.media_loading, item.name), Modifier)
-                    }
-                }
+                if (item.kind == "video") VideoPage(item, active = page == pager.settledPage, autoplay && page == initial, loader)
+                else ImagePage(item, zooms.getOrPut(item.id) { ImageZoom() }, loader)
             }
         }
+    }
+}
+
+@Composable
+private fun VideoPage(item: MediaItem, active: Boolean, autoplay: Boolean, loader: suspend (MediaItem) -> File?) {
+    val videos = LocalVideoSources.current
+    val source = remember { videos(item) }
+    val cover by produceState<MediaCover?>(null) { value = source?.cover() }
+    Box(Modifier.fillMaxSize().padding(top = ViewerToolbarHeight), contentAlignment = Alignment.Center) {
+        if (source == null) MediaNote(stringResource(R.string.media_unavailable, item.name), Modifier)
+        else if (active) VideoPlayer(source, item.name, cover, autoplay, { loader(item) }, Modifier.fillMaxSize())
+        else cover?.let { Image(it.image.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+    }
+}
+
+@Composable
+private fun ImagePage(item: MediaItem, zoom: ImageZoom, loader: suspend (MediaItem) -> File?) {
+    val state by produceState<MediaState>(MediaState.Loading, item.id) {
+        value = loader(item)?.let { MediaState.Ready(it) } ?: MediaState.Failed
+    }
+    val ready = (state as? MediaState.Ready)?.file
+    if (ready != null) ZoomableImage(ready, item.name, zoom)
+    else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        MediaNote(stringResource(if (state == MediaState.Failed) R.string.media_unavailable else R.string.media_loading, item.name), Modifier)
     }
 }
 
@@ -404,12 +408,25 @@ private fun ZoomableImage(file: File, name: String, zoom: ImageZoom) {
 
 internal val ViewerToolbarHeight = (PresentationTokens.controlHeight + 8).dp
 
-/** The viewer's fixed controls. [file] is null until the media on screen has been fetched. */
+/** The viewer's fixed controls. [file] fetches the media on screen if saving or sharing it is the first to need it whole. */
 @Composable
-internal fun ViewerToolbar(title: String, name: String, close: () -> Unit, file: File?,
+internal fun ViewerToolbar(title: String, name: String, close: () -> Unit, file: suspend () -> File?,
     openConversation: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var fetching by remember(name) { mutableStateOf<Int?>(null) }
+    val withFile = { action: Int, run: suspend (File) -> Unit ->
+        fetching = action
+        scope.launch {
+            try { file()?.let { run(it) } ?: announceUnavailable(context, name) } finally { fetching = null }
+        }
+        Unit
+    }
+    @Composable fun Action(icon: Int, label: String, onClick: () -> Unit) =
+        SuzentIconButton(onClick, label, enabled = fetching == null) {
+            if (fetching == icon) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+            else Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         SuzentIconButton(onClick = close, label = stringResource(R.string.media_close)) {
             Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = Color.White,
@@ -417,17 +434,9 @@ internal fun ViewerToolbar(title: String, name: String, close: () -> Unit, file:
         }
         Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), color = Color.White,
             fontSize = PresentationTokens.typeMeta.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (canSaveToPhotos()) SuzentIconButton(onClick = {
-            file?.let { scope.launch { announceSave(context, saveToPhotos(context, it)) } }
-        }, label = stringResource(R.string.media_save), enabled = file != null) {
-            Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), contentDescription = null,
-                tint = Color.White, modifier = Modifier.size(20.dp))
-        }
-        SuzentIconButton(onClick = { file?.let { shareFile(context, it) } },
-            label = stringResource(R.string.media_share, name), enabled = file != null) {
-            Icon(painterResource(R.drawable.ic_share), contentDescription = null, tint = Color.White,
-                modifier = Modifier.size(20.dp))
-        }
+        val save = R.drawable.ic_tool_arrow_down_on_square
+        if (canSaveToPhotos()) Action(save, stringResource(R.string.media_save)) { withFile(save) { announceSave(context, saveToPhotos(context, it)) } }
+        Action(R.drawable.ic_share, stringResource(R.string.media_share, name)) { withFile(R.drawable.ic_share) { shareFile(context, it) } }
         openConversation?.let { open ->
             SuzentIconButton(onClick = open, label = stringResource(R.string.files_open_conversation)) {
                 Icon(painterResource(R.drawable.ic_tool_chat_bubble_left_right), contentDescription = null,
@@ -437,12 +446,16 @@ internal fun ViewerToolbar(title: String, name: String, close: () -> Unit, file:
     }
 }
 
+internal fun announceUnavailable(context: Context, name: String) {
+    Toast.makeText(context, context.getString(R.string.media_unavailable, name), Toast.LENGTH_LONG).show()
+}
+
 /** One downloaded image full screen, with the same zoom, save and share as a conversation's gallery. */
 @Composable
 internal fun FileImageViewer(file: File, name: String, close: () -> Unit, openConversation: (() -> Unit)? = null) {
     val zoom = remember(file) { ImageZoom() }
     ImmersiveViewer(close, canDrag = { zoom.scale <= 1f },
-        toolbar = { ViewerToolbar(name, name, close, file, openConversation = openConversation) }) {
+        toolbar = { ViewerToolbar(name, name, close, { file }, openConversation) }) {
         ZoomableImage(file, name, zoom)
     }
 }

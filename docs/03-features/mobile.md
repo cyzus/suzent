@@ -239,7 +239,9 @@ old one; pair the phone again afterwards. The same relay also gives
   or down to put it away, and touch and hold an image to save it to your photos
   or share it. A video shows a frame from it and its length; tap it to play it
   full screen, where you can save, share or drag it away the same way. On
-  Android, double-tap the left or right side to skip 10 seconds. Tap a PDF to
+  Android, double-tap the left or right side to skip 10 seconds. A video
+  starts while the rest is still loading, and the parts you have watched stay
+  on the phone, so playing them again doesn't load them again. Tap a PDF to
   read it in the app. For other files, tap the download button, then share or
   open them. Each file is fetched from your computer the first time you see it,
   so it needs the computer to be reachable then, and it works through your relay
