@@ -8,6 +8,7 @@ from suzent.core.commands.base import register_command, CommandContext
     usage="/help",
     category="system",
     menu_hidden_on=["frontend"],
+    max_words=0,
 )
 def handle_help(ctx: typer.Context):
     """Show available commands."""
