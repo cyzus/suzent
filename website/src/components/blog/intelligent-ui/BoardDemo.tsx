@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Surface, type Component, type Status } from "./surface";
+import { Face, Surface, type Component, type Status } from "./surface";
 import { useReducedMotion, useSeen } from "./hooks";
 import "./demo.css";
 
@@ -57,13 +57,18 @@ export function IntelligentUIBoardDemo() {
     <figure ref={root} className="iui not-prose">
       <div className="iui-split">
         <div className="iui-stage">
-          <div className="iui-question">Tidy up my holiday photos.</div>
-          <p className="iui-text">On it. You can follow along in the side panel.</p>
-          <div className="iui-question">Meanwhile, what&apos;s the capital of Australia?</div>
-          <p className="iui-text">Canberra.</p>
+          <p className="iui-ask">Tidy up my holiday photos.</p>
+          <div className="iui-answer">
+            <Face busy={tick < LAST} />
+            <p className="iui-text">On it. You can follow along in the side panel.</p>
+          </div>
+          <p className="iui-ask">Meanwhile, what&apos;s the capital of Australia?</p>
+          <div className="iui-answer">
+            <Face />
+            <p className="iui-text">Canberra.</p>
+          </div>
         </div>
         <div className="iui-stage iui-side">
-          <strong className="iui-title">Canvas</strong>
           <div className="iui-overlay">
             <div className="iui-ghost" aria-hidden="true" inert>
               <Surface component={board(LAST)} />
@@ -75,10 +80,10 @@ export function IntelligentUIBoardDemo() {
         </div>
       </div>
       <figcaption>
-        One panel, updated in place while the conversation goes on.
+        <span>One panel, updated in place while the conversation goes on.</span>
         {!reduced && (
           <button type="button" onClick={() => setRun((n) => n + 1)}>
-            ↻ Replay
+            Replay
           </button>
         )}
       </figcaption>

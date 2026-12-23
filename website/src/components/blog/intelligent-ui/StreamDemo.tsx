@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { Surface, repairJson, usable, type Component } from "./surface";
+import { Face, Surface, repairJson, usable, type Component } from "./surface";
 import { useReducedMotion, useSeen } from "./hooks";
 import "./demo.css";
 
@@ -59,7 +59,7 @@ export function IntelligentUIStreamDemo() {
 
   return (
     <figure ref={root} className="iui not-prose">
-      <div className="iui-bar-top" role="group" aria-label="Choose an example">
+      <div className="iui-tabs" role="group" aria-label="Choose an example">
         {SCENARIOS.map((item, i) => (
           <button
             key={item.name}
@@ -73,34 +73,41 @@ export function IntelligentUIStreamDemo() {
             {item.name}
           </button>
         ))}
-        {!reduced && (
-          <button type="button" className="iui-replay" onClick={() => setRun((n) => n + 1)}>
-            ↻ Replay
-          </button>
-        )}
       </div>
-      <div className="iui-stage">
-        <div className="iui-question">{scenario.question}</div>
-        {/* The finished reply sits underneath, invisible, so the page never jumps. */}
-        <div className="iui-overlay">
-          <div className="iui-reply iui-ghost" aria-hidden="true" inert>
-            <Reply scenario={scenario} count={Infinity} />
-          </div>
-          <div className="iui-reply" key={`${index}-${run}`}>
-            <Reply scenario={scenario} count={count} />
+      <div className="iui-duo">
+        <div className="iui-stage">
+          <p className="iui-ask">{scenario.question}</p>
+          <div className="iui-answer">
+            <Face busy={playing} />
+            {/* The finished reply sits underneath, invisible, so the page never jumps. */}
+            <div className="iui-overlay">
+              <div className="iui-reply iui-ghost" aria-hidden="true" inert>
+                <Reply scenario={scenario} count={Infinity} />
+              </div>
+              <div className="iui-reply" key={`${index}-${run}`}>
+                <Reply scenario={scenario} count={count} />
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-      <div className="iui-wire" aria-hidden="true">
-        <span>{playing ? "arriving" : "received"}</span>
-        <code>
-          {received.slice(-160)}
-          {playing && <i />}
-        </code>
+        <div className="iui-wire" aria-hidden="true">
+          <span>What the model has written so far</span>
+          <code>
+            <span>
+              {received.slice(0, -36)}
+              <mark>{received.slice(-36)}</mark>
+              {playing && <i />}
+            </span>
+          </code>
+        </div>
       </div>
       <figcaption>
-        A demo rebuilt for this page, with made-up data. The interface is drawn from the JSON in the
-        bottom strip as it arrives.
+        <span>A sketch in this site&apos;s own style, with made-up data.</span>
+        {!reduced && (
+          <button type="button" onClick={() => setRun((n) => n + 1)}>
+            Replay
+          </button>
+        )}
       </figcaption>
     </figure>
   );

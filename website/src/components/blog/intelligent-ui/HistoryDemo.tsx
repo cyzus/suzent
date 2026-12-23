@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { SCENARIOS } from "./scenarios";
-import { Surface, type Component } from "./surface";
+import { Face, Surface, type Component } from "./surface";
 import { useReducedMotion, useSeen } from "./hooks";
 import "./demo.css";
 
@@ -46,17 +46,21 @@ const CHART: Component = {
   series: [{ name: "Distance", values: WEEKS }],
 };
 
-const Question = () => <div className="iui-question">{RUNNING.question}</div>;
+type Look = "plain" | "app" | "brutal" | "calm";
 
-const Panel = ({ children, chat }: { children: ReactNode; chat: string }) => (
-  <div className="iui-split">
-    <div className="iui-stage">
-      <Question />
-      <p className="iui-text">{chat}</p>
+const Window = ({ look, side, children }: { look: Look; side?: ReactNode; children: ReactNode }) => (
+  <div className={`iui-window ${look}`}>
+    <div className="iui-chrome">
+      <i />
+      <i />
+      <i />
     </div>
-    <div className="iui-stage iui-side">
-      <strong className="iui-title">Canvas</strong>
-      {children}
+    <div className={side ? "iui-panes" : undefined}>
+      <div className="iui-pane">
+        <div className="iui-bubble">{RUNNING.question}</div>
+        {children}
+      </div>
+      {side && <div className="iui-pane iui-pane-side">{side}</div>}
     </div>
   </div>
 );
@@ -64,7 +68,7 @@ const Panel = ({ children, chat }: { children: ReactNode; chat: string }) => (
 function QuestionForm() {
   const [picked, setPicked] = useState<string | null>(null);
   return (
-    <div className="iui-box iui-choice">
+    <div className="iui-choice">
       <strong>Which runs should I count?</strong>
       {["All of them", "Outdoor only", "Only runs over 5 km"].map((option) => (
         <button
@@ -81,16 +85,29 @@ function QuestionForm() {
   );
 }
 
+const PLAN: Component = {
+  type: "timeline",
+  events: [
+    { title: "Read the run log", status: "done" },
+    { title: "Add up each week", status: "done" },
+    { title: "Write the summary", status: "active" },
+  ],
+};
+
+const NOW: Component = {
+  type: "stack",
+  children: (RUNNING.surface as Extract<Component, { type: "stack" }>).children.slice(0, 2),
+};
+
 const ERAS: readonly Era[] = [
   {
     date: "Jul 2025",
     title: "Words only",
     note: "The first commit is a small Streamlit chat page. Whatever the question, the answer is text.",
     view: (
-      <div className="iui-stage">
-        <Question />
+      <Window look="plain">
         <p className="iui-text">{PROSE}</p>
-      </div>
+      </Window>
     ),
   },
   {
@@ -98,25 +115,17 @@ const ERAS: readonly Era[] = [
     title: "A real app",
     note: "A React app replaces the page. The agent's plan gets its own sidebar, but we designed that panel. The agent only fills it in.",
     view: (
-      <div className="iui-split">
-        <div className="iui-stage">
-          <Question />
-          <p className="iui-text">{PROSE}</p>
-        </div>
-        <div className="iui-stage iui-side">
-          <strong className="iui-title">Plan</strong>
-          <Surface
-            component={{
-              type: "timeline",
-              events: [
-                { title: "Read the run log", status: "done" },
-                { title: "Add up each week", status: "done" },
-                { title: "Write the summary", status: "active" },
-              ],
-            }}
-          />
-        </div>
-      </div>
+      <Window
+        look="app"
+        side={
+          <>
+            <strong className="iui-title">Plan</strong>
+            <Surface component={PLAN} />
+          </>
+        }
+      >
+        <p className="iui-text">{PROSE}</p>
+      </Window>
     ),
   },
   {
@@ -124,9 +133,17 @@ const ERAS: readonly Era[] = [
     title: "The Canvas",
     note: "The agent can now build a panel itself, from eleven parts such as cards, tables, forms and progress bars. It opens beside the chat.",
     view: (
-      <Panel chat="I put the totals on the Canvas.">
-        <Surface component={TABLE} />
-      </Panel>
+      <Window
+        look="brutal"
+        side={
+          <>
+            <strong className="iui-title">Canvas</strong>
+            <Surface component={TABLE} />
+          </>
+        }
+      >
+        <p className="iui-text">I put the totals on the Canvas.</p>
+      </Window>
     ),
   },
   {
@@ -134,10 +151,9 @@ const ERAS: readonly Era[] = [
     title: "Questions you can click",
     note: "A day later the agent can stop and ask. It shows a form in the chat and waits for your answer. Pick one.",
     view: (
-      <div className="iui-stage">
-        <Question />
+      <Window look="brutal">
         <QuestionForm />
-      </div>
+      </Window>
     ),
   },
   {
@@ -145,9 +161,17 @@ const ERAS: readonly Era[] = [
     title: "Free-form HTML",
     note: "When the parts can't express something, the agent writes a page of its own. At first every chart was made this way, coded from scratch.",
     view: (
-      <Panel chat="I drew the weekly chart on the Canvas.">
-        <Surface component={CHART} />
-      </Panel>
+      <Window
+        look="brutal"
+        side={
+          <>
+            <strong className="iui-title">Canvas</strong>
+            <Surface component={CHART} />
+          </>
+        }
+      >
+        <p className="iui-text">I drew the weekly chart on the Canvas.</p>
+      </Window>
     ),
   },
   {
@@ -155,17 +179,13 @@ const ERAS: readonly Era[] = [
     title: "Into the conversation",
     note: "Panels move from the side into the reply by default, and you can still pop them out. Every model gets one plain description of the parts, so Claude and Gemini models no longer have to guess the format.",
     view: (
-      <div className="iui-stage">
-        <Question />
+      <Window look="brutal">
         <div className="iui-framed">
-          <div>
-            <span>Running</span>
-            <span aria-hidden="true">◫ ⤢</span>
-          </div>
+          <strong className="iui-title">Running</strong>
           <Surface component={CHART} />
         </div>
         <p className="iui-text">You ran more as the weeks went by.</p>
-      </div>
+      </Window>
     ),
   },
   {
@@ -173,12 +193,10 @@ const ERAS: readonly Era[] = [
     title: "Phones, files, no frames",
     note: "Phones draw the same panels natively, and a panel can be saved to your project as a web page. At the end of the month the borders around panels go away.",
     view: (
-      <div className="iui-stage">
-        <div className="iui-phone">
-          <Question />
-          <Surface component={TABLE} />
-          <p className="iui-text">You ran more as the weeks went by.</p>
-        </div>
+      <div className="iui-phone">
+        <div className="iui-bubble">{RUNNING.question}</div>
+        <Surface component={TABLE} />
+        <p className="iui-text">You ran more as the weeks went by.</p>
       </div>
     ),
   },
@@ -187,12 +205,15 @@ const ERAS: readonly Era[] = [
     title: "Intelligent UI",
     note: "Charts, figures, callouts and timelines become parts of their own. The agent writes them in the middle of a sentence, and they appear while it is still writing.",
     view: (
-      <div className="iui-stage">
-        <Question />
-        <p className="iui-text">{RUNNING.before}</p>
-        <Surface component={RUNNING.surface} />
-        <p className="iui-text">{RUNNING.after}</p>
-      </div>
+      <Window look="calm">
+        <div className="iui-answer">
+          <Face />
+          <div className="iui-reply">
+            <p className="iui-text">{RUNNING.before}</p>
+            <Surface component={NOW} />
+          </div>
+        </div>
+      </Window>
     ),
   },
 ];
@@ -229,7 +250,6 @@ export function IntelligentUIHistoryDemo() {
     choose(next);
     tabs.current[next]?.focus();
   };
-  const era = ERAS[index];
 
   return (
     <figure ref={root} className="iui not-prose">
@@ -253,23 +273,45 @@ export function IntelligentUIHistoryDemo() {
             onKeyDown={onKeyDown}
           >
             <i />
-            <span>{item.date}</span>
+            <span>
+              {item.date.slice(0, -5)}
+              {item.date.slice(-4) !== ERAS[i - 1]?.date.slice(-4) && (
+                <small>{item.date.slice(-4)}</small>
+              )}
+            </span>
           </button>
         ))}
       </div>
-      <div className="iui-era-head">
-        <div className="iui-overlay">
+      <div className="iui-era">
+        <div className="iui-overlay iui-era-text">
           {ERAS.map((item, i) => (
             <div
               key={item.date}
               className={i === index ? "iui-in" : "iui-ghost"}
               aria-hidden={i !== index}
             >
+              <time>{item.date}</time>
               <strong>{item.title}</strong>
               <p>{item.note}</p>
             </div>
           ))}
         </div>
+        <div className="iui-overlay iui-era-view">
+          {ERAS.map((item, i) =>
+            i === index ? (
+              <div key={item.date} className="iui-in">
+                {item.view}
+              </div>
+            ) : (
+              <div key={item.date} className="iui-ghost" aria-hidden="true" inert>
+                {item.view}
+              </div>
+            ),
+          )}
+        </div>
+      </div>
+      <figcaption>
+        <span>Sketches, not old screenshots. Dates are from the commit history.</span>
         {!reduced && (
           <button
             type="button"
@@ -278,26 +320,9 @@ export function IntelligentUIHistoryDemo() {
               setPlaying(!playing);
             }}
           >
-            {playing ? "❚❚ Pause" : "▶ Play"}
+            {playing ? "Pause" : "Play"}
           </button>
         )}
-      </div>
-      <div className="iui-overlay iui-era-view">
-        {ERAS.map((item, i) =>
-          i === index ? (
-            <div key={item.date} className="iui-in">
-              {era.view}
-            </div>
-          ) : (
-            <div key={item.date} className="iui-ghost" aria-hidden="true" inert>
-              {item.view}
-            </div>
-          ),
-        )}
-      </div>
-      <figcaption>
-        One question, answered the way each version could. Sketches rather than old screenshots;
-        dates are from the commit history.
       </figcaption>
     </figure>
   );

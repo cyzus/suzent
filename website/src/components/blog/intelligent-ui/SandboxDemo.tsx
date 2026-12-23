@@ -37,7 +37,7 @@ export function IntelligentUISandboxDemo() {
 
   return (
     <figure className="iui not-prose">
-      <div className="iui-bar-top" role="group" aria-label="Choose a page">
+      <div className="iui-tabs" role="group" aria-label="Choose a page">
         {PAGES.map((page, i) => (
           <button
             key={page.name}
@@ -61,13 +61,17 @@ export function IntelligentUISandboxDemo() {
         style={{ height }}
         onLoad={pushTheme}
       />
-      <div className="iui-wire" aria-live="polite">
-        <span>from the page</span>
-        <code>{message ?? "nothing yet"}</code>
-      </div>
-      <figcaption>
-        These run in a sealed frame with the same content policy Suzent uses. Switch this site
-        between light and dark and the page follows without reloading.
+      <figcaption aria-live="polite">
+        {message ? (
+          <span className="iui-heard iui-in" key={message}>
+            The chat received <code>{message}</code>
+          </span>
+        ) : (
+          <span>
+            Running in a sealed frame, under the content policy Suzent uses. Switch this site between
+            light and dark and the page follows.
+          </span>
+        )}
       </figcaption>
     </figure>
   );

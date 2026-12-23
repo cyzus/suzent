@@ -77,7 +77,8 @@ So on every update Suzent repairs what it has. It closes the open strings and
 brackets, drops a trailing key that has no value yet, and draws every
 component that is already usable. Figures appear one after another, and a chart
 gains bars as its numbers come in. The demo at the top works the same way: hit
-**Replay** and compare the strip of raw JSON with what is already on screen.
+**Replay** and compare the raw JSON in the black panel with what is already on
+screen.
 
 Here are three moments from Suzent's own desktop components:
 

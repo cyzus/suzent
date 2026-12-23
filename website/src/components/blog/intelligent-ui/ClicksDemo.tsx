@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Surface, type Component } from "./surface";
+import { Face, Surface, type Component } from "./surface";
 import "./demo.css";
 
 const TRAINS: Component = {
@@ -56,7 +56,7 @@ export function IntelligentUIClicksDemo() {
   return (
     <figure className="iui not-prose">
       <div className="iui-stage">
-        <p className="iui-text">Four trains fit Friday. The direct ones cost about twice as much.</p>
+        <p className="iui-say">Four trains fit Friday. The direct ones cost about twice as much.</p>
         <Surface
           component={TRAINS}
           onLocal={(last) => setLocal((state) => ({ count: state.count + 1, last }))}
@@ -64,24 +64,27 @@ export function IntelligentUIClicksDemo() {
             setSent((items) => [...items, { id: items.length, label, action }])
           }
         />
-        <div className="iui-tally" aria-live="polite">
-          <div>
-            <b key={local.count} className="iui-pop">
-              {local.count}
-            </b>
-            <span>
-              handled in the app
-              <small>{local.last ? `You ${local.last}.` : "Sort or filter the table."}</small>
-            </span>
+        <div className="iui-lanes" aria-live="polite">
+          <div className="iui-lane">
+            <b>{local.count}</b>
+            <div>
+              <strong>Stayed in the app</strong>
+              <span>{local.last ? `You ${local.last}.` : "Sort or filter the table."}</span>
+            </div>
+            <div className="iui-path short" aria-hidden="true">
+              {local.count > 0 && <i key={local.count} />}
+            </div>
           </div>
-          <div>
-            <b key={sent.length} className="iui-pop">
-              {sent.length}
-            </b>
-            <span>
-              sent to the agent
-              <small>{latest ? `You chose “${latest.label}”.` : "Press a button."}</small>
-            </span>
+          <div className="iui-lane">
+            <b>{sent.length}</b>
+            <div>
+              <strong>Went to the agent</strong>
+              <span>{latest ? `You chose “${latest.label}”.` : "Press a button."}</span>
+            </div>
+            <div className="iui-path" aria-hidden="true">
+              {latest && <i key={latest.id} />}
+              <Face />
+            </div>
           </div>
         </div>
         {latest && (
@@ -93,7 +96,7 @@ export function IntelligentUIClicksDemo() {
           </div>
         )}
       </div>
-      <figcaption>Try it. The agent&apos;s replies here are scripted.</figcaption>
+      <figcaption>The agent&apos;s replies here are scripted.</figcaption>
     </figure>
   );
 }
