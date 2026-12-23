@@ -391,6 +391,7 @@
     <string name="media_pause">Pause %1$s</string>
     <string name="sent_files_heading">Files for you · %1$d</string>
     <string name="sent_file_tap_to_share">Tap to share</string>
+    <string name="media_stopped">%1$s couldn\'t be loaded. Check that your computer is on and connected.</string>
     <string name="media_cannot_play">This phone can\'t play %1$s.</string>
     <string name="media_open_elsewhere">Open in another app</string>
     <string name="media_seek">Playback position</string>

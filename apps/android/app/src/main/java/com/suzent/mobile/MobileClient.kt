@@ -73,6 +73,8 @@ interface MobileClient {
     suspend fun observe(id: String, event: suspend (JSONObject) -> Unit)
     /** Downloads a tool's image, video or audio into [destination]. */
     suspend fun media(chatId: String, mediaId: String, destination: File): Unit = throw UnsupportedOperationException()
+    /** Part of a tool's video, as [artifactRange] reads a listed file. */
+    suspend fun mediaRange(chatId: String, mediaId: String, offset: Long, length: Int): FilePart = throw UnsupportedOperationException()
     /** Whether a shortened tool call in the history can be fetched whole. */
     val supportsToolDetail: Boolean get() = false
     suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail = throw UnsupportedOperationException()
@@ -83,9 +85,12 @@ interface MobileClient {
     suspend fun fetchArtifacts(ifNoneMatch: String? = null): ArtifactsFetch = ArtifactsFetch.Updated(artifacts(), null)
     /** Downloads one listed file (or resized image thumbnail when [maxWidth] is set) into [destination]. */
     suspend fun artifactFile(id: String, destination: File, maxWidth: Int? = null, progress: (Float?) -> Unit = {}): Unit = throw UnsupportedOperationException()
-    /** Part of one listed file, so a video's cover doesn't cost the whole download. */
-    suspend fun artifactRange(id: String, offset: Long, length: Int): ByteArray = throw UnsupportedOperationException()
+    /** Part of one listed file, so a video plays without the whole download. */
+    suspend fun artifactRange(id: String, offset: Long, length: Int): FilePart = throw UnsupportedOperationException()
 }
+
+/** Some bytes of a file on the desktop, and how long the whole file is. */
+class FilePart(val bytes: ByteArray, val total: Long)
 
 /** Result of a conditional artifacts listing fetch. */
 sealed interface ArtifactsFetch {

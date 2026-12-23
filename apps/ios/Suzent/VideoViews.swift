@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import SwiftUI
 import SuzentCore
 import UniformTypeIdentifiers
@@ -16,25 +17,47 @@ final class VideoCover: Sendable {
     }
 }
 
-/// The cover of a video that is already on this phone, kept beside it after the first read.
-func localVideoCover(_ file: URL) async -> VideoCover? {
-    let folder = file.deletingLastPathComponent()
-    if let cached = await cachedVideoCover(folder) { return cached }
-    return await videoCover(AVURLAsset(url: file), folder: folder)
+/// A video this phone can show: its downloaded copy at `local` when there is one, otherwise parts read from the computer.
+struct VideoSource: Sendable {
+    let item: MediaItem
+    let local: URL
+    let coverFolder: URL
+    let fetch: @Sendable (_ offset: Int, _ length: Int) async throws -> FilePart
+
+    func cover() async -> VideoCover? {
+        if let cached = await cachedVideoCover(coverFolder) { return cached }
+        // A cover that needs more than this isn't worth the traffic.
+        let video = open(budget: 8 << 20)
+        let cover = await videoCover(video.asset, folder: coverFolder)
+        withExtendedLifetime(video) {}
+        return cover
+    }
+
+    func open(budget: Int = .max) -> StreamedVideo {
+        if FileManager.default.fileExists(atPath: local.path) { return StreamedVideo(asset: AVURLAsset(url: local), loader: nil) }
+        let loader = RangeAssetLoader(parts: .of(local), fileExtension: item.fileExtension, budget: budget, fetch: fetch)
+        var url = URLComponents()
+        url.scheme = "suzent-range"
+        url.host = "file"
+        url.path = "/\(item.id).\(item.fileExtension)"
+        let asset = AVURLAsset(url: url.url ?? local)
+        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        return StreamedVideo(asset: asset, loader: loader)
+    }
 }
 
-/// The cover of a video still on the computer, read from the parts of the file that hold it.
-func remoteVideoCover(_ item: MediaItem, size: Int, folder: URL,
-                      fetch: @escaping @Sendable (_ offset: Int, _ length: Int) async throws -> Data) async -> VideoCover? {
-    if let cached = await cachedVideoCover(folder) { return cached }
-    guard size > 0, let url = URL(string: "suzent-range://file/\(item.id).\(item.fileExtension)") else { return nil }
-    let loader = RangeAssetLoader(size: size, fileExtension: item.fileExtension, fetch: fetch)
-    let asset = AVURLAsset(url: url)
-    asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-    let cover = await videoCover(asset, folder: folder)
-    // The asset holds its delegate weakly.
-    withExtendedLifetime(loader) {}
-    return cover
+/// An open video. The asset holds the loader weakly, so whoever plays the asset keeps this.
+final class StreamedVideo: Sendable {
+    let asset: AVURLAsset
+    private let loader: RangeAssetLoader?
+
+    fileprivate init(asset: AVURLAsset, loader: RangeAssetLoader?) {
+        self.asset = asset
+        self.loader = loader
+    }
+
+    /// Whether the computer stopped answering, as opposed to sending something this device can't play.
+    var unreachable: Bool { loader?.unreachable ?? false }
 }
 
 private let coverPrefix = ".video-cover-"
@@ -88,53 +111,78 @@ private func isNearlyBlack(_ image: CGImage) -> Bool {
     return drawn && pixels.reduce(0) { $0 + Int($1) } < 256 * 18
 }
 
-/// Hands AVFoundation a file on the computer a piece at a time, so a cover costs the start of a video rather than all
-/// of it. Gives up past 8 MB: a file that needs more is better downloaded when it is opened.
+/// Hands AVFoundation a file on the computer a piece at a time, fetching up to `budget` bytes.
 private final class RangeAssetLoader: NSObject, AVAssetResourceLoaderDelegate, Sendable {
-    let queue = DispatchQueue(label: "com.suzent.video-cover")
-    private let size: Int
-    private let type: String
-    private let fetch: @Sendable (Int, Int) async throws -> Data
-    private let budget = OSAllocatedUnfairLock(initialState: 8 << 20)
-
-    init(size: Int, fileExtension: String, fetch: @escaping @Sendable (Int, Int) async throws -> Data) {
-        self.size = size
-        self.type = (UTType(filenameExtension: fileExtension) ?? .mpeg4Movie).identifier
-        self.fetch = fetch
+    private struct Progress {
+        var left: Int
+        var unreachable = false
     }
+
+    let queue = DispatchQueue(label: "com.suzent.video")
+    private let parts: FileParts
+    private let type: String
+    /// Two blocks ahead hide a slow round trip; more would take bandwidth from the block the player is waiting for.
+    private let ahead: Int
+    private let fetch: FileParts.Fetch
+    private let progress: OSAllocatedUnfairLock<Progress>
+
+    init(parts: FileParts, fileExtension: String, budget: Int, fetch: @escaping FileParts.Fetch) {
+        let progress = OSAllocatedUnfairLock(initialState: Progress(left: budget))
+        self.parts = parts
+        self.type = (UTType(filenameExtension: fileExtension) ?? .mpeg4Movie).identifier
+        self.ahead = budget == .max ? 2 : 0
+        self.progress = progress
+        self.fetch = { offset, length in
+            let affordable = progress.withLock { state in
+                state.left -= length
+                return state.left >= 0
+            }
+            guard affordable else { throw URLError(.dataLengthExceedsMaximum) }
+            do {
+                let part = try await fetch(offset, length)
+                progress.withLock { $0.unreachable = false }
+                return part
+            } catch {
+                progress.withLock { $0.unreachable = true }
+                throw error
+            }
+        }
+    }
+
+    var unreachable: Bool { progress.withLock { $0.unreachable } }
 
     /// AVFoundation lets a loading request be answered from any thread, but doesn't mark it Sendable.
     private struct Pending: @unchecked Sendable { let request: AVAssetResourceLoadingRequest }
 
     func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
                         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
-        if let information = loadingRequest.contentInformationRequest {
-            information.contentType = type
-            information.contentLength = Int64(size)
-            information.isByteRangeAccessSupported = true
-        }
-        guard let wanted = loadingRequest.dataRequest else { loadingRequest.finishLoading(); return true }
-        let start = Int(wanted.requestedOffset)
-        let end = wanted.requestsAllDataToEndOfResource ? size : min(size, start + wanted.requestedLength)
         let pending = Pending(request: loadingRequest)
         Task {
-            var offset = start
+            let request = pending.request
             do {
-                while offset < end, !pending.request.isCancelled {
-                    let length = min(256 * 1024, end - offset)
-                    let affordable = budget.withLock { left in
-                        left -= length
-                        return left >= 0
-                    }
-                    guard affordable else { throw URLError(.dataLengthExceedsMaximum) }
-                    let data = try await fetch(offset, length)
-                    guard data.count == length else { throw URLError(.badServerResponse) }
-                    pending.request.dataRequest?.respond(with: data)
-                    offset += length
+                let total = try await parts.size(fetch)
+                if let information = request.contentInformationRequest {
+                    information.contentType = type
+                    information.contentLength = Int64(total)
+                    information.isByteRangeAccessSupported = true
                 }
-                if !pending.request.isCancelled { pending.request.finishLoading() }
+                if let wanted = request.dataRequest {
+                    var offset = Int(wanted.requestedOffset)
+                    let end = wanted.requestsAllDataToEndOfResource ? total : min(total, offset + wanted.requestedLength)
+                    while offset < end, !request.isCancelled {
+                        let index = offset / parts.block
+                        await parts.readAhead(index, count: ahead, fetch)
+                        let bytes = try await parts.bytes(index, fetch)
+                        let from = offset - index * parts.block
+                        let piece = bytes.dropFirst(from).prefix(end - offset)
+                        guard !piece.isEmpty else { throw URLError(.badServerResponse) }
+                        wanted.respond(with: Data(piece))
+                        offset += piece.count
+                    }
+                }
+                if !request.isCancelled { request.finishLoading() }
             } catch {
-                pending.request.finishLoading(with: error)
+                if !request.isCancelled { request.finishLoading(with: error) }
             }
         }
         return true
@@ -179,9 +227,9 @@ struct VideoCoverImage: View {
     }
 }
 
-/// A downloaded video in the system player, with its cover standing in until the player is ready.
+/// A video in the system player, played as it arrives, with its cover standing in until the player is ready.
 struct VideoStage: View {
-    let file: URL
+    let source: VideoSource
     let name: String
     let cover: VideoCover?
     /// False for a page that isn't on screen, which holds no player.
@@ -189,39 +237,119 @@ struct VideoStage: View {
     let autoplay: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var player: AVPlayer?
-    @State private var unplayable = false
+    @State private var video: StreamedVideo?
+    @State private var problem: Problem?
+    @State private var attempt = 0
+
+    private enum Problem { case unreachable, unplayable }
+    private struct Turn: Equatable { let active: Bool; let attempt: Int }
 
     var body: some View {
         ZStack {
-            if unplayable {
-                Text("This device can't play \(name).").suzentFont(PresentationTokens.typeCaption)
-                    .multilineTextAlignment(.center).foregroundStyle(.white).padding(24)
+            if let problem {
+                VStack(spacing: 14) {
+                    Text(problem == .unplayable ? "This device can't play \(name)."
+                        : "\(name) couldn't be loaded. Check that your computer is on and connected.")
+                        .suzentFont(PresentationTokens.typeCaption).multilineTextAlignment(.center)
+                    if problem == .unreachable {
+                        Button("Try again") { attempt += 1 }.suzentFont(PresentationTokens.typeCaption, weight: .semibold)
+                    }
+                }.foregroundStyle(.white).padding(24)
             } else if let player, active {
                 VideoPlayer(player: player).accessibilityLabel(Text(name))
-            } else if let cover {
-                Image(uiImage: cover.image).resizable().scaledToFit()
             } else {
-                ProgressView().tint(.white)
+                if let cover { Image(uiImage: cover.image).resizable().scaledToFit() }
+                if active { ProgressView().tint(.white) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: active) {
-            guard active else { stop(); return }
-            let playable = (try? await AVURLAsset(url: file).load(.isPlayable)) ?? false
+        .task(id: Turn(active: active, attempt: attempt)) {
+            stop()
+            guard active else { return }
+            let opened = source.open()
+            let playable = (try? await opened.asset.load(.isPlayable)) ?? false
             guard !Task.isCancelled else { return }
-            unplayable = !playable
-            guard playable else { return }
-            let ready = AVPlayer(url: file)
+            guard playable else {
+                problem = opened.unreachable ? .unreachable : .unplayable
+                return
+            }
+            let item = AVPlayerItem(asset: opened.asset)
+            let ready = AVPlayer(playerItem: item)
+            video = opened
             player = ready
             // Asked live: this task's copy of `scenePhase` dates from when it started.
             if autoplay, UIApplication.shared.applicationState != .background { ready.play() }
+            // An item that fails before it can play posts no notification.
+            for await status in item.publisher(for: \.status).values where status == .failed { fail(item) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification)) { note in
+            if let item = note.object as? AVPlayerItem { fail(item) }
         }
         .onChange(of: scenePhase) { _, phase in if phase == .background { player?.pause() } }
         .onDisappear { stop() }
     }
 
+    private func fail(_ item: AVPlayerItem) {
+        guard item === player?.currentItem else { return }
+        let lost = video?.unreachable == true
+        stop()
+        problem = lost ? .unreachable : .unplayable
+    }
+
     private func stop() {
         player?.pause()
         player = nil
+        video = nil
+        problem = nil
     }
+}
+
+/// Shares a file, fetching it first when it isn't on this phone yet.
+struct ShareFileButton<Label: View>: View {
+    let name: String
+    let file: URL?
+    let fetch: (@MainActor () async -> URL?)?
+    @ViewBuilder let label: () -> Label
+    @State private var fetching = false
+    @State private var failed = false
+    @State private var fetched: Fetched?
+
+    private struct Fetched: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    var body: some View {
+        ZStack {
+            if let file {
+                ShareLink(item: file, label: label)
+            } else {
+                Button {
+                    guard let fetch else { return }
+                    Task {
+                        fetching = true
+                        fetched = await fetch().map(Fetched.init)
+                        failed = fetched == nil
+                        fetching = false
+                    }
+                } label: {
+                    label().opacity(fetching ? 0 : fetch == nil ? PresentationTokens.disabledAlpha : 1)
+                        .overlay { if fetching { ProgressView() } }
+                }.disabled(fetching || fetch == nil)
+            }
+        }
+        .accessibilityLabel(Text("Share \(name)"))
+        .sheet(item: $fetched) { ActivitySheet(url: $0.url) }
+        .alert("\(name) can't be opened. It may have been moved or deleted on your computer.", isPresented: $failed) {}
+    }
+}
+
+private struct ActivitySheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
