@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "minor"
-  },
-  "summary": "Tool approval desktop notifications now include Allow and Deny buttons with a tool and command summary, so you can approve or deny requests without switching back to the Suzent window."
-}

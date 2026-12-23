@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Sync Electron nativeTheme.themeSource with the app theme mode so Windows minimize and maximize caption buttons render contrasting hover highlights even when app and OS themes differ."
-}
