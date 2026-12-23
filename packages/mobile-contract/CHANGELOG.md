@@ -10,6 +10,7 @@
 - Files tab loading animation and desktop-matching filters
 - Soften the outline around a running tool
 - Keep viewer controls still and drag images away
+- Keep a paused reply in one piece while it streams, and remove large empty gaps in chats
 
 ## [mobile-v0.16.1] - 2026-12-22
 
