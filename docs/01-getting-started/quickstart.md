@@ -74,7 +74,9 @@ The command downloads the same app as the desktop installer and installs it with
 - **Windows:** into `%LOCALAPPDATA%\Programs\Suzent`, with Start menu and desktop shortcuts. Set `$env:SUZENT_APP_DIR` first to pick another folder.
 - **Mac:** into Applications (or the Applications folder in your home folder when the main one is not writable).
 - **Linux with a desktop:** the `.deb` package on Debian and Ubuntu (it asks for your password), otherwise a portable copy in `~/.local/share/suzent/app` with an app menu entry.
-- **Linux server with no display:** the same portable copy. Run `suzent serve` for the backend, or `suzent web` to use Suzent from a browser. Run the command again to update.
+- **Linux server with no display:** the same portable copy. Run `suzent serve` for the backend, or `suzent web` to use Suzent from a browser.
+
+The portable copy updates itself like the app: in the background, installing while nobody is using Suzent. Run `suzent update` to update right away.
 
 After that the app keeps itself up to date. Your data stays in `~/.suzent`, whichever way you installed.
 

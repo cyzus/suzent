@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "The macOS app no longer breaks its own code signature on first run, and the background service starts again for source installs."}
