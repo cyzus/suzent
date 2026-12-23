@@ -182,6 +182,7 @@
     ".releases/changes/desktop-quit-and-notification-clicks.json",
     ".releases/changes/desktop-self-update-and-migration.json",
     ".releases/changes/desktop-shorter-results.json",
+    ".releases/changes/desktop-slash-menu-and-clear.json",
     ".releases/changes/desktop-stale-backend-port.json",
     ".releases/changes/desktop-standard-installers.json",
     ".releases/changes/desktop-startup-window-controls.json",
