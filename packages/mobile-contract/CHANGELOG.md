@@ -14,6 +14,7 @@
 - See clear video previews and play videos in the app
 - Play videos right away while the rest loads
 - Read PDFs inside the phone app
+- Connect directly on the same Wi-Fi after your computer's address changes
 
 ## [mobile-v0.16.1] - 2026-12-22
 
