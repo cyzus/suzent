@@ -26,12 +26,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Validate declarations and product versions
+      - name: Validate release files and product versions
         env:
           EVENT: ${{ github.event_name }}
           HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           REQUESTED_PRODUCT: ${{ inputs.release_product }}
         run: |
           set -euo pipefail
@@ -48,9 +47,6 @@ jobs:
                 release/mobile) product=mobile ;;
                 release/browser) product=browser ;;
               esac
-              if [[ "$PR_AUTHOR" == 'dependabot[bot]' ]]; then
-                args+=(--dependency-update)
-              fi
             fi
           elif [[ "$EVENT" == workflow_dispatch && -n "$REQUESTED_PRODUCT" ]]; then
             product="$REQUESTED_PRODUCT"
@@ -86,7 +82,7 @@ jobs:
     - name: Check version consistency
       run: python scripts/bump_version.py --check
 
-    # Advisory history formatting; release declarations control product versions.
+    # Advisory history formatting; releases are patches unless overridden.
     - name: Audit commit prefixes
       if: github.event_name == 'pull_request'
       run: |
@@ -383,7 +379,7 @@ jobs:
       with:
         python-version: "3.12"
 
-    # Application PRs declare browser impact; only the browser release PR
+    # Application PRs leave the manifest version alone; only the browser release PR
     # changes the manifest version and must reserve an unused store version.
     - name: Check browser release version is unused
       if: github.head_ref == 'release/browser' || inputs.release_product == 'browser'

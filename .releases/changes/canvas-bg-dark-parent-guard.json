@@ -1,6 +1,0 @@
-{
-  "summary": "Keep white content wrappers opaque when html or body retains an intentional dark, colored, or gradient background",
-  "products": {
-    "desktop": "patch"
-  }
-}

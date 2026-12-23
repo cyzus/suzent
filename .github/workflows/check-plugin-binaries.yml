@@ -52,10 +52,9 @@ jobs:
         with:
           branch: automation/plugin-binaries
           delete-branch: true
-          commit-message: "chore(plugins): update pinned plugin programs"
-          title: "chore(plugins): update pinned plugin programs"
+          commit-message: "fix(plugins): update the programs plugins install"
+          title: "fix(plugins): update the programs plugins install"
           body-path: ${{ runner.temp }}/body.md
           add-paths: |
             plugins/*/plugin.yaml
             scripts/pack_himalaya_npm.py
-            .releases/changes/plugin-binaries-*.json

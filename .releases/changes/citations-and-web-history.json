@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Restore web search and webpage fetch history in the Browser sidebar for AG-UI and Code Mode messages, remove the duplicate Return to browser button and invert history order to newest-first, and polish citation popovers and message footer icons to Suzent's calm Neo-Brutalist style."
-}

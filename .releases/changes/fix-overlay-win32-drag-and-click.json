@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Fix Windows 11 desktop overlay drag capture, DirectComposition alpha hit-testing, and instant micro-control button clicks."
-}
