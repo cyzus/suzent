@@ -22,12 +22,15 @@ enoxian's daemon does the peer-to-peer sync (iroh QUIC) and group encryption
   - `routes.py` serves `/plugins/circles/api/<path>` and forwards each call to
     the daemon. The set is an allowlist: status, start, list, create
     (`/api/init`), join (`/api/enter`), info, chat (read and post), stream,
-    who, members, files, tasks, channels and invite. The daemon API's agent,
+    who, members, files, tasks, channels, agents (`/api/agent-cards`),
+    activity (`/api/chat/activity`, read) and invite. The daemon API's agent,
     push and member-management routes are not reachable through Suzent.
   - The circle id is a query parameter (`?circle=`), checked against
     `^[A-Za-z0-9_-]{1,128}$`, because plugin routes match exact paths.
   - Posting ignores any `agent_id` the page sends and uses the daemon's own
     name for this device (`/circles/{id}/api/status`).
+  - Posting to `activity` only sets this person's typing flag, again under
+    the daemon's own name; agent states are written by the daemon itself.
   - `stream` proxies `/circles/{id}/api/chat/stream` (server-sent events of
     `CircleEvent` JSON) without parsing it.
 - **Auth.** Plugin APIs need loopback or a full-access token. Because the

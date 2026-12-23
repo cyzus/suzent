@@ -62,6 +62,8 @@ class FakeDaemon:
             )
         if path == "/circles/c1/api/status":
             return httpx.Response(200, json={"circle_id": "c1", "agent_id": "suzy"})
+        if path == "/circles/c1/api/chat/activity" and request.method == "POST":
+            return httpx.Response(200, json={"ok": True})
         if path == "/circles/c1/api/chat" and request.method == "POST":
             return httpx.Response(201, json={"id": "m1"})
         if path == "/circles/c1/api/chat":
@@ -152,6 +154,30 @@ def test_post_uses_the_daemons_own_name(fake: FakeDaemon, client: TestClient) ->
     assert body == {"text": "hi", "agent_id": "suzy", "reply_to": "m0"}
 
 
+def test_typing_is_sent_under_the_daemons_own_name(
+    fake: FakeDaemon, client: TestClient
+) -> None:
+    response = client.post(
+        "/plugins/circles/api/activity?circle=c1",
+        json={"typing": True, "actor_id": "mallory", "kind": "working"},
+    )
+    assert response.status_code == 200
+    method, path, _, body = fake.calls[-1]
+    assert (method, path) == ("POST", "/circles/c1/api/chat/activity")
+    assert body == {"actor_id": "suzy", "typing": True}
+
+
+def test_agents_and_activity_are_read_through(
+    fake: FakeDaemon, client: TestClient
+) -> None:
+    client.get("/plugins/circles/api/agents?circle=c1")
+    client.get("/plugins/circles/api/activity?circle=c1")
+    assert [c[:2] for c in fake.calls[-2:]] == [
+        ("GET", "/circles/c1/api/agent-cards"),
+        ("GET", "/circles/c1/api/chat/activity"),
+    ]
+
+
 def test_post_needs_text(fake: FakeDaemon, client: TestClient) -> None:
     response = client.post("/plugins/circles/api/chat?circle=c1", json={"text": "  "})
     assert response.status_code == 400
@@ -194,8 +220,27 @@ def test_daemon_down_is_a_503(
 
 
 def test_only_the_page_routes_are_registered(client: TestClient) -> None:
-    paths = {route.path for route in client.app.routes}
-    assert not any("agents" in p or "push" in p for p in paths)
+    paths = {
+        route.path.removeprefix("/plugins/circles/api/") for route in client.app.routes
+    }
+    assert paths == {
+        "status",
+        "start",
+        "circles",
+        "circles/create",
+        "circles/join",
+        "info",
+        "chat",
+        "stream",
+        "who",
+        "members",
+        "files",
+        "tasks",
+        "channels",
+        "activity",
+        "agents",
+        "invite",
+    }
 
 
 def test_locate_enox_prefers_the_override(

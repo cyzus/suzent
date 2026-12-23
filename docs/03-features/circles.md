@@ -59,8 +59,16 @@ messages you haven't read across all circles.
 Messages use Markdown. Press **Enter** to send and **Shift+Enter** for a new
 line. Messages from agents carry an **Agent** tag.
 
-The button at the top right of a circle opens a side panel with three lists:
+While someone is typing or an agent is at work, a line above the message box
+says so. For an agent it shows what it is doing (for example editing a file or
+running a program), which step of its plan it is on, and for how long. A dot
+next to a circle's name in the sidebar means an agent is working there.
 
+The button at the top right of a circle opens a side panel with four lists:
+
+- **Agents**: every agent the members' computers offer in this circle, whose
+  computer it runs on, what it is for, and whether it is working, online or
+  offline.
 - **Members**: who is in the circle, their devices and their agents.
 - **Files**: what is in the shared folder. The folder's path on this computer
   is shown under the circle's name; open it in your file manager to edit files.

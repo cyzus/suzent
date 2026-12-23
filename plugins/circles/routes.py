@@ -110,17 +110,12 @@ get_members = _circle_get("/circles/{circle}/members")
 get_files = _circle_get("/circles/{circle}/api/files")
 get_tasks = _circle_get("/circles/{circle}/api/tasks")
 get_channels = _circle_get("/circles/{circle}/api/channels")
+get_activity = _circle_get("/circles/{circle}/api/chat/activity")
+get_agents = _circle_get("/circles/{circle}/api/agent-cards")
 
 
-async def post_chat(request: Request) -> Response:
-    """Post as the person on this device: the daemon's own name for them, never one the page sends."""
-    circle = _circle(request)
-    if circle is None:
-        return _bad_circle()
-    data = await _body(request)
-    text = data.get("text")
-    if not isinstance(text, str) or not text.strip():
-        return JSONResponse({"error": "text is required"}, status_code=400)
+async def _self_name(circle: str) -> str | Response:
+    """This device's person in the circle, as the daemon names them."""
     try:
         async with httpx.AsyncClient(timeout=daemon.TIMEOUT, trust_env=False) as client:
             info = await client.get(
@@ -133,12 +128,43 @@ async def post_chat(request: Request) -> Response:
         return Response(
             info.content, status_code=info.status_code, media_type="application/json"
         )
-    body: dict = {"text": text, "agent_id": info.json().get("agent_id")}
+    return str(info.json().get("agent_id") or "")
+
+
+async def post_chat(request: Request) -> Response:
+    """Post as the person on this device: the daemon's own name for them, never one the page sends."""
+    circle = _circle(request)
+    if circle is None:
+        return _bad_circle()
+    data = await _body(request)
+    text = data.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return JSONResponse({"error": "text is required"}, status_code=400)
+    name = await _self_name(circle)
+    if isinstance(name, Response):
+        return name
+    body: dict = {"text": text, "agent_id": name}
     if isinstance(reply_to := data.get("reply_to"), str):
         body["reply_to"] = reply_to
     if isinstance(channel := data.get("channel"), str) and channel:
         body["channel"] = channel
     return await _forward("POST", f"/circles/{circle}/api/chat", json=body)
+
+
+async def post_typing(request: Request) -> Response:
+    """Tell the circle this person is typing, or has stopped. Only typing: agent states come from the daemon."""
+    circle = _circle(request)
+    if circle is None:
+        return _bad_circle()
+    data = await _body(request)
+    name = await _self_name(circle)
+    if isinstance(name, Response):
+        return name
+    return await _forward(
+        "POST",
+        f"/circles/{circle}/api/chat/activity",
+        json={"actor_id": name, "typing": data.get("typing") is True},
+    )
 
 
 async def stream(request: Request) -> Response:

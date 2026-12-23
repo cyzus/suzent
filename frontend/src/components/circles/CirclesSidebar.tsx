@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n';
 import type { CircleMessage } from '../../lib/circlesApi';
 import { CountBadge } from '../CountBadge';
 import { useCircles } from './CirclesProvider';
+import { WorkingDot } from './WorkingDot';
 
 function preview(
   message: CircleMessage | undefined,
@@ -21,8 +22,17 @@ function preview(
 /** Replaces the chat list while Circles is open, so the app keeps one left sidebar. */
 export function CirclesSidebar({ onBack }: { onBack: () => void }): React.ReactElement {
   const { t } = useI18n();
-  const { circles, selectedId, select, unread, lastMessage, phase, setSetupOpen, selfNames } =
-    useCircles();
+  const {
+    circles,
+    selectedId,
+    select,
+    unread,
+    lastMessage,
+    phase,
+    setSetupOpen,
+    selfNames,
+    working,
+  } = useCircles();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -80,10 +90,18 @@ export function CirclesSidebar({ onBack }: { onBack: () => void }): React.ReactE
                 {circle.circle_name.slice(0, 1).toUpperCase()}
               </span>
               <span className="min-w-0 flex-1">
-                <span
-                  className={`block truncate text-xs ${selected || count > 0 ? 'font-semibold' : ''}`}
-                >
-                  {circle.circle_name}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className={`truncate text-xs ${selected || count > 0 ? 'font-semibold' : ''}`}
+                  >
+                    {circle.circle_name}
+                  </span>
+                  {working[circle.circle_id] && (
+                    <span title={t('circles.workingNow')} className="flex items-center">
+                      <WorkingDot />
+                      <span className="sr-only">{t('circles.workingNow')}</span>
+                    </span>
+                  )}
                 </span>
                 <span className="block truncate text-[11px] text-neutral-500 dark:text-zinc-400">
                   {preview(

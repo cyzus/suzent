@@ -59,6 +59,37 @@ export interface CircleTask {
   claimed_by?: string | null;
 }
 
+/** What an agent or person is doing right now; it expires on its own. */
+export interface CircleActivity {
+  activity_id: string;
+  actor_id: string;
+  peer_id: string;
+  kind: 'typing' | 'seen' | 'working' | 'skipped';
+  detail?: string | null;
+  message_id?: string | null;
+  channel?: string | null;
+  updated_at: number;
+  expires_at: number;
+  progress?: {
+    started_at: number;
+    tool?: { kind: string; program?: string | null; path?: string | null } | null;
+    open_tools: number;
+    plan_done: number;
+    plan_total: number;
+    plan_step?: string | null;
+  } | null;
+}
+
+/** An agent some member's device offers in this circle. */
+export interface CircleAgent {
+  handle: string;
+  owner: string;
+  device: string;
+  agent: string;
+  local: boolean;
+  summary: string;
+}
+
 export class CirclesError extends Error {
   constructor(
     message: string,
@@ -92,6 +123,14 @@ export const fetchCircleChat = (id: string) => call<CircleMessage[]>(`chat?${q(i
 export const fetchCircleWho = (id: string) => call<CirclePresence[]>(`who?${q(id)}`);
 export const fetchCircleMembers = (id: string) => call<CircleMember[]>(`members?${q(id)}`);
 export const fetchCircleFiles = (id: string) => call<string[]>(`files?${q(id)}`);
+export const fetchCircleActivity = (id: string) => call<CircleActivity[]>(`activity?${q(id)}`);
+export const fetchCircleAgents = (id: string) =>
+  call<{ cards: CircleAgent[] }>(`agents?${q(id)}`).then((r) => r.cards);
+export const postCircleTyping = (id: string, typing: boolean) =>
+  call<{ ok: boolean }>(`activity?${q(id)}`, {
+    method: 'POST',
+    body: JSON.stringify({ typing }),
+  });
 export const fetchCircleTasks = (id: string) => call<CircleTask[]>(`tasks?${q(id)}`);
 
 export const postCircleMessage = (id: string, text: string, replyTo?: string | null) =>

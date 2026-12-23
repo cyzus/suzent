@@ -14,7 +14,13 @@ import {
   fetchCircleMembers,
   fetchCircleTasks,
   inviteToCircle,
+  fetchCircleAgents,
+  fetchCircleWho,
+  postCircleTyping,
+  type CircleActivity,
+  type CircleAgent,
   type CircleMember,
+  type CirclePresence,
   type CircleMessage,
   type CircleTask,
 } from '../../lib/circlesApi';
@@ -24,6 +30,7 @@ import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { useCircles } from './CirclesProvider';
+import { WorkingDot } from './WorkingDot';
 
 const ENOXIAN_RELEASES = 'https://github.com/suzent/enoxian/releases/latest';
 const inputClass =
@@ -224,11 +231,105 @@ function MessageRow({
   );
 }
 
-type PanelTab = 'members' | 'files' | 'tasks';
+const TOOL_KINDS = new Set([
+  'read',
+  'edit',
+  'delete',
+  'move',
+  'search',
+  'execute',
+  'think',
+  'fetch',
+]);
+
+function describeActivity(
+  a: CircleActivity,
+  t: (key: string, params?: Record<string, unknown>) => string
+): { title: string; detail: string } {
+  if (a.kind === 'typing')
+    return { title: t('circles.activityTyping', { name: a.actor_id }), detail: '' };
+  if (a.kind === 'skipped') {
+    return { title: t('circles.activitySkipped', { name: a.actor_id }), detail: a.detail ?? '' };
+  }
+  const parts: string[] = [];
+  const progress = a.progress;
+  const tool = progress?.tool;
+  if (tool) {
+    const verb = t(`circles.tool.${TOOL_KINDS.has(tool.kind) ? tool.kind : 'other'}`);
+    const target = tool.program ?? tool.path?.split('/').pop() ?? '';
+    parts.push(target ? `${verb} ${target}` : verb);
+  } else if (progress?.plan_step) {
+    parts.push(progress.plan_step);
+  } else if (a.detail) {
+    parts.push(a.detail);
+  }
+  if (progress && progress.plan_total > 0) {
+    parts.push(
+      t('circles.planProgress', {
+        done: String(Math.min(progress.plan_done + 1, progress.plan_total)),
+        total: String(progress.plan_total),
+      })
+    );
+  }
+  if (progress?.started_at) {
+    const secs = Math.max(0, Math.floor(Date.now() / 1000) - progress.started_at);
+    parts.push(
+      secs < 60
+        ? t('circles.elapsedSec', { n: String(secs) })
+        : t('circles.elapsedMin', { n: String(Math.floor(secs / 60)) })
+    );
+  }
+  return { title: t('circles.activityWorking', { name: a.actor_id }), detail: parts.join(' · ') };
+}
+
+/** Above the composer: which agents are at work and who is typing, while it lasts. */
+function ActivityStrip(): React.ReactElement | null {
+  const { t } = useI18n();
+  const { activity } = useCircles();
+  if (activity.length === 0) return null;
+  return (
+    <div
+      aria-live="polite"
+      className="shrink-0 space-y-1 border-t border-neutral-200 bg-neutral-50 px-4 py-2 dark:border-zinc-700 dark:bg-zinc-900"
+    >
+      {activity.map((a) => {
+        const { title, detail } = describeActivity(a, t);
+        return (
+          <div key={a.activity_id} className="flex min-w-0 items-center gap-2 text-xs">
+            {a.kind === 'working' ? (
+              <WorkingDot />
+            ) : (
+              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0" />
+            )}
+            <span
+              className={
+                a.kind === 'working'
+                  ? 'shrink-0 font-semibold text-brutal-black dark:text-white'
+                  : 'shrink-0 text-neutral-500 dark:text-zinc-400'
+              }
+            >
+              {title}
+            </span>
+            {detail && (
+              <span className="truncate font-mono text-[11px] text-neutral-500 dark:text-zinc-400">
+                {detail}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type PanelTab = 'agents' | 'members' | 'files' | 'tasks';
 
 function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
   const { t } = useI18n();
-  const [tab, setTab] = React.useState<PanelTab>('members');
+  const { activity } = useCircles();
+  const [tab, setTab] = React.useState<PanelTab>('agents');
+  const [agents, setAgents] = React.useState<CircleAgent[] | null>(null);
+  const [presence, setPresence] = React.useState<CirclePresence[]>([]);
   const [members, setMembers] = React.useState<CircleMember[] | null>(null);
   const [files, setFiles] = React.useState<string[] | null>(null);
   const [tasks, setTasks] = React.useState<CircleTask[] | null>(null);
@@ -237,7 +338,16 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
     let cancelled = false;
     const load = async () => {
       try {
-        if (tab === 'members') {
+        if (tab === 'agents') {
+          const [cards, who] = await Promise.all([
+            fetchCircleAgents(circleId),
+            fetchCircleWho(circleId).catch(() => []),
+          ]);
+          if (!cancelled) {
+            setAgents(cards);
+            setPresence(who);
+          }
+        } else if (tab === 'members') {
           const next = await fetchCircleMembers(circleId);
           if (!cancelled) setMembers(next);
         } else if (tab === 'files') {
@@ -252,10 +362,23 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
       }
     };
     void load();
+    const timer = tab === 'agents' ? window.setInterval(() => void load(), 15_000) : undefined;
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, [circleId, tab]);
+
+  const agentStatus = (agent: CircleAgent): { label: string; working: boolean } => {
+    if (activity.some((a) => a.kind === 'working' && a.actor_id === agent.agent)) {
+      return { label: t('circles.agentWorking'), working: true };
+    }
+    const seen = presence.find((p) => p.agent_id === agent.agent);
+    if (seen?.status === 'online') return { label: t('circles.agentOnline'), working: false };
+    if (seen?.status === 'idle') return { label: t('circles.agentIdle'), working: false };
+    if (seen) return { label: t('circles.agentOffline'), working: false };
+    return { label: agent.local ? t('circles.agentHere') : '', working: false };
+  };
 
   const empty = (text: string) => (
     <p className="px-3 py-3 text-xs text-neutral-500 dark:text-zinc-400">{text}</p>
@@ -272,13 +395,51 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
           size="sm"
           value={tab}
           onChange={setTab}
-          tabs={(['members', 'files', 'tasks'] as const).map((key) => ({
+          tabs={(['agents', 'members', 'files', 'tasks'] as const).map((key) => ({
             id: key,
             label: t(`circles.${key}`),
           }))}
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === 'agents' &&
+          (agents && agents.length > 0
+            ? agents.map((agent) => {
+                const status = agentStatus(agent);
+                return (
+                  <div
+                    key={agent.handle}
+                    className="border-b border-neutral-100 px-3 py-2 dark:border-zinc-700"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-xs font-semibold text-brutal-black dark:text-white">
+                        {agent.agent}
+                      </span>
+                      {status.label && (
+                        <span
+                          className={`ml-auto flex shrink-0 items-center gap-1 text-[10px] ${
+                            status.working
+                              ? 'font-semibold text-brutal-black dark:text-white'
+                              : 'text-neutral-500 dark:text-zinc-400'
+                          }`}
+                        >
+                          {status.working && <WorkingDot />}
+                          {status.label}
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+                      {agent.owner} · {agent.device}
+                    </div>
+                    {agent.summary && (
+                      <div className="mt-0.5 line-clamp-2 text-[11px] text-neutral-600 dark:text-zinc-300">
+                        {agent.summary}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            : agents && empty(t('circles.noAgents')))}
         {tab === 'members' &&
           (members && members.length > 0
             ? members.map((m) => (
@@ -339,10 +500,31 @@ function SidePanel({ circleId }: { circleId: string }): React.ReactElement {
   );
 }
 
-function Composer({ circleName }: { circleName: string }): React.ReactElement {
+const TYPING_REFRESH_MS = 3000;
+
+function Composer({
+  circleId,
+  circleName,
+}: {
+  circleId: string;
+  circleName: string;
+}): React.ReactElement {
   const { t } = useI18n();
   const { send } = useCircles();
   const [text, setText] = React.useState('');
+  const typingSentAt = React.useRef(0);
+
+  const setTyping = React.useCallback(
+    (typing: boolean) => {
+      if (typing && Date.now() - typingSentAt.current < TYPING_REFRESH_MS) return;
+      if (!typing && typingSentAt.current === 0) return;
+      typingSentAt.current = typing ? Date.now() : 0;
+      void postCircleTyping(circleId, typing).catch(() => undefined);
+    },
+    [circleId]
+  );
+
+  React.useEffect(() => () => setTyping(false), [setTyping]);
   const [sending, setSending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -352,6 +534,7 @@ function Composer({ circleName }: { circleName: string }): React.ReactElement {
     setSending(true);
     setError(null);
     try {
+      setTyping(false);
       await send(value);
       setText('');
     } catch (err) {
@@ -372,7 +555,10 @@ function Composer({ circleName }: { circleName: string }): React.ReactElement {
         <textarea
           value={text}
           rows={Math.min(6, Math.max(1, text.split('\n').length))}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setTyping(e.target.value.trim().length > 0);
+          }}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -499,7 +685,12 @@ function CircleChat(): React.ReactElement | null {
             })
           )}
         </div>
-        <Composer key={circle.circle_id} circleName={circle.circle_name} />
+        <ActivityStrip />
+        <Composer
+          key={circle.circle_id}
+          circleId={circle.circle_id}
+          circleName={circle.circle_name}
+        />
       </div>
       {panelOpen && <SidePanel circleId={circle.circle_id} />}
     </div>

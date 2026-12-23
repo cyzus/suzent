@@ -11,12 +11,20 @@ import {
   openCircleStream,
   postCircleMessage,
   startCircles,
+  fetchCircleActivity,
+  type CircleActivity,
   type CircleMessage,
   type CircleSummary,
   type CirclesStatus,
 } from '../../lib/circlesApi';
 import { setPluginInstalled } from '../../lib/api';
-import { countUnread, inMainChannel, mergeCircleMessages } from '../../lib/circlesChat';
+import {
+  countUnread,
+  inMainChannel,
+  mergeCircleActivity,
+  mergeCircleMessages,
+  visibleActivity,
+} from '../../lib/circlesChat';
 
 const LAST_READ_KEY = 'suzent.circles.lastRead';
 const SELECTED_KEY = 'suzent.circles.selected';
@@ -33,6 +41,10 @@ interface CirclesContextValue {
   selectedId: string | null;
   messages: CircleMessage[];
   selfName: string | null;
+  /** What is happening in the open circle now: agents at work, people typing. */
+  activity: CircleActivity[];
+  /** Circles where an agent is at work, by circle id. */
+  working: Record<string, boolean>;
   /** This person's name in each Circle, by circle id. */
   selfNames: Record<string, string>;
   unread: Record<string, number>;
@@ -72,6 +84,8 @@ export function CirclesProvider({ children }: { children: React.ReactNode }): Re
     typeof localStorage === 'undefined' ? null : localStorage.getItem(SELECTED_KEY)
   );
   const [transcripts, setTranscripts] = React.useState<Record<string, CircleMessage[]>>({});
+  const [activities, setActivities] = React.useState<Record<string, CircleActivity[]>>({});
+  const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000));
   const [selves, setSelves] = React.useState<Record<string, string>>({});
   const [lastRead, setLastRead] = React.useState<Record<string, number>>(loadLastRead);
   const [setupOpen, setSetupOpen] = React.useState(false);
@@ -141,16 +155,30 @@ export function CirclesProvider({ children }: { children: React.ReactNode }): Re
     if (phase === 'ready') void refresh();
   }, [phase, refresh]);
 
-  const catchUp = React.useCallback((id: string) => {
-    void fetchCircleChat(id)
-      .then((chat) =>
-        setTranscripts((prev) => ({
-          ...prev,
-          [id]: mergeCircleMessages(prev[id] ?? [], chat.filter(inMainChannel)),
-        }))
-      )
-      .catch(() => undefined);
+  const takeActivity = React.useCallback((id: string, list: CircleActivity[], replace = false) => {
+    const at = Math.floor(Date.now() / 1000);
+    setActivities((prev) => ({
+      ...prev,
+      [id]: mergeCircleActivity(replace ? [] : (prev[id] ?? []), list, at),
+    }));
   }, []);
+
+  const catchUp = React.useCallback(
+    (id: string) => {
+      void fetchCircleChat(id)
+        .then((chat) =>
+          setTranscripts((prev) => ({
+            ...prev,
+            [id]: mergeCircleMessages(prev[id] ?? [], chat.filter(inMainChannel)),
+          }))
+        )
+        .catch(() => undefined);
+      void fetchCircleActivity(id)
+        .then((list) => takeActivity(id, list, true))
+        .catch(() => undefined);
+    },
+    [takeActivity]
+  );
 
   // One live stream, for the open circle: browsers allow only six connections
   // per host, and the app's own streams need them. Other circles are polled.
@@ -167,22 +195,46 @@ export function CirclesProvider({ children }: { children: React.ReactNode }): Re
             ...prev,
             [id]: mergeCircleMessages(prev[id] ?? [], [data.message]),
           }));
+        } else if (data?.type === 'chat_activity_changed' && data.activity) {
+          takeActivity(id, [data.activity]);
         }
       } catch {
         // A line that is not JSON is a keep-alive.
       }
     };
     return () => source.close();
-  }, [phase, selectedId, catchUp]);
+  }, [phase, selectedId, catchUp, takeActivity]);
 
   const circleIds = circles.map((c) => c.circle_id).join(',');
   React.useEffect(() => {
     if (phase !== 'ready' || !circleIds) return;
     const others = circleIds.split(',').filter((id) => id !== selectedId);
     if (others.length === 0) return;
+    others.forEach(catchUp);
     const timer = window.setInterval(() => others.forEach(catchUp), OTHER_CIRCLES_POLL_MS);
     return () => window.clearInterval(timer);
   }, [phase, circleIds, selectedId, catchUp]);
+
+  const selfName = selectedId ? (selves[selectedId] ?? null) : null;
+  const anyActivity = Object.values(activities).some((list) => list.length > 0);
+  React.useEffect(() => {
+    if (!anyActivity) return;
+    const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 2000);
+    return () => window.clearInterval(timer);
+  }, [anyActivity]);
+
+  const activity = React.useMemo(
+    () => visibleActivity(selectedId ? (activities[selectedId] ?? []) : [], selfName, now),
+    [activities, selectedId, selfName, now]
+  );
+
+  const working = React.useMemo(() => {
+    const result: Record<string, boolean> = {};
+    for (const [id, list] of Object.entries(activities)) {
+      result[id] = list.some((a) => a.kind === 'working' && a.expires_at > now);
+    }
+    return result;
+  }, [activities, now]);
 
   const messages = React.useMemo(
     () => (selectedId ? (transcripts[selectedId] ?? []) : []),
@@ -285,7 +337,9 @@ export function CirclesProvider({ children }: { children: React.ReactNode }): Re
       circles,
       selectedId,
       messages,
-      selfName: selectedId ? (selves[selectedId] ?? null) : null,
+      selfName,
+      activity,
+      working,
       selfNames: selves,
       unread,
       unreadTotal,
@@ -307,6 +361,9 @@ export function CirclesProvider({ children }: { children: React.ReactNode }): Re
       circles,
       selectedId,
       messages,
+      selfName,
+      activity,
+      working,
       selves,
       unread,
       unreadTotal,
