@@ -295,6 +295,7 @@
     <string name="desktop_current_tag">Current</string>
     <string name="this_desktop">This desktop</string>
     <string name="switch_to_desktop">Switch to %1$s</string>
+    <string name="switching_to_desktop">Switching to %1$s…</string>
     <string name="forget_this_desktop">Forget this desktop</string>
     <string name="permissions">Permissions</string>
     <string name="forget_desktop">Forget</string>

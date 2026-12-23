@@ -470,8 +470,8 @@ extension DesktopSwitchCard where Trailing == EmptyView {
     }
 }
 
-/// Every saved desktop in one sheet, for the connecting screen: tapping another abandons the attempt in progress
-/// and switches to it, and the last row starts pairing a new one.
+/// Every saved desktop in one sheet, for the chat list and the connecting screen: tapping another switches to it,
+/// abandoning any connection attempt in progress, and the last row starts pairing a new one.
 struct DesktopPickerSheet: View {
     @Bindable var model: MobileModel
     let pair: () -> Void
@@ -495,6 +495,7 @@ struct DesktopPickerSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(model.streaming || (model.busy && !model.reconnecting))
             .overlay(alignment: .top) { Rectangle().fill(Color.suzentHairline).frame(height: 1) }
             Spacer(minLength: 0)
         }
