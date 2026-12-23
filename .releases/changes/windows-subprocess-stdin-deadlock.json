@@ -1,1 +1,0 @@
-{"products": {"desktop": "patch"}, "summary": "On Windows, chats no longer stop loading after the backend has run for a while, caused by git status checks hanging on an inherited input pipe."}

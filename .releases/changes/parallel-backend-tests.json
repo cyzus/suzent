@@ -1,1 +1,0 @@
-{"products": {"desktop": "none"}, "summary": "Run the backend test suite in parallel and trim slow and duplicate tests.", "reason": "Adds pytest-xdist as a dev-only dependency and changes tests and CI; nothing shipped changes."}

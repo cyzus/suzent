@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Fix parallel tool calls from ChatGPT Subscription models arriving with empty arguments and failing validation."
-}

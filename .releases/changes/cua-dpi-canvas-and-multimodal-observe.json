@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Fix DPI-virtualized window screenshots, post-click HWND 0x0 false errors, 0-UIA game click hold timing, passthrough overlay filtering, and inline multimodal observe screenshots."
-}
