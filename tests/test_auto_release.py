@@ -114,3 +114,34 @@ def test_missing_tag_after_merge_is_reported(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(auto_release, "TAG_TIMEOUT", 0)
     with pytest.raises(auto_release.ReleaseError, match="never created"):
         auto_release.release("desktop", "0.34.1")
+
+
+def test_refreshed_pr_waits_for_the_checks_of_its_new_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RefreshedGitHub(FakeGitHub):
+        def __call__(self, path: str, *args: str) -> Any:
+            if path.startswith("commits/abc/"):
+                self.pr = pr(number=9, head={"sha": "def"})
+                return {"total_count": 1, "check_runs": [run("Backend", "cancelled")]}
+            return super().__call__(path, *args)
+
+    github = RefreshedGitHub()
+    monkeypatch.setattr(auto_release, "api", github)
+    monkeypatch.setattr(auto_release, "POLL_SECONDS", 0)
+    auto_release.release("desktop", "0.34.1")
+    assert github.merged[0][-1] == "--raw-field=sha=def"
+
+
+def test_failed_check_on_the_current_commit_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FailingGitHub(FakeGitHub):
+        def __call__(self, path: str, *args: str) -> Any:
+            if path.startswith("commits/"):
+                return {"total_count": 1, "check_runs": [run("Backend", "failure")]}
+            return super().__call__(path, *args)
+
+    monkeypatch.setattr(auto_release, "api", FailingGitHub())
+    with pytest.raises(auto_release.ReleaseError, match="Backend"):
+        auto_release.release("desktop", "0.34.1")

@@ -99,19 +99,30 @@ def release(product: str, released: str) -> None:
     if reason := skip_reason(pr, product, released):
         print(f"::notice::Not releasing {product}: {reason}")
         return
-    number, sha = pr["number"], pr["head"]["sha"]
-    wait_until(
-        lambda: checks_passed(check_runs(sha), REQUIRED_CHECKS[product]),
-        CHECKS_TIMEOUT,
-        f"Checks on #{number} did not finish",
-    )
+    number = pr["number"]
+
+    def ready() -> bool:
+        nonlocal pr
+        pr = api(f"pulls/{number}")
+        try:
+            return checks_passed(
+                check_runs(pr["head"]["sha"]), REQUIRED_CHECKS[product]
+            )
+        except ReleaseError:
+            # A refresh cancels the checks of the commit it replaces. That is no
+            # failure: wait for the checks of the new one.
+            if api(f"pulls/{number}")["head"]["sha"] == pr["head"]["sha"]:
+                raise
+            return False
+
+    wait_until(ready, CHECKS_TIMEOUT, f"Checks on #{number} did not finish")
     # Checks can take a while: honour a hold added meanwhile, and leave a PR
     # that main has overtaken for the next run, after its refresh.
-    pr = api(f"pulls/{number}")
+    sha = pr["head"]["sha"]
     if reason := skip_reason(pr, product, released):
         print(f"::notice::Not releasing {product}: {reason}")
         return
-    if pr["head"]["sha"] != sha or api(f"compare/main...{sha}")["behind_by"]:
+    if api(f"compare/main...{sha}")["behind_by"]:
         print(f"::notice::Not releasing {product}: main moved while checks ran")
         return
     api(
