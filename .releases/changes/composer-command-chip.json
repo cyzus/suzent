@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "A slash command picked in the message box now shows as a single unit, like a file mention, both while writing and in the sent message."
+}

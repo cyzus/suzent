@@ -39,4 +39,17 @@ export const MENTION_ICON_CLASS: Record<MentionKind, string> = {
   file: 'h-[1.05em] w-[1.05em] shrink-0 text-neutral-500 dark:text-zinc-400',
 };
 
+/** A slash in a box, as the composer's add menu shows slash commands. */
+export const COMMAND_ICON_PATH =
+  'M6 3.75h12A2.25 2.25 0 0 1 20.25 6v12A2.25 2.25 0 0 1 18 20.25H6A2.25 2.25 0 0 1 3.75 18V6A2.25 2.25 0 0 1 6 3.75ZM14.25 7.5l-4.5 9';
+
+export const COMMAND_ICON_CLASS =
+  'h-[1.05em] w-[1.05em] shrink-0 text-neutral-500 dark:text-zinc-400';
+
+/** What a command chip reads: the skill for `/skill <name>`, else the command. */
+export function commandLabel(command: string): string {
+  const [name, argument] = command.slice(1).split(/ +/);
+  return argument ?? name;
+}
+
 export const MENTION_ICON_STROKE = '1.75';

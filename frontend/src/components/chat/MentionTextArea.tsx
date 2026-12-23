@@ -1,13 +1,15 @@
 import React from 'react';
 import { isImeComposing } from '../../lib/ime';
 import {
+  COMMAND_ICON_CLASS,
+  COMMAND_ICON_PATH,
   MENTION_CHIP_CLASS,
   MENTION_LABEL_CLASS,
   MENTION_ICON_CLASS,
   MENTION_ICON_PATHS,
   MENTION_ICON_STROKE,
+  commandLabel,
   mentionKind,
-  type MentionKind,
 } from './mentionChip';
 
 /**
@@ -25,8 +27,12 @@ import {
  * External contract mirrors a plain textarea: `value` is the serialized
  * string where each mention is `@[<path>]`, and `onChange(value)` fires with
  * that serialized string. The parent stays string-based and unaware of chips.
+ *
+ * A slash command the message starts with can be a chip too. It serializes to
+ * the command as typed, so nothing downstream sees a difference.
  */
 
+const CHIP_SELECTOR = '[data-mention-path], [data-command]';
 const MENTION_TOKEN = /@\[([^\]]+)\]/g;
 
 export interface MentionTextAreaHandle {
@@ -40,6 +46,8 @@ export interface MentionTextAreaHandle {
   getActiveQuery: () => { query: string } | null;
   /** True when the caret is collapsed after all of the content. */
   isCaretAtEnd: () => boolean;
+  /** Replace everything with `value`, a picked command, and put the caret after it. */
+  insertCommand: (value: string) => void;
   /** Type `text` at the end of the content, as the user would (undoable). */
   appendText: (text: string) => void;
   /** DOM rect of the caret, for positioning popups (unused for now). */
@@ -62,6 +70,8 @@ interface MentionTextAreaProps {
   style?: React.CSSProperties;
   /** How to display a mention path inside its chip (e.g. show full path). */
   renderChipLabel?: (path: string) => string;
+  /** The command `value` starts with, to show as a chip, or null. */
+  findCommand?: (value: string) => string | null;
 }
 
 /**
@@ -83,18 +93,20 @@ function defaultChipLabel(path: string): string {
   return name.length > CHIP_LABEL_MAX ? `…${name.slice(name.length - CHIP_LABEL_MAX + 1)}` : name;
 }
 
-function chipIcon(kind: MentionKind): SVGSVGElement {
+const noCommand = (): null => null;
+
+function chipIcon(path: string, className: string): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', MENTION_ICON_STROKE);
   svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', MENTION_ICON_CLASS[kind]);
+  svg.setAttribute('class', className);
   const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   shape.setAttribute('stroke-linecap', 'round');
   shape.setAttribute('stroke-linejoin', 'round');
-  shape.setAttribute('d', MENTION_ICON_PATHS[kind]);
+  shape.setAttribute('d', path);
   svg.appendChild(shape);
   return svg;
 }
@@ -104,11 +116,17 @@ function chipIcon(kind: MentionKind): SVGSVGElement {
  * with atomic chip spans. Chips are `contentEditable=false` so the browser
  * treats them as a single deletable unit.
  */
-function buildNodes(value: string, renderChipLabel: (path: string) => string): Node[] {
+function buildNodes(
+  value: string,
+  renderChipLabel: (path: string) => string,
+  findCommand: (value: string) => string | null
+): Node[] {
   const nodes: Node[] = [];
-  let lastIndex = 0;
+  const command = findCommand(value);
+  if (command) nodes.push(makeCommandChip(command));
+  let lastIndex = command?.length ?? 0;
   let match: RegExpExecArray | null;
-  MENTION_TOKEN.lastIndex = 0;
+  MENTION_TOKEN.lastIndex = lastIndex;
   while ((match = MENTION_TOKEN.exec(value)) !== null) {
     if (match.index > lastIndex) {
       nodes.push(document.createTextNode(value.slice(lastIndex, match.index)));
@@ -154,8 +172,50 @@ function makeChip(
   const text = document.createElement('span');
   text.className = MENTION_LABEL_CLASS;
   text.textContent = renderChipLabel(path);
-  chip.append(chipIcon(mentionKind(path)), text);
+  const kind = mentionKind(path);
+  chip.append(chipIcon(MENTION_ICON_PATHS[kind], MENTION_ICON_CLASS[kind]), text);
   return chip;
+}
+
+function makeCommandChip(command: string): HTMLSpanElement {
+  const chip = document.createElement('span');
+  chip.setAttribute('data-command', command);
+  chip.setAttribute('contenteditable', 'false');
+  chip.setAttribute('title', command);
+  chip.className = `${MENTION_CHIP_CLASS} select-none cursor-default`;
+  const text = document.createElement('span');
+  text.className = MENTION_LABEL_CLASS;
+  text.textContent = commandLabel(command);
+  chip.append(chipIcon(COMMAND_ICON_PATH, COMMAND_ICON_CLASS), text);
+  return chip;
+}
+
+/**
+ * Keep a command chip true to the text around it. Text typed right against its
+ * end gets the space it needs, and the chip turns back into text once the
+ * message no longer starts with the command, or has become a sentence.
+ */
+function settleCommandChip(root: HTMLElement, findCommand: (value: string) => string | null): void {
+  const chip = root.querySelector<HTMLElement>('[data-command]');
+  if (!chip) return;
+  const command = chip.getAttribute('data-command') ?? '';
+  let value = serialize(root);
+  if (value.startsWith(command) && /^\S/.test(value.slice(command.length))) {
+    chip.after(document.createTextNode(' '));
+    value = serialize(root);
+  }
+  if (value.startsWith(command) && findCommand(value) != null) return;
+  chip.replaceWith(document.createTextNode(command));
+}
+
+/** The <br> a browser leaves behind a command chip once the text after it is deleted. */
+function isCommandFiller(node: Node | null): boolean {
+  if (node?.nodeName !== 'BR' || node.nextSibling) return false;
+  let previous = node.previousSibling;
+  while (previous?.nodeType === Node.TEXT_NODE && previous.textContent === '') {
+    previous = previous.previousSibling;
+  }
+  return previous instanceof HTMLElement && previous.hasAttribute('data-command');
 }
 
 /**
@@ -177,6 +237,12 @@ function serialize(root: HTMLElement): string {
       out += `@[${path}]`;
       return;
     }
+    const command = el.getAttribute('data-command');
+    if (command != null) {
+      out += command;
+      return;
+    }
+    if (isCommandFiller(el)) return;
     if (el.tagName === 'BR') {
       out += '\n';
       return;
@@ -262,7 +328,7 @@ function isChip(node: Node | null): node is HTMLElement {
   return (
     node != null &&
     node.nodeType === Node.ELEMENT_NODE &&
-    (node as HTMLElement).hasAttribute('data-mention-path')
+    (node as HTMLElement).matches(CHIP_SELECTOR)
   );
 }
 
@@ -323,6 +389,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
       className,
       style,
       renderChipLabel = defaultChipLabel,
+      findCommand = noCommand,
     },
     ref
   ) => {
@@ -331,18 +398,20 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
     // actively typing (which would blow away the caret). We only rebuild
     // the DOM when `value` changes from OUTSIDE (e.g. programmatic clear).
     const lastSerializedRef = React.useRef<string>('');
+    const lastFindCommandRef = React.useRef(findCommand);
     const isComposingRef = React.useRef(false);
 
     const emitChange = React.useCallback(() => {
       const el = divRef.current;
       if (!el) return;
+      if (!isComposingRef.current) settleCommandChip(el, findCommand);
       // Clearing the editor leaves a lone <br> behind; it is empty, not a newline.
-      const cleared = el.textContent === '' && !el.querySelector('[data-mention-path]');
+      const cleared = el.textContent === '' && !el.querySelector(CHIP_SELECTOR);
       const next = cleared ? '' : serialize(el);
       lastSerializedRef.current = next;
       onChange(next);
       onQueryChange?.(readActiveQuery(el));
-    }, [onChange, onQueryChange]);
+    }, [onChange, onQueryChange, findCommand]);
 
     // Reconcile DOM when `value` is changed externally (clear, restore,
     // programmatic edits). Skip when it already matches what we serialized,
@@ -350,15 +419,23 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
     React.useEffect(() => {
       const el = divRef.current;
       if (!el) return;
-      if (value === lastSerializedRef.current) return;
+      // Commands can arrive after a draft was restored. Show its chip then, but
+      // not under a user who is typing.
+      const commandsArrived =
+        lastFindCommandRef.current !== findCommand &&
+        document.activeElement !== el &&
+        !el.querySelector('[data-command]') &&
+        findCommand(value) != null;
+      lastFindCommandRef.current = findCommand;
+      if (value === lastSerializedRef.current && !commandsArrived) return;
       // Never rebuild mid-IME-composition; it would abort the composition
       // and drop the in-flight characters.
       if (isComposingRef.current) return;
-      const nodes = buildNodes(value, renderChipLabel);
+      const nodes = buildNodes(value, renderChipLabel, findCommand);
       el.replaceChildren(...nodes);
       lastSerializedRef.current = value;
       onQueryChange?.(readActiveQuery(el));
-    }, [value, renderChipLabel, onQueryChange]);
+    }, [value, renderChipLabel, findCommand, onQueryChange]);
 
     const insertChipAt = React.useCallback(
       (sel: Selection, range: Range, path: string, label: string) => {
@@ -423,7 +500,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
             ? range.startContainer
             : range.startContainer.parentElement;
         // A point over a chip resolves inside its label; drop after the chip instead.
-        const chipAtPoint = at()?.closest('[data-mention-path]');
+        const chipAtPoint = at()?.closest(CHIP_SELECTOR);
         if (chipAtPoint && el.contains(chipAtPoint)) {
           range.setStartAfter(chipAtPoint);
           range.collapse(true);
@@ -445,14 +522,30 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
       [insertChipAt]
     );
 
-    // Turn a chip back into an editable `@name` query, caret at the end, so
+    const insertCommand = React.useCallback(
+      (next: string) => {
+        const el = divRef.current;
+        const sel = window.getSelection();
+        if (!el || !sel) return;
+        el.replaceChildren(...buildNodes(next, renderChipLabel, findCommand));
+        el.focus({ preventScroll: true });
+        sel.removeAllRanges();
+        sel.addRange(endOfContent(el));
+        emitChange();
+      },
+      [emitChange, findCommand, renderChipLabel]
+    );
+
+    // Turn a chip back into an editable `@name` query (or `/command`), caret at the end, so
     // the search dropdown reopens and the user can fix a typo and re-pick.
     const decomposeChip = React.useCallback(
       (chip: HTMLElement) => {
         const el = divRef.current;
         if (!el) return;
-        const name = chip.getAttribute('data-mention-name') ?? '';
-        const textNode = document.createTextNode(`@${name}`);
+        const textNode = document.createTextNode(
+          chip.getAttribute('data-command') ?? `@${chip.getAttribute('data-mention-name') ?? ''}`
+        );
+        if (isCommandFiller(el.lastChild)) el.lastChild?.remove();
         chip.replaceWith(textNode);
 
         const sel = window.getSelection();
@@ -475,6 +568,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
         blur: () => divRef.current?.blur(),
         insertMention,
         insertReference,
+        insertCommand,
         isCaretAtEnd: () => {
           const el = divRef.current;
           const sel = window.getSelection();
@@ -508,7 +602,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
           return divRef.current;
         },
       }),
-      [insertMention, insertReference]
+      [insertMention, insertReference, insertCommand]
     );
 
     const isEmpty = value.length === 0;
