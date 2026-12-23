@@ -475,7 +475,7 @@ impl MigrationOps for SystemMigrationOps<'_> {
     }
 
     fn install_app(&mut self, installer: &Path) -> Result<PathBuf, String> {
-        install(installer)
+        install(installer, self.root)
     }
 
     fn app_has_stable_runtime(&self, app: &Path) -> bool {
@@ -1033,7 +1033,7 @@ where
 }
 
 #[cfg(windows)]
-fn install(installer: &Path) -> Result<PathBuf, String> {
+fn install(installer: &Path, _root: &Path) -> Result<PathBuf, String> {
     run_checked(
         background_command(installer).arg("/S"),
         "run the Suzent installer",
@@ -1054,7 +1054,7 @@ fn install(installer: &Path) -> Result<PathBuf, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn install(installer: &Path) -> Result<PathBuf, String> {
+fn install(installer: &Path, _root: &Path) -> Result<PathBuf, String> {
     let mount = installer.with_extension("mount");
     let _ = fs::remove_dir_all(&mount);
     fs::create_dir_all(&mount).map_err(display_io("create disk image mount point"))?;
@@ -1110,7 +1110,7 @@ fn portable_app_dir(home: &Path) -> PathBuf {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn install(installer: &Path) -> Result<PathBuf, String> {
+fn install(installer: &Path, root: &Path) -> Result<PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
 
     let home = home_dir().ok_or("could not find the home directory")?;
@@ -1151,7 +1151,7 @@ fn install(installer: &Path) -> Result<PathBuf, String> {
     let _ = fs::remove_dir_all(&staging);
     result?;
     let app = target.join("suzent-desktop");
-    write_app_shim(&home, &app, &target.join("resources"))?;
+    write_app_shim(&home, root, &app, &target.join("resources"))?;
     if linux_has_display() {
         write_desktop_entry(&home, &target)?;
     }
@@ -1182,17 +1182,16 @@ pub(super) fn app_shim(app: &Path, resources: &Path) -> String {
     )
 }
 
-/// Points `suzent` at the new app. The old checkout's command is replaced; a
-/// command that belongs to some other install is left alone.
+/// Points `suzent` at the new app. The migrating checkout's command is
+/// replaced; a command that belongs to any other install is left alone.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn write_app_shim(home: &Path, app: &Path, resources: &Path) -> Result<(), String> {
+fn write_app_shim(home: &Path, root: &Path, app: &Path, resources: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
 
     let bin = home.join(".local").join("bin");
     let target = bin.join("suzent");
     if let Ok(current) = fs::read_to_string(&target) {
-        let ours = current.contains(APP_SHIM_MARKER) || current.contains("uv run suzent");
-        if !ours {
+        if !current.contains(APP_SHIM_MARKER) && !is_checkout_shim(&target, root) {
             return Ok(());
         }
     }
@@ -1734,6 +1733,36 @@ mod tests {
         assert!(linux_sandbox_block_reason(true, true)
             .unwrap()
             .contains(".deb"));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn app_shim_replaces_only_this_checkouts_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let shim = home.join(".local").join("bin").join("suzent");
+        fs::create_dir_all(shim.parent().unwrap()).unwrap();
+        let app = home.join("app").join("suzent-desktop");
+        let resources = home.join("app").join("resources");
+
+        fs::write(
+            &shim,
+            "#!/bin/sh\ncd \"/srv/other\"\nexec uv run suzent \"$@\"\n",
+        )
+        .unwrap();
+        write_app_shim(home, Path::new("/srv/mine"), &app, &resources).unwrap();
+        assert!(fs::read_to_string(&shim).unwrap().contains("/srv/other"));
+
+        fs::write(
+            &shim,
+            "#!/bin/sh\ncd \"/srv/mine\"\nexec uv run suzent \"$@\"\n",
+        )
+        .unwrap();
+        write_app_shim(home, Path::new("/srv/mine"), &app, &resources).unwrap();
+        assert_eq!(
+            fs::read_to_string(&shim).unwrap(),
+            app_shim(&app, &resources)
+        );
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

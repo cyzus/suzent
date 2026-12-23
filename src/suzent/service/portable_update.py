@@ -14,7 +14,6 @@ version.
 from __future__ import annotations
 
 import base64
-import fcntl
 import hashlib
 import json
 import os
@@ -157,6 +156,8 @@ def staged_version() -> str | None:
 
 @contextmanager
 def _update_lock() -> Iterator[None]:
+    import fcntl  # The portable app is Linux only; other platforms import this module too.
+
     path = _lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
