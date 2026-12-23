@@ -31,7 +31,6 @@ T = TypeVar("T")
 
 DEFAULT_CONNECT_TIMEOUT = 4.0
 DEFAULT_READ_TIMEOUT = 12.0
-DOWNLOAD_READ_TIMEOUT = 60.0
 USER_AGENT = "suzent-registry/1.0"
 
 
@@ -201,20 +200,3 @@ def make_http_client(
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
         follow_redirects=True,
     )
-
-
-async def fetch_capped(client: httpx.AsyncClient, url: str, max_bytes: int) -> bytes:
-    """GET ``url`` and stop reading once the body passes ``max_bytes``."""
-    async with client.stream("GET", url) as resp:
-        resp.raise_for_status()
-        declared = resp.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > max_bytes:
-            raise ValueError(f"Download exceeds {max_bytes} byte cap: {url}")
-        chunks: list[bytes] = []
-        total = 0
-        async for chunk in resp.aiter_bytes():
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError(f"Download exceeds {max_bytes} byte cap: {url}")
-            chunks.append(chunk)
-    return b"".join(chunks)

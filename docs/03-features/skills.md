@@ -35,9 +35,10 @@ a skill yourself, type `/skill <name>` followed by your task; see
 Open **Plugins** in the app's navigation and pick the **Skills** tab to see
 every skill Suzent found. Click a skill to read it, and use its switch to turn
 it on or off. The same page lists the connections (MCP servers) and plugins you
-have installed. **Browse** finds new plugins, skills and connections to
-install, with the ones built into Suzent listed first. After adding or editing
-skill files, click the refresh button, or choose **Add → Local skill**.
+have installed. **Browse** finds new plugins and connections to install.
+It doesn't list skills; see [Adding skills](#adding-skills) for how to get new
+ones. After adding or editing skill files, click the refresh button, or choose
+**Add → Local skill**.
 
 Built-in skills and skills in the project you are working in start switched on.
 Skills Suzent finds in your home folder, such as `~/.claude/skills/` or

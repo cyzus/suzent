@@ -4394,8 +4394,6 @@ export const en = {
     },
     sources: {
       all: 'All',
-      curated: 'Official Curated',
-      skillsSh: 'skills.sh',
       github: 'GitHub MCP',
       official: 'Official MCP',
     },
@@ -4405,7 +4403,6 @@ export const en = {
       community: 'Community',
     },
     common: {
-      searchSkillsPlaceholder: 'Search official skills or skills.sh...',
       searchMcpPlaceholder: 'Search MCP servers (e.g. filesystem, postgres, github)...',
       refresh: 'Refresh',
       loading: 'Loading registry...',
@@ -4417,18 +4414,10 @@ export const en = {
       retry: 'Retry',
       loadMore: 'Load more',
       empty: 'No matching entries found.',
-      typeToSearchSkillsSh: 'Type at least 2 characters to also search 1.6M+ skills on skills.sh.',
       degradedNotice:
         'Some registry sources are temporarily unreachable; showing available or cached results ({sources}).',
       cachedNotice: 'Showing cached catalog',
-      scriptsBadge: 'Includes scripts',
-      scriptsWarning:
-        'This skill includes files in scripts/. Nothing runs at install time; scripts run later under your normal sandbox & approval rules.',
-      wellKnownBadge: 'Well-Known',
-      installsCount: '{count} installs',
       starsCount: '{count} stars',
-      filesCount: '{count} files',
-      activateAfterInstall: 'Enable immediately after install',
       installSuccess: 'Added {name}',
       installFailed: 'Could not add: {error}',
     },
