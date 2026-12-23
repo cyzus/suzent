@@ -115,6 +115,52 @@ def _refuse_in_bundled_install(command: str) -> None:
         raise typer.Exit(code=1)
 
 
+def _update_portable_app(*, check: bool, prefetch: bool, apply_staged: bool) -> None:
+    """Update the unpacked Linux app; the desktop app and the service call this too."""
+    from suzent.config.paths import DATA_DIR
+    from suzent.service import portable_update
+    from suzent.version import get_backend_version
+
+    current = get_backend_version()
+    try:
+        if check:
+            release = portable_update.latest_release(DATA_DIR)
+            typer.echo(
+                json.dumps(
+                    {
+                        "current_version": current,
+                        "latest_version": release.version,
+                        "staged_version": portable_update.staged_version(),
+                    }
+                )
+            )
+            return
+        if prefetch:
+            typer.echo(portable_update.prefetch(DATA_DIR, current))
+            return
+        if not apply_staged:
+            typer.echo(portable_update.prefetch(DATA_DIR, current))
+        version = portable_update.apply_staged()
+    except Exception as error:
+        typer.echo(f"Update failed: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    if version is None:
+        typer.echo(f"Suzent {current} is up to date.")
+        return
+    typer.echo(f"Suzent {version} installed. Restart Suzent to use it.")
+    if not apply_staged:
+        _restart_portable_service()
+
+
+def _restart_portable_service() -> None:
+    from suzent.service.manager import get_service_controller
+
+    controller = get_service_controller()
+    if controller.platform_manager.is_installed():
+        controller.restart()
+        typer.echo("Background service restarted.")
+
+
 def _get_ui_binary(root: Path) -> Path | None:
     """Return the packaged or managed release UI, if one is installed."""
     # Packaged (MSIX) builds: the desktop exe runs this CLI through its
@@ -3087,8 +3133,21 @@ def register_commands(app: typer.Typer):
             "--apply-staged",
             help="Silently install a release that --prefetch already downloaded.",
         ),
+        check: bool = typer.Option(
+            False,
+            "--check",
+            hidden=True,
+            help="Print the latest release as JSON (portable Linux app only).",
+        ),
     ):
         """Update Suzent to the latest version."""
+        from suzent.service.portable_update import running_portable_app
+
+        if running_portable_app() is not None:
+            _update_portable_app(
+                check=check, prefetch=prefetch, apply_staged=apply_staged
+            )
+            return
         _refuse_in_bundled_install("update")
         if prefetch:
             typer.echo(prefetch_update(get_project_root()))

@@ -202,6 +202,15 @@ the installed app and, on Windows, uninstalls it again. Run it by hand with
   mirror (`DEFAULT_UPDATE_MIRROR = 'https://dl.suzent.com/desktop'`, or a custom
   mirror file in `~/.suzent/desktop/update-mirror`). Microsoft Store builds skip
   self-update because the Store manages updates.
+- **Portable Linux updates (`src/suzent/service/portable_update.py`,
+  `apps/desktop/src/portableUpdater.ts`):** `electron-updater` cannot replace the
+  AppImage unpacked into `~/.local/share/suzent/app` (setup.sh on servers and
+  non-Debian desktops, and Git installs that moved). `suzent update` there reads
+  the same `latest-linux.yml` feeds, checks the AppImage's sha512, unpacks it
+  into `~/.local/share/suzent/.update/app`, and swaps the two folders. The app
+  drives it through `PortableUpdater`, which has `autoUpdater`'s shape; a service
+  or terminal backend (no `SUZENT_PACKAGED=1`) prefetches every 6 hours and
+  swaps between 03:00 and 05:00 when idle, then restarts in place.
 - **OS user verification (`apps/desktop/src/userVerification.ts`):** Prompts the
   operating system before sensitive identity actions (viewing the recovery
   phrase, removing a device) — Touch ID on macOS via

@@ -70,3 +70,20 @@ def test_an_explicit_log_file_is_left_alone(monkeypatch, tmp_path):
     runtime.run_service()
 
     assert os.environ["LOG_FILE"] == chosen
+
+
+def test_bundled_service_writes_no_bytecode(tmp_path):
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, suzent.config.paths as p; "
+        "p.bundled_resources_dir = lambda: p.Path('/app'); "
+        "sys.dont_write_bytecode = False; "
+        "import importlib, suzent.service.runtime as r; importlib.reload(r); "
+        "print(sys.dont_write_bytecode)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip().endswith("True")

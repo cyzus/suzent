@@ -350,14 +350,6 @@ fn write_shared_migration_marker(
     )
 }
 
-/// Whether this platform's standalone installer exposes a stable on-disk
-/// `resources/runtime` directory capable of hosting the background service and
-/// CLI shim. Linux installs an AppImage whose runtime lives in a temporary FUSE
-/// mount on each launch, so nothing persistent can point into it.
-fn platform_installer_supports_service() -> bool {
-    cfg!(any(windows, target_os = "macos"))
-}
-
 fn app_resources_dir(app: &Path) -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         app.parent()
@@ -372,29 +364,30 @@ pub(super) fn app_has_stable_runtime(app: &Path) -> bool {
     app_resources_dir(app).is_some_and(|resources| resources.join("runtime").is_dir())
 }
 
-fn prefetch_service_block_reason(
-    platform_supports_service: bool,
-    service_installed: bool,
-) -> Option<&'static str> {
-    if !platform_supports_service && service_installed {
-        Some(
-            "Linux AppImage cannot host the systemd background service; install the .deb \
-            package from GitHub Releases for bundled service and CLI support, or run \
-            `suzent service uninstall` before migrating to AppImage.",
-        )
-    } else {
-        None
-    }
+/// Ubuntu 24.04 and later let only programs with an AppArmor profile use
+/// user namespaces, which Chromium's sandbox needs; an unpacked app has no
+/// profile, so its window would not open. Those desktops keep the Git install
+/// until they install the .deb, which brings its own profile.
+fn linux_sandbox_block_reason(has_display: bool, userns_restricted: bool) -> Option<&'static str> {
+    (has_display && userns_restricted).then_some(
+        "this system only lets apps with an AppArmor profile start their sandbox; \
+        install the .deb package from GitHub Releases to move to the desktop app",
+    )
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_userns_restricted() -> bool {
+    fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+        .is_ok_and(|value| value.trim() == "1")
 }
 
 /// Downloads and checks the installer ahead of time, so the move itself
 /// only has to install. Failures here leave the existing install untouched so
 /// callers can fall back to an ordinary Git update.
 pub(super) fn prefetch(paths: &UpdatePaths, tag: &str) -> Result<PathBuf, String> {
-    if let Some(reason) = prefetch_service_block_reason(
-        platform_installer_supports_service(),
-        service_definition_exists(),
-    ) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(reason) = linux_sandbox_block_reason(linux_has_display(), linux_userns_restricted())
+    {
         return Err(reason.into());
     }
     let meta_bases = metadata_bases(tag);
@@ -482,7 +475,7 @@ impl MigrationOps for SystemMigrationOps<'_> {
     }
 
     fn install_app(&mut self, installer: &Path) -> Result<PathBuf, String> {
-        install(installer)
+        install(installer, self.root)
     }
 
     fn app_has_stable_runtime(&self, app: &Path) -> bool {
@@ -1040,7 +1033,7 @@ where
 }
 
 #[cfg(windows)]
-fn install(installer: &Path) -> Result<PathBuf, String> {
+fn install(installer: &Path, _root: &Path) -> Result<PathBuf, String> {
     run_checked(
         background_command(installer).arg("/S"),
         "run the Suzent installer",
@@ -1061,7 +1054,7 @@ fn install(installer: &Path) -> Result<PathBuf, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn install(installer: &Path) -> Result<PathBuf, String> {
+fn install(installer: &Path, _root: &Path) -> Result<PathBuf, String> {
     let mount = installer.with_extension("mount");
     let _ = fs::remove_dir_all(&mount);
     fs::create_dir_all(&mount).map_err(display_io("create disk image mount point"))?;
@@ -1108,33 +1101,137 @@ fn applications_dir() -> Result<PathBuf, String> {
     Ok(user)
 }
 
+/// The same folder setup.sh unpacks the AppImage into, so the app, the
+/// `suzent` command and the background service all have a fixed path, and the
+/// backend can update it in place.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn install(installer: &Path) -> Result<PathBuf, String> {
+fn portable_app_dir(home: &Path) -> PathBuf {
+    home.join(".local").join("share").join("suzent").join("app")
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn install(installer: &Path, root: &Path) -> Result<PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
 
     let home = home_dir().ok_or("could not find the home directory")?;
-    let apps = home.join("Applications");
-    fs::create_dir_all(&apps).map_err(display_io("create ~/Applications"))?;
-    let app = apps.join("Suzent.AppImage");
-    let temporary = apps.join("Suzent.AppImage.download");
-    fs::copy(installer, &temporary).map_err(display_io("copy the Suzent AppImage"))?;
+    let target = portable_app_dir(&home);
+    let parent = target.parent().ok_or("the app folder has no parent")?;
+    let staging = parent.join(".migrate-staging");
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging).map_err(display_io("create the unpack folder"))?;
+    let result = (|| {
+        fs::set_permissions(installer, fs::Permissions::from_mode(0o755))
+            .map_err(display_io("make the Suzent AppImage executable"))?;
+        // --appimage-extract needs no FUSE, which many distributions lack.
+        run_checked(
+            background_command(installer)
+                .arg("--appimage-extract")
+                .current_dir(&staging)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null()),
+            "unpack the Suzent AppImage",
+        )?;
+        let unpacked = staging.join("squashfs-root");
+        let cli = unpacked.join("resources").join("bin").join("suzent");
+        if !cli.is_file() {
+            return Err("the Suzent AppImage has no suzent command inside".into());
+        }
+        // Fails here, before anything of the old install is touched, if the
+        // bundled runtime cannot start on this system.
+        run_checked(
+            background_command(&cli)
+                .arg("--help")
+                .stdout(std::process::Stdio::null()),
+            "start the new Suzent command",
+        )?;
+        install_with_backup(&target, |dest| {
+            rename_with_retry(&unpacked, dest, "move Suzent into place")
+        })
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result?;
+    let app = target.join("suzent-desktop");
+    write_app_shim(&home, root, &app, &target.join("resources"))?;
+    if linux_has_display() {
+        write_desktop_entry(&home, &target)?;
+    }
+    Ok(app)
+}
+
+/// Same marker and body as setup.sh and the app's cliShim.ts, so either can
+/// take the command over later.
+#[cfg(all(unix, not(target_os = "macos")))]
+const APP_SHIM_MARKER: &str = "# managed-by: suzent-desktop";
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn shell_quote(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "'\"'\"'"))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(super) fn app_shim(app: &Path, resources: &Path) -> String {
+    format!(
+        "#!/bin/sh\n{APP_SHIM_MARKER}\nSUZENT_RESOURCES={resources}\n\
+         if [ ! -x \"$SUZENT_RESOURCES/bin/suzent\" ]; then\n\
+         \x20 echo \"Suzent is no longer at $SUZENT_RESOURCES. Open the Suzent app once to fix this command.\" >&2\n\
+         \x20 exit 1\n\
+         fi\n\
+         SUZENT_APP={app} SUZENT_RESOURCES=\"$SUZENT_RESOURCES\" exec \"$SUZENT_RESOURCES/bin/suzent\" \"$@\"\n",
+        resources = shell_quote(resources),
+        app = shell_quote(app),
+    )
+}
+
+/// Points `suzent` at the new app. The migrating checkout's command is
+/// replaced; a command that belongs to any other install is left alone.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn write_app_shim(home: &Path, root: &Path, app: &Path, resources: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin = home.join(".local").join("bin");
+    let target = bin.join("suzent");
+    if let Ok(current) = fs::read_to_string(&target) {
+        if !current.contains(APP_SHIM_MARKER) && !is_checkout_shim(&target, root) {
+            return Ok(());
+        }
+    }
+    fs::create_dir_all(&bin).map_err(display_io("create ~/.local/bin"))?;
+    let temporary = bin.join(format!(".suzent.{}.tmp", std::process::id()));
+    fs::write(&temporary, app_shim(app, resources))
+        .map_err(display_io("write the suzent command"))?;
     fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755))
-        .map_err(display_io("make the Suzent AppImage executable"))?;
-    rename_with_retry(&temporary, &app, "install the Suzent AppImage")?;
+        .map_err(display_io("make the suzent command executable"))?;
+    rename_with_retry(&temporary, &target, "install the suzent command")
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_has_display() -> bool {
+    ["DISPLAY", "WAYLAND_DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn write_desktop_entry(home: &Path, app_dir: &Path) -> Result<(), String> {
     let entries = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local").join("share"))
         .join("applications");
     fs::create_dir_all(&entries).map_err(display_io("create the applications folder"))?;
+    let icon = app_dir.join("suzent-desktop.png");
+    let icon = if icon.is_file() {
+        icon.display().to_string()
+    } else {
+        "suzent-desktop".to_string()
+    };
     fs::write(
-        entries.join("suzent-desktop.desktop"),
+        entries.join("suzent.desktop"),
         format!(
-            "[Desktop Entry]\nType=Application\nName=Suzent\nComment=Your sovereign personal AI agent\nExec=\"{}\" %U\nTerminal=false\nCategories=Utility;\nStartupWMClass=SUZENT\n",
-            app.display()
+            "[Desktop Entry]\nType=Application\nName=Suzent\nComment=Your sovereign personal AI agent\nExec=\"{}\" %U\nIcon={icon}\nTerminal=false\nCategories=Utility;\nStartupWMClass=SUZENT\n",
+            app_dir.join("suzent-desktop").display()
         ),
     )
-    .map_err(display_io("write the Suzent menu entry"))?;
-    Ok(app)
+    .map_err(display_io("write the Suzent menu entry"))
 }
 
 /// Runs `suzent service install` from the new app's bundled runtime.
@@ -1629,13 +1726,57 @@ mod tests {
     }
 
     #[test]
-    fn prefetch_blocks_unsupported_service_platform_when_service_is_installed() {
-        assert!(prefetch_service_block_reason(true, true).is_none());
-        assert!(prefetch_service_block_reason(true, false).is_none());
-        assert!(prefetch_service_block_reason(false, false).is_none());
-        let reason = prefetch_service_block_reason(false, true).unwrap();
-        assert!(reason.contains("AppImage"));
-        assert!(reason.contains(".deb"));
+    fn restricted_sandbox_blocks_only_desktops() {
+        assert!(linux_sandbox_block_reason(false, true).is_none());
+        assert!(linux_sandbox_block_reason(true, false).is_none());
+        assert!(linux_sandbox_block_reason(false, false).is_none());
+        assert!(linux_sandbox_block_reason(true, true)
+            .unwrap()
+            .contains(".deb"));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn app_shim_replaces_only_this_checkouts_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let shim = home.join(".local").join("bin").join("suzent");
+        fs::create_dir_all(shim.parent().unwrap()).unwrap();
+        let app = home.join("app").join("suzent-desktop");
+        let resources = home.join("app").join("resources");
+
+        fs::write(
+            &shim,
+            "#!/bin/sh\ncd \"/srv/other\"\nexec uv run suzent \"$@\"\n",
+        )
+        .unwrap();
+        write_app_shim(home, Path::new("/srv/mine"), &app, &resources).unwrap();
+        assert!(fs::read_to_string(&shim).unwrap().contains("/srv/other"));
+
+        fs::write(
+            &shim,
+            "#!/bin/sh\ncd \"/srv/mine\"\nexec uv run suzent \"$@\"\n",
+        )
+        .unwrap();
+        write_app_shim(home, Path::new("/srv/mine"), &app, &resources).unwrap();
+        assert_eq!(
+            fs::read_to_string(&shim).unwrap(),
+            app_shim(&app, &resources)
+        );
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn app_shim_quotes_paths_and_matches_setup_sh() {
+        let shim = app_shim(
+            Path::new("/home/o'neil/.local/share/suzent/app/suzent-desktop"),
+            Path::new("/home/o'neil/.local/share/suzent/app/resources"),
+        );
+        assert!(shim.starts_with("#!/bin/sh\n# managed-by: suzent-desktop\n"));
+        assert!(shim
+            .contains("SUZENT_RESOURCES='/home/o'\"'\"'neil/.local/share/suzent/app/resources'\n"));
+        assert!(shim.contains("  exit 1\n"));
+        assert!(shim.ends_with("exec \"$SUZENT_RESOURCES/bin/suzent\" \"$@\"\n"));
     }
 
     #[test]
