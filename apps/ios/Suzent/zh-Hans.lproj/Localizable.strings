@@ -301,6 +301,7 @@
 "This phone will need to pair again before it can reach %@. To revoke access, also remove its credentials on the desktop." = "此手机需要重新配对后才能连接%@。若要撤销访问权限，还需在桌面端移除相应凭证。";
 "Each desktop keeps its own conversations, access and Node pairing." = "每台桌面端各自保留对话、访问权限和 Node 配对。";
 "Switch to %@" = "切换到%@";
+"Switching to %@…" = "正在切换到%@…";
 "Couldn't reach %@" = "无法连接%@";
 "Access to %@ was revoked or expired. Pair it again." = "%@的访问权限已被撤销或已过期，请重新配对。";
 "No scheduled tasks on %@" = "%@上没有定时任务";
