@@ -189,14 +189,18 @@ def precompile(python: Path, runtime: Path) -> None:
     # The install dir may be read-only (macOS app bundle, Store package), so
     # every .pyc must exist up front. Unchecked hashes keep them valid after
     # an installer resets file times, which would otherwise make Python
-    # recompile every module in memory on each start. A few third-party files
-    # are Python 2 and fail to compile; that is expected.
+    # recompile every module in memory on each start. -f rewrites the
+    # timestamp .pyc files the build's own Python runs already left: compileall
+    # keeps any it finds current, and once an installer resets file times
+    # Python rewrites them inside the signed app, which breaks its macOS seal.
+    # A few third-party files are Python 2 and fail to compile; that is expected.
     subprocess.run(
         [
             str(python),
             "-m",
             "compileall",
             "-q",
+            "-f",
             "-j",
             "0",
             "--invalidation-mode",
