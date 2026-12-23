@@ -363,37 +363,26 @@ private struct ImagePreview: View {
     let file: DesktopFile
     let model: MobileModel
     let openChat: (DesktopFile) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var url: URL?
     @State private var failed = false
+    @State private var zoomed = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Color.black
-                if let url {
-                    ImageViewer(file: url, name: file.name, caption: file.name)
-                } else {
-                    VStack {
-                        HStack {
-                            Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                                .accessibilityLabel(Text("Close"))
-                            Spacer()
-                        }.padding(.horizontal, 8)
-                        Spacer()
-                        if failed {
-                            Text("\(file.name) can't be opened. It may have been moved or deleted on your computer.")
-                                .suzentFont(PresentationTokens.typeCaption).multilineTextAlignment(.center).padding(24)
-                        } else {
-                            ProgressView().tint(.white)
-                        }
-                        Spacer()
-                    }.foregroundStyle(.white)
-                }
+        ImmersiveViewer(canDrag: !zoomed) {
+            if let url {
+                ZoomableImage(file: url, name: file.name, zoomed: $zoomed)
+            } else if failed {
+                Text("\(file.name) can't be opened. It may have been moved or deleted on your computer.")
+                    .suzentFont(PresentationTokens.typeCaption).multilineTextAlignment(.center)
+                    .foregroundStyle(.white).padding(24)
+            } else {
+                ProgressView().tint(.white)
             }
-            PreviewActions(file: file, url: url, dark: true, openChat: openChat).background(Color.black)
+        } toolbar: { saveNote in
+            ViewerToolbar(caption: file.name, name: file.name, file: url, saveNote: saveNote)
+        } footer: {
+            PreviewActions(file: file, url: url, dark: true, openChat: openChat)
         }
-        .background(Color.black.ignoresSafeArea())
         .task(id: file.id) {
             url = await model.desktopFileURL(file)
             failed = url == nil
