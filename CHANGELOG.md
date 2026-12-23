@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Ask what Suzent is doing during a voice call, or turn on live commentary
 - Faster clicks and key presses in desktop control, especially on macOS
+- Remove online skill search and install from the Plugins page
 
 ## [v0.34.2] - 2026-12-23
 
