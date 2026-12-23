@@ -191,13 +191,24 @@ import Testing
     #expect(files.count == 5)
     #expect(files.allSatisfy { $0.media.isValid && $0.chatTitle != nil })
     #expect(files.filter { DesktopFileFilter.images.includes($0) }.count == 2)
-    #expect(files.filter { DesktopFileFilter.documents.includes($0) }.map(\.name).contains("lisbon-itinerary.pdf"))
+    #expect(files.filter { DesktopFileFilter.files.includes($0) }.map(\.name).contains("lisbon-itinerary.pdf"))
     let pdf = try #require(files.first { $0.name.hasSuffix(".pdf") })
     let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
     defer { try? FileManager.default.removeItem(at: destination) }
     try await client.desktopFile(pdf.id, to: destination) { _ in }
     #expect(try Data(contentsOf: destination).starts(with: Data("%PDF".utf8)))
     await #expect(throws: ClientError.self) { try await client.desktopFile(String(repeating: "0", count: 32), to: destination) { _ in } }
+}
+
+@Test func fileFiltersMatchTheDesktopsKinds() {
+    let files = ["image", "video", "audio", "file"].map {
+        DesktopFile(id: $0, name: $0, kind: $0, contentType: "", size: 0, modified: .now)
+    }
+    func kinds(_ filter: DesktopFileFilter) -> [String] { files.filter(filter.includes).map(\.kind) }
+    #expect(kinds(.all).count == 4)
+    #expect(kinds(.images) == ["image"])
+    #expect(kinds(.media) == ["video", "audio"])
+    #expect(kinds(.files) == ["file"])
 }
 
 @Test @MainActor func demoBoardShowsWaitsAndMovesResolvedChats() async throws {
