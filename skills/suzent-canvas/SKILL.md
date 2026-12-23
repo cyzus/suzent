@@ -9,7 +9,19 @@ Use `render_ui` only when the current environment can display A2UI surfaces. Pre
 normal text response for simple answers, one-off confirmations, social channels, and
 headless automation.
 
-## Workflow
+## Two ways to render UI
+
+1. **Inline ```` ```a2ui ```` block (preferred for one-shot prose-interleaved visuals)**:
+   Embed a fenced ```` ```a2ui ```` JSON block directly inside your normal reply whenever you
+   want a chart, KPI strip, comparison card, timeline, image gallery, or interactive HTML
+   simulator interleaved with prose. Zero tool-call round-trips, streams progressively as
+   tokens arrive, and stays out of the tool activity rail.
+2. **`render_ui` tool (for persistent or repeatedly updated surfaces)**:
+   Use `render_ui(target="canvas")` for a side-panel dashboard or live progress view kept
+   in view and updated in place across turns via `surface_id`, or when you need strict
+   server-side validation feedback on a complex multi-step form.
+
+## Workflow (when calling `render_ui`)
 
 1. Choose a stable `surface_id` that describes the content.
 2. Leave `target` as `inline` (the default); the user can pop a surface out to the side
@@ -20,8 +32,11 @@ headless automation.
 4. Reuse the same `surface_id` to update an existing surface.
 5. Set an `action` on every button and form; use `context` for stable identifiers.
 
-Use typed components for simple semantic controls (status cards, tables, forms, buttons,
-progress) and `html` for complex displays such as charts, SVG and custom dashboards.
+Use typed components for semantic displays and local client-side exploration (KPI
+`metric` tiles with sparklines, native `chart` visualizations, `callout` insights,
+`timeline` milestones, copyable `kv` specs, sortable/searchable tables, `tabs`,
+`collapsible` sections, forms, buttons, progress) and `html` only when you need custom
+interactive physics, sliders, calculators, or bespoke graphics.
 Read `references/components.md` before building a non-trivial tree, custom HTML
 visualization, or multi-step form; it has copyable JSON for each.
 
@@ -36,9 +51,16 @@ visualization, or multi-step form; it has copyable JSON for each.
   switch a simple form or table to `html` just to get past a validation error.
 - Keep action names stable and specific because they return to the conversation as
   `[canvas: <action>]` events.
+- Design for **good defaults**: the initial rendered state must already communicate the
+  answer cleanly even if the user never clicks a tab, expands a section, or filters a table.
+- Prefer local client-side interactivity (`table` with `sortable`/`searchable`, `tabs`,
+  `collapsible`) over round-tripping to the agent for view switching or filtering.
 - Do not render a choice UI merely because options exist. Use it when clicking is
   meaningfully easier or less error-prone than replying in text.
-- Treat HTML as untrusted presentation code. Keep it self-contained, do not include
-  secrets, and use `postMessage` only for minimal JSON action payloads.
+- Treat HTML as untrusted, offline presentation code. A strict CSP blocks all external
+  network requests (no remote CDNs, `fetch`, or remote images); keep scripts, styles, and
+  SVGs inline, style with the injected `--suzent-*` CSS variables so light and dark mode
+  adapt automatically, do not include secrets, and use `postMessage` only for minimal JSON
+  action payloads.
 - If `render_ui` reports that canvas is unavailable, continue with an equivalent text
   response rather than retrying the same call.

@@ -86,6 +86,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -543,7 +544,7 @@ private fun DesktopPickerSheet(model: MobileModel, dismiss: () -> Unit, pair: ()
                         val checking = model.checkingDesktop == desktop.id
                         // Picking one abandons the attempt in progress, so rows stay tappable while it runs.
                         DesktopCard(desktop, active = active, checking = checking,
-                            enabled = !active && (model.reconnecting || !model.busy),
+                            enabled = !active && !model.streaming && (model.reconnecting || !model.busy),
                             onClick = { dismiss(); model.switchDesktop(desktop.id) },
                             onClickLabel = if (active) null else stringResource(R.string.switch_to_desktop, desktop.name),
                             framed = false,
@@ -558,7 +559,7 @@ private fun DesktopPickerSheet(model: MobileModel, dismiss: () -> Unit, pair: ()
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .drawBehind { drawLine(hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1f) }
-                .clickable(role = Role.Button, onClick = pair), verticalAlignment = Alignment.CenterVertically) {
+                .clickable(enabled = !model.streaming && (model.reconnecting || !model.busy), role = Role.Button, onClick = pair), verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_attach), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(end = 12.dp).size(18.dp))
                 Text(stringResource(R.string.pair_another_desktop), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
@@ -737,7 +738,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
             }
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
-        ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
+        DesktopSwitcher(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
         // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
         val phone = openSearch != null
         if (!phone) {
@@ -1208,6 +1209,8 @@ private fun SidebarChat(
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
+            // The latest message under the title, as in a messaging app; sub-chats inside a tree stay one line.
+            val preview = if (nested) null else chatListPreview(chat.lastMessage)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (chat.isFork) {
                     Icon(painterResource(R.drawable.ic_event_branch), contentDescription = null,
@@ -1242,6 +1245,7 @@ private fun SidebarChat(
                     if (showFoldControl) SidebarFoldControl(childCount, entry.hasForkDescendant, expanded, toggle, muted, foreground, compact = true)
                 }
                 // Desktop parity: active/rolled-up status mark replaces the age stamp.
+                if (unread && preview == null) SuzentCountBadge(chat.unread, Modifier.padding(start = 4.dp))
                 if (effectiveStatus != null) {
                     Box(Modifier.padding(start = 4.dp)) { ChatStatusMark(effectiveStatus.kind) }
                 } else chat.updatedAt?.let {
@@ -1263,10 +1267,12 @@ private fun SidebarChat(
             }
             // The project goes with a folder, as on the board rows; a branch keeps its own label beside it.
             val project = chat.projectName?.takeIf { showProject && it.isNotBlank() && !nested && !chat.isSubagent && !chat.isScheduled }
-            // The latest message under the title, as in a messaging app; sub-chats inside a tree stay one line.
-            val preview = if (nested) null else chatListPreview(chat.lastMessage)
-            if (preview != null) Text(preview, fontSize = 14.5.sp, lineHeight = 20.sp, color = muted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Weight alone barely shows in dark mode, so an unread chat also shows its count.
+            if (preview != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(preview, fontSize = 14.5.sp, lineHeight = 20.sp, color = muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (unread) SuzentCountBadge(chat.unread)
+            }
             if (meta != null || project != null) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 project?.let {
@@ -2239,6 +2245,37 @@ internal fun TabTitle(title: String, model: MobileModel? = null, subtleDivider: 
     }
     HorizontalDivider(thickness = if (subtleDivider) 1.dp else PresentationTokens.borderWidth.dp,
         color = if (subtleDivider) suzentLine else MaterialTheme.colorScheme.outline)
+}
+
+/** The chat list's desktop button: names the computer in use, and opens the picker to move to another one. */
+@Composable
+private fun DesktopSwitcher(model: MobileModel, modifier: Modifier = Modifier) {
+    if (model.isDemo) return
+    var picking by remember { mutableStateOf(false) }
+    var scanner by remember { mutableStateOf(false) }
+    val desktop = model.desktops.active ?: return
+    val target = model.checkingDesktop?.let(model.desktops::desktop)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
+    Row(modifier.padding(vertical = 4.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        .clickable(enabled = target == null, role = Role.Button, onClickLabel = stringResource(R.string.switch_desktop)) { picking = true }
+        .heightIn(min = 44.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (target != null) CircularProgressIndicator(Modifier.size(18.dp), color = muted, strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
+        Text(if (target != null) stringResource(R.string.switching_to_desktop, target.name) else desktop.name,
+            Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (target == null) {
+            if (model.connectionStalled) Text("· " + stringResource(R.string.connection_retrying),
+                fontSize = PresentationTokens.typeLabel.sp, color = muted, maxLines = 1)
+            Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+        }
+    }
+    if (picking) DesktopPickerSheet(model, dismiss = { picking = false },
+        pair = { picking = false; model.error = null; model.beginPairing(repairActive = false); scanner = true })
+    if (scanner) PairingScanner(model) { scanner = false }
 }
 
 @Composable

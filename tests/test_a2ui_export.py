@@ -48,6 +48,96 @@ def test_typed_surface_becomes_a_readable_page_without_controls() -> None:
     assert "<form" not in html
 
 
+def test_tabs_and_collapsible_export_as_readable_sections() -> None:
+    surface = _surface(
+        {
+            "type": "tabs",
+            "tabs": [
+                {
+                    "id": "summary",
+                    "label": "Summary",
+                    "children": [{"type": "text", "content": "Overview text"}],
+                },
+                {
+                    "id": "details",
+                    "label": "Details",
+                    "children": [
+                        {
+                            "type": "collapsible",
+                            "title": "Logs",
+                            "summary": "3 lines",
+                            "default_open": True,
+                            "children": [{"type": "text", "content": "All green"}],
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+
+    html = surface_to_html(surface)
+
+    assert "<h3>Summary</h3>" in html
+    assert "Overview text" in html
+    assert "<details open><summary>Logs" in html
+    assert "3 lines" in html
+    assert "All green" in html
+
+
+def test_rich_primitives_export_to_readable_snapshot() -> None:
+    surface = _surface(
+        {
+            "type": "stack",
+            "children": [
+                {
+                    "type": "metric",
+                    "label": "ARR",
+                    "value": "$1.2M",
+                    "delta": "+22%",
+                    "trend": "up",
+                },
+                {
+                    "type": "chart",
+                    "chart_type": "bar",
+                    "title": "Revenue",
+                    "labels": ["Q1", "Q2"],
+                    "series": [{"name": "USD", "values": [100, 140]}],
+                    "unit": "k",
+                },
+                {
+                    "type": "callout",
+                    "title": "Note",
+                    "content": "Growing steadily",
+                    "tone": "info",
+                },
+                {
+                    "type": "timeline",
+                    "events": [{"title": "Launch", "time": "Jan 5", "status": "done"}],
+                },
+                {"type": "kv", "entries": [{"label": "Owner", "value": "Core"}]},
+                {
+                    "type": "image",
+                    "src": "https://example.com/demo.png",
+                    "caption": "Preview",
+                    "subtitle": "40 mm",
+                },
+                {"type": "image", "src": "javascript:alert(1)", "caption": "Blocked"},
+            ],
+        }
+    )
+
+    html = surface_to_html(surface)
+
+    assert "$1.2M" in html
+    assert "<h3>Revenue</h3>" in html
+    assert "140k" in html
+    assert "Growing steadily" in html
+    assert "Launch" in html
+    assert "Core" in html
+    assert 'src="https://example.com/demo.png"' in html
+    assert "javascript:alert" not in html
+
+
 def test_html_surface_is_saved_as_its_own_document() -> None:
     surface = _surface({"type": "html", "html": "<svg></svg>"})
 

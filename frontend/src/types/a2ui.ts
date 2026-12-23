@@ -37,6 +37,8 @@ export interface A2UITable {
   type: 'table';
   columns: A2UITableColumn[];
   rows: Record<string, unknown>[];
+  sortable?: boolean;
+  searchable?: boolean;
 }
 
 export interface A2UIFormField {
@@ -74,6 +76,74 @@ export interface A2UIDivider {
   type: 'divider';
 }
 
+export interface A2UIMetric {
+  type: 'metric';
+  label: string;
+  value: string;
+  delta?: string;
+  trend?: 'up' | 'down' | 'neutral';
+  caption?: string;
+  sparkline?: number[];
+}
+
+export interface A2UIChartSeries {
+  name: string;
+  values: number[];
+  color?: 'accent' | 'info' | 'success' | 'warning' | 'error' | 'muted';
+}
+
+export interface A2UIChart {
+  type: 'chart';
+  chart_type?: 'bar' | 'line' | 'area' | 'donut';
+  title?: string;
+  labels: string[];
+  series: A2UIChartSeries[];
+  unit?: string;
+  height?: number;
+}
+
+export interface A2UICallout {
+  type: 'callout';
+  title?: string;
+  content: string;
+  tone?: 'info' | 'success' | 'warning' | 'error' | 'neutral';
+  markdown?: boolean;
+}
+
+export interface A2UITimelineItem {
+  title: string;
+  time?: string;
+  description?: string;
+  status?: 'done' | 'active' | 'pending' | 'error';
+}
+
+export interface A2UITimeline {
+  type: 'timeline';
+  events: A2UITimelineItem[];
+}
+
+export interface A2UIKeyValueItem {
+  label: string;
+  value: string;
+  hint?: string;
+  copyable?: boolean;
+}
+
+export interface A2UIKeyValue {
+  type: 'kv';
+  entries: A2UIKeyValueItem[];
+  layout?: 'grid' | 'list';
+}
+
+export interface A2UIImage {
+  type: 'image';
+  src: string;
+  alt?: string;
+  caption?: string;
+  subtitle?: string;
+  aspect?: 'auto' | 'square' | 'video' | 'wide' | 'portrait';
+}
+
 export interface A2UIHtml {
   type: 'html';
   /** Self-contained HTML, rendered in a sandboxed iframe (scripts allowed,
@@ -104,6 +174,26 @@ export interface A2UIStack {
   gap?: 'sm' | 'md' | 'lg';
 }
 
+export interface A2UITabItem {
+  id?: string;
+  label: string;
+  children: A2UIComponent[];
+}
+
+export interface A2UITabs {
+  type: 'tabs';
+  tabs: A2UITabItem[];
+  default_tab?: string;
+}
+
+export interface A2UICollapsible {
+  type: 'collapsible';
+  title: string;
+  summary?: string;
+  default_open?: boolean;
+  children: A2UIComponent[];
+}
+
 // ── Union ────────────────────────────────────────────────────────────
 
 export type A2UIComponent =
@@ -115,10 +205,18 @@ export type A2UIComponent =
   | A2UIList
   | A2UIProgress
   | A2UIDivider
+  | A2UIMetric
+  | A2UIChart
+  | A2UICallout
+  | A2UITimeline
+  | A2UIKeyValue
+  | A2UIImage
   | A2UIHtml
   | A2UICard
   | A2UIColumns
-  | A2UIStack;
+  | A2UIStack
+  | A2UITabs
+  | A2UICollapsible;
 
 // ── Top-level Surface ────────────────────────────────────────────────
 

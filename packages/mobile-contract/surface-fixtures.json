@@ -15,7 +15,8 @@
           {"type": "progress", "value": 40, "label": "Booked"}
         ]},
         {"type": "divider"},
-        {"type": "table", "columns": [{"key": "time", "label": "Time"}, {"key": "seats", "label": "Seats"}],
+        {"type": "table", "sortable": true, "searchable": true,
+         "columns": [{"key": "time", "label": "Time"}, {"key": "seats", "label": "Seats"}],
          "rows": [{"time": "19:00", "seats": 2}, {"time": "21:00", "seats": null}]},
         {"type": "stack", "gap": "sm", "children": [
           {"type": "button", "label": "Book 19:00", "action": "book", "context": {"time": "19:00"}, "variant": "primary"},
@@ -30,11 +31,24 @@
           {"name": "note", "label": "Note", "type": "textarea"}
         ]},
         {"type": "html", "html": "<p>Map</p>", "height": 120},
-        {"type": "chart", "data": []}
+        {"type": "tabs", "default_tab": "menu", "tabs": [
+          {"id": "menu", "label": "Menu", "children": [{"type": "text", "content": "Sea bass"}]},
+          {"id": "wine", "label": "Wine", "children": [{"type": "badge", "label": "Douro", "color": "info"}]}
+        ]},
+        {"type": "collapsible", "title": "Allergens", "summary": "2 notes", "default_open": false,
+         "children": [{"type": "text", "content": "Shellfish"}]},
+        {"type": "metric", "label": "Budget", "value": "$140", "delta": "-12%", "trend": "down", "sparkline": [160, 155, 140]},
+        {"type": "chart", "chart_type": "bar", "title": "Seats", "labels": ["19:00", "21:00"],
+         "series": [{"name": "Open", "values": [2, 6], "color": "info"}], "unit": ""},
+        {"type": "callout", "title": "Dress code", "content": "Smart casual", "tone": "info"},
+        {"type": "timeline", "events": [{"title": "Booked", "time": "18:00", "status": "done"}]},
+        {"type": "kv", "layout": "grid", "entries": [{"label": "Table", "value": "A4", "copyable": true}]},
+        {"type": "image", "src": "https://example.com/watch.png", "alt": "Watch", "caption": "40 mm", "subtitle": "Balanced", "aspect": "square"},
+        {"type": "hologram", "data": []}
       ]
     }
   },
-  "component_types": ["card", "text", "badge", "columns", "list", "progress", "divider", "table", "stack", "button", "button", "form", "html", "unknown"],
+  "component_types": ["card", "text", "badge", "columns", "list", "progress", "divider", "table", "stack", "button", "button", "form", "html", "tabs", "text", "badge", "collapsible", "text", "metric", "chart", "callout", "timeline", "kv", "image", "unknown"],
   "cell_text": {"19:00": "19:00", "2": "2", "null": ""},
   "actions": [
     {"name": "button with context", "surface_id": "booking", "action": "book",

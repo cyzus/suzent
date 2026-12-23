@@ -269,13 +269,15 @@
     <string name="files_empty_body">Images, documents and other files Suzent makes will appear here.</string>
     <string name="files_filter_all">All</string>
     <string name="files_filter_images">Images</string>
-    <string name="files_filter_documents">Documents</string>
+    <string name="files_filter_media">Video and audio</string>
+    <string name="files_filter_files">Files</string>
     <string name="files_empty_images">No images yet</string>
-    <string name="files_empty_documents">No documents yet</string>
+    <string name="files_empty_media">No video or audio yet</string>
     <string name="files_unsupported">Update Suzent on your computer to see its files here.</string>
     <string name="files_sync_error">Couldn\'t load files from your computer.</string>
     <string name="files_open">Open</string>
     <string name="files_open_conversation">Open conversation</string>
+    <string name="files_loading">Loading files</string>
     <string name="files_downloading">Downloading…</string>
     <string name="files_downloading_percent">Downloading… %1$d%%</string>
     <string name="files_download_failed">Couldn\'t download this file.</string>
@@ -295,6 +297,7 @@
     <string name="desktop_current_tag">Current</string>
     <string name="this_desktop">This desktop</string>
     <string name="switch_to_desktop">Switch to %1$s</string>
+    <string name="switching_to_desktop">Switching to %1$s…</string>
     <string name="forget_this_desktop">Forget this desktop</string>
     <string name="permissions">Permissions</string>
     <string name="forget_desktop">Forget</string>

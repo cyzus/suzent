@@ -28,9 +28,11 @@ Components are plain JSON objects with a `"type"` field. They nest recursively v
 
 | Type | Description | Key fields |
 |------|-------------|------------|
-| `card` | Titled panel with a black header bar | `title`, `children` |
+| `card` | Titled panel with a neutral header strip | `title`, `children` |
 | `stack` | Vertical group | `children`, `gap` (`sm`/`md`/`lg`) |
 | `columns` | Side-by-side columns | `children`, `ratios` (list of flex weights) |
+| `tabs` | Client-side tabbed panes (no LLM round-trip) | `tabs` (list of `{label, id?, children}`), `default_tab` (optional id or label) |
+| `collapsible` | Expandable disclosure section (no LLM round-trip) | `title`, `summary` (optional), `default_open` (`bool`, default `false`), `children` |
 
 **Leaf types**:
 
@@ -39,11 +41,17 @@ Components are plain JSON objects with a `"type"` field. They nest recursively v
 | `text` | Paragraph or heading | `content` ⚠️ (`"text"` accepted as validation alias), `variant` (`body`/`heading`/`subheading`/`caption`/`code`), `markdown` (`bool`, default `false`) |
 | `badge` | Status chip | `label` ⚠️, `color` (`default`/`success`/`warning`/`error`/`info`) |
 | `button` | Clickable action | `label` ⚠️, `action` ⚠️, `variant` (`primary`/`secondary`/`danger`), `context`, `disabled` |
-| `table` | Data grid | `columns` (list of `{key, label, width?}`), `rows` (list of dicts) |
+| `table` | Data grid | `columns` (list of `{key, label, width?}`), `rows` (list of dicts), `sortable` (`bool`, default `false`), `searchable` (`bool`, default `false`) |
 | `form` | Input form | `action` ⚠️, `submit_label`, `paged` (`bool`, default `false`), `fields` (list of `{name, label, type, required, placeholder, options, allow_free_text?, default}`) |
 | `list` | Bullet or numbered list | `items` (list of strings), `ordered` |
 | `progress` | Progress bar | `value` (0–100), `label` |
 | `divider` | Horizontal rule | — |
+| `metric` | KPI stat tile with optional sparkline | `label`, `value`, `delta`, `trend` (`up`/`down`/`neutral`), `caption`, `sparkline` (`list[float]`) |
+| `chart` | Declarative chart with hover tooltips & series toggle | `chart_type` (`bar`/`line`/`area`/`donut`), `title`, `labels`, `series` (`[{name, values, color?}]`), `unit`, `height` |
+| `callout` | Tinted semantic banner / takeaway | `content`, `title`, `tone` (`info`/`success`/`warning`/`error`/`neutral`), `markdown` |
+| `timeline` | Chronological milestones / activity feed | `events` (`[{title, time?, description?, status?}]`) |
+| `kv` | Structured key-value spec grid/list | `entries` (`[{label, value, hint?, copyable?}]`), `layout` (`grid`/`list`) |
+| `image` | Visual image block with caption | `src`, `alt`, `caption`, `subtitle`, `aspect` (`auto`/`square`/`video`/`wide`/`portrait`) |
 | `html` | Free-form HTML in a sandboxed iframe | `html` ⚠️, `height` (optional, px) |
 
 > ⚠️ **Field naming:** Prefer the canonical field names:
@@ -51,6 +59,29 @@ Components are plain JSON objects with a `"type"` field. They nest recursively v
 > - `"label"` for `badge` and `button` components
 >
 > Always set `"action"` on buttons and forms so the agent can identify which interaction was triggered.
+
+### Inline Streamed Blocks (Zero Tool Calls)
+
+For one-shot visual elements embedded directly in prose (comparison cards, KPI strips, charts, timelines, image galleries, or self-contained HTML simulators), the assistant can emit an `a2ui` (or `suzent-ui`) fenced code block directly in its normal text response without calling `render_ui`:
+
+````markdown
+For **Sunday**, Portland is slightly warmer and sunnier.
+
+```a2ui
+{
+  "type": "columns",
+  "children": [
+    {"type": "metric", "label": "Seattle", "value": "53°F", "caption": "Fog → Sun"},
+    {"type": "metric", "label": "Portland", "value": "56°F", "delta": "+3°F", "trend": "up"}
+  ]
+}
+```
+````
+
+- **Single turn, zero extra round-trips** — text and UI blocks interleave seamlessly in one stream and stay out of the tool activity rail.
+- **Progressive streaming** — while tokens arrive, `a2uiInlineParser` auto-closes partial JSON so complete child components (metrics, table rows, chart points, timeline milestones) render incrementally as the model types. Incomplete `html` blocks display a shimmer placeholder until finished to avoid iframe flicker.
+- **Graceful fallback** — if a finished block is not valid A2UI JSON, `MarkdownRenderer` falls back to a standard code block.
+- **When to still use `render_ui`** — use `render_ui(target="canvas")` for persistent side-panel dashboards updated in place (`surface_id` upsert) or when you want server-side validation error feedback for complex forms.
 
 ### Targets
 
@@ -231,12 +262,18 @@ For a standalone fixed-height HTML surface, Canvas limits the iframe to the
 available panel height and leaves scrolling inside it. Nested fixed-height
 HTML components retain their own scroll region within the surrounding document.
 
-### Sandbox model
+### Sandbox model and host theme tokens
 
-The HTML runs with `sandbox="allow-scripts"` (and **not** `allow-same-origin`):
+The HTML runs with `sandbox="allow-scripts"` (and **not** `allow-same-origin`) plus a strict Content-Security-Policy injected automatically before the agent's markup:
 
-- **Scripts run** — so charting libraries, animations, and interactive controls work.
+```
+default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'
+```
+
+- **Inline scripts and styles run** — so SVG charts, Canvas2D graphics, calculators, animations, and interactive controls work locally.
+- **No silent network exfiltration** — `connect-src 'none'` and `default-src 'none'` block external `fetch`, `XHR`, remote `<script>`/`<img>`/`<link>` loads, and external CDNs. Keep HTML surfaces self-contained (inline JS/CSS/SVG/data URLs).
 - **Isolated from the host** — no access to the app's cookies, `localStorage`, or parent DOM. It cannot read or modify the rest of Suzent.
+- **Host Design Tokens & live Dark Mode sync** — the host injects `--suzent-bg`, `--suzent-surface`, `--suzent-surface-subtle`, `--suzent-fg`, `--suzent-fg-muted`, `--suzent-border`, `--suzent-border-subtle`, `--suzent-accent`, `--suzent-accent-fg`, `--suzent-success`, `--suzent-warning`, `--suzent-error`, `--suzent-info`, `--suzent-font-sans`, `--suzent-font-mono`, and `--suzent-radius`, and updates `document.documentElement.dataset.theme` (`"light"` | `"dark"`) live via `postMessage` (`{type: 'a2ui:theme', theme}`) without reloading the iframe.
 
 This is the same trust level Suzent uses to preview agent-authored `.html` files.
 

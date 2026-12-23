@@ -15,6 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 from sqlalchemy.orm import defer
 from sqlmodel import Session, col, delete, select
 
+from suzent.core.chat_source import ACP_SESSION_KEY, OWN_DEVICE_KEY, chat_source
 from suzent.logger import get_logger
 
 from .chat_log import (
@@ -257,6 +258,7 @@ def _build_chat_summary_model(
         acpSessionId=config.get("acp_session_id")
         if config.get("runtime") == "acp"
         else None,
+        source=source.model_dump() if (source := chat_source(config)) else None,
     )
 
 
@@ -495,11 +497,17 @@ class ChatOperationsMixin:
         now = datetime.now()
         chat_id = chat_id or str(uuid.uuid4())
 
-        # Default to the default project if none specified
+        # Default to the default project if none specified; a session an ACP
+        # client opens was started from outside, so it goes to Inbound.
         if project_id is None:
-            default = self.get_project_by_slug(self.DEFAULT_PROJECT_SLUG)
-            if default:
-                project_id = default.id
+            slug = (
+                self.SOCIAL_PROJECT_SLUG
+                if isinstance((config or {}).get(ACP_SESSION_KEY), dict)
+                else self.DEFAULT_PROJECT_SLUG
+            )
+            home = self.get_project_by_slug(slug)
+            if home:
+                project_id = home.id
 
         chat = ChatModel(
             id=chat_id,
@@ -1248,29 +1256,36 @@ class ChatOperationsMixin:
         title: str,
         platform: str,
         config_extra: Optional[Dict[str, Any]] = None,
+        own: bool = False,
     ) -> bool:
         """Create the chat row for an inbound channel session if missing.
 
         Channel chats (Telegram/Discord/Suzent peers) share the same shape: a
-        ``platform`` tag so they classify as social, and placement in the Social
-        project. Callers pass their own title and any extra config (sender ids).
+        ``platform`` tag so they classify as social, and placement in the
+        Inbound project. A chat another of the user's own computers starts
+        (``own``) is the user's work and stays with their chats instead.
+        Callers pass their own title and any extra config (sender ids).
         Returns True if a row was created, False if it already existed.
         """
         if self.get_chat(chat_id) is not None:
             return False
-        social_project = self.get_project_by_slug(self.SOCIAL_PROJECT_SLUG)
+        home = self.get_project_by_slug(
+            self.DEFAULT_PROJECT_SLUG if own else self.SOCIAL_PROJECT_SLUG
+        )
         config: Dict[str, Any] = {
             "platform": platform,
             "auto_title": False,
             "title_source": "channel",
         }
+        if own:
+            config[OWN_DEVICE_KEY] = True
         if config_extra:
             config.update(config_extra)
         self.create_chat(
             title=title,
             config=config,
             chat_id=chat_id,
-            project_id=social_project.id if social_project else None,
+            project_id=home.id if home else None,
         )
         return True
 

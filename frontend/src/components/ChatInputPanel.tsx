@@ -36,7 +36,8 @@ import {
   ownsComposerInsert,
 } from '../lib/composerInsert';
 import { useI18n } from '../i18n';
-import { useSlashCommands } from '../hooks/useSlashCommands';
+import { useKnownCommands, usePreloadCommands, useSlashCommands } from '../hooks/useSlashCommands';
+import { leadingCommand } from '../lib/leadingCommand';
 import {
   getApiBase,
   type RefreshProviderModelsResponse,
@@ -291,6 +292,12 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   const isAcpRuntime = Boolean(config.acp_agent_id);
   const rawSuggestions = useSlashCommands(input, currentChatId);
   const suggestions = isAcpRuntime ? [] : rawSuggestions;
+  usePreloadCommands();
+  const knownCommands = useKnownCommands();
+  const findCommand = React.useCallback(
+    (value: string) => (isAcpRuntime ? null : leadingCommand(value, knownCommands)),
+    [isAcpRuntime, knownCommands]
+  );
   const ghostOverlayRef = React.useRef<HTMLDivElement | null>(null);
   const [dismissedSuggestion, setDismissedSuggestion] = React.useState<string | null>(null);
   // Every new turn clears the suggestion before predicting again, so an Esc
@@ -998,7 +1005,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                           cmd.isOption && cmd.parentCmd
                             ? `${cmd.parentCmd} ${cmd.aliases[0]} `
                             : `${cmd.aliases?.[0] || cmd.usage} `;
-                        setInput(textToInsert);
+                        editorRef.current?.insertCommand(textToInsert);
                       }
                     }}
                   >
@@ -1152,6 +1159,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             value={input}
             onChange={setInput}
             onQueryChange={setMentionQuery}
+            findCommand={findCommand}
             onScroll={(e) => {
               if (ghostOverlayRef.current) {
                 ghostOverlayRef.current.scrollTop = e.currentTarget.scrollTop;
@@ -1259,7 +1267,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                         send();
                       }
                     } else {
-                      setInput(textToInsert);
+                      editorRef.current?.insertCommand(textToInsert);
                     }
                   }
                   return;

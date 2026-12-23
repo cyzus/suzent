@@ -1,7 +1,0 @@
-{
-  "products": {
-    "desktop": "patch",
-    "mobile": "patch"
-  },
-  "summary": "Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync."
-}

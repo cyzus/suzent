@@ -604,8 +604,7 @@ never used to match phones.
 
 ## Mobile versions and CI builds
 
-Mobile versions are independent of the desktop/backend product version. Add a
-`mobile` impact declaration under `.releases/changes/` in feature PRs. The
+Mobile versions are independent of the desktop/backend product version. The
 `release/mobile` plan updates `packages/mobile-contract/version.json` and generates
 Android's `version.properties` and iOS's `Config/Version.xcconfig`; do not bump these
 files manually in feature PRs. See [the release guide](../contributing/releasing.md). Both platforms share the

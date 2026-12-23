@@ -10,6 +10,7 @@ import { remarkTrimCjkAutolinks } from '../../lib/remarkTrimCjkAutolinks';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { CodeBlockComponent } from './CodeBlockComponent';
+import { InlineA2UIBlock } from '../a2ui/InlineA2UIBlock';
 import { ClickableContent } from '../ClickableContent';
 import { hasCitationMarker, renderTextWithCitations, useCitationSources } from './Citations';
 import { FileExtensionIcon } from '../FileIcon';
@@ -163,10 +164,18 @@ function extractNodeText(children: React.ReactNode): string {
 }
 
 const MarkdownStreamingContext = React.createContext(false);
+const MarkdownCompactContext = React.createContext(false);
 
 const MarkdownCodeBlock: React.FC<{ lang: string; content: string }> = (props) => {
   const isStreaming = React.useContext(MarkdownStreamingContext);
-  return <CodeBlockComponent {...props} isStreaming={isStreaming} showCursor={false} />;
+  const isCompact = React.useContext(MarkdownCompactContext);
+  const codeBlock = <CodeBlockComponent {...props} isStreaming={isStreaming} showCursor={false} />;
+  if (!isCompact && (props.lang === 'a2ui' || props.lang === 'suzent-ui')) {
+    return (
+      <InlineA2UIBlock content={props.content} isStreaming={isStreaming} fallback={codeBlock} />
+    );
+  }
+  return codeBlock;
 };
 
 const REMARK_PLUGINS = [
@@ -613,17 +622,19 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
 
     return (
       <MarkdownStreamingContext.Provider value={isStreaming}>
-        <div
-          className={`prose dark:prose-invert tight-lists prose-sm max-w-none wrap-break-word select-text${compact ? ' markdown-compact' : ''}${isStreaming && caret ? ' streaming-caret' : ''}`}
-        >
-          {blocks.map((block, index) => (
-            <React.Fragment key={index}>
-              {/* The newline one parse leaves between top-level blocks. */}
-              {index > 0 && '\n'}
-              <MarkdownBlock content={block} components={components} />
-            </React.Fragment>
-          ))}
-        </div>
+        <MarkdownCompactContext.Provider value={compact}>
+          <div
+            className={`prose dark:prose-invert tight-lists prose-sm max-w-none wrap-break-word select-text${compact ? ' markdown-compact' : ''}${isStreaming && caret ? ' streaming-caret' : ''}`}
+          >
+            {blocks.map((block, index) => (
+              <React.Fragment key={index}>
+                {/* The newline one parse leaves between top-level blocks. */}
+                {index > 0 && '\n'}
+                <MarkdownBlock content={block} components={components} />
+              </React.Fragment>
+            ))}
+          </div>
+        </MarkdownCompactContext.Provider>
       </MarkdownStreamingContext.Provider>
     );
   }

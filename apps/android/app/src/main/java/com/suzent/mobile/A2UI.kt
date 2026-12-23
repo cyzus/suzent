@@ -25,21 +25,56 @@ data class A2UIFormField(
     val required: Boolean, val default: Any?, val placeholder: String?,
 )
 
+data class A2UITabItem(val id: String?, val label: String, val children: List<A2UIComponent>)
+
+data class A2UIChartSeries(val name: String, val values: List<Double>, val color: String?)
+
+data class A2UITimelineItem(val title: String, val time: String?, val description: String?, val status: String?)
+
+data class A2UIKeyValueItem(val label: String, val value: String, val hint: String?, val copyable: Boolean = false)
+
 sealed interface A2UIComponent {
     val typeName: String
 
     data class Text(val content: String, val variant: String?, val markdown: Boolean) : A2UIComponent { override val typeName = "text" }
     data class Badge(val label: String, val color: String?) : A2UIComponent { override val typeName = "badge" }
     data class Button(val label: String, val action: String, val context: Map<String, Any?>, val variant: String?, val disabled: Boolean) : A2UIComponent { override val typeName = "button" }
-    data class Table(val columns: List<A2UITableColumn>, val rows: List<Map<String, Any?>>) : A2UIComponent { override val typeName = "table" }
+    data class Table(
+        val columns: List<A2UITableColumn>,
+        val rows: List<Map<String, Any?>>,
+        val sortable: Boolean = false,
+        val searchable: Boolean = false,
+    ) : A2UIComponent { override val typeName = "table" }
     data class Form(val fields: List<A2UIFormField>, val submitLabel: String?, val action: String, val paged: Boolean = false) : A2UIComponent { override val typeName = "form" }
     data class ListItems(val items: List<String>, val ordered: Boolean) : A2UIComponent { override val typeName = "list" }
     data class Progress(val value: Double, val label: String?) : A2UIComponent { override val typeName = "progress" }
     data object Divider : A2UIComponent { override val typeName = "divider" }
+    data class Metric(
+        val label: String,
+        val value: String,
+        val delta: String?,
+        val trend: String?,
+        val caption: String?,
+        val sparkline: List<Double>,
+    ) : A2UIComponent { override val typeName = "metric" }
+    data class Chart(
+        val chartType: String,
+        val title: String?,
+        val labels: List<String>,
+        val series: List<A2UIChartSeries>,
+        val unit: String?,
+        val height: Double?,
+    ) : A2UIComponent { override val typeName = "chart" }
+    data class Callout(val title: String?, val content: String, val tone: String?, val markdown: Boolean) : A2UIComponent { override val typeName = "callout" }
+    data class Timeline(val events: List<A2UITimelineItem>) : A2UIComponent { override val typeName = "timeline" }
+    data class KeyValue(val entries: List<A2UIKeyValueItem>, val layout: String?) : A2UIComponent { override val typeName = "kv" }
+    data class Image(val src: String, val alt: String, val caption: String?, val subtitle: String?, val aspect: String?) : A2UIComponent { override val typeName = "image" }
     data class Html(val html: String, val height: Double?) : A2UIComponent { override val typeName = "html" }
     data class Card(val title: String?, val children: List<A2UIComponent>) : A2UIComponent { override val typeName = "card" }
     data class Columns(val children: List<A2UIComponent>, val ratios: List<Double>) : A2UIComponent { override val typeName = "columns" }
     data class Stack(val children: List<A2UIComponent>, val gap: String?) : A2UIComponent { override val typeName = "stack" }
+    data class Tabs(val tabs: List<A2UITabItem>, val defaultTab: String?) : A2UIComponent { override val typeName = "tabs" }
+    data class Collapsible(val title: String, val summary: String?, val defaultOpen: Boolean, val children: List<A2UIComponent>) : A2UIComponent { override val typeName = "collapsible" }
     /** A component this app version does not know; it renders nothing rather than failing the whole surface. */
     data class Unknown(val type: String) : A2UIComponent { override val typeName = "unknown" }
 
@@ -49,6 +84,8 @@ sealed interface A2UIComponent {
             is Card -> listOf(this) + children.flatMap { it.flattened }
             is Columns -> listOf(this) + children.flatMap { it.flattened }
             is Stack -> listOf(this) + children.flatMap { it.flattened }
+            is Tabs -> listOf(this) + tabs.flatMap { tab -> tab.children.flatMap { it.flattened } }
+            is Collapsible -> listOf(this) + children.flatMap { it.flattened }
             else -> listOf(this)
         }
 
@@ -71,8 +108,12 @@ sealed interface A2UIComponent {
             "table" -> {
                 val columns = json.optJSONArray("columns") ?: JSONArray()
                 val rows = json.optJSONArray("rows") ?: JSONArray()
-                Table((0 until columns.length()).map { columns.getJSONObject(it).let { c -> A2UITableColumn(c.getString("key"), c.getString("label")) } },
-                    (0 until rows.length()).map { jsonMap(rows.optJSONObject(it)) })
+                Table(
+                    (0 until columns.length()).map { columns.getJSONObject(it).let { c -> A2UITableColumn(c.getString("key"), c.getString("label")) } },
+                    (0 until rows.length()).map { jsonMap(rows.optJSONObject(it)) },
+                    json.optBoolean("sortable"),
+                    json.optBoolean("searchable"),
+                )
             }
             "form" -> {
                 val fields = json.optJSONArray("fields") ?: JSONArray()
@@ -86,10 +127,92 @@ sealed interface A2UIComponent {
             "list" -> ListItems(strings(json.optJSONArray("items")), json.optBoolean("ordered"))
             "progress" -> Progress(json.optDouble("value", 0.0), json.opt("label") as? String)
             "divider" -> Divider
+            "metric" -> {
+                val spark = json.optJSONArray("sparkline")?.let { a -> (0 until a.length()).map { a.optDouble(it, 0.0) } } ?: emptyList()
+                Metric(
+                    json.optString("label"),
+                    jsonDisplay(json.opt("value")),
+                    json.opt("delta") as? String,
+                    json.opt("trend") as? String,
+                    json.opt("caption") as? String,
+                    spark,
+                )
+            }
+            "chart" -> {
+                val seriesArr = json.optJSONArray("series") ?: JSONArray()
+                Chart(
+                    json.optString("chart_type", "bar"),
+                    json.opt("title") as? String,
+                    strings(json.optJSONArray("labels")),
+                    (0 until seriesArr.length()).mapNotNull { i ->
+                        val s = seriesArr.optJSONObject(i) ?: return@mapNotNull null
+                        val vals = s.optJSONArray("values")?.let { a -> (0 until a.length()).map { a.optDouble(it, 0.0) } } ?: emptyList()
+                        A2UIChartSeries(s.optString("name"), vals, s.opt("color") as? String)
+                    },
+                    json.opt("unit") as? String,
+                    (json.opt("height") as? Number)?.toDouble(),
+                )
+            }
+            "callout" -> Callout(
+                json.opt("title") as? String,
+                json.optString("content"),
+                json.opt("tone") as? String,
+                json.optBoolean("markdown", true),
+            )
+            "timeline" -> {
+                val arr = json.optJSONArray("events") ?: JSONArray()
+                Timeline((0 until arr.length()).mapNotNull { i ->
+                    val item = arr.optJSONObject(i) ?: return@mapNotNull null
+                    A2UITimelineItem(
+                        item.optString("title"),
+                        item.opt("time") as? String,
+                        item.opt("description") as? String,
+                        item.opt("status") as? String,
+                    )
+                })
+            }
+            "kv" -> {
+                val arr = json.optJSONArray("entries") ?: JSONArray()
+                KeyValue(
+                    (0 until arr.length()).mapNotNull { i ->
+                        val item = arr.optJSONObject(i) ?: return@mapNotNull null
+                        A2UIKeyValueItem(
+                            item.optString("label"),
+                            jsonDisplay(item.opt("value")),
+                            item.opt("hint") as? String,
+                            item.optBoolean("copyable"),
+                        )
+                    },
+                    json.opt("layout") as? String,
+                )
+            }
+            "image" -> Image(
+                json.optString("src"),
+                json.optString("alt"),
+                json.opt("caption") as? String,
+                json.opt("subtitle") as? String,
+                json.opt("aspect") as? String,
+            )
             "html" -> Html(json.optString("html"), (json.opt("height") as? Number)?.toDouble())
             "card" -> Card(json.opt("title") as? String, children(json))
             "columns" -> Columns(children(json), json.optJSONArray("ratios")?.let { r -> (0 until r.length()).map { r.optDouble(it, 1.0) } } ?: emptyList())
             "stack" -> Stack(children(json), json.opt("gap") as? String)
+            "tabs" -> {
+                val tabs = json.optJSONArray("tabs") ?: JSONArray()
+                Tabs(
+                    (0 until tabs.length()).mapNotNull { index ->
+                        val tab = tabs.optJSONObject(index) ?: return@mapNotNull null
+                        A2UITabItem(tab.opt("id") as? String, tab.getString("label"), children(tab))
+                    },
+                    json.opt("default_tab") as? String,
+                )
+            }
+            "collapsible" -> Collapsible(
+                json.optString("title"),
+                json.opt("summary") as? String,
+                json.optBoolean("default_open"),
+                children(json),
+            )
             else -> Unknown(type)
         }
     }
@@ -175,15 +298,18 @@ fun canvasActionLabel(text: String): String? {
     return match.groupValues[2].ifEmpty { match.groupValues[1] }
 }
 
+const val surfaceHtmlCsp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'"
+
 /**
- * Agent HTML written for a desktop iframe, made to fit a phone reply: a phone viewport, standards mode, and the
- * desktop's auto-size shim. It reports `{kind: "height"}` as content grows (fonts, images, script output) and
- * forwards `postMessage({type: "a2ui:action"})` as `{kind: "action"}`. Phones always size to content: a fixed
+ * Agent HTML written for a desktop iframe, made to fit a phone reply: strict CSP blocking silent network
+ * exfiltration, Suzent design tokens, a phone viewport, standards mode, and the desktop's auto-size shim.
+ * It reports `{kind: "height"}` as content grows (fonts, images, script output) and forwards
+ * `postMessage({type: "a2ui:action"})` as `{kind: "action"}`. Phones always size to content: a fixed
  * height would need scrolling inside the page, which the chat's own scroll takes over.
  */
 fun surfaceHtmlDocument(html: String): String {
     val doctype = Regex("""^\s*<!doctype[^>]*>""", RegexOption.IGNORE_CASE).find(html)
-    var head = ""
+    var head = "<meta http-equiv=\"Content-Security-Policy\" content=\"$surfaceHtmlCsp\">"
     if (!Regex("""<meta[^>]+name=["']?viewport""", RegexOption.IGNORE_CASE).containsMatchIn(html))
         head += "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
     // Phone defaults come before the agent's markup and match nothing more specific than a bare tag, so any style
@@ -195,8 +321,8 @@ fun surfaceHtmlDocument(html: String): String {
     return document + "\n" + surfaceHtmlShim
 }
 
-/** Every page on a phone: the system font and pictures that fit. */
-private const val surfaceHtmlBaseStyle = "<style>:where(body){margin:0;font:15px/1.45 -apple-system,system-ui,Roboto,sans-serif;color:#18181b;-webkit-text-size-adjust:100%}@media (prefers-color-scheme:dark){:where(body){color:#f4f4f5}}:where(img,svg,video,canvas){max-width:100%;height:auto}:where(body){accent-color:#18181b}@media (prefers-color-scheme:dark){:where(body){accent-color:#f4f4f5}}</style>"
+/** Every page on a phone: Suzent design tokens, the system font, and pictures that fit. */
+private const val surfaceHtmlBaseStyle = "<style>:root{color-scheme:light dark;--suzent-bg:#fafafa;--suzent-surface:#ffffff;--suzent-surface-subtle:#f5f5f5;--suzent-fg:#18181b;--suzent-fg-muted:#52525b;--suzent-border:#d4d4d8;--suzent-border-subtle:#e5e5e5;--suzent-accent:#18181b;--suzent-accent-fg:#ffffff;--suzent-success:#15803d;--suzent-warning:#a16207;--suzent-error:#b91c1c;--suzent-info:#1d4ed8;--suzent-font-sans:-apple-system,system-ui,Roboto,sans-serif;--suzent-font-mono:ui-monospace,SFMono-Regular,Menlo,monospace;--suzent-radius:6px}@media (prefers-color-scheme:dark){:root{--suzent-bg:#18181b;--suzent-surface:#27272a;--suzent-surface-subtle:#1f1f23;--suzent-fg:#f4f4f5;--suzent-fg-muted:#a1a1aa;--suzent-border:#3f3f46;--suzent-border-subtle:#27272a;--suzent-accent:#f4f4f5;--suzent-accent-fg:#18181b;--suzent-success:#86efac;--suzent-warning:#fde047;--suzent-error:#fca5a5;--suzent-info:#93c5fd}}:where(body){margin:0;font:15px/1.45 var(--suzent-font-sans);color:var(--suzent-fg);-webkit-text-size-adjust:100%}:where(img,svg,video,canvas){max-width:100%;height:auto}:where(body){accent-color:var(--suzent-accent)}</style>"
 
 /**
  * What unstyled controls look like on a phone: soft gray controls and a dark submit button, as the native cards draw

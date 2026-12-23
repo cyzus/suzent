@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { I18nProvider, tForLocale } from '../../i18n';
-import { VoiceSettingsCard } from './VoiceSettingsCard';
+import { editableVoiceSettings, VoiceSettingsCard } from './VoiceSettingsCard';
 import { ModelRolesTab } from './ModelRolesTab';
 import { realtimeModelVoiceOptions, resetRealtimeForModel } from './speechModels';
 
@@ -28,6 +28,26 @@ it('shows the voice settings link only on the TTS role row', () => {
   expect(roles.match(/Voice settings/g)).toHaveLength(1);
   expect(roles).toContain('old-provider/voice');
   expect(roles).not.toContain('Choose the API speech model');
+});
+
+it('keeps only editable voice settings when switching realtime models', () => {
+  const preferences = {
+    realtime_language: 'zh-CN',
+    wake_word: true,
+    wake_phrases: ['Hey Suzent'],
+    wake_sensitivity: 0.7,
+    voice_hotkey: 'Alt+Space',
+  };
+  const loaded = {
+    ...preferences,
+    realtime_model: 'gemini/gemini-3.8-live',
+    dictation_model: 'openai/whisper-1',
+    dictation_live: false,
+  };
+  const next = { ...editableVoiceSettings(loaded), realtime_model: 'openai/gpt-realtime' };
+  expect(next).toMatchObject(preferences);
+  expect(next).not.toHaveProperty('dictation_model');
+  expect(next).not.toHaveProperty('dictation_live');
 });
 
 it('exposes built-in realtime voice presets per provider', () => {

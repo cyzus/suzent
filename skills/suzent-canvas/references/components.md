@@ -34,6 +34,8 @@ collapses.
 | `card` | `title`, `children` | Titled bordered panel |
 | `stack` | `children`, `gap` (`sm`, `md`, `lg`) | Vertical group |
 | `columns` | `children`, `ratios` (e.g. `[1, 2]`) | Side-by-side layout |
+| `tabs` | `tabs` (`[{label, id?, children}]`), `default_tab` | Client-side tabbed panes (zero LLM round-trip) |
+| `collapsible` | `title`, `children`, `summary`, `default_open` | Expandable disclosure section (zero LLM round-trip) |
 
 ## Leaves
 
@@ -42,11 +44,17 @@ collapses.
 | `text` | `content` | `variant` (`body`, `heading`, `subheading`, `caption`, `code`), `markdown` |
 | `badge` | `label` | `color` (`default`, `success`, `warning`, `error`, `info`) |
 | `button` | `label`, `action` | `variant` (`primary`, `secondary`, `danger`), `context` (object), `disabled` |
-| `table` | `columns: [{key, label}]`, `rows: [{<key>: value}]` | `columns[].width` |
+| `table` | `columns: [{key, label}]`, `rows: [{<key>: value}]` | `columns[].width`, `sortable`, `searchable` |
 | `form` | `action`, `fields` | `submit_label`, `paged` |
 | `list` | `items` (strings) | `ordered` |
 | `progress` | `value` (0 to 100) | `label` |
 | `divider` | | |
+| `metric` | `label`, `value` | `delta`, `trend` (`up`, `down`, `neutral`), `caption`, `sparkline` (numbers) |
+| `chart` | `labels`, `series` (`[{name, values, color?}]`) | `chart_type` (`bar`, `line`, `area`, `donut`), `title`, `unit`, `height` |
+| `callout` | `content` | `title`, `tone` (`info`, `success`, `warning`, `error`, `neutral`), `markdown` |
+| `timeline` | `events` (`[{title, time?, description?, status?}]`) | |
+| `kv` | `entries` (`[{label, value, hint?, copyable?}]`) | `layout` (`grid`, `list`) |
+| `image` | `src` | `alt`, `caption`, `subtitle`, `aspect` (`auto`, `square`, `video`, `wide`, `portrait`) |
 | `html` | `html` | `height` (px; omit to auto-size) |
 
 Form fields are objects: `name`, `label`, optional `type` (`text`, `number`, `select`,
@@ -100,6 +108,8 @@ Form fields are objects: `name`, `label`, optional `type` (`text`, `number`, `se
     "children": [
       {
         "type": "table",
+        "sortable": true,
+        "searchable": true,
         "columns": [
           {"key": "name", "label": "Name"},
           {"key": "region", "label": "Region"},
@@ -173,7 +183,134 @@ Form fields are objects: `name`, `label`, optional `type` (`text`, `number`, `se
 }
 ```
 
-### HTML (charts, SVG, custom layouts)
+### Tabbed view (client-side tab switching)
+
+```json
+{
+  "surface_id": "benchmarks",
+  "title": "Benchmarks",
+  "component": {
+    "type": "tabs",
+    "default_tab": "scores",
+    "tabs": [
+      {
+        "id": "scores",
+        "label": "Scores",
+        "children": [
+          {
+            "type": "table",
+            "sortable": true,
+            "searchable": true,
+            "columns": [
+              {"key": "model", "label": "Model"},
+              {"key": "accuracy", "label": "Accuracy"}
+            ],
+            "rows": [
+              {"model": "Alpha", "accuracy": "94%"},
+              {"model": "Beta", "accuracy": "89%"}
+            ]
+          }
+        ]
+      },
+      {
+        "id": "notes",
+        "label": "Notes",
+        "children": [
+          {"type": "text", "content": "Evaluated with temperature 0 on 500 tasks."}
+        ]
+      }
+    ]
+  }
+}
+```
+
+### Collapsible section (progressive disclosure)
+
+```json
+{
+  "surface_id": "diagnostics",
+  "title": "Diagnostics",
+  "component": {
+    "type": "collapsible",
+    "title": "Stack trace",
+    "summary": "2 frames",
+    "default_open": false,
+    "children": [
+      {"type": "text", "content": "RuntimeError: connection timed out", "variant": "code"}
+    ]
+  }
+}
+```
+
+### Analytics dashboard (metrics, native chart, callout, timeline, kv)
+
+```json
+{
+  "surface_id": "release-analytics",
+  "title": "Release Analytics",
+  "component": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "columns",
+        "children": [
+          {
+            "type": "metric",
+            "label": "P95 Latency",
+            "value": "184 ms",
+            "delta": "-28%",
+            "trend": "down",
+            "sparkline": [256, 240, 222, 198, 184]
+          },
+          {
+            "type": "metric",
+            "label": "Cache Hit Rate",
+            "value": "74.2%",
+            "delta": "+12.4%",
+            "trend": "up",
+            "sparkline": [54, 59, 64, 70, 74.2]
+          }
+        ]
+      },
+      {
+        "type": "chart",
+        "chart_type": "area",
+        "title": "Daily Requests (k)",
+        "labels": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+        "series": [
+          {"name": "Fast Tier", "values": [42, 48, 53, 61, 68], "color": "success"},
+          {"name": "Frontier Tier", "values": [21, 19, 18, 16, 15], "color": "info"}
+        ],
+        "unit": "k"
+      },
+      {
+        "type": "callout",
+        "title": "Routing Savings",
+        "content": "Shifting classification traffic to Fast Tier reduced weekly spend by **$1,420**.",
+        "tone": "success"
+      },
+      {
+        "type": "timeline",
+        "events": [
+          {"title": "Shadow evaluation complete", "time": "Mon 09:00", "status": "done"},
+          {"title": "50% canary traffic active", "time": "Thu 14:30", "status": "active"},
+          {"title": "Full production cutover", "time": "Fri 18:00", "status": "pending"}
+        ]
+      },
+      {
+        "type": "kv",
+        "layout": "grid",
+        "entries": [
+          {"label": "Release Tag", "value": "v0.35.0-rc2", "copyable": true},
+          {"label": "Rollback Target", "value": "v0.34.0", "hint": "Verified green"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+### HTML (charts, SVG, custom layouts with host theme tokens)
 
 ```json
 {
@@ -181,10 +318,17 @@ Form fields are objects: `name`, `label`, optional `type` (`text`, `number`, `se
   "component": {
     "type": "html",
     "height": 320,
-    "html": "<!doctype html><html><body><svg viewBox='0 0 100 40' width='100%'><polyline fill='none' stroke='#000' points='0,30 25,12 50,20 75,5 100,15'/></svg><button onclick=\"window.parent.postMessage({type:'a2ui:action',action:'select_point',context:{id:'p42'}},'*')\">Select</button></body></html>"
+    "html": "<!doctype html><html><body style='padding:12px;color:var(--suzent-fg);font-family:var(--suzent-font-sans)'><svg viewBox='0 0 100 40' width='100%'><polyline fill='none' stroke='var(--suzent-accent)' stroke-width='2' points='0,30 25,12 50,20 75,5 100,15'/></svg><button style='margin-top:8px;padding:6px 12px;border:1px solid var(--suzent-border);background:var(--suzent-surface);color:var(--suzent-fg);cursor:pointer' onclick=\"window.parent.postMessage({type:'a2ui:action',action:'select_point',context:{id:'p42'}},'*')\">Select</button></body></html>"
   }
 }
 ```
+
+## HTML theme tokens & CSP
+
+Every `html` surface automatically receives:
+
+- **Strict CSP** blocking all external network loads (`default-src 'none'`, `connect-src 'none'`). Keep JS, CSS, SVG, and `data:`/`blob:` images self-contained inline — never load remote CDNs.
+- **Host Design Tokens** that adapt live to light and dark mode (`--suzent-bg`, `--suzent-surface`, `--suzent-surface-subtle`, `--suzent-fg`, `--suzent-fg-muted`, `--suzent-border`, `--suzent-border-subtle`, `--suzent-accent`, `--suzent-accent-fg`, `--suzent-success`, `--suzent-warning`, `--suzent-error`, `--suzent-info`, `--suzent-font-sans`, `--suzent-font-mono`, `--suzent-radius`).
 
 ## HTML actions
 

@@ -47,7 +47,8 @@ struct SurfaceComponentView: View {
             }
             .buttonStyle(SurfaceButtonStyle(prominent: variant == nil || variant == "primary", destructive: variant == "danger"))
             .disabled(disabled || !interactive)
-        case let .table(columns, rows): SurfaceTable(columns: columns, rows: rows)
+        case let .table(columns, rows, sortable, searchable):
+            SurfaceTable(columns: columns, rows: rows, sortable: sortable, searchable: searchable)
         case let .form(fields, submitLabel, action, paged) where paged && !fields.isEmpty:
             SurfaceQuestion(fields: fields, submitLabel: submitLabel, interactive: interactive) { await act(action, $0) }
         case let .form(fields, submitLabel, action, _):
@@ -63,6 +64,18 @@ struct SurfaceComponentView: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
         case let .progress(value, label): SurfaceProgress(value: value, label: label)
         case .divider: Rectangle().fill(Color.suzentRowDivider).frame(height: 1)
+        case let .metric(label, value, delta, trend, caption, sparkline):
+            SurfaceMetric(label: label, value: value, delta: delta, trend: trend, caption: caption, sparkline: sparkline ?? [])
+        case let .chart(chartType, title, labels, series, unit, _):
+            SurfaceChart(chartType: chartType, title: title, labels: labels, series: series, unit: unit)
+        case let .callout(title, content, tone, markdown):
+            SurfaceCallout(title: title, content: content, tone: tone, markdown: markdown)
+        case let .timeline(events):
+            SurfaceTimeline(events: events)
+        case let .kv(entries, layout):
+            SurfaceKeyValue(entries: entries, layout: layout)
+        case let .image(src, alt, caption, subtitle, aspect):
+            SurfaceImage(src: src, alt: alt, caption: caption, subtitle: subtitle, aspect: aspect)
         case let .html(html, height): SurfaceHTML(html: html, fixedHeight: height, interactive: interactive, act: act)
         case let .card(title, items):
             VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
@@ -97,6 +110,10 @@ struct SurfaceComponentView: View {
         case let .stack(items, gap):
             VStack(alignment: .leading, spacing: gap == "sm" ? 6 : gap == "lg" ? 20 : PresentationTokens.spaceMedium) { children(items) }
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case let .tabs(tabs, defaultTab):
+            SurfaceTabs(tabs: tabs, defaultTab: defaultTab, interactive: interactive, act: act)
+        case let .collapsible(title, summary, defaultOpen, items):
+            SurfaceCollapsible(title: title, summary: summary, defaultOpen: defaultOpen, items: items, interactive: interactive, act: act)
         case .unknown: EmptyView()
         }
     }
@@ -176,21 +193,123 @@ private struct SurfaceProgress: View {
     }
 }
 
-/// Tables scroll sideways rather than squeezing columns to a phone's width.
+/// Tables scroll sideways rather than squeezing columns to a phone's width, with optional local search and sort.
 private struct SurfaceTable: View {
     let columns: [A2UITableColumn]
     let rows: [[String: JSONValue]]
+    let sortable: Bool
+    let searchable: Bool
+    @State private var query = ""
+    @State private var sortKey: String?
+    @State private var sortAscending = true
+
+    private var visibleRows: [[String: JSONValue]] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = (searchable && !trimmed.isEmpty)
+            ? rows.filter { row in columns.contains { (row[$0.key]?.displayText ?? "").lowercased().contains(trimmed) } }
+            : rows
+        guard sortable, let key = sortKey else { return filtered }
+        return filtered.enumerated().sorted { lhs, rhs in
+            let a = lhs.element[key]?.displayText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let b = rhs.element[key]?.displayText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if a.isEmpty && b.isEmpty { return lhs.offset < rhs.offset }
+            if a.isEmpty { return false }
+            if b.isEmpty { return true }
+            let cmp = Self.compareCell(a, b)
+            if cmp == .orderedSame { return lhs.offset < rhs.offset }
+            return sortAscending ? (cmp == .orderedAscending) : (cmp == .orderedDescending)
+        }.map(\.element)
+    }
+
+    private static func sortableNumber(_ raw: String) -> Double? {
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "$€£¥+% "))
+        return Double(cleaned)
+    }
+
+    private static func compareCell(_ a: String, _ b: String) -> ComparisonResult {
+        if let na = sortableNumber(a), let nb = sortableNumber(b) {
+            if na < nb { return .orderedAscending }
+            if na > nb { return .orderedDescending }
+            return .orderedSame
+        }
+        return a.localizedStandardCompare(b)
+    }
+
+    private func toggleSort(_ key: String) {
+        if sortKey != key {
+            sortKey = key
+            sortAscending = true
+        } else if sortAscending {
+            sortAscending = false
+        } else {
+            sortKey = nil
+        }
+    }
 
     var body: some View {
-        if (2...3).contains(columns.count) { rowList } else { grid }
+        let currentRows = visibleRows
+        VStack(alignment: .leading, spacing: 8) {
+            if searchable {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(Color.suzentMuted)
+                    TextField(String(localized: "Filter rows…"), text: $query)
+                        .font(.subheadline)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(Color.suzentMuted)
+                        }.buttonStyle(.plain)
+                    }
+                    Text("\(currentRows.count)/\(rows.count)")
+                        .suzentFont(PresentationTokens.typeCaption, design: .monospaced)
+                        .foregroundStyle(Color.suzentMuted)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(Color.suzentSelection.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            if sortable && (2...3).contains(columns.count) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(columns, id: \.key) { column in
+                            let active = sortKey == column.key
+                            Button { toggleSort(column.key) } label: {
+                                HStack(spacing: 4) {
+                                    Text(column.label)
+                                    if active {
+                                        Image(systemName: sortAscending ? "arrow.up" : "arrow.down").font(.caption2)
+                                    }
+                                }
+                                .suzentFont(PresentationTokens.typeCaption, weight: active ? .semibold : .regular)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(active ? Color.suzentText : Color.suzentSelection, in: Capsule())
+                                .foregroundStyle(active ? Color.suzentSurface : Color.suzentText)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            if currentRows.isEmpty {
+                Text(rows.isEmpty ? String(localized: "No data") : String(localized: "No matching rows"))
+                    .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                    .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 8)
+            } else if (2...3).contains(columns.count) {
+                rowList(currentRows)
+            } else {
+                grid(currentRows)
+            }
+        }
     }
 
     /// Up to three columns read better on a phone as one line per row: lead value, main text, a muted detail.
-    private var rowList: some View {
+    private func rowList(_ currentRows: [[String: JSONValue]]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(columns.map(\.label).joined(separator: " · ")).suzentFont(PresentationTokens.typeLabel)
                 .foregroundStyle(Color.suzentMuted).padding(.bottom, 4)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            ForEach(Array(currentRows.enumerated()), id: \.offset) { _, row in
                 let values = columns.map { row[$0.key]?.displayText ?? "" }
                 Rectangle().fill(Color.suzentRowDivider).frame(height: 1)
                 // The outer cells keep their own width; the main text took all of it and squeezed them out of sight.
@@ -206,15 +325,30 @@ private struct SurfaceTable: View {
         }
     }
 
-    private var grid: some View {
+    private func grid(_ currentRows: [[String: JSONValue]]) -> some View {
         ScrollView(.horizontal, showsIndicators: true) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(columns, id: \.key) { column in
-                        cell(column.label).font(.subheadline.weight(.bold))
+                        if sortable {
+                            Button { toggleSort(column.key) } label: {
+                                HStack(spacing: 4) {
+                                    Text(column.label)
+                                    if sortKey == column.key {
+                                        Image(systemName: sortAscending ? "arrow.up" : "arrow.down").font(.caption2)
+                                    }
+                                }
+                                .font(.subheadline.weight(.bold))
+                                .frame(minWidth: 72, maxWidth: 260, alignment: .leading)
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentRowDivider).frame(height: 1) }
+                            }.buttonStyle(.plain)
+                        } else {
+                            cell(column.label).font(.subheadline.weight(.bold))
+                        }
                     }
                 }
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(currentRows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(columns, id: \.key) { column in cell(row[column.key]?.displayText ?? "").font(.subheadline) }
                     }
@@ -229,6 +363,117 @@ private struct SurfaceTable: View {
         Text(text).textSelection(.enabled).frame(minWidth: 72, maxWidth: 260, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 8)
             .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentRowDivider).frame(height: 1) }
+    }
+}
+
+/// Client-side tabbed panel that switches locally without triggering a new model turn.
+private struct SurfaceTabs: View {
+    let tabs: [A2UITabItem]
+    let interactive: Bool
+    let act: (String, [String: JSONValue]) async -> Bool
+    @State private var selectedIndex: Int
+
+    init(tabs: [A2UITabItem], defaultTab: String?, interactive: Bool, act: @escaping (String, [String: JSONValue]) async -> Bool) {
+        self.tabs = tabs
+        self.interactive = interactive
+        self.act = act
+        let target = defaultTab?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let initial: Int
+        if !target.isEmpty, let byId = tabs.firstIndex(where: { $0.id == target }) {
+            initial = byId
+        } else if !target.isEmpty, let byLabel = tabs.firstIndex(where: { $0.label.caseInsensitiveCompare(target) == .orderedSame }) {
+            initial = byLabel
+        } else {
+            initial = 0
+        }
+        _selectedIndex = State(initialValue: initial)
+    }
+
+    var body: some View {
+        if tabs.isEmpty {
+            EmptyView()
+        } else {
+            let safeIndex = min(max(0, selectedIndex), tabs.count - 1)
+            VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
+                            let selected = index == safeIndex
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.15)) { selectedIndex = index }
+                            } label: {
+                                Text(tab.label)
+                                    .suzentFont(PresentationTokens.typeLabel, weight: selected ? .semibold : .medium)
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(selected ? Color.suzentSurface : Color.clear,
+                                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .foregroundStyle(selected ? Color.suzentText : Color.suzentMuted)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .background(Color.suzentSelection, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+                    ForEach(Array(tabs[safeIndex].children.enumerated()), id: \.offset) { _, child in
+                        SurfaceComponentView(component: child, interactive: interactive, act: act)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Expandable disclosure section for progressive detail without leaving the surface.
+private struct SurfaceCollapsible: View {
+    let title: String
+    let summary: String?
+    let items: [A2UIComponent]
+    let interactive: Bool
+    let act: (String, [String: JSONValue]) async -> Bool
+    @State private var isOpen: Bool
+
+    init(title: String, summary: String?, defaultOpen: Bool, items: [A2UIComponent], interactive: Bool,
+         act: @escaping (String, [String: JSONValue]) async -> Bool) {
+        self.title = title
+        self.summary = summary
+        self.items = items
+        self.interactive = interactive
+        self.act = act
+        _isOpen = State(initialValue: defaultOpen)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { isOpen.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.suzentMuted)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).foregroundStyle(Color.suzentText)
+                    if let summary, !summary.isEmpty {
+                        Spacer(minLength: 8)
+                        Text(summary).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if isOpen {
+                Rectangle().fill(Color.suzentRowDivider).frame(height: 1)
+                VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, child in
+                        SurfaceComponentView(component: child, interactive: interactive, act: act)
+                    }
+                }.padding(12)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
     }
 }
 
@@ -677,6 +922,303 @@ struct WrapLayout: Layout {
         }
         if !items.isEmpty { rows.append((y, height, items)) }
         return rows
+    }
+}
+
+private struct SurfaceMetric: View {
+    let label: String
+    let value: String
+    let delta: String?
+    let trend: String?
+    let caption: String?
+    let sparkline: [Double]
+
+    private var trendColor: Color {
+        switch trend {
+        case "up": Color.green
+        case "down": Color.red
+        default: Color.suzentMuted
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label.uppercased()).suzentFont(PresentationTokens.typeCaption, weight: .semibold)
+                    .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                Spacer(minLength: 4)
+                if let delta, !delta.isEmpty {
+                    let prefix = trend == "up" ? "↗ " : (trend == "down" ? "↘ " : "")
+                    Text(prefix + delta).suzentFont(PresentationTokens.typeCaption, weight: .semibold, design: .monospaced)
+                        .foregroundStyle(trendColor)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(value).font(.title2.weight(.bold).monospacedDigit())
+                    if let caption, !caption.isEmpty {
+                        Text(caption).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                    }
+                }
+                Spacer(minLength: 4)
+                if sparkline.count >= 2 {
+                    GeometryReader { proxy in
+                        let minV = sparkline.min() ?? 0
+                        let maxV = sparkline.max() ?? 1
+                        let span = max(maxV - minV, 1e-6)
+                        Path { path in
+                            for (idx, val) in sparkline.enumerated() {
+                                let x = proxy.size.width * CGFloat(idx) / CGFloat(sparkline.count - 1)
+                                let y = proxy.size.height * (1 - CGFloat((val - minV) / span))
+                                if idx == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+                            }
+                        }
+                        .stroke(trendColor, style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+                    }
+                    .frame(width: 68, height: 24)
+                }
+            }
+        }
+        .padding(12)
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+    }
+}
+
+private struct SurfaceChart: View {
+    let chartType: String
+    let title: String?
+    let labels: [String]
+    let series: [A2UIChartSeries]
+    let unit: String?
+
+    private static let palette: [Color] = [.blue, .green, .orange, .red, .purple, .gray]
+
+    private func seriesColor(_ s: A2UIChartSeries, index: Int) -> Color {
+        switch s.color {
+        case "info": .blue
+        case "success": .green
+        case "warning": .orange
+        case "error": .red
+        case "muted": Color.suzentMuted
+        case "accent": Color.suzentText
+        default: Self.palette[index % Self.palette.count]
+        }
+    }
+
+    private func format(_ v: Double) -> String {
+        let sign = v < 0 ? "-" : ""
+        let absV = abs(v)
+        let base = absV.rounded() == absV ? String(Int64(absV)) : String(format: "%.1f", absV)
+        guard let unit, !unit.isEmpty else { return sign + base }
+        if ["$", "€", "£", "¥"].contains(unit) { return "\(sign)\(unit)\(base)" }
+        if unit == "%" { return "\(sign)\(base)%" }
+        return "\(sign)\(base) \(unit)"
+    }
+
+    var body: some View {
+        let allValues = series.flatMap(\.values)
+        let maxAbs = max(allValues.map { abs($0) }.max() ?? 1, 1e-6)
+        VStack(alignment: .leading, spacing: 10) {
+            if let title, !title.isEmpty {
+                Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+            }
+            if series.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(series.enumerated()), id: \.offset) { sIdx, s in
+                            HStack(spacing: 5) {
+                                RoundedRectangle(cornerRadius: 2).fill(seriesColor(s, index: sIdx)).frame(width: 8, height: 8)
+                                Text(s.name).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                            }
+                        }
+                    }
+                }
+            }
+            ForEach(Array(labels.enumerated()), id: \.offset) { idx, label in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label).suzentFont(PresentationTokens.typeCaption, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                    ForEach(Array(series.enumerated()), id: \.offset) { sIdx, s in
+                        let val = idx < s.values.count ? s.values[idx] : 0
+                        let fraction = min(1, abs(val) / maxAbs)
+                        let color = series.count > 1 ? seriesColor(s, index: sIdx) : Color.suzentText
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                if series.count > 1 {
+                                    Text(s.name).font(.caption2).foregroundStyle(Color.suzentMuted)
+                                }
+                                Spacer()
+                                Text(format(val)).suzentFont(PresentationTokens.typeCaption, weight: .semibold, design: .monospaced)
+                            }
+                            GeometryReader { proxy in
+                                Rectangle().fill(color)
+                                    .frame(width: proxy.size.width * CGFloat(fraction))
+                            }
+                            .frame(height: series.count > 1 ? 5 : 6)
+                            .background(Color.suzentSelection)
+                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+    }
+}
+
+private struct SurfaceCallout: View {
+    let title: String?
+    let content: String
+    let tone: String?
+    let markdown: Bool
+
+    private var accent: Color {
+        switch tone {
+        case "success": Color.green
+        case "warning": Color.orange
+        case "error": Color.red
+        case "neutral": Color.suzentMuted
+        default: Color.blue
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Rectangle().fill(accent).frame(width: 3)
+            VStack(alignment: .leading, spacing: 4) {
+                if let title, !title.isEmpty {
+                    Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                }
+                if markdown { SuzentMarkdown(text: content) } else { Text(content).font(.subheadline) }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+private struct SurfaceTimeline: View {
+    let events: [A2UITimelineItem]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(events.enumerated()), id: \.offset) { _, event in
+                HStack(alignment: .top, spacing: 10) {
+                    let color: Color = switch event.status {
+                    case "active": .blue
+                    case "error": .red
+                    case "pending": Color.suzentMuted
+                    default: .green
+                    }
+                    Circle().fill(event.status == "pending" ? Color.clear : color)
+                        .overlay(Circle().strokeBorder(color, lineWidth: 1.5))
+                        .frame(width: 10, height: 10).padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(event.title).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if let time = event.time, !time.isEmpty {
+                                Text(time).suzentFont(PresentationTokens.typeCaption, design: .monospaced).foregroundStyle(Color.suzentMuted)
+                            }
+                        }
+                        if let desc = event.description, !desc.isEmpty {
+                            Text(desc).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct SurfaceKeyValue: View {
+    let entries: [A2UIKeyValueItem]
+    let layout: String?
+
+    private func isCompact(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ascii = trimmed.unicodeScalars.allSatisfy { $0.isASCII }
+        return ascii ? trimmed.count <= 20 : trimmed.count <= 8
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.offset) { idx, entry in
+                if idx > 0 { Rectangle().fill(Color.suzentRowDivider).frame(height: 1) }
+                if isCompact(entry.value) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.label).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                            if let hint = entry.hint, !hint.isEmpty {
+                                Text(hint).font(.caption2).foregroundStyle(Color.suzentMuted)
+                            }
+                        }
+                        Spacer()
+                        Text(entry.value).suzentFont(PresentationTokens.typeLabel, weight: .semibold, design: .monospaced)
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 8)
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.label).suzentFont(PresentationTokens.typeCaption, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                        Text(entry.value).font(.subheadline).textSelection(.enabled)
+                        if let hint = entry.hint, !hint.isEmpty {
+                            Text(hint).font(.caption2).foregroundStyle(Color.suzentMuted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+    }
+}
+
+private struct SurfaceImage: View {
+    let src: String
+    let alt: String
+    let caption: String?
+    let subtitle: String?
+    let aspect: String?
+
+    private var aspectRatio: CGFloat? {
+        switch aspect {
+        case "square": 1
+        case "video", "wide": 16 / 9
+        case "portrait": 3 / 4
+        default: nil
+        }
+    }
+
+    var body: some View {
+        if let url = URL(string: src.trimmingCharacters(in: .whitespacesAndNewlines)),
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            VStack(spacing: 6) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        if let ratio = aspectRatio {
+                            image.resizable().scaledToFill().aspectRatio(ratio, contentMode: .fill).clipped()
+                        } else {
+                            image.resizable().scaledToFit()
+                        }
+                    default:
+                        Color.suzentSelection.frame(height: 120)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+                .accessibilityLabel(alt.isEmpty ? (caption ?? "") : alt)
+                if let caption, !caption.isEmpty {
+                    Text(caption).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                }
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                }
+            }
+        }
     }
 }
 

@@ -301,6 +301,7 @@
 "This phone will need to pair again before it can reach %@. To revoke access, also remove its credentials on the desktop." = "此手机需要重新配对后才能连接%@。若要撤销访问权限，还需在桌面端移除相应凭证。";
 "Each desktop keeps its own conversations, access and Node pairing." = "每台桌面端各自保留对话、访问权限和 Node 配对。";
 "Switch to %@" = "切换到%@";
+"Switching to %@…" = "正在切换到%@…";
 "Couldn't reach %@" = "无法连接%@";
 "Access to %@ was revoked or expired. Pair it again." = "%@的访问权限已被撤销或已过期，请重新配对。";
 "No scheduled tasks on %@" = "%@上没有定时任务";
@@ -428,6 +429,7 @@
 "Mark read" = "标为已读";
 "Mark unread" = "标为未读";
 "Archive" = "归档";
+"Loading files" = "正在加载文件";
 "Loading inbox" = "正在加载收件箱";
 "Archived" = "已归档";
 "Undo" = "撤销";
@@ -568,10 +570,11 @@
 "Pull down to try again." = "下拉重试。";
 "Update Suzent on your computer to see its files here." = "请更新电脑上的 Suzent，以便在这里查看它的文件。";
 "No images" = "没有图片";
-"No documents" = "没有文档";
+"No video or audio" = "没有视频或音频";
+"No files" = "没有文件";
 "Try another filter." = "试试其他筛选。";
 "Images" = "图片";
-"Documents" = "文档";
+"Video and audio" = "视频和音频";
 "Project library" = "项目资料库";
 "Open conversation" = "打开对话";
 "Downloading %lld%% of %@" = "正在下载 %1$lld%%，共 %2$@";

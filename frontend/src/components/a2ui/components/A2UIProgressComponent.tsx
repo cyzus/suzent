@@ -8,16 +8,18 @@ interface Props {
 export const A2UIProgressComponent: React.FC<Props> = ({ component }) => {
   const clamped = Math.min(100, Math.max(0, component.value));
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       {component.label && (
-        <div className="flex justify-between text-xs font-bold text-brutal-black dark:text-white">
+        <div className="flex items-center justify-between text-xs font-medium text-neutral-700 dark:text-neutral-200">
           <span>{component.label}</span>
-          <span>{clamped.toFixed(0)}%</span>
+          <span className="font-mono font-semibold text-brutal-black tabular-nums dark:text-white">
+            {clamped.toFixed(0)}%
+          </span>
         </div>
       )}
-      <div className="h-4 border-2 border-brutal-black bg-neutral-100 dark:bg-zinc-700 overflow-hidden">
+      <div className="h-2 overflow-hidden border border-neutral-200 bg-neutral-100 dark:border-zinc-700 dark:bg-zinc-800">
         <div
-          className="h-full bg-brutal-yellow transition-all duration-300"
+          className="h-full bg-neutral-900 transition-all duration-300 dark:bg-neutral-100"
           style={{ width: `${clamped}%` }}
         />
       </div>

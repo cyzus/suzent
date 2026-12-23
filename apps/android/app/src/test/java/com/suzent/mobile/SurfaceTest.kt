@@ -21,6 +21,7 @@ class SurfaceTest {
         assertFalse(surface.deferred)
         val card = surface.component as A2UIComponent.Card
         val table = card.children[4] as A2UIComponent.Table
+        assertTrue(table.sortable && table.searchable)
         val cells = fixtures.getJSONObject("cell_text")
         assertEquals(cells.getString("19:00"), jsonDisplay(table.rows[0]["time"]))
         assertEquals(cells.getString("2"), jsonDisplay(table.rows[0]["seats"]))
@@ -29,6 +30,31 @@ class SurfaceTest {
         assertEquals(listOf("text", "number", "select", "multiselect", "checkbox", "textarea"), form.fields.map { it.kind })
         assertTrue(form.fields[2].allowFreeText)
         assertEquals("Save", form.submitLabel)
+        val tabs = card.children[8] as A2UIComponent.Tabs
+        assertEquals("menu", tabs.defaultTab)
+        assertEquals(listOf("Menu", "Wine"), tabs.tabs.map { it.label })
+        val collapsible = card.children[9] as A2UIComponent.Collapsible
+        assertEquals("Allergens", collapsible.title)
+        assertEquals("2 notes", collapsible.summary)
+        assertFalse(collapsible.defaultOpen)
+        assertEquals(1, collapsible.children.size)
+        val metric = card.children[10] as A2UIComponent.Metric
+        assertEquals("Budget", metric.label)
+        assertEquals("$140", metric.value)
+        assertEquals(3, metric.sparkline.size)
+        val chart = card.children[11] as A2UIComponent.Chart
+        assertEquals("bar", chart.chartType)
+        assertEquals(listOf("19:00", "21:00"), chart.labels)
+        val callout = card.children[12] as A2UIComponent.Callout
+        assertEquals("Smart casual", callout.content)
+        val timeline = card.children[13] as A2UIComponent.Timeline
+        assertEquals(1, timeline.events.size)
+        val kv = card.children[14] as A2UIComponent.KeyValue
+        assertEquals("A4", kv.entries.first().value)
+        val image = card.children[15] as A2UIComponent.Image
+        assertEquals("https://example.com/watch.png", image.src)
+        assertEquals("40 mm", image.caption)
+        assertEquals("square", image.aspect)
     }
 
     @Test fun surfaceActionsMatchTheDesktopMessages() {
@@ -83,13 +109,16 @@ class SurfaceTest {
 
     @Test fun htmlDocumentFitsAPhoneAndSizesToContent() {
         val fragment = surfaceHtmlDocument("<p>Hi</p>")
-        assertTrue(fragment.startsWith("<!DOCTYPE html>\n<meta name=\"viewport\""))
+        assertTrue(fragment.startsWith("<!DOCTYPE html>\n<meta http-equiv=\"Content-Security-Policy\""))
+        assertTrue("connect-src 'none'" in fragment && "--suzent-fg:" in fragment)
+        assertTrue("<meta name=\"viewport\"" in fragment)
         assertTrue("body.scrollHeight" in fragment && "SuzentSurface.post" in fragment && "a2ui:action" in fragment)
         val own = surfaceHtmlDocument("<!doctype html><meta name='viewport' content='width=400'><p>Hi</p>")
-        assertTrue(own.startsWith("<!doctype html><style>:where(body)"))
+        assertTrue(own.startsWith("<!doctype html><meta http-equiv=\"Content-Security-Policy\""))
         assertFalse("width=device-width" in own)
         val bare = surfaceHtmlDocument("<!DOCTYPE html><p>Hi</p>")
-        assertTrue(bare.startsWith("<!DOCTYPE html><meta name=\"viewport\""))
+        assertTrue(bare.startsWith("<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\""))
+        assertTrue("<meta name=\"viewport\"" in bare)
         assertTrue(fragment.indexOf(":where(body)") < fragment.indexOf("<p>Hi</p>"))
         assertTrue(":where(button)" in fragment)
         // A page that styles itself keeps its own controls: phone defaults would round only the corners it filled in.

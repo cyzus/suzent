@@ -89,26 +89,24 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore: prepare $PRODUCT $prefix$version"
           fi
+          # shellcheck disable=SC2016
+          body="$(printf '%s\n' \
+            "Release plan for **$PRODUCT $version**, listing the pull requests merged since the last release." \
+            '' \
+            'Patch releases merge themselves on schedule once checks pass: desktop daily, mobile weekly. Add the `hold-release` label or convert this to a draft to pause that.' \
+            '' \
+            'For a minor or major version, record an override in `.releases/overrides/`; it survives refreshes, and that release waits for you to merge it. Text in a `<!-- highlights -->` block in the changelog survives too.' \
+            '' \
+            'Squash and merge publishes the release. The browser extension still has to be uploaded to its stores by hand. See docs/08-developing/contributing/releasing.md.')"
           if [[ "$count" == 1 ]]; then
             git push origin "HEAD:$branch"
             number="$(jq -r '.[0].number' <<< "$prs")"
-            gh pr edit "$number" --title "chore: release $prefix$version"
+            gh pr edit "$number" --title "chore: release $prefix$version" --body "$body"
           else
             # A closed release PR may have left its branch behind. Lease the
             # exact observed SHA instead of overwriting a concurrent update.
             old="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
             git push --force-with-lease="refs/heads/$branch:$old" origin "HEAD:$branch"
-            # shellcheck disable=SC2016
-            body="$(printf '%s\n' \
-              "Release plan for **$PRODUCT $version**." \
-              '' \
-              'Review the product changelog and release declarations. Version overrides belong in `.releases/overrides/` and survive refreshes.' \
-              '' \
-              'Desktop: merging tags and starts the existing desktop publication workflow.' \
-              'Browser: merging packages and publishes the extension ZIP; store submission remains manual.' \
-              'Mobile: merging records the version and notes only; store and GitHub Release distribution are future work.' \
-              '' \
-              'Squash and merge once checks pass. See docs/08-developing/contributing/releasing.md.')"
             gh pr create --base main --head "$branch" --title "chore: release $prefix$version" --body "$body"
           fi
           # Explicit dispatch also works when the built-in token suppresses PR events.
