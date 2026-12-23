@@ -195,7 +195,7 @@ private func fileDayHeading(_ day: Date, calendar: Calendar = .current) -> Strin
 }
 
 /// A type's cover colour as ink: the pale cover itself on dark, deepened to stay readable on light.
-private func fileTypeTint(_ ext: String) -> Color {
+func fileTypeTint(_ ext: String) -> Color {
     let cover = (PresentationTokens.fileCovers[ext] ?? PresentationTokens.fileCovers["default"]!).light
     return Color(uiColor: UIColor { traits in
         let scale: CGFloat = traits.userInterfaceStyle == .dark ? 1 : 0.45
@@ -204,7 +204,7 @@ private func fileTypeTint(_ ext: String) -> Color {
     })
 }
 
-private func documentSymbol(_ ext: String) -> String {
+func documentSymbol(_ ext: String) -> String {
     switch ext {
     case "pdf": "doc.richtext"
     case "csv", "xls", "xlsx", "tsv": "tablecells"
@@ -443,7 +443,7 @@ private struct DocumentPreviewSheet: View {
             VStack(spacing: 0) {
                 Rectangle().fill(Color.suzentLine).frame(height: 1)
                 Group {
-                    if let url, url.pathExtension.lowercased() == "pdf" {
+                    if let url, file.media.fileExtension == "pdf" {
                         PDFPreview(url: url).accessibilityLabel(Text(file.name))
                     } else if let url {
                         QuickLookPreview(url: url).accessibilityLabel(Text(file.name))
@@ -488,7 +488,7 @@ private struct DocumentPreviewSheet: View {
 }
 
 /// PDFKit draws PDFs in place; Quick Look embedded in a sheet leaves them blank.
-private struct PDFPreview: UIViewRepresentable {
+struct PDFPreview: UIViewRepresentable {
     let url: URL
 
     func makeUIView(context: Context) -> PDFView {

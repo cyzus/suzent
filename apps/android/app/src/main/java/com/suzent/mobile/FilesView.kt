@@ -246,7 +246,7 @@ private fun DocumentRow(item: Artifact, divider: Boolean, open: () -> Unit) {
         .semantics(mergeDescendants = true) { contentDescription = item.name }
         .padding(start = 4.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(painterResource(documentIcon(item)), null, Modifier.size(22.dp), tint = tint)
+        Icon(painterResource(documentIcon(item.media)), null, Modifier.size(22.dp), tint = tint)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Row {
@@ -262,7 +262,7 @@ private fun DocumentRow(item: Artifact, divider: Boolean, open: () -> Unit) {
 
 /** A type's cover colour as ink: the pale cover itself on dark, deepened to stay readable on light. */
 @Composable
-private fun fileTypeTint(extension: String): Color {
+internal fun fileTypeTint(extension: String): Color {
     val (light, _) = PresentationTokens.fileCovers[extension] ?: PresentationTokens.fileCovers.getValue("default")
     val cover = Color(light)
     return if (isSystemInDarkTheme()) cover else lerp(cover, Color.Black, .55f)
@@ -275,9 +275,9 @@ private fun fileDayGroups(items: List<Artifact>, zone: java.time.ZoneId): List<F
     items.groupBy { java.time.Instant.ofEpochMilli((it.modified * 1000).toLong()).atZone(zone).toLocalDate() }
         .map { (day, files) -> files.partition { it.isImage || it.isVideo }.let { (visuals, documents) -> FileDayGroup(day, visuals, documents) } }
 
-private fun documentIcon(item: Artifact): Int = when {
+internal fun documentIcon(item: MediaItem): Int = when {
     item.kind == "video" || item.kind == "audio" -> R.drawable.ic_media_play
-    item.media.extension.lowercase() in setOf("csv", "tsv", "xls", "xlsx") -> R.drawable.ic_tool_clipboard_document_list
+    item.extension in setOf("csv", "tsv", "xls", "xlsx") -> R.drawable.ic_tool_clipboard_document_list
     else -> R.drawable.ic_tool_document_text
 }
 
@@ -304,7 +304,7 @@ private fun VideoPreview(item: Artifact, model: MobileModel, openConversation: (
     }
 }
 
-/** Downloads a document with progress, then hands it to a viewer app; Share and the source chat stay at hand. */
+/** Downloads a document with progress, then shows a PDF here or hands anything else to a viewer app; Share and the source chat stay at hand. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation: (() -> Unit)?, close: () -> Unit) {
@@ -319,7 +319,11 @@ private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation
         val ready = model.artifactFile(item) { progress = it }
         file = ready
         if (ready == null) failed = true
-        else if (!item.isImage) noViewer = !viewFile(context, ready, item.contentType)
+        else if (!item.isImage && !isPdf(item.name)) noViewer = !viewFile(context, ready, item.contentType)
+    }
+    file?.takeIf { isPdf(item.name) }?.let { pdf ->
+        PdfViewer(pdf, item.name, close, openConversation)
+        return
     }
     ModalBottomSheet(onDismissRequest = close, shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -329,7 +333,7 @@ private fun DocumentPreview(item: Artifact, model: MobileModel, openConversation
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(64.dp).clip(shape)
                     .background(fileCover(item.media.extension.take(4)), shape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(documentIcon(item)), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(painterResource(documentIcon(item.media)), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
