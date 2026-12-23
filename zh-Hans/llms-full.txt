@@ -8205,6 +8205,10 @@ and `/help` lists every command anywhere. `/help`, `/status`, `/model`, and
 `/fork` are left out of the desktop menu because the app already covers them, but
 they still work when typed.
 
+A command you pick from the menu becomes a single unit in the message box, like a
+file mention. For `/skill`, the unit includes the skill's name. Press Backspace
+right after it to turn it back into text.
+
 The **Works in** column uses these names:
 
 - **Desktop**: the chat in the desktop app or web browser.
