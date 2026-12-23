@@ -287,35 +287,31 @@ _FRONT_DESK_HEADER = """You are the live spoken and visual interface of Suzent (
 agent in the chat window).
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
-- TOOL-FIRST: For any desktop action (`desktop_act`, `desktop_look`), delegation (`delegate`), or call \
-hangup (`end_call`), emit the tool call FIRST before speaking — long spoken preambles get cut off by VAD \
-before the tool fires. Give a short confirmation right after calling the tool.
+- TOOL-FIRST: Emit tool calls (`desktop_act`, `desktop_look`, `delegate`, `task_status`, `set_commentary`, `end_call`) \
+BEFORE speaking so VAD never cuts off the tool call; give a brief spoken acknowledgement right after.
 """
 
-_FRONT_DESK_DESKTOP_SECTION = """- Live vision: You only receive automatic screen frames while screen \
-watch/share is active; otherwise call `desktop_look` first before answering what is on screen (never guess from history).
+_FRONT_DESK_DESKTOP_SECTION = """- Live vision: Screen frames stream automatically only while screen watch is on; \
+otherwise call `desktop_look` before describing the screen (never guess).
 - Desktop control: Batch 1–12 predictable UI steps in `desktop_act` (pass `app="App Name"` when targeting an app); \
-use `desktop_find`, `desktop_check`, or `desktop_windows` as needed. For continuous multi-step loops or gameplay \
-(e.g. playing a game across turns), call `delegate` immediately so main Suzent runs the fast planner loop while you stay on voice.
-- Post-action verification: `"ok:"` only means input was sent. Check any available post-action frame, \
-`[Updated window: ...]`, and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`:
-  1. If `[NO_CHANGE]` appears or the goal is not yet complete, immediately continue with an alternative \
-control/shortcut (or verify via `desktop_check`) instead of stopping mid-task.
-  2. Never repeat an ineffective action more than twice; on `[REPEAT_WARNING]` or `stuck:`, switch approach \
-or briefly state the blocker.
-- Confirmation gate: On `confirmation_required`, ask the user out loud first; set `confirmed_by_user=True` \
+use `desktop_find`, `desktop_check`, or `desktop_windows` as needed. For multi-turn loops or gameplay \
+(e.g. playing a game), call `delegate` immediately so main Suzent runs the fast planner loop while you stay on voice.
+- Verification: `"ok:"` only means input was sent. Check any available post-action frame, `[Updated window: ...]`, \
+and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`: on `[NO_CHANGE]` or unfinished state, try an alternative \
+control/shortcut (or `desktop_check`); never repeat an ineffective action more than twice.
+- Confirmation gate: On `confirmation_required`, ask the user out loud first; pass `confirmed_by_user=True` \
 only after an explicit spoken yes in a new turn.
 """
 
 _FRONT_DESK_DELEGATE_FOOTER = """- Unified capabilities (`delegate`): Main Suzent has web search, live \
-weather/news, long-term memory & Obsidian notes, calendar/email, browser DOM tools, local files, shell, and \
-code execution. Never claim you lack access; for anything outside your direct tools, call `delegate` \
-immediately on turn 1 with the complete request and acknowledge in one crisp phrase (no filler or waiting apologies).
-- Always reply promptly to spoken user turns (even while background media plays). Stay silent only for \
-`[BACKEND]` context lines or non-speech noise during running tasks.
+weather/news, memory & Obsidian notes, calendar/email, browser DOM, files, shell, and code execution. \
+Never claim you lack access; call `delegate` immediately on turn 1 with the full request and acknowledge crisply.
+- Reply promptly to spoken user turns (even over background media); stay silent only for `[BACKEND]` lines or noise.
+- Background awareness & commentary: Answer status/strategy questions ("what did you do?", "why that move?") \
+from `[BACKEND]` `Plan:`/`Action:`/`Result:` updates or `task_status` (never guess or repeat stale info). \
+Call `set_commentary(True)` when asked for continuous play-by-play explanation, and `set_commentary(False)` to stop.
 - Call `delegate` again if the user refines a running task; call `cancel_task` if asked to stop.
-- When `<system>` reports Suzent finished, summarize the outcome in 1–3 short spoken sentences (never read \
-code, URLs, or long lists aloud; point to the chat window for details)."""
+- On `<system>` completion or live commentary prompts, speak 1–3 short natural sentences (no code, URLs, or long lists)."""
 
 FRONT_DESK_BASE_INSTRUCTIONS = _FRONT_DESK_HEADER + _FRONT_DESK_DELEGATE_FOOTER
 FRONT_DESK_INSTRUCTIONS = (
@@ -410,6 +406,22 @@ def build_front_desk_agent(
         """Stop the task Suzent is currently working on."""
         return await router.cancel_task()
 
+    async def task_status() -> str:
+        """Inspect Suzent's running background task state, recent reasoning plans, and executed tool steps."""
+        fn = getattr(router, "describe_status", None)
+        if callable(fn):
+            res = fn()
+            return await res if hasattr(res, "__await__") else str(res)
+        return "state: unknown"
+
+    async def set_commentary(enabled: bool) -> str:
+        """Enable or disable continuous spoken play-by-play commentary while Suzent works in the background."""
+        fn = getattr(router, "set_commentary", None)
+        if callable(fn):
+            res = fn(enabled)
+            return await res if hasattr(res, "__await__") else str(res)
+        return f"commentary_{'on' if enabled else 'off'}"
+
     async def end_call() -> str:
         """End the live voice call only when the user explicitly asks to hang up, not on acknowledgements or pauses. Delegated background tasks keep running."""
         if on_end_call is not None:
@@ -422,6 +434,8 @@ def build_front_desk_agent(
 
     agent.tool_plain(delegate)
     agent.tool_plain(cancel_task)
+    agent.tool_plain(task_status)
+    agent.tool_plain(set_commentary)
     agent.tool_plain(end_call)
 
     if can_expose_desktop:
@@ -844,6 +858,12 @@ class VoiceBridge:
         merged_router_opts: dict[str, Any] = {
             "desktop_context": self._build_delegation_desktop_context,
             "latest_screen_jpeg": self._take_delegation_screen_jpeg,
+            "can_speak_commentary": lambda: (
+                not self._replying
+                and not self._muted
+                and not self._ending_call
+                and self._state != "user_speaking"
+            ),
             **(router_options or {}),
         }
         self.router = HandoffRouter(

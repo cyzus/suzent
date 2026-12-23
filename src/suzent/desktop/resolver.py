@@ -582,6 +582,11 @@ def match_element_table(
 
     m_ref = re.fullmatch(r"@?#?(\d{1,4})", (target or "").strip())
     if m_ref:
+        # A bare number can be a label (keypads, calendars, pagers); "#7" never is.
+        if (target or "").strip() == m_ref.group(1):
+            for labeled in table.reading_order():
+                if labeled.enabled and labeled.label.strip() == m_ref.group(1):
+                    return labeled, 1.0
         el = table.get(int(m_ref.group(1)))
         return (el, 1.0) if el is not None else None
 
@@ -705,6 +710,8 @@ async def default_vision_grounder(
                 agent.run(payload, model_settings=settings),
                 timeout=12.0,
             )
+        except TimeoutError:
+            raise
         except Exception:
             if settings is None:
                 raise
@@ -775,6 +782,8 @@ async def default_batch_vision_grounder(
                 agent.run(payload, model_settings=settings),
                 timeout=14.0,
             )
+        except TimeoutError:
+            raise
         except Exception:
             if settings is None:
                 raise

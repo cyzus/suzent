@@ -539,6 +539,8 @@ def _is_blocked_shell_app(app_query: str) -> bool:
 
 
 _NUMBERED_REF_RE = re.compile(r"@?#(\d{1,4})")
+# How long a control may take to appear after a click that skipped the driver wait.
+_QUICK_CLICK_SETTLE_S = 0.4
 
 
 def redact_sensitive_text(value: str) -> str:
@@ -611,6 +613,27 @@ def redact_command_for_log(
             parts = ["scroll", *([ep] if ep else []), cmd.direction, str(cmd.amount)]
             return " ".join(parts)
     return redact_sensitive_text(cmd.raw)
+
+
+def _can_skip_wait_before(
+    cmd: DesktopCommand, following: DesktopCommand | None
+) -> bool:
+    """Whether the click ``cmd`` may hand over without waiting for a new window.
+
+    Only a click on another named control may follow: it is looked up again and waited
+    for. Repeats of one target, raw points, typing and the final step keep the wait,
+    since a window opening late would change what they hit or show.
+    """
+    return bool(
+        following is not None
+        and cmd.verb == "click"
+        and cmd.target
+        and cmd.coords is None
+        and following.verb in {"click", "double", "right"}
+        and following.target
+        and following.coords is None
+        and following.target != cmd.target
+    )
 
 
 def _element_center(el: TrackedElement) -> tuple[float, float]:
@@ -1738,6 +1761,7 @@ class DesktopSession:
         *,
         app: str | None = None,
         window_id: int | None = None,
+        allow_vision: bool = True,
     ) -> ResolvedTarget | None:
         """Fast L0/L1 check on fresh cache; refreshes observation BEFORE running L2/L3."""
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
@@ -1827,6 +1851,8 @@ class DesktopSession:
             fast_after_obs = self.resolver.resolve_fast(target, table=fresh_table)
             if fast_after_obs is not None:
                 return fast_after_obs
+        if not allow_vision:
+            return None
 
         hint_x: float | None = None
         hint_y: float | None = None
@@ -1846,6 +1872,35 @@ class DesktopSession:
             table=fresh_table,
             frame=self.store.latest_frame,
         )
+
+    async def _await_target_after_quick_click(
+        self,
+        target: str,
+        *,
+        app: str | None,
+        window_id: int | None,
+        clicked_at: float,
+        abort_epoch: int,
+    ) -> ResolvedTarget | None:
+        """Find a control the previous, unwaited click may still be bringing up.
+
+        Gives it the time the skipped wait would have, before the caller falls back to
+        slow vision grounding or reports the control missing.
+        """
+        while True:
+            hit = await self._resolve_target_smart(
+                target, app=app, window_id=window_id, allow_vision=False
+            )
+            if (
+                hit is not None
+                or time.monotonic() - clicked_at >= _QUICK_CLICK_SETTLE_S
+                or self._aborted_since(abort_epoch)
+            ):
+                return hit
+            await asyncio.sleep(0.05)
+            if self.store.latest_table is not None:
+                self.store.latest_table.captured_at = 0.0
+            self.store.latest_frame = None
 
     async def _preground_visual_pointer_prefix(
         self,
@@ -2899,6 +2954,7 @@ class DesktopSession:
                     ):
                         pre_grounded_base_frame = ring_after_pg
 
+                quick_click_at: float | None = None
                 cached_scoped_explicit: Any | None = None
                 has_cached_scoped_explicit = False
 
@@ -3098,16 +3154,34 @@ class DesktopSession:
                                 resolved = pre_grounded.pop(step_idx)
                             else:
                                 t_g0 = time.perf_counter()
-                                resolved = await self._resolve_cmd_endpoint(
-                                    cmd.target,
-                                    cmd.coords,
-                                    app=batch_app,
-                                    window_id=batch_window_id,
-                                )
+                                if quick_click_at is not None and cmd.target:
+                                    resolved = (
+                                        await self._await_target_after_quick_click(
+                                            cmd.target,
+                                            app=batch_app,
+                                            window_id=batch_window_id,
+                                            clicked_at=quick_click_at,
+                                            abort_epoch=batch_abort_epoch,
+                                        )
+                                    )
+                                if resolved is None and not self._aborted_since(
+                                    batch_abort_epoch
+                                ):
+                                    resolved = await self._resolve_cmd_endpoint(
+                                        cmd.target,
+                                        cmd.coords,
+                                        app=batch_app,
+                                        window_id=batch_window_id,
+                                    )
                                 ground_ms += (time.perf_counter() - t_g0) * 1000.0
                         if resolved is not None:
                             via_counts[resolved.via] = (
                                 via_counts.get(resolved.via, 0) + 1
+                            )
+                        if resolved is None and self._aborted_since(batch_abort_epoch):
+                            return self._summarize_partial(
+                                done_steps,
+                                f"stopped: {self._abort_reason or 'Interrupted by user'}",
                             )
                         if resolved is None:
                             is_stale_num = bool(
@@ -3254,6 +3328,15 @@ class DesktopSession:
                         and resolved is None
                         and (focused_target is not None or window_focused_in_batch)
                     )
+                    following = (
+                        parsed[step_idx + 1] if step_idx + 1 < len(parsed) else None
+                    )
+                    skip_wait = (
+                        _can_skip_wait_before(cmd, following)
+                        and (step_idx + 1) not in pre_grounded
+                        and hasattr(self.driver, "can_skip_action_wait")
+                        and await self.driver.can_skip_action_wait("click")
+                    )
                     t_disp0 = time.perf_counter()
                     step_out = await self._run_single(
                         cmd,
@@ -3262,7 +3345,9 @@ class DesktopSession:
                         already_focused=step_already_focused,
                         explicit_app=batch_app,
                         explicit_window_id=batch_window_id,
+                        skip_wait=skip_wait,
                     )
+                    quick_click_at = time.monotonic() if skip_wait else None
                     step_disp_ms = (time.perf_counter() - t_disp0) * 1000.0
                     if cmd.verb == "wait":
                         wait_ms += step_disp_ms
@@ -3376,23 +3461,29 @@ class DesktopSession:
                         and pre_frame is not None
                         and len(pre_frame.thumb_luma) == expected_luma
                     )
-                    frame, table = await self.driver.observe(
-                        self.store,
-                        app=None if post_wid is not None else self._active_app_hint,
-                        window_id=post_wid,
-                        full_desktop_frame=not bool(
-                            post_wid is not None or self._active_app_hint
-                        ),
-                        include_screenshot=bool(
-                            return_post_screenshot and not will_poll_pixels
-                        ),
-                    )
+                    # A caller that wants the screenshot needs a settled capture either
+                    # way, so go straight to it instead of reading the tree twice.
+                    settle_first = will_poll_pixels and return_post_screenshot
+                    frame: DesktopFrame | None = None
+                    table: ElementTable | None = None
+                    if not settle_first:
+                        frame, table = await self.driver.observe(
+                            self.store,
+                            app=None if post_wid is not None else self._active_app_hint,
+                            window_id=post_wid,
+                            full_desktop_frame=not bool(
+                                post_wid is not None or self._active_app_hint
+                            ),
+                            include_screenshot=return_post_screenshot,
+                        )
                     verify_frame = frame
                     # If AX signature did not change and we have a real pre-action luma baseline,
                     # sample post-action pixels (with bounded settle) before declaring [NO_CHANGE],
                     # while keeping `self.store.latest_frame = None` so subsequent Vision calls recapture.
                     if will_poll_pixels and (
-                        pre_sig is None or element_table_signature(table) == pre_sig
+                        settle_first
+                        or pre_sig is None
+                        or element_table_signature(table) == pre_sig
                     ):
                         t_vis0 = time.perf_counter()
                         # Skip redundant 140ms sleep if the batch just ended with an explicit `wait >= 140ms`.
@@ -3601,7 +3692,9 @@ class DesktopSession:
         already_focused: bool = False,
         explicit_app: str | None = None,
         explicit_window_id: int | None = None,
+        skip_wait: bool = False,
     ) -> str:
+        wait_kw: dict[str, Any] = {"skip_wait": True} if skip_wait else {}
         if cmd.verb == "wait":
             wait_s = cmd.wait_ms / 1000.0
             if wait_s > 0:
@@ -3718,7 +3811,7 @@ class DesktopSession:
             button = "right" if cmd.verb == "right" else "left"
             if resolved.element is not None:
                 out = await self.driver.click_element(
-                    resolved.element, count=count, button=button
+                    resolved.element, count=count, button=button, **wait_kw
                 )
             else:
                 win_target = await _focus_scoped_or_element_window(
