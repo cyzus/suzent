@@ -2971,7 +2971,7 @@ old one; pair the phone again afterwards. The same relay also gives
   computer to be reachable then, and it works through your relay too.
 - **Browse every file.** On a phone, open **Files** in the tab bar to see the
   images, documents and other files the agent made, newest first, with the
-  chat each came from. Filter by **All**, **Images** or **Documents**, and pull
+  chat each came from. Filter by **All**, **Images**, **Video and audio** or **Files**, and pull
   down to refresh. Tap an image to view it full screen; tap a document to
   download and preview it. Each preview has **Share** and **Open
   conversation**. A phone that may read only some conversations sees only the
