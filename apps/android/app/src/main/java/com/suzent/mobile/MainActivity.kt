@@ -1803,7 +1803,11 @@ private fun ColumnScope.Conversation(
         kotlinx.coroutines.delay(1200)
         handoff.foldIndex = -1
     }
-    val messages = remember(savedMessages, chat.isRegent, liveParts) { if (chat.isRegent) regentMessages(savedMessages, liveParts) else savedMessages }
+    val continued = remember(savedMessages, chat.isRegent, liveParts) { if (chat.isRegent) null else continuedReply(savedMessages, liveParts) }
+    val messages = remember(savedMessages, chat.isRegent, liveParts) {
+        if (chat.isRegent) regentMessages(savedMessages, liveParts) else if (continued != null) savedMessages.dropLast(1) else savedMessages
+    }
+    val turnParts = remember(continued, liveParts) { if (continued != null) normalizeParts(continued.parts + liveParts) else liveParts }
     val live = model.streaming && !model.attaching || liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
         (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
@@ -1908,10 +1912,12 @@ private fun ColumnScope.Conversation(
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
                 val isUserTurn = messages.lastOrNull()?.role == "user"
+                val turnSources = (continued?.citationSources.orEmpty() + model.liveCitationSources).distinctBy { it.id }
                 val liveTurn = @Composable {
-                    ActivityTurn(if (chat.isRegent) regentDisplayParts(liveParts, model.streaming || handoffHolding, suppressQuietPrefix = !isUserTurn) else liveParts,
-                        live = model.streaming || handoffHolding, regent = chat.isRegent, citationSources = model.liveCitationSources)
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(liveParts, model.streaming || handoffHolding, suppressQuietPrefix = !isUserTurn) else turnParts,
+                        live = model.streaming || handoffHolding, regent = chat.isRegent, citationSources = turnSources)
                 }
+                continued?.triggers?.takeIf { it.isNotEmpty() }?.let { TriggerReferenceView(it, turnSources) }
                 if (chat.isRegent) RegentReplyRow(live = model.streaming || handoffHolding, showHeader = true, content = liveTurn) else liveTurn()
                 }
             }

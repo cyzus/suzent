@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -255,5 +256,21 @@ class ChatPresentationTest {
         assertEquals("已完成。移动了文件", chatListPreview("已完成\n移动了文件"))
         assertEquals("Run ls first", chatListPreview("Run `ls` first"))
         assertEquals(null, chatListPreview("  \n "))
+    }
+
+    @Test fun liveTurnCarriesOnThePausedReplyAboveIt() {
+        fun rows(messages: String) = presentMessages(Chat.parse(JSONObject("""{"id":"test","messages":$messages}""")).messages)
+        val paused = """{"role":"assistant","timestamp":"2026-12-23T02:00:00Z","parts":[{"type":"tool","toolName":"bash","toolCallId":"one","output":"ok"}]}"""
+        val live = listOf(MessagePart("tool", toolName = "bash", toolCallId = "two", state = "running"))
+        val saved = rows("""[{"role":"user","content":"Go on"},$paused]""")
+        assertTrue(isWorkOnly(saved.last()))
+        assertEquals("2026-12-23T02:00:00Z", continuedReply(saved, live)?.timestamp)
+        assertNull(continuedReply(saved, emptyList()))
+        // A new prompt, a trigger or a finished answer starts a turn of its own.
+        assertNull(continuedReply(rows("""[$paused,{"role":"user","content":"Next"}]"""), live))
+        assertNull(continuedReply(saved, listOf(MessagePart("incoming-message", text = "Hi")) + live))
+        val answered = rows("""[{"role":"user","content":"Go on"},{"role":"assistant","content":"Done"}]""")
+        assertFalse(isWorkOnly(answered.last()))
+        assertNull(continuedReply(answered, live))
     }
 }

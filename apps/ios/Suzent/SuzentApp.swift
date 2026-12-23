@@ -1746,7 +1746,9 @@ struct ContentView: View {
                                    dismissKeyboard: { composing = false; attachmentsExpanded = false }) {
                     LazyVStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                         if chat.id.isEmpty { startPage(chat) }
-                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: liveParts) : savedMessages
+                        let continued = chat.isRegent ? nil : continuedReply(savedMessages, live: liveParts)
+                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: liveParts)
+                            : continued == nil ? savedMessages : Array(savedMessages.dropLast())
                         if loadingHistory { HistoryLoadingIndicator() }
                         if chat.hasOlderMessages && !loadingHistory {
                             HStack {
@@ -1812,7 +1814,11 @@ struct ContentView: View {
                                         ActivityTurn(parts: regentDisplayParts(liveParts, live: liveNow, suppressQuietPrefix: !isUserTurn), live: liveNow, regent: true, citationSources: model.liveCitationSources)
                                     }
                                 } else {
-                                    ActivityTurn(parts: liveParts, live: liveNow, regent: false, citationSources: model.liveCitationSources)
+                                    let sources = (continued?.citationSources ?? []) + model.liveCitationSources.filter { source in
+                                        continued?.citationSources.contains { $0.id == source.id } != true
+                                    }
+                                    if let triggers = continued?.triggers, !triggers.isEmpty { TriggerReferenceView(entries: triggers, citationSources: sources) }
+                                    ActivityTurn(parts: continued.map { normalizeParts($0.parts + liveParts) } ?? liveParts, live: liveNow, regent: false, citationSources: sources)
                                 }
                             }
                             .modifier(SmoothGrowth())
