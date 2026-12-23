@@ -391,6 +391,13 @@
     <string name="media_pause">Pause %1$s</string>
     <string name="sent_files_heading">Files for you · %1$d</string>
     <string name="sent_file_tap_to_share">Tap to share</string>
+    <string name="media_cannot_play">This phone can\'t play %1$s.</string>
+    <string name="media_open_elsewhere">Open in another app</string>
+    <string name="media_seek">Playback position</string>
+    <string name="media_mute">Mute</string>
+    <string name="media_unmute">Unmute</string>
+    <string name="media_skip_back">Back 10 seconds</string>
+    <string name="media_skip_forward">Forward 10 seconds</string>
     <string name="media_loading_short">Loading…</string>
     <string name="media_share">Share %1$s</string>
     <string name="media_open">Open %1$s full screen</string>

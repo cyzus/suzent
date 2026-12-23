@@ -202,6 +202,18 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         return ArtifactsFetch.Updated(items, raw.etag)
     }
 
+    override suspend fun artifactRange(id: String, offset: Long, length: Int): ByteArray = withContext(Dispatchers.IO) {
+        require(id.matches(Regex("^[0-9a-f]{32}$")))
+        val call = reads.newCall(request(ResourceRequests.artifactFile(id)).newBuilder()
+            .header("Range", "bytes=$offset-${offset + length - 1}").build())
+        currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+        call.execute().use { response ->
+            // A plain 200 would be the whole file, which is what asking for a range avoids.
+            if (response.code != 206) throw HttpFailure(response.code)
+            (response.body ?: throw IOException("Empty response")).bytes()
+        }
+    }
+
     override suspend fun artifactFile(id: String, destination: File, maxWidth: Int?, progress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
         require(id.matches(Regex("^[0-9a-f]{32}$")))
         val call = reads.newCall(request(ResourceRequests.artifactFile(id, WireArtifactFileQuery(maxWidth))))
