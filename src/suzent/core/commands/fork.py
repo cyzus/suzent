@@ -9,6 +9,7 @@ from suzent.core.commands.base import CommandContext, register_command
     usage="/fork",
     category="session",
     menu_hidden_on=["frontend"],
+    max_words=0,
 )
 def handle_fork(ctx: typer.Context):
     async def _impl() -> str:

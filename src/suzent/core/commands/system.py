@@ -22,6 +22,7 @@ _EMPTY_CONTEXT_USAGE = {
     surfaces=["cli", "frontend", "social"],
     category="session",
     menu_hidden_on=["frontend"],
+    max_words=0,
 )
 def handle_status(ctx: typer.Context):
     async def _impl():
@@ -106,6 +107,7 @@ def handle_status(ctx: typer.Context):
     usage="/clear",
     surfaces=["cli", "frontend"],
     category="session",
+    max_words=0,
 )
 def handle_clear(ctx: typer.Context):
     async def _impl():

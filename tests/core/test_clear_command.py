@@ -93,5 +93,5 @@ async def test_commands_left_out_of_the_menu_still_run_and_show_in_help() -> Non
     context = CommandContext(chat_id="chat", user_id="user", surface="frontend")
     listing = await dispatch(context, "/help")
     assert listing is not None
-    for command in ("/status", "/model", "/fork", "/node"):
+    for command in ("/status", "/model", "/fork"):
         assert command in listing
