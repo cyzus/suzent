@@ -429,6 +429,7 @@
 "Mark read" = "标为已读";
 "Mark unread" = "标为未读";
 "Archive" = "归档";
+"Loading files" = "正在加载文件";
 "Loading inbox" = "正在加载收件箱";
 "Archived" = "已归档";
 "Undo" = "撤销";

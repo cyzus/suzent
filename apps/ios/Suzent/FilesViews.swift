@@ -22,12 +22,15 @@ struct FilesTabView: View {
                     Text(desktop.name).suzentFont(11).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
-            if !model.desktopFiles.isEmpty {
+            // Shown while loading too, so the list doesn't jump down when the files arrive.
+            if !model.desktopFilesLoaded || !model.desktopFiles.isEmpty {
                 SuzentTextTabs(options: DesktopFileFilter.allCases, selection: $filter) { title($0) }
                     .padding(.horizontal, 8)
             }
             ScrollView {
-                if shown.isEmpty {
+                if !model.desktopFilesLoaded {
+                    FilesLoading(filter: filter)
+                } else if shown.isEmpty {
                     empty.frame(maxWidth: .infinity).padding(.top, 80)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -62,9 +65,7 @@ struct FilesTabView: View {
     }
 
     @ViewBuilder private var empty: some View {
-        if !model.desktopFilesLoaded {
-            ProgressView()
-        } else if model.desktopFilesFailed {
+        if model.desktopFilesFailed {
             ContentUnavailableView("Couldn't load files", systemImage: "exclamationmark.triangle",
                                    description: Text("Pull down to try again."))
         } else if !model.artifactsSupported {
@@ -93,6 +94,46 @@ struct FilesTabView: View {
         previewing = nil
         viewingImage = nil
         openChat(Chat(id: id, title: file.chatTitle ?? ""))
+    }
+}
+
+/// A placeholder day while the first list loads, shaped like the real one for the chosen filter.
+private struct FilesLoading: View {
+    let filter: DesktopFileFilter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line(64, 12).padding(.leading, 4).padding(.top, 18).padding(.bottom, 10)
+            if filter != .documents {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 0) {
+                    ForEach(0..<(filter == .images ? 6 : 2), id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 0) {
+                            SuzentShimmer(shape: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                                .aspectRatio(1.2, contentMode: .fit)
+                            line(110, 11).padding(.top, 10)
+                            line(76, 9).padding(.top, 7)
+                        }.padding(.bottom, 15)
+                    }
+                }
+            }
+            if filter != .images {
+                ForEach(0..<(filter == .documents ? 7 : 4), id: \.self) { index in
+                    HStack(spacing: 12) {
+                        line(22, 22)
+                        VStack(alignment: .leading, spacing: 8) {
+                            line(index.isMultiple(of: 2) ? 210 : 165, 13)
+                            line(index.isMultiple(of: 2) ? 120 : 135, 10)
+                        }
+                    }.padding(.leading, 4).padding(.vertical, 13)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading files")
+    }
+
+    private func line(_ width: CGFloat, _ height: CGFloat) -> some View {
+        SuzentShimmer(shape: RoundedRectangle(cornerRadius: 4)).frame(width: width, height: height)
     }
 }
 

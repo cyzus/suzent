@@ -275,6 +275,7 @@
     <string name="files_sync_error">无法从电脑加载文件。</string>
     <string name="files_open">打开</string>
     <string name="files_open_conversation">打开对话</string>
+    <string name="files_loading">正在加载文件</string>
     <string name="files_downloading">正在下载…</string>
     <string name="files_downloading_percent">正在下载… %1$d%%</string>
     <string name="files_download_failed">无法下载此文件。</string>
