@@ -11,6 +11,7 @@
 - Tap the computer's name at the top of Chats to switch to another paired computer, or pair a new one, without opening Settings.
 - Soften the heavy outline around a running tool in the phone apps' activity rail to a thin neutral line.
 - Unread chats on the mobile home now show their unread count, so they stand out in dark mode.
+- In the phone's full-screen image viewer, swiping sideways moves only the picture while the buttons stay put, and dragging a picture up or down puts it away.
 
 ## [mobile-v0.16.1] - 2026-12-22
 

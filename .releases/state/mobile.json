@@ -169,6 +169,7 @@
     ".releases/changes/mobile-unread-rows-dark.json",
     ".releases/changes/mobile-user-message-layout.json",
     ".releases/changes/mobile-video-thumbnail-cards.json",
+    ".releases/changes/mobile-viewer-drag-dismiss.json",
     ".releases/changes/mobile-visual-polish.json",
     ".releases/changes/mobile-visual-refresh.json",
     ".releases/changes/mobile-voice-animation-actions.json",
