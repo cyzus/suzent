@@ -237,14 +237,15 @@ old one; pair the phone again afterwards. The same relay also gives
   its reply as on the computer. Tap an image to open it full screen, where you
   can pinch or double-tap to zoom, swipe sideways for the next one, drag it up
   or down to put it away, and touch and hold an image to save it to your photos
-  or share it. Videos and audio play with the phone's own
-  player. For other files, tap the download button, then share or open them. Each file is
+  or share it. A video shows a frame from it and its length; tap it to play it
+  full screen, where you can save, share or drag it away the same way. On
+  Android, double-tap the left or right side to skip 10 seconds. For other files, tap the download button, then share or open them. Each file is
   fetched from your computer the first time you see it, so it needs the
   computer to be reachable then, and it works through your relay too.
 - **Browse every file.** On a phone, open **Files** in the tab bar to see the
   images, documents and other files the agent made, newest first, with the
   chat each came from. Filter by **All**, **Images**, **Video and audio** or **Files**, and pull
-  down to refresh. Tap an image to view it full screen; tap a document to
+  down to refresh. Tap an image or video to view it full screen; tap a document to
   download and preview it. Each preview has **Share** and **Open
   conversation**. A phone that may read only some conversations sees only the
   files those conversations made; files in a project's library that no chat

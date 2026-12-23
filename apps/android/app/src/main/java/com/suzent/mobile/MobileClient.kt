@@ -83,6 +83,8 @@ interface MobileClient {
     suspend fun fetchArtifacts(ifNoneMatch: String? = null): ArtifactsFetch = ArtifactsFetch.Updated(artifacts(), null)
     /** Downloads one listed file (or resized image thumbnail when [maxWidth] is set) into [destination]. */
     suspend fun artifactFile(id: String, destination: File, maxWidth: Int? = null, progress: (Float?) -> Unit = {}): Unit = throw UnsupportedOperationException()
+    /** Part of one listed file, so a video's cover doesn't cost the whole download. */
+    suspend fun artifactRange(id: String, offset: Long, length: Int): ByteArray = throw UnsupportedOperationException()
 }
 
 /** Result of a conditional artifacts listing fetch. */
@@ -96,6 +98,7 @@ data class Artifact(val id: String, val name: String, val kind: String, val cont
     val modified: Double, val projectId: String, val projectName: String? = null, val chatId: String? = null,
     val chatTitle: String? = null) {
     val isImage: Boolean get() = kind == "image"
+    val isVideo: Boolean get() = kind == "video"
     val media: MediaItem get() = MediaItem(id, kind, name)
 
     companion object {
