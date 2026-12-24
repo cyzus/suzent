@@ -341,9 +341,7 @@ class SocialBrain(BaseBrain):
 
     async def _route_message(self, message: UnifiedMessage):
         """Route a message through the run state manager: steer, queue, or process."""
-        if message.is_direct and claims.redeem(
-            message.platform, message.content, message.sender_id
-        ):
+        if self._redeem_claim(message):
             await self._allow_claimed_sender(message)
             return
 
@@ -616,12 +614,25 @@ class SocialBrain(BaseBrain):
             "⏳ Your access request is pending admin approval.",
         )
 
+    def _redeem_claim(self, message: UnifiedMessage) -> bool:
+        """Use up the setup code in a direct message to the bot it was shown for."""
+        if not message.is_direct:
+            return False
+        claim = claims.find(message.platform, message.content)
+        if claim is None:
+            return False
+        channel = self.channel_manager.channels.get(message.platform)
+        if channel is None or not claim.is_for(channel.config):
+            return False
+        claim.user_id = message.sender_id
+        return True
+
     async def _allow_claimed_sender(self, message: UnifiedMessage) -> None:
         """Allow the person who sent the code shown on the settings page."""
         platform, sender_id = message.platform, message.sender_id
         self.platform_allowlists.setdefault(platform, set()).add(sender_id)
         await self._persist_approved_user(sender_id, platform)
-        logger.info(f"Setup code confirmed by {sender_id} on {platform}")
+        logger.info(f"Setup code confirmed on {platform}")
         await self.channel_manager.send_message(
             platform, sender_id, "✅ You're connected. Send me a message to start."
         )

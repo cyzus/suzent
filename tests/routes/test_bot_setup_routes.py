@@ -86,18 +86,23 @@ async def test_start_button_allows_the_person_who_scanned(client, config_path) -
     assert json.loads(config_path.read_text())["telegram"]["allowed_users"] == ["7"]
 
 
-def test_a_code_works_once_and_only_on_its_platform() -> None:
-    claim = claims.create("slack", ("bot_token", "x"))
-    assert not claims.redeem("telegram", claim.code, "7")
-    assert claims.redeem("slack", f" {claim.code.lower()} ", "7")
-    assert not claims.redeem("slack", claim.code, "8")
+async def test_a_code_works_once_and_only_for_its_bot(client) -> None:
+    claim = claims.create("telegram", ("token", "new"))
+    other_platform = _message(claim.code)
+    other_platform.platform = "slack"
+    assert not _connect(client, "new")._redeem_claim(other_platform)
+    assert not _connect(client, "old")._redeem_claim(_message(claim.code))
+
+    brain = _connect(client, "new")
+    assert brain._redeem_claim(_message(f" {claim.code.lower()} "))
+    assert not brain._redeem_claim(_message(claim.code))
     assert claim.user_id == "7"
 
 
 def test_expired_code_is_refused(client) -> None:
     claim = claims.create("slack", ("bot_token", "x"))
     claim.expires_at = 0
-    assert not claims.redeem("slack", claim.code, "7")
+    assert claims.find("slack", claim.code) is None
     assert client.get(f"/setup/claims/{claim.id}").json() == {"status": "expired"}
 
 

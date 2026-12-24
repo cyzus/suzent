@@ -10,7 +10,9 @@ from __future__ import annotations
 import secrets
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 CLAIM_TTL_SECONDS = 600
 # No characters that are easily mistaken for each other.
@@ -36,6 +38,11 @@ class Claim:
     def expired(self) -> bool:
         return self.user_id is None and time.time() >= self.expires_at
 
+    def is_for(self, channel_config: Mapping[str, Any]) -> bool:
+        """Whether a channel runs the bot this code was shown for."""
+        key, value = self.credential
+        return channel_config.get(key) == value
+
 
 class ClaimRegistry:
     def __init__(self) -> None:
@@ -55,8 +62,8 @@ class ClaimRegistry:
     def get(self, claim_id: str) -> Claim | None:
         return self._claims.get(claim_id)
 
-    def redeem(self, platform: str, text: str, user_id: str) -> bool:
-        """Use up the code in ``text``, sent alone or by Telegram's start button."""
+    def find(self, platform: str, text: str) -> Claim | None:
+        """The open claim whose code is ``text``, alone or from Telegram's start button."""
         code = text.strip().removeprefix("/start ").strip().upper()
         for claim in self._claims.values():
             if (
@@ -65,9 +72,8 @@ class ClaimRegistry:
                 and not claim.expired
                 and secrets.compare_digest(claim.code.encode(), code.encode())
             ):
-                claim.user_id = user_id
-                return True
-        return False
+                return claim
+        return None
 
 
 claims = ClaimRegistry()
