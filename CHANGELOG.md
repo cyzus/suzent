@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Set up Telegram, Discord and Slack bots in fewer steps
 - Set up in two steps and create your identity along the way
 - Run Suzent on Linux servers and in containers from one download, and save what a run did with `suzent run --atif`
+- Use less context in long chats by not repeating unchanged goals, tasks and memories
 
 ## [v0.34.3] - 2026-12-24
 
