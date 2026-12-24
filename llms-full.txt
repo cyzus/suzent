@@ -7257,17 +7257,18 @@ Source: https://suzent.com/docs/chat-apps/discord
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications),
    click **New Application**, then open the **Bot** tab.
-2. Under **Privileged Gateway Intents**, turn on **Message Content Intent** and
-   save.
-3. Click **Reset Token** and copy the **bot token**.
-4. Under **OAuth2 → URL Generator**, select the `bot` scope and the
-   **View Channels**, **Send Messages**, **Read Message History**,
-   **Attach Files**, and **Add Reactions** permissions. Open the generated URL
-   to invite the bot to your server.
-5. In Suzent, paste the token and enable Discord.
-6. To find your user ID, turn on **Developer Mode** in Discord (**User Settings
-   → Advanced**), right-click your name, and choose **Copy User ID**. Add it to
-   **Allowed users**.
+2. Click **Reset Token** and copy the **bot token**.
+3. In Suzent, open **Settings → Social Channels → Discord**, paste the token and
+   click **Check and connect**.
+4. Click **Invite to a server** and choose your server.
+
+Suzent turns on **Message Content Intent** for you and adds the application's
+owner to **Allowed users**. If Discord refuses the intent, turn it on yourself
+under **Bot → Privileged Gateway Intents**.
+
+To allow someone else, turn on **Developer Mode** in Discord (**User Settings →
+Advanced**), right-click their name, choose **Copy User ID**, and add it to
+**Allowed users**.
 
 The agent can attach files when replying, while inbound Discord file
 attachments are not yet saved to `uploads`.
@@ -7352,9 +7353,10 @@ with the same memory and files, whether you're at your desk or on your phone.
 ## How it works
 
 1. Create a bot in the app. Each app's page has the steps.
-2. In Suzent, open **Settings → Social Channels**, pick the app, paste the
-   bot's credentials on the **Connection** tab, and enable it.
-3. On the **Access control** tab, add your own user ID to **Allowed users**.
+2. In Suzent, open **Settings → Social Channels**, pick the app, and connect it
+   on the **Connection** tab.
+3. Suzent adds you to **Allowed users**. Check or change the list on the
+   **Access control** tab.
 
 Suzent keeps these settings in `~/.suzent/config/social.json`, which you can
 also edit by hand. `config/social.example.json` shows every option.
@@ -7435,52 +7437,16 @@ Suzent connects to Slack in Socket Mode, so it needs no public URL.
 
 ## Set up
 
-1. Go to [api.slack.com/apps](https://api.slack.com/apps), click **Create New
-   App → From an app manifest**, choose your workspace and **YAML**, and paste:
-
-   ```yaml
-   display_information:
-     name: Suzent
-     description: AI Agent Co-worker
-     background_color: "#2c2d30"
-   features:
-     app_home:
-       home_tab_enabled: true
-       messages_tab_enabled: true
-       messages_tab_read_only_enabled: false
-     bot_user:
-       display_name: Suzent
-       always_online: true
-   oauth_config:
-     scopes:
-       bot:
-         - app_mentions:read
-         - chat:write
-         - files:write
-         - im:history
-         - im:write
-         - reactions:write
-         - users:read
-   settings:
-     event_subscriptions:
-       bot_events:
-         - app_mention
-         - message.im
-     interactivity:
-       is_enabled: true
-     org_deploy_enabled: false
-     socket_mode_enabled: true
-     token_rotation_enabled: false
-   ```
-
+1. In **Settings → Social Channels → Slack**, click **Create Slack app**. Slack
+   opens with the settings filled in; choose your workspace and create the app.
 2. Under **Basic Information → App-Level Tokens**, click **Generate Token and
    Scopes**, add the `connections:write` scope, and copy the **app token**
    (`xapp-...`).
 3. Under **Install App**, click **Install to Workspace** and copy the **bot
    token** (`xoxb-...`).
-4. In Suzent, paste both tokens and enable Slack.
-5. To find your user ID, click your profile picture in Slack, open **Profile**,
-   then **⋯ → Copy member ID**. Add it to **Allowed users**.
+4. In Suzent, paste both tokens and click **Check and connect**.
+5. Send the code Suzent shows to the bot as a direct message. Suzent recognizes
+   you and adds you to **Allowed users**.
 
 If you change any Slack app setting later, click **Install App → Reinstall to
 Workspace**, or the change won't take effect. "Sending messages is turned off"
@@ -7488,6 +7454,47 @@ usually means it needs reinstalling.
 
 Reply to the bot in a thread and it answers in that thread. The agent can send
 files to Slack, while receiving uploaded Slack files is not yet supported.
+
+## App manifest
+
+To create the app without the button, click **Create New App → From an app
+manifest** at [api.slack.com/apps](https://api.slack.com/apps), choose **YAML**,
+and paste:
+
+```yaml
+display_information:
+  name: Suzent
+  description: AI Agent Co-worker
+  background_color: "#2c2d30"
+features:
+  app_home:
+    home_tab_enabled: true
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Suzent
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - chat:write
+      - files:write
+      - im:history
+      - im:write
+      - reactions:write
+      - users:read
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.im
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
+```
 
 Once it's connected, see [Chat apps](https://suzent.com/docs/chat-apps) for who can talk to the bot
 and keeping it online.
@@ -7506,9 +7513,10 @@ Source: https://suzent.com/docs/chat-apps/telegram
 
 1. Message [@BotFather](https://t.me/botfather), send `/newbot`, and follow the
    prompts. Copy the **bot token** it gives you.
-2. Message [@userinfobot](https://t.me/userinfobot) to get your numeric user ID.
-3. In Suzent, paste the token, enable Telegram, and add your user ID to
-   **Allowed users**.
+2. In **Settings → Social Channels → Telegram**, paste the token and click
+   **Check and connect**.
+3. Scan the QR code with your phone, or open the link under it, and press
+   **Start**. Suzent recognizes you and adds you to **Allowed users**.
 
 To let the bot read every message in a group, not just mentions and commands,
 send `/mybots` to @BotFather, choose your bot, then **Bot Settings → Group
