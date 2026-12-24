@@ -2,8 +2,11 @@
 
 import asyncio
 import json
+import os
+import signal
+import sys
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -70,6 +73,73 @@ def invoke(tmp_path: Path):
             return runner.invoke(app, ["run", *args, "--cwd", str(tmp_path)])
 
     return _invoke
+
+
+def test_run_writes_the_trajectory_when_asked(invoke, tmp_path: Path):
+    target = tmp_path / "logs" / "trajectory.json"
+
+    result = invoke(FakeBackend([_text("ok")]), "Do it", "--atif", str(target))
+
+    assert result.exit_code == 0
+    trace = json.loads(target.read_text())
+    assert trace["session_id"] == "chat-1"
+    assert trace["steps"][0]["message"] == "Do it"
+
+
+def test_run_writes_the_trajectory_of_a_failed_run(invoke, tmp_path: Path):
+    target = tmp_path / "trajectory.json"
+    backend = FakeBackend([_sse({"type": "RUN_ERROR", "message": "boom"})])
+
+    result = invoke(backend, "Do it", "--atif", str(target))
+
+    assert result.exit_code == 1
+    assert target.is_file()
+
+
+def test_an_unwritable_trajectory_does_not_fail_the_run(invoke, tmp_path: Path):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+
+    result = invoke(
+        FakeBackend([_text("ok")]), "Do it", "--atif", str(blocker / "t.json")
+    )
+
+    assert result.exit_code == 0
+    assert "Could not write the trajectory" in result.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGTERM delivery")
+def test_sigterm_ends_the_run_with_its_trajectory(tmp_path: Path):
+    target = tmp_path / "trajectory.json"
+    stopped: list[bool] = []
+
+    @contextmanager
+    def backend(*_args: object):
+        try:
+            yield
+        finally:
+            stopped.append(True)
+
+    async def hang(payload: dict[str, Any], timeout: float | None = 60.0):
+        yield _text("working")
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.sleep(30)
+
+    fake = FakeBackend()
+    fake.client.chat.stream_message = hang
+    before = signal.getsignal(signal.SIGTERM)
+    with (
+        patch("suzent.cli.run.get_client", return_value=fake.client),
+        patch("suzent.cli.run._backend", backend),
+    ):
+        result = runner.invoke(
+            app, ["run", "Do it", "--cwd", str(tmp_path), "--atif", str(target)]
+        )
+
+    assert result.exit_code == 143
+    assert stopped == [True]
+    assert target.is_file()
+    assert signal.getsignal(signal.SIGTERM) is before
 
 
 def test_run_prints_reply_and_exits(invoke, tmp_path: Path):
