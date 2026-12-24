@@ -7856,6 +7856,7 @@ again when the task is done.
 | `--startup-timeout <seconds>` | How long to wait for Suzent to start when the command has to start it. |
 | `--append-instructions <file>` | A text file of extra instructions for this run only. The agent follows them after your own instructions from Settings, which stay as they are. |
 | `--time-budget <seconds>` | How long the run may take. The agent is told how much time it has and is reminded as it runs low, so it saves a working result early and wraps up in time. Shortly before the time is up the run is stopped, and whatever the agent saved by then is kept. You can also set it with the `SUZENT_TIME_BUDGET` environment variable. |
+| `--atif <file>` | Write everything the agent did to a JSON file: its messages, its reasoning, each tool call with its result, and the token usage. The file uses [ATIF](https://harborframework.com/), the format the Harbor benchmark tools read. It is also written when the run fails or is stopped. It can contain anything the agent read, so check it before you share it. |
 
 Leave out the task to read it from standard input, for example
 `cat task.md | suzent run`.
@@ -7873,7 +7874,28 @@ whatever the agent does.
 The command exits with `0` when the task finished or was stopped because its
 time budget ran out, `1` when the run failed, and `2` when the command was
 given a bad option. With `--json`, a run stopped by its time budget reports
-`"stop_reason": "time_budget"`.
+`"stop_reason": "time_budget"`. A run ended from outside with `SIGTERM` exits
+with `143`, after Suzent has shut down.
+
+### On a server or in a container
+
+For Linux machines without a desktop, each
+[release](https://github.com/cyzus/suzent/releases) has a
+`Suzent-CLI-<version>-linux-x64.tar.gz`. It contains everything Suzent needs,
+including Python, so there is nothing else to install. It runs on Debian 10,
+Ubuntu 20.04, Red Hat Enterprise Linux 8, and anything newer. Alpine does not
+work.
+
+```bash
+tar -xzf Suzent-CLI-<version>-linux-x64.tar.gz
+export SUZENT_SECRET_BACKEND=encrypted_sqlite
+export DEEPSEEK_API_KEY=...
+./Suzent-CLI-<version>-linux-x64/bin/suzent run "Fix the failing tests"
+```
+
+`SUZENT_SECRET_BACKEND=encrypted_sqlite` keeps saved keys in an encrypted file,
+since such a machine usually has no system keychain. Pass `--model` to choose
+the model. The archive does not update itself: to update, download the new one.
 
 ## Configuration
 
