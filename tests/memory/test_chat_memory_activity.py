@@ -121,6 +121,70 @@ async def test_rag_hook_records_the_turn_and_injects_the_same_memories(monkeypat
     assert saved == {CHAT: [lifecycle.recall_items(memories)[0]]}
 
 
+async def test_rag_hook_skips_memories_already_in_the_chat(monkeypatch):
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    from suzent.core.system_reminder import wrap_in_system_reminder
+
+    memories = [{"id": "m1", "content": "Likes rain\n\n---\n\nand fog"}]
+
+    class _Manager:
+        async def find_relevant_memories(self, **kwargs):
+            return list(memories)
+
+    db = SimpleNamespace(set_memory_recall=lambda chat_id, items: None)
+    monkeypatch.setattr("suzent.database.get_database", lambda: db)
+    deps = SimpleNamespace(memory_manager=_Manager(), user_id="u", last_messages=[])
+
+    first = await lifecycle._memory_rag_hook(CHAT, deps, "rain?")
+    from suzent.core.system_reminder import as_sent
+
+    deps.last_messages = [
+        ModelRequest(
+            parts=[UserPromptPart(content=wrap_in_system_reminder(as_sent(first)))]
+        )
+    ]
+    assert await lifecycle._memory_rag_hook(CHAT, deps, "rain?") is None
+
+    memories.append({"id": "m2", "content": "Likes"})
+    again = await lifecycle._memory_rag_hook(CHAT, deps, "rain?")
+    assert "- Likes\n" in again
+    assert "rain" not in again
+
+
+async def test_relevant_memories_can_leave_out_core_files():
+    from suzent.memory.manager import MemoryManager
+
+    core = [
+        {"id": f"c{i}", "content": "x", "metadata": {"source_type": "core_file"}}
+        for i in range(6)
+    ]
+    page = {"id": "p", "content": "y", "metadata": {"source_type": "notebook"}}
+    recorded = []
+
+    class _Store:
+        async def get_memory_count(self, user_id):
+            return 7
+
+        async def fts_search(self, *, limit, record_access, **kwargs):
+            assert not record_access
+            return [*core, page][:limit]
+
+        def record_accesses(self, results):
+            recorded.extend(results)
+
+    manager = object.__new__(MemoryManager)
+    manager.store = _Store()
+    manager.markdown_store = None
+
+    found = await manager.find_relevant_memories(
+        "q", use_embedding=False, exclude_core_files=True
+    )
+
+    assert found == [page]
+    assert recorded == [page]
+
+
 async def test_rag_hook_records_an_empty_turn(monkeypatch):
     saved = {}
 

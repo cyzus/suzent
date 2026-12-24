@@ -200,12 +200,6 @@ Current model: `{current_model}`
 Call `agent_list(status='models', query='<filter>')` to look up exact enabled model IDs for `model_override`.
 """
 
-SKILLS_CONTEXT_SECTION = """# Available Skills
-You have a SkillTool that loads specialized knowledge. Use it IMMEDIATELY when the user's task matches a skill.
-
-{skills_listing}
-"""
-
 SOCIAL_CONTEXT_SECTION = """# Social Channel Context
 You are responding to messages from a social messaging platform ({platform}).
 Each incoming message is prefixed with a header in this format:
@@ -360,16 +354,6 @@ that time; prefer small, verified fixes."""
 RUN_BUDGET_FINAL = """\
 Time is nearly up: {remaining} left. Make sure the result is saved and working, \
 stop background commands you no longer need, and give your final answer."""
-
-SUBAGENT_WAKEUP_BATCH_HEADER = "{count} sub-agents finished simultaneously:"
-
-SUBAGENT_WAKEUP_BATCH_ITEM = """
---- [{index}] `{task_id}` ---
-Model: {model_override}
-Task: {description}
-Result:
-{result_summary}
-"""
 
 PLATFORM_CHAR_LIMITS = {
     "telegram": 4096,
