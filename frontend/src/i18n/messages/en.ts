@@ -338,6 +338,10 @@ export const en = {
     identityLaterHint: 'You can create it any time in Settings › Identity.',
     heading_backup: 'Write down your recovery phrase.',
     intro_backup: 'This is the last step.',
+    haveIdentity: 'Already have a Suzent identity?',
+    haveIdentityHint:
+      'Bring it here first. Your API keys can come along, so you may not need to connect a service.',
+    haveIdentityUse: 'Use my identity',
     existingHint: 'Already use Suzent on another computer?',
     existingLink: 'Set up from there',
     existingJoined: 'This computer now belongs to {name}.',

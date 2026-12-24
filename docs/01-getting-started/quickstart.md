@@ -146,8 +146,8 @@ flow. You can also open **Setup guide** from **Settings → About**. The standal
    and phones without a cloud account. Select **Later** to skip this and create it any
    time in **Settings → Identity**.
 
-**Already use Suzent on another computer?** Select **Set up from there** at the bottom of
-the first step to join from that computer, or restore with your recovery phrase or a
+**Already have a Suzent identity?** Before connecting a service, select **Use my identity**
+at the top of the first step to join from another computer, or restore with your recovery phrase or a
 security key. If both computers have full control and can reach each other, your API keys
 arrive on their own and Suzent connects with them. You can also choose a memory vault
 kept in a synced folder there.

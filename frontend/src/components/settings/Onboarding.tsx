@@ -383,7 +383,7 @@ export function Onboarding({
           </BrutalButton>
         )}
       </header>
-      {(needsIdentity || step === 2) && (
+      {((needsIdentity && screen !== 'existing') || step === 2) && (
         <nav
           className="mb-8 grid grid-cols-2 gap-3 text-xs font-bold"
           aria-label={t('onboarding.progress')}
@@ -417,6 +417,24 @@ export function Onboarding({
 
       {screen === 'pick' && (
         <>
+          {needsIdentity && (
+            <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border border-neutral-200 bg-neutral-50 p-4 dark:border-zinc-700 dark:bg-zinc-900">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold">{t('onboarding.haveIdentity')}</p>
+                <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  {t('onboarding.haveIdentityHint')}
+                </p>
+              </div>
+              <BrutalButton
+                size="sm"
+                surface="flat"
+                disabled={busy}
+                onClick={() => setScreen('existing')}
+              >
+                {t('onboarding.haveIdentityUse')}
+              </BrutalButton>
+            </div>
+          )}
           {available.length > 0 && (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border border-neutral-200 p-4 dark:border-zinc-700">
               <p className="text-sm">
@@ -507,17 +525,19 @@ export function Onboarding({
           )}
           {!pickedHere && connectForm}
           <div className="mt-10 space-y-2 border-t border-neutral-200 pt-5 text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
-            <p>
-              {t('onboarding.existingHint')}{' '}
-              <button
-                type="button"
-                className="font-bold text-current underline underline-offset-4"
-                disabled={busy}
-                onClick={() => setScreen('existing')}
-              >
-                {t('onboarding.existingLink')}
-              </button>
-            </p>
+            {!needsIdentity && (
+              <p>
+                {t('onboarding.existingHint')}{' '}
+                <button
+                  type="button"
+                  className="font-bold text-current underline underline-offset-4"
+                  disabled={busy}
+                  onClick={() => setScreen('existing')}
+                >
+                  {t('onboarding.existingLink')}
+                </button>
+              </p>
+            )}
             <p>
               {t('onboarding.manualHint')}{' '}
               <button
