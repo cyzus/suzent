@@ -2431,6 +2431,7 @@ export const en = {
         app_secret: 'App secret',
         encrypt_key: 'Encryption key',
         verification_token: 'Verification token',
+        domain: 'API address (leave blank for Feishu)',
         app_token: 'App token',
         bot_token: 'Bot token',
         base_url: 'Service URL',
@@ -2473,6 +2474,21 @@ export const en = {
       wechatWaiting: 'Scan this QR code in WeChat, then keep this panel open.',
       wechatStatus: 'Status',
       wechatQrAlt: 'WeChat login QR code',
+      feishuConnectTitle: 'Connect by QR code',
+      feishuConnectDesc:
+        'Scan with Feishu or Lark to create the bot and fill in the settings below.',
+      feishuConnected: 'An app is set up. Scan again to replace it.',
+      feishuConnect: 'Show QR code',
+      feishuStarting: 'Starting…',
+      feishuWaiting: 'Scan with the Feishu or Lark app and confirm. Keep this panel open.',
+      feishuOpenLink: 'Open in browser instead',
+      feishuDenied: 'The request was declined in Feishu. Show a new code to try again.',
+      feishuExpired: 'This code has expired. Show a new one to try again.',
+      feishuDone:
+        'Bot created, and you were added to the allowed users. Suzent is connecting now; you can message the bot in a moment.',
+      feishuDoneNoUser:
+        'Bot created. Add your user ID on the Access control tab before you message the bot.',
+      feishuQrAlt: 'Feishu app creation QR code',
     },
     automation: {
       title: 'Automation',

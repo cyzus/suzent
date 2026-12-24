@@ -708,7 +708,7 @@ class SocialBrain(BaseBrain):
     def _is_authorized(self, message: UnifiedMessage) -> bool:
         """Check if a message sender is authorized on the platform it wrote from.
 
-        Matches on sender_id only. Display names are user-settable and
+        Matches on platform-issued sender IDs only. Display names are user-settable and
         unverified on every supported platform, so honouring them would let
         anyone reach the agent by renaming themselves to an approved user.
         """
@@ -718,7 +718,9 @@ class SocialBrain(BaseBrain):
         if not platform_allowed:
             return False
 
-        return message.sender_id in platform_allowed
+        return not platform_allowed.isdisjoint(
+            (message.sender_id, *message.sender_aliases)
+        )
 
     async def _handle_message(
         self, message: UnifiedMessage, social_chat_id: str | None = None

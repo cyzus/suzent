@@ -6,7 +6,23 @@ description: Connect a Feishu (Lark) custom app so you can talk to your agent fr
 
 # Feishu (Lark)
 
-## Set up
+## Connect with a QR code
+
+1. In **Settings → Social Channels → Feishu**, click **Show QR code**.
+2. Scan it with the Feishu or Lark app and confirm creating the bot. The code
+   is valid for about 10 minutes; keep the panel open until it connects.
+
+Suzent fills in the **App ID** and **App Secret**, turns Feishu on, and adds you
+to **Allowed users**, so you can message the bot as soon as it connects. If
+your organization reviews new apps, an administrator may have to approve it
+first.
+
+Scanning again replaces the app Suzent uses. The old one stays in your
+[Feishu Developer Console](https://open.feishu.cn/app) until you delete it.
+
+## Set up by hand
+
+Use this to connect an app you manage yourself.
 
 1. In the [Feishu Developer Console](https://open.feishu.cn/app), create a
    **custom app** (self-built app).
@@ -23,7 +39,8 @@ description: Connect a Feishu (Lark) custom app so you can talk to your agent fr
    any later change.
 5. Copy the **App ID** and **App Secret** from **Credentials & Basic Info**
    into Suzent and enable Feishu. **Encryption key** and **Verification token**
-   can be left blank for Long Connection mode.
+   can be left blank for Long Connection mode. For Lark, set **API address** to
+   `https://open.larksuite.com`.
 6. To find your user ID, send the bot a message. It will be refused, and the
    pending request (or Suzent's log) shows your sender ID. Suzent checks your
    **Union ID** (`on_`) first, then your **Open ID** (`ou_`); add the exact ID

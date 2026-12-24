@@ -14,6 +14,7 @@ function renderSocial(): string {
           handshake: { enabled: false },
           telegram: { enabled: true, token: 'test-token', allowed_users: ['123'] },
           wechat: { enabled: false, bot_token: '', allowed_users: [] },
+          feishu: { enabled: false, app_id: '', app_secret: '', domain: '', allowed_users: [] },
         }}
         tools={['search']}
         mcpServers={null}
@@ -30,16 +31,16 @@ function renderSocial(): string {
 describe('Social channel settings', () => {
   it('prioritizes channels and counts only platform configurations', () => {
     const html = renderSocial();
-    expect(html).toContain('1 / 2 enabled');
+    expect(html).toContain('1 / 3 enabled');
     expect(html.indexOf('Telegram')).toBeLessThan(html.indexOf('Agent Capabilities'));
     expect(html).not.toContain('settings.social.');
   });
 
   it('uses collapsed provider-style rows with separate connection and access sections', () => {
     const html = renderSocial();
-    expect(html.match(/<details/g)).toHaveLength(2);
+    expect(html.match(/<details/g)).toHaveLength(3);
     expect(html).not.toContain('<details open');
-    expect(html.match(/<summary/g)).toHaveLength(2);
+    expect(html.match(/<summary/g)).toHaveLength(3);
     expect(html).toContain(
       'aria-pressed="true" aria-controls="social-channel-telegram-connection"'
     );
@@ -47,6 +48,8 @@ describe('Social channel settings', () => {
     expect(html).toContain('id="social-channel-telegram-access" hidden=""');
     expect(html).toContain('type="search"');
     expect(html).toContain('Connect WeChat');
+    expect(html).toContain('Show QR code');
+    expect(html).toContain('for="social-channel-feishu-app_secret"');
     expect(html).toContain('for="social-channel-telegram-token"');
     expect(html).toContain('type="password"');
     expect(html).toContain('value="123"');
