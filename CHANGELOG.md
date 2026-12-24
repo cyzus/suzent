@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Connect Feishu or Lark by scanning a QR code
 - Set up Telegram, Discord and Slack bots in fewer steps
+- Set up in two steps and create your identity along the way
 
 ## [v0.34.3] - 2026-12-24
 
