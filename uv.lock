@@ -4085,6 +4085,7 @@ version = "0.34.3"
 source = { editable = "." }
 dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },
+    { name = "certifi" },
     { name = "croniter" },
     { name = "cryptography" },
     { name = "ddgs" },
@@ -4196,6 +4197,7 @@ requires-dist = [
     { name = "a2a-sdk", marker = "extra == 'dev'", specifier = ">=1.1.0" },
     { name = "audioop-lts", marker = "python_full_version >= '3.13'", specifier = ">=0.2.1" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0.0" },
+    { name = "certifi", specifier = ">=2024.7.4" },
     { name = "croniter", specifier = ">=2.0.0" },
     { name = "cryptography", specifier = ">=42.0.0" },
     { name = "cua-driver", marker = "extra == 'desktop'", specifier = "==0.73.7" },

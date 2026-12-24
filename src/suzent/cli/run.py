@@ -8,16 +8,19 @@ CI and benchmark harnesses. It starts a throwaway backend when none is running.
 import asyncio
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import FrameType
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 import typer
 
 from suzent.client import get_client
@@ -33,12 +36,14 @@ from suzent.core.stream_parser import (
 
 EXIT_RUN_FAILED = 1
 EXIT_USAGE = 2
+EXIT_TERMINATED = 128 + signal.SIGTERM
 
 # A run out of time is stopped this long before its deadline, so the stop and
 # the agent's last words land before whatever enforces the deadline kills it.
 STOP_LEAD_SEC = 15.0
 STOP_RETRY_SEC = 0.5
 TIME_BUDGET_STOP_REASON = "time_budget"
+TRACE_TIMEOUT_SEC = 30.0
 
 _SUMMED_USAGE_KEYS = (
     "input_tokens",
@@ -85,6 +90,58 @@ class RunResult:
 def _fail(message: str, code: int) -> typer.Exit:
     typer.secho(message, fg=typer.colors.RED, err=True)
     return typer.Exit(code=code)
+
+
+@contextmanager
+def _exit_on_sigterm() -> Iterator[None]:
+    """Turn SIGTERM into a normal exit, so cleanup and the trajectory still run.
+
+    Whatever enforces a time limit usually sends SIGTERM first. By default it
+    ends Python on the spot, leaving the backend started here running.
+    """
+
+    def stop(_signum: int, _frame: FrameType | None) -> None:
+        raise SystemExit(EXIT_TERMINATED)
+
+    previous = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _fetch_trace(chat_id: str) -> dict[str, Any]:
+    """What the backend recorded of the run.
+
+    Synchronous, on a connection of its own: after an interrupted run the
+    event loop that owned the shared client is gone.
+    """
+    url = get_server_url()
+    response = httpx.get(
+        f"{url}/chats/{chat_id}/trace",
+        timeout=TRACE_TIMEOUT_SEC,
+        trust_env=not _is_loopback_url(url),
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _save_trajectory(path: Path, chat_id: str, prompt: str, model: str | None) -> None:
+    """Write the run as an ATIF file; a failure only warns, the work is done."""
+    from suzent.core.atif import build_trajectory, write_trajectory
+
+    try:
+        trace = _fetch_trace(chat_id)
+        write_trajectory(
+            path,
+            build_trajectory(trace["chats"], chat_id, prompt, trace["version"], model),
+        )
+    except (httpx.HTTPError, OSError, KeyError, ValueError) as e:
+        typer.secho(
+            f"Could not write the trajectory to {path}: {e}",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
 
 
 @contextmanager
@@ -305,13 +362,28 @@ async def _run(
     quiet: bool,
     deadline: float | None = None,
     budget: float | None = None,
+    on_trace: Callable[[str], None] | None = None,
 ) -> RunResult:
-    """Send ``prompt`` and follow the turn, stopping it shortly before ``deadline``."""
+    """Send ``prompt`` and follow the turn, stopping it shortly before ``deadline``.
+
+    With ``on_trace`` the backend records the run, and ``on_trace`` gets the
+    chat's ID before the turn starts, so the caller can fetch the recording
+    even when the run is cut short.
+    """
     client = get_client()
     chat = await client.chat.create_chat(
         {"title": f"[run] {prompt[:40]}", "messages": [], "config": config}
     )
     result = RunResult(chat_id=chat["id"])
+    if on_trace:
+        try:
+            await client.chat.start_trace(result.chat_id)
+        except ClientError as e:
+            raise ClientError(
+                f"The Suzent server cannot record this run for --atif ({e}). "
+                "It may be older than this command."
+            ) from e
+        on_trace(result.chat_id)
     if deadline is None:
         await _follow_turn(prompt, config, result, quiet, None, None)
         return result
@@ -414,6 +486,15 @@ def register_run_command(app: typer.Typer) -> None:
                 "in time, and the run is stopped just before the limit"
             ),
         ),
+        atif: Path = typer.Option(
+            None,
+            "--atif",
+            dir_okay=False,
+            help=(
+                "Write everything the agent did to this file as an ATIF "
+                "trajectory (JSON), also when the run fails or is stopped"
+            ),
+        ),
     ) -> None:
         """Run one task without a terminal session, then exit."""
         deadline = time.monotonic() + time_budget if time_budget else None
@@ -452,13 +533,25 @@ def register_run_command(app: typer.Typer) -> None:
                 code_mode,
                 extra_instructions,
             )
-            return await _run(prompt.strip(), config, as_json, deadline, time_budget)
+            return await _run(
+                prompt.strip(),
+                config,
+                as_json,
+                deadline,
+                time_budget,
+                traced.append if atif else None,
+            )
 
-        with _backend(startup_timeout, keep_background):
+        traced: list[str] = []
+        with _exit_on_sigterm(), _backend(startup_timeout, keep_background):
             try:
                 result = asyncio.run(_execute())
             except ClientError as e:
                 raise _fail(str(e), EXIT_RUN_FAILED)
+            finally:
+                # Before the backend stops: the recording is in its memory.
+                if traced:
+                    _save_trajectory(atif, traced[0], prompt.strip(), model)
 
         if as_json:
             typer.echo(result.to_json())
