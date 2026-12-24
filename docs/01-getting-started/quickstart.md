@@ -129,20 +129,28 @@ On a new installation with no configured model provider, the chat screen opens a
 flow. You can also open **Setup guide** from **Settings → About**. The standalone
 `/setup` page hides the application sidebars while you configure your agent:
 
-1. **Pick a service.** Suzent recommends four services for where you are (China
+1. **Connect an AI service.** Suzent recommends four services for where you are (China
    services first on a mainland China network). **More services** lists the rest, and
    **Set up manually** opens the full provider list for custom addresses or several
-   services at once.
-2. **Connect.** Follow the link to create an API key, paste it, and select **Connect**.
-   Suzent saves the key, lists the service's models and sends one very short test
-   message, so a wrong key, an empty balance or a blocked network shows up here with a
-   plain explanation instead of in your first chat. ChatGPT signs in with your
-   subscription instead of a key; services that run on your computer, such as Ollama,
-   ask for an address.
-3. **Done.** Pick the default chat model and select **Start chatting**. Background jobs
-   such as chat titles and memory go to suitable models from the ones that service
-   listed; existing assignments are kept. Adjust them later in
-   **Settings → Model Roles**.
+   services at once. Pick one, follow the link to create an API key, paste it, and
+   select **Connect**. Suzent saves the key, lists the service's models and sends one
+   very short test message, so a wrong key, an empty balance or a blocked network shows
+   up here with a plain explanation instead of in your first chat. ChatGPT signs in with
+   your subscription instead of a key; services that run on your computer, such as
+   Ollama, ask for an address. The service's recommended model becomes your default, and
+   background jobs such as chat titles and memory get suitable models; existing
+   assignments are kept. Change them later in **Settings → Model Roles**.
+2. **Create your identity** (desktop app only). Enter your name, then write down the
+   24-word recovery phrase, which
+   is shown only once. Your [identity](../03-features/identity.md) links your computers
+   and phones without a cloud account. Select **Later** to skip this and create it any
+   time in **Settings → Identity**.
+
+**Already use Suzent on another computer?** Select **Set up from there** at the bottom of
+the first step to join from that computer, or restore with your recovery phrase or a
+security key. If both computers have full control and can reach each other, your API keys
+arrive on their own and Suzent connects with them. You can also choose a memory vault
+kept in a synced folder there.
 
 To add a provider yourself, or another one later, open **Settings → Providers**. The most common starting points:
 

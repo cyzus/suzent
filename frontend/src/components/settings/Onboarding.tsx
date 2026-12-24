@@ -4,7 +4,10 @@ import { useChatStore } from '../../hooks/useChatStore';
 import { isImeComposing } from '../../lib/ime';
 import { BrutalButton } from '../BrutalButton';
 import { BrutalSelect } from '../BrutalSelect';
-import { NotebookJoinPrompt } from './NotebookSection';
+import { IdentityForm } from '../identity/IdentityForm';
+import { PhraseBackup } from '../identity/PhraseBackup';
+import { notifyIdentityChanged } from '../identity/identityEvents';
+import { ExistingUserSetup } from './ExistingUserSetup';
 import { ProviderIcon, ProvidersTab, baseUrlField, regionName } from './ProvidersTab';
 
 import {
@@ -13,6 +16,7 @@ import {
   UserConfig,
   fetchApiKeys,
   fetchChatGPTStatus,
+  fetchIdentity,
   getApiBase,
   saveApiKeys,
   saveCustomProvider,
@@ -20,11 +24,13 @@ import {
   saveUserPreferences,
   startChatGPTLogin,
   verifyProvider,
+  type IdentityState,
 } from '../../lib/api';
+import { isDesktop } from '../../lib/desktop';
 import type { ChatGPTLoginResponse } from '../../types/api';
 
 type Roles = Record<string, string[]>;
-type Screen = 'pick' | 'connect' | 'manual' | 'done';
+type Screen = 'pick' | 'manual' | 'existing' | 'syncing' | 'identity' | 'backup';
 type Failure = 'auth' | 'quota' | 'busy' | 'model' | 'network' | 'unknown';
 type Progress = 'saving' | 'listing' | 'probing';
 
@@ -34,7 +40,17 @@ const PICKS = {
   global: ['chatgpt', 'anthropic', 'openai', 'gemini'],
 } as const;
 const GROUPS = ['china', 'global', 'relay', 'local'] as const;
-const STEP: Record<Screen, number> = { pick: 1, connect: 2, manual: 2, done: 3 };
+const STEP: Record<Screen, number> = {
+  pick: 1,
+  manual: 1,
+  existing: 1,
+  syncing: 1,
+  identity: 2,
+  backup: 2,
+};
+/** How long a computer that just joined waits for the others to send their keys. */
+const KEY_SYNC_POLL_MS = 2000;
+const KEY_SYNC_TRIES = 10;
 const EMPTY_CONFIG: UserConfig = { enabled_models: [], custom_models: [] };
 
 /** Services that run on the user's machine take an address rather than a key. */
@@ -70,7 +86,11 @@ export function Onboarding({
   const [selectedId, setSelectedId] = useState('');
   const [progress, setProgress] = useState<Progress | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [connectedLabel, setConnectedLabel] = useState('');
+  // The identity on this computer; null while unknown or not the user's to change here.
+  const [identityState, setIdentityState] = useState<IdentityState | null>(null);
+  const [phrase, setPhrase] = useState('');
+  // A provider whose key arrived from another computer, to connect once it is loaded.
+  const [syncedId, setSyncedId] = useState('');
 
   const [manualTabs, setManualTabs] = useState<Record<string, 'credentials' | 'models'>>({});
   const [manualShowKeys, setManualShowKeys] = useState<Record<string, boolean>>({});
@@ -80,12 +100,23 @@ export function Onboarding({
   const [credentialsDirty, setCredentialsDirty] = useState(false);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [selectedId]);
   useEffect(() => {
     headingRef.current?.focus();
     headingRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [screen]);
 
-  const load = useCallback(async (): Promise<void> => {
+  useEffect(() => {
+    if (!isDesktop()) return;
+    fetchIdentity()
+      .then(setIdentityState)
+      .catch(() => setIdentityState(null));
+  }, []);
+
+  const load = useCallback(async (): Promise<ApiProvider[]> => {
     setBusy(true);
     setError('');
     try {
@@ -113,8 +144,10 @@ export function Onboarding({
             ? roles.primary[0]
             : (enabled[0] ?? '')
       );
+      return data.providers;
     } catch {
       setError(t('onboarding.loadFailed'));
+      return [];
     } finally {
       setBusy(false);
     }
@@ -123,7 +156,8 @@ export function Onboarding({
     void load();
   }, [load]);
 
-  const available = [...new Set(providers.flatMap((p) => configs[p.id]?.enabled_models || []))];
+  const available = enabledModels(configs);
+  const needsIdentity = !!identityState && !identityState.identity;
   const selected = providers.find((p) => p.id === selectedId);
   const providerName = (provider: ApiProvider): string => {
     const key = `onboarding.services.${provider.id}.name`;
@@ -147,7 +181,7 @@ export function Onboarding({
     setSelectedId(provider.id);
     setFailure(null);
     setProgress(null);
-    setScreen('connect');
+    setScreen('pick');
   }
 
   /**
@@ -189,7 +223,6 @@ export function Onboarding({
       );
       await saveProviders(keys, nextConfigs);
       setModel(primary);
-      setConnectedLabel(providerName(provider));
 
       setProgress('probing');
       const probe = await fetch(`${getApiBase()}/config/onboarding/verify-model`, {
@@ -202,7 +235,7 @@ export function Onboarding({
         setFailure((verdict.reason as Failure) || 'unknown');
         return;
       }
-      setScreen('done');
+      await settle(primary, enabledModels(nextConfigs));
     } catch {
       setFailure('unknown');
     } finally {
@@ -211,32 +244,74 @@ export function Onboarding({
     }
   }
 
-  async function finish(): Promise<void> {
+  function enabledModels(from: Record<string, UserConfig>): string[] {
+    return [...new Set(providers.flatMap((p) => from[p.id]?.enabled_models || []))];
+  }
+
+  /** Make `chosen` the default, give background roles a model, then move on. */
+  async function settle(chosen: string, enabled: string[] = available): Promise<void> {
     setBusy(true);
     setError('');
     try {
-      await saveProviders();
       const res = await fetch(`${getApiBase()}/config/role-recommendations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, models: available }),
+        body: JSON.stringify({ model: chosen, models: enabled }),
       });
       if (!res.ok) throw new Error();
-      const proposed: Roles = (await res.json()).roles;
-      const roles: Roles = { ...proposed };
+      const roles: Roles = { ...(await res.json()).roles };
       for (const [role, models] of Object.entries(savedRoles.current))
         if (models.length > 0) roles[role] = models;
-      roles.primary = [model];
-      if (!(await saveRoleModels(roles)) || !(await saveUserPreferences({ model })))
+      roles.primary = [chosen];
+      if (!(await saveRoleModels(roles)) || !(await saveUserPreferences({ model: chosen })))
         throw new Error();
+      setModel(chosen);
       await refreshBackendConfig();
-      onComplete(model);
+      if (needsIdentity) setScreen('identity');
+      else onComplete(chosen);
     } catch {
       setError(t('onboarding.actionFailed'));
     } finally {
       setBusy(false);
     }
   }
+
+  // A computer that joined an identity gets its API keys from the others.
+  useEffect(() => {
+    if (screen !== 'syncing') return;
+    let stopped = false;
+    void (async () => {
+      for (let attempt = 0; attempt < KEY_SYNC_TRIES && !stopped; attempt++) {
+        const data = await fetchApiKeys();
+        const ready = data?.providers.find((p) =>
+          p.fields.some((f) => f.type === 'secret' && f.isSet)
+        );
+        if (stopped) return;
+        if (ready) {
+          const loaded = await load();
+          if (stopped) return;
+          if (loaded.some((p) => p.id === ready.id)) setSyncedId(ready.id);
+          setScreen('pick');
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, KEY_SYNC_POLL_MS));
+      }
+      if (!stopped) setScreen('pick');
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [screen, load]);
+
+  // Runs after the reloaded keys are in state, so connecting saves none of the old ones.
+  useEffect(() => {
+    const provider = providers.find((p) => p.id === syncedId);
+    if (!provider || busy) return;
+    setSyncedId('');
+    choose(provider);
+    void connect(provider);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncedId, providers, busy]);
 
   if (busy && !providers.length)
     return (
@@ -255,44 +330,69 @@ export function Onboarding({
     .filter((p): p is ApiProvider => !!p);
   const others = providers.filter((p) => !picks.includes(p));
   const step = STEP[screen];
+  const pickedHere = !!selected && picks.includes(selected);
+  const connectForm = selected && (
+    <div
+      ref={formRef}
+      className="mt-4 scroll-my-6 border border-neutral-200 p-5 dark:border-zinc-700"
+    >
+      <h2 className="mb-4 text-lg font-bold">
+        {t('onboarding.connectHeading', { name: providerName(selected) })}
+      </h2>
+      <ConnectForm
+        key={selected.id}
+        provider={selected}
+        name={providerName(selected)}
+        keys={keys}
+        busy={busy}
+        progress={progress}
+        failure={failure}
+        onKeyChange={(key, value) => {
+          setKeys((k) => ({ ...k, [key]: value }));
+          setFailure(null);
+        }}
+        onConnect={() => void connect(selected)}
+        onSkipCheck={available.includes(model) ? () => void settle(model) : undefined}
+        locale={locale}
+      />
+    </div>
+  );
 
   return (
     <div className="mx-auto w-full max-w-3xl px-5 py-8 text-left sm:px-8 sm:py-12">
       <header className="mb-10 flex items-center justify-between border-b border-neutral-200 pb-4 dark:border-zinc-700">
         <span className="text-sm font-black tracking-[0.2em]">SUZENT</span>
-        {onExit && (
+        {onExit && screen !== 'backup' && (
           <BrutalButton surface="flat" size="sm" disabled={busy} onClick={onExit}>
             {t('onboarding.exit')}
           </BrutalButton>
         )}
       </header>
-      <nav
-        className="mb-8 grid grid-cols-3 gap-3 text-xs font-bold"
-        aria-label={t('onboarding.progress')}
-      >
-        {[1, 2, 3].map((n) => (
-          <span
-            key={n}
-            aria-current={step === n ? 'step' : undefined}
-            className={`border-t pt-3 ${step >= n ? 'border-current' : 'border-neutral-200 text-neutral-400 dark:border-zinc-700'}`}
-          >
-            {step > n ? '✓' : n}. {t(`onboarding.step${n}`)}
-          </span>
-        ))}
-      </nav>
+      {(needsIdentity || step === 2) && (
+        <nav
+          className="mb-8 grid grid-cols-2 gap-3 text-xs font-bold"
+          aria-label={t('onboarding.progress')}
+        >
+          {[1, 2].map((n) => (
+            <span
+              key={n}
+              aria-current={step === n ? 'step' : undefined}
+              className={`border-t pt-3 ${step >= n ? 'border-current' : 'border-neutral-200 text-neutral-400 dark:border-zinc-700'}`}
+            >
+              {step > n ? '✓' : n}. {t(`onboarding.step${n}`)}
+            </span>
+          ))}
+        </nav>
+      )}
       <h1
         ref={headingRef}
         tabIndex={-1}
         className="mb-3 scroll-mt-6 text-3xl font-bold tracking-tight outline-hidden sm:text-4xl"
       >
-        {screen === 'connect' && selected
-          ? t('onboarding.connectHeading', { name: providerName(selected) })
-          : t(`onboarding.heading_${screen}`)}
+        {t(`onboarding.heading_${screen}`)}
       </h1>
       <p className="mb-8 text-sm leading-relaxed text-neutral-500 dark:text-neutral-400">
-        {screen === 'done' && connectedLabel
-          ? t('onboarding.intro_done_connected', { name: connectedLabel })
-          : t(`onboarding.intro_${screen}`)}
+        {t(`onboarding.intro_${screen}`)}
       </p>
       {error && (
         <div role="alert" className="mb-4 border-l-2 border-current p-3 text-sm">
@@ -307,7 +407,12 @@ export function Onboarding({
               <p className="text-sm">
                 {t('onboarding.existingModels', { count: String(available.length) })}
               </p>
-              <BrutalButton variant="dark" size="sm" onClick={() => setScreen('done')}>
+              <BrutalButton
+                variant="dark"
+                size="sm"
+                disabled={busy || !available.includes(model)}
+                onClick={() => void settle(model)}
+              >
                 {t('onboarding.useExisting')}
               </BrutalButton>
             </div>
@@ -322,8 +427,10 @@ export function Onboarding({
               <button
                 key={provider.id}
                 type="button"
+                disabled={busy}
+                aria-expanded={selectedId === provider.id}
                 onClick={() => choose(provider)}
-                className="flex items-start gap-3 border border-neutral-200 bg-white p-4 text-left shadow-none transition-colors hover:border-neutral-400 hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
+                className="flex items-start gap-3 border border-neutral-200 bg-white p-4 aria-expanded:border-neutral-500 aria-expanded:bg-neutral-50 dark:aria-expanded:border-zinc-400 dark:aria-expanded:bg-zinc-800 text-left shadow-none transition-colors hover:border-neutral-400 hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
               >
                 <ProviderIcon provider={provider} />
                 <span className="min-w-0">
@@ -342,6 +449,7 @@ export function Onboarding({
               </button>
             ))}
           </div>
+          {pickedHere && connectForm}
           <button
             type="button"
             aria-expanded={showMore}
@@ -367,8 +475,10 @@ export function Onboarding({
                         <button
                           key={provider.id}
                           type="button"
+                          disabled={busy}
+                          aria-expanded={selectedId === provider.id}
                           onClick={() => choose(provider)}
-                          className="flex items-center gap-3 border border-neutral-200 bg-white p-2 text-left text-sm transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
+                          className="flex items-center gap-3 border border-neutral-200 bg-white p-2 aria-expanded:border-neutral-500 aria-expanded:bg-neutral-50 dark:aria-expanded:border-zinc-400 dark:aria-expanded:bg-zinc-800 text-left text-sm transition-colors hover:border-neutral-400 hover:bg-neutral-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-zinc-500 dark:hover:bg-zinc-800"
                         >
                           <ProviderIcon provider={provider} />
                           <span className="min-w-0 truncate">{providerName(provider)}</span>
@@ -380,36 +490,54 @@ export function Onboarding({
               })}
             </div>
           )}
-          <div className="mt-10 border-t border-neutral-200 pt-5 text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
-            {t('onboarding.manualHint')}{' '}
-            <button
-              type="button"
-              className="font-bold text-current underline underline-offset-4"
-              onClick={() => setScreen('manual')}
-            >
-              {t('onboarding.manualLink')}
-            </button>
+          {!pickedHere && connectForm}
+          <div className="mt-10 space-y-2 border-t border-neutral-200 pt-5 text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
+            <p>
+              {t('onboarding.existingHint')}{' '}
+              <button
+                type="button"
+                className="font-bold text-current underline underline-offset-4"
+                disabled={busy}
+                onClick={() => setScreen('existing')}
+              >
+                {t('onboarding.existingLink')}
+              </button>
+            </p>
+            <p>
+              {t('onboarding.manualHint')}{' '}
+              <button
+                type="button"
+                className="font-bold text-current underline underline-offset-4"
+                onClick={() => setScreen('manual')}
+              >
+                {t('onboarding.manualLink')}
+              </button>
+            </p>
           </div>
         </>
       )}
 
-      {screen === 'connect' && selected && (
-        <ConnectForm
-          provider={selected}
-          name={providerName(selected)}
-          keys={keys}
-          busy={busy}
-          progress={progress}
-          failure={failure}
-          onKeyChange={(key, value) => {
-            setKeys((k) => ({ ...k, [key]: value }));
-            setFailure(null);
+      {screen === 'existing' && (
+        <ExistingUserSetup
+          identityState={identityState}
+          onIdentity={(state) => {
+            setIdentityState(state);
+            notifyIdentityChanged();
           }}
-          onConnect={() => void connect(selected)}
-          onSkipCheck={() => setScreen('done')}
           onBack={() => setScreen('pick')}
-          locale={locale}
+          onContinue={() => setScreen(identityState?.identity ? 'syncing' : 'pick')}
         />
+      )}
+
+      {screen === 'syncing' && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="text-sm font-bold">
+            {t('onboarding.syncingStatus')}
+          </p>
+          <BrutalButton surface="flat" onClick={() => setScreen('pick')}>
+            {t('onboarding.syncingSkip')}
+          </BrutalButton>
+        </div>
       )}
 
       {screen === 'manual' && (
@@ -495,6 +623,16 @@ export function Onboarding({
             onDeleteProvider={async () => {}}
             onChatGPTAuthChanged={() => setManualChecks({})}
           />
+          {available.length > 0 && (
+            <div className="mt-6 border border-neutral-200 p-5 dark:border-zinc-700">
+              <BrutalSelect
+                label={t('onboarding.defaultModel')}
+                value={available.includes(model) ? model : available[0]}
+                options={available}
+                onChange={setModel}
+              />
+            </div>
+          )}
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
             <BrutalButton surface="flat" onClick={() => setScreen('pick')}>
               {t('onboarding.back')}
@@ -516,9 +654,7 @@ export function Onboarding({
                   setBusy(true);
                   try {
                     await saveProviders();
-                    setConnectedLabel('');
-                    if (!available.includes(model)) setModel(available[0]);
-                    setScreen('done');
+                    await settle(available.includes(model) ? model : available[0]);
                   } catch {
                     setError(t('onboarding.actionFailed'));
                   } finally {
@@ -533,36 +669,37 @@ export function Onboarding({
         </fieldset>
       )}
 
-      {screen === 'done' && (
-        <fieldset disabled={busy} className="min-w-0 border-0 p-0 disabled:opacity-60">
-          <div className="space-y-4 border border-neutral-200 p-5 dark:border-zinc-700">
-            <BrutalSelect
-              label={t('onboarding.defaultModel')}
-              value={available.includes(model) ? model : ''}
-              options={available}
-              disabled={!available.length}
-              onChange={setModel}
-            />
-            <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-              {t('onboarding.rolesAuto')}
-            </p>
-          </div>
-          <div className="mt-4">
-            <NotebookJoinPrompt />
-          </div>
-          <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-            <BrutalButton surface="flat" onClick={() => setScreen('pick')}>
-              {t('onboarding.changeService')}
-            </BrutalButton>
-            <BrutalButton
-              variant="dark"
-              disabled={!available.includes(model)}
-              onClick={() => void finish()}
-            >
-              {t('onboarding.start')}
-            </BrutalButton>
-          </div>
-        </fieldset>
+      {screen === 'identity' && (
+        <>
+          <IdentityForm
+            only="create"
+            suggestedDeviceName={identityState?.device.name}
+            onCreated={(state, words) => {
+              setIdentityState(state);
+              notifyIdentityChanged();
+              if (words) {
+                setPhrase(words);
+                setScreen('backup');
+              } else onComplete(model);
+            }}
+            onJoinInstead={() => setScreen('existing')}
+            onBack={() => onComplete(model)}
+            backLabel={t('onboarding.identityLater')}
+          />
+          <p className="mt-6 text-xs text-neutral-500 dark:text-neutral-400">
+            {t('onboarding.identityLaterHint')}
+          </p>
+        </>
+      )}
+
+      {screen === 'backup' && (
+        <PhraseBackup
+          phrase={phrase}
+          onDone={() => {
+            setPhrase('');
+            onComplete(model);
+          }}
+        />
       )}
     </div>
   );
@@ -578,7 +715,6 @@ function ConnectForm({
   onKeyChange,
   onConnect,
   onSkipCheck,
-  onBack,
   locale,
 }: {
   provider: ApiProvider;
@@ -589,8 +725,8 @@ function ConnectForm({
   failure: Failure | null;
   onKeyChange: (key: string, value: string) => void;
   onConnect: () => void;
-  onSkipCheck: () => void;
-  onBack: () => void;
+  /** Absent while no model is enabled, when there is nothing to continue with. */
+  onSkipCheck?: () => void;
   locale: string;
 }): React.ReactElement {
   const { t } = useI18n();
@@ -629,7 +765,7 @@ function ConnectForm({
   );
 
   if (provider.id === 'chatgpt')
-    return <ChatGPTSignIn onBack={onBack} onSignedIn={onConnect} busy={busy} failure={failure} />;
+    return <ChatGPTSignIn onSignedIn={onConnect} busy={busy} failure={failure} />;
 
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-6 border-0 p-0">
@@ -713,12 +849,9 @@ function ConnectForm({
 
       <ConnectStatus progress={progress} failure={failure} name={name} />
 
-      <div className="flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-        <BrutalButton surface="flat" onClick={onBack} disabled={busy}>
-          {t('onboarding.changeService')}
-        </BrutalButton>
+      <div className="flex flex-wrap justify-end gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
         <div className="flex flex-wrap gap-2">
-          {failure && failure !== 'auth' && (
+          {failure && failure !== 'auth' && onSkipCheck && (
             <BrutalButton surface="flat" disabled={busy} onClick={onSkipCheck}>
               {t('onboarding.continueAnyway')}
             </BrutalButton>
@@ -758,12 +891,10 @@ function ConnectStatus({
 }
 
 function ChatGPTSignIn({
-  onBack,
   onSignedIn,
   busy,
   failure,
 }: {
-  onBack: () => void;
   onSignedIn: () => void;
   busy: boolean;
   failure: Failure | null;
@@ -820,10 +951,7 @@ function ChatGPTSignIn({
           {t(`onboarding.failure_${failure}`, { name: 'ChatGPT' })}
         </p>
       )}
-      <div className="flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-        <BrutalButton surface="flat" onClick={onBack} disabled={busy}>
-          {t('onboarding.changeService')}
-        </BrutalButton>
+      <div className="flex flex-wrap justify-end gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
         {signedIn ? (
           <BrutalButton variant="dark" disabled={busy} onClick={onSignedIn}>
             {t('onboarding.connect')}
