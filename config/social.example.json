@@ -18,6 +18,7 @@
         "app_secret": "",
         "encrypt_key": "",
         "verification_token": "",
+        "domain": "",
         "allowed_users": []
     },
     "discord": {

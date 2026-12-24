@@ -1863,6 +1863,34 @@ export async function pollWeChatLogin(sessionId: string): Promise<WeChatLoginSta
   return res.json();
 }
 
+export interface FeishuLoginSession {
+  session_id: string;
+  status: 'pending' | 'confirmed' | 'denied' | 'expired';
+  qr_url: string;
+  expires_at: number;
+  app_id?: string;
+  app_secret?: string;
+  domain?: string;
+  authorized_user_id?: string | null;
+}
+
+async function requestFeishuLogin(path: string, init?: RequestInit): Promise<FeishuLoginSession> {
+  const res = await fetch(`${getApiBase()}/social/feishu/login${path}`, init);
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw new Error(error.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export function startFeishuLogin(): Promise<FeishuLoginSession> {
+  return requestFeishuLogin('', { method: 'POST' });
+}
+
+export function pollFeishuLogin(sessionId: string): Promise<FeishuLoginSession> {
+  return requestFeishuLogin(`/${sessionId}`);
+}
+
 export async function fetchSocialConfig(): Promise<SocialConfig> {
   try {
     const res = await fetch(`${getApiBase()}/config/social`);
