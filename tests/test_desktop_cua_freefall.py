@@ -7299,3 +7299,173 @@ def test_bare_number_prefers_the_control_with_that_label() -> None:
     assert _label("#7") == "8"
     assert _label("9") == "Multiply"
     assert _label("5") is None
+
+
+class _DialogDriver:
+    """An app whose "Details" button brings up a dialog; both windows have "Apply"."""
+
+    _last_click_foregrounded = False
+
+    def __init__(self, *, opens_after: int = 0, takes_focus: bool = True) -> None:
+        self.open_ids = [1]
+        self.pending: int | None = None
+        self.opens_after = opens_after
+        self.takes_focus = takes_focus
+        self.click_error: Exception | None = None
+        self.clicks: list[tuple[int, str]] = []
+        self.typed: list[str] = []
+
+    def _window(self, wid: int) -> Any:
+        from suzent.desktop.driver import WindowSummary
+
+        title = "Main" if wid == 1 else "Dialog"
+        return WindowSummary(7, wid, "App", title, 0, 0, 500, 400)
+
+    async def list_windows(self, **_kw: Any) -> list[Any]:
+        if self.pending is not None:
+            self.pending -= 1
+            if self.pending < 0:
+                self.pending = None
+                self.open_ids.insert(0, 2)
+        return [self._window(wid) for wid in self.open_ids]
+
+    async def find_opened_window(self, pid: int, known_ids: Any) -> Any:
+        opened = [w for w in await self.list_windows() if w.window_id not in known_ids]
+        return opened[0] if opened and self.takes_focus and pid == 7 else None
+
+    async def find_window(
+        self, query: str | None = None, *, window_id: int | None = None, **_kw: Any
+    ) -> Any:
+        ids = [w for w in self.open_ids if window_id is None or w == window_id]
+        return self._window(ids[0]) if ids else None
+
+    async def observe(
+        self, store: ElementStore, *, window_id: int | None = None, **_kw: Any
+    ) -> tuple[None, ElementTable | None]:
+        wid = window_id or self.open_ids[0]
+        if wid not in self.open_ids:
+            return None, None
+        region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+        seq = store.next_seq()
+        labels = ["Details", "Apply"] if wid == 1 else ["OK", "Apply"]
+        elements = {
+            i: TrackedElement(
+                num=i,
+                token=f"t:{i}",
+                role="button",
+                label=label,
+                value="",
+                phys_rect=(100.0 * i, 100.0, 50.0, 20.0),
+                pid=7,
+                window_id=wid,
+                snapshot_id=f"s-{seq}",
+                actions=("press",),
+                is_password=False,
+                in_web_content=False,
+                enabled=True,
+                norm_center=(100 * i + 25, 110),
+            )
+            for i, label in enumerate(labels, 1)
+        }
+        title = self._window(wid).title
+        table = ElementTable(f"s-{seq}", seq, 7, wid, "App", title, region, elements)
+        store.update(frame=None, table=table)
+        return None, table
+
+    async def click_element(self, el: TrackedElement, **_kw: Any) -> str:
+        self.clicks.append((el.window_id, el.label))
+        if el.label == "Details":
+            self.pending = self.opens_after
+        if el.label == "OK":
+            self.open_ids.remove(2)
+        if self.click_error is not None:
+            raise self.click_error
+        return f"ok: clicked {el.label}"
+
+    async def inspect_focused_control(self, **_kw: Any) -> Any:
+        return SimpleNamespace(role="textfield", label="Name", is_password=False)
+
+    async def bring_to_front(self, win: Any) -> Any:
+        self.open_ids.sort(key=lambda wid: wid != win.window_id)
+        return win
+
+    async def type_text(self, text: str, **_kw: Any) -> str:
+        self.typed.append(text)
+        return "ok: typed text"
+
+
+async def _dialog_session(driver: _DialogDriver) -> DesktopSession:
+    session, _ = _quick_session(driver)  # type: ignore[arg-type]
+    await session.observe_for_planner(app="App")
+    return session
+
+
+async def test_click_that_opens_a_dialog_shows_it_and_returns_when_it_closes() -> None:
+    driver = _DialogDriver()
+    session = await _dialog_session(driver)
+
+    out = await session.execute_lines(['click @"Details"'], observe_after=True)
+    assert "NEW_WINDOW" in out and "NO_CHANGE" not in out
+    assert "window_id=2" in out and '"OK"' in out
+
+    out = await session.execute_lines(['click @"OK"'], observe_after=True)
+    assert "WINDOW_CLOSED" in out and '"Details"' in out
+    await session.execute_lines(['click @"Apply"'], observe_after=True)
+    assert driver.clicks == [(1, "Details"), (2, "OK"), (1, "Apply")]
+
+
+@pytest.mark.parametrize("line", ['click @"Apply"', 'type "hello"', "press enter"])
+async def test_steps_planned_before_a_dialog_opened_are_not_sent(line: str) -> None:
+    driver = _DialogDriver()
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(['click @"Details"', line], observe_after=True)
+    assert driver.clicks == [(1, "Details")] and driver.typed == []
+    assert "NOT_SENT" in out and "hello" not in out
+    assert not out.startswith("completed [")
+
+
+async def test_dialog_that_opens_after_the_batch_holds_back_the_next_one() -> None:
+    driver = _DialogDriver(opens_after=1000)
+    session = await _dialog_session(driver)
+    await session.execute_lines(['click @"Details"'], observe_after=True)
+    driver.pending = 0
+    out = await session.execute_lines(['click @"Apply"'], observe_after=True)
+    assert driver.clicks == [(1, "Details")]
+    assert "NOT_SENT" in out and "window_id=2" in out
+    await session.execute_lines(['click @"Apply"'], observe_after=True)
+    assert driver.clicks[-1] == (2, "Apply")
+
+
+async def test_suggestion_list_does_not_take_over_the_batch() -> None:
+    driver = _DialogDriver(takes_focus=False)
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(
+        ['click @"Details"', 'click @"Apply"'], observe_after=True
+    )
+    assert driver.clicks == [(1, "Details"), (1, "Apply")]
+    assert "NEW_WINDOW" not in out and "NOT_SENT" not in out
+
+
+async def test_click_reported_failed_because_it_opened_an_alert_counts_as_done() -> (
+    None
+):
+    driver = _DialogDriver()
+    driver.click_error = RuntimeError("AXUIElementPerformAction returned -25204")
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(['click @"Details"'], observe_after=True)
+    assert out.startswith("ok:") and "NEW_WINDOW" in out
+
+    driver = _DialogDriver(takes_focus=False)
+    driver.click_error = RuntimeError("AXUIElementPerformAction returned -25204")
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(['click @"Details"'], observe_after=True)
+    assert "error:" in out
+
+
+async def test_post_action_capture_follows_a_dialog() -> None:
+    driver = _DialogDriver()
+    session = await _dialog_session(driver)
+    await session.execute_lines(['click @"Details"'])
+    _frame, table, text = await session.capture_post_action_state(settle_s=0)
+    assert table is not None and table.window_id == 2
+    assert "NEW_WINDOW" in text

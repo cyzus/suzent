@@ -23,6 +23,7 @@ from suzent.core.decisions import decide
 from suzent.desktop.driver import (
     CuaDesktopDriver,
     DesktopUnavailableError,
+    WindowSummary,
     _is_win32_hwnd_foreground,
     _resolve_web_url,
     acquire_physical_input_lock,
@@ -541,6 +542,11 @@ def _is_blocked_shell_app(app_query: str) -> bool:
 _NUMBERED_REF_RE = re.compile(r"@?#(\d{1,4})")
 # How long a control may take to appear after a click that skipped the driver wait.
 _QUICK_CLICK_SETTLE_S = 0.4
+# How long after a batch a window may still open because of it.
+_LATE_WINDOW_S = 15.0
+_NEW_WINDOW_SETTLE_S = 0.14
+# kAXErrorCannotComplete: the app did not answer in time.
+_AX_CANNOT_COMPLETE = "-25204"
 
 
 def redact_sensitive_text(value: str) -> str:
@@ -881,6 +887,12 @@ class DesktopSession:
         self._vision_ref_issued_at: dict[tuple[str, int], float] = {}
         self._active_app_hint: str | None = None
         self._active_window_id: int | None = None
+        # Windows on screen before the last batch, and the window it acted on, so a
+        # dialog that opens late is still recognised as new.
+        self._windows_before: dict[int, WindowSummary] = {}
+        self._watched_window_id: int | None = None
+        # Maps a followed dialog to the window that opened it.
+        self._opened_from: dict[int, int] = {}
         self._abort_epoch: int = 0
         self._abort_reason: str = ""
         self._abort_event = asyncio.Event()
@@ -1051,6 +1063,96 @@ class DesktopSession:
                 return cand
         return None
 
+    def _acting_window_id(self) -> int | None:
+        if self._active_window_id is not None:
+            return self._active_window_id
+        table = self.store.latest_table
+        return table.window_id if table is not None else None
+
+    async def _snapshot_windows(self) -> None:
+        """Remember which windows are on screen before acting."""
+        try:
+            wins = await self.driver.list_windows()
+            self._windows_before = {w.window_id: w for w in wins}
+        except Exception as exc:
+            logger.debug("Window snapshot unavailable ({})", type(exc).__name__)
+            self._windows_before = {}
+
+    async def _detect_opened_window(self) -> WindowSummary | None:
+        """A window the acted-on app has opened, and focused, since the snapshot."""
+        anchor = self._windows_before.get(self._acting_window_id() or 0)
+        if anchor is None:
+            return None
+        try:
+            return await self.driver.find_opened_window(
+                anchor.pid, self._windows_before.keys()
+            )
+        except Exception as exc:
+            logger.debug("Opened-window check failed ({})", type(exc).__name__)
+            return None
+
+    def _switch_window(self, win: WindowSummary) -> None:
+        self._active_window_id = win.window_id
+        self._active_app_hint = win.app_name or self._active_app_hint
+        self._windows_before[win.window_id] = win
+        self.store.latest_table = None
+        self.store.latest_frame = None
+        # A before/after comparison across two windows says nothing about the action.
+        self._post_action_evaluated = True
+        self._repeat_streak = 0
+        self._prev_no_change_batch_sig = None
+
+    async def _pause_for_opened_window(
+        self, unsent: list[DesktopCommand]
+    ) -> str | None:
+        """Follow a window that has opened and say which commands were held back."""
+        if await self._detect_opened_window() is None:
+            return None
+        notice = await self._follow_window_change()
+        if notice is None:
+            return None
+        held = "; ".join(
+            redact_command_for_log(c, force_redact_text=True) for c in unsent
+        )
+        return (
+            f"{notice}\n[NOT_SENT: {held}. These steps were planned before the window "
+            "opened; look at it, then send what still applies.]"
+        )
+
+    async def _follow_window_change(self) -> str | None:
+        """Move to a dialog that just opened, or back to its parent once it closed."""
+        opened = await self._detect_opened_window()
+        if opened is not None:
+            parent_id = self._acting_window_id()
+            if parent_id is not None:
+                self._opened_from[opened.window_id] = parent_id
+            self._switch_window(opened)
+            return (
+                f'[NEW_WINDOW: "{opened.title or opened.app_name}" opened '
+                f"(window_id={opened.window_id}) and is shown below. "
+                f"The previous window is window_id={parent_id}.]"
+            )
+
+        closed_id = self._active_window_id
+        if closed_id is None or closed_id not in self._opened_from:
+            return None
+        try:
+            live = {w.window_id: w for w in await self.driver.list_windows()}
+        except Exception:
+            return None
+        parent_id = closed_id
+        while parent_id not in live:
+            if parent_id not in self._opened_from:
+                return None
+            parent_id = self._opened_from.pop(parent_id)
+        if parent_id == closed_id:
+            return None
+        self._switch_window(live[parent_id])
+        return (
+            f'[WINDOW_CLOSED: Back to "{live[parent_id].title}" '
+            f"(window_id={parent_id}), shown below.]"
+        )
+
     async def _build_post_action_notices(
         self,
         post_frame: DesktopFrame | None,
@@ -1220,16 +1322,18 @@ class DesktopSession:
                 preview = last_tbl.format_lines(limit=max_lines)
                 return ring_post_frame, last_tbl, "\n".join([*notices, head, *preview])
 
-            target_wid = (
-                window_id
-                if window_id is not None
-                else (None if explicit_app else self._active_window_id)
-            )
+            can_follow = window_id is None and not explicit_app
+            window_notice = await self._follow_window_change() if can_follow else None
             effective_app = explicit_app or self._active_app_hint
 
             async def _capture_once() -> tuple[
                 DesktopFrame | None, ElementTable | None
             ]:
+                target_wid = (
+                    window_id
+                    if window_id is not None
+                    else (None if explicit_app else self._active_window_id)
+                )
                 f, t = await self.driver.observe(
                     self.store,
                     app=None if target_wid is not None else effective_app,
@@ -1275,9 +1379,15 @@ class DesktopSession:
                 if vis_moved or ax_moved:
                     break
                 await asyncio.sleep(poll_interval_s)
+                if can_follow:
+                    window_notice = await self._follow_window_change()
                 frame, table = await _capture_once()
+                if window_notice:
+                    break
 
             notices = await self._build_post_action_notices(frame, table)
+            if window_notice:
+                notices.insert(0, window_notice)
             if frame is not None and len(frame.thumb_luma) == expected_luma:
                 self._last_settled_frame = frame
             if table is None:
@@ -2906,12 +3016,30 @@ class DesktopSession:
                         self.store.latest_table.captured_at = 0.0
                     self.store.latest_frame = None
 
+                paused_notice: str | None = None
+                mutated_in_batch = False
+                if (
+                    window_id is None
+                    and self._windows_before
+                    and self._watched_window_id == self._acting_window_id()
+                    and (time.monotonic() - self._last_action_finished_at)
+                    <= _LATE_WINDOW_S
+                ):
+                    late = await self._detect_opened_window()
+                    if late is not None and (
+                        explicit_app is None
+                        or await self._window_matches_app_query(late, explicit_app)
+                    ):
+                        paused_notice = await self._pause_for_opened_window(parsed)
+                if paused_notice is None:
+                    await self._snapshot_windows()
+
                 t_pg0 = time.perf_counter()
                 (
                     pre_grounded,
                     pre_grounded_base_frame,
                 ) = await self._preground_visual_pointer_prefix(
-                    parsed,
+                    parsed if paused_notice is None else [],
                     app=batch_app,
                     window_id=batch_window_id,
                     mode=mode,
@@ -2959,11 +3087,26 @@ class DesktopSession:
                 has_cached_scoped_explicit = False
 
                 for step_idx, cmd in enumerate(parsed):
+                    if paused_notice is not None:
+                        break
                     if self._aborted_since(batch_abort_epoch):
                         return self._summarize_partial(
                             done_steps,
                             f"stopped: {self._abort_reason or 'Interrupted by user'}",
                         )
+                    # The remaining steps were planned without seeing a window that
+                    # has just opened, so show it instead of acting on a guess.
+                    watch_windows = mutated_in_batch and cmd.verb not in {
+                        "wait",
+                        "open",
+                        "focus",
+                    }
+                    if watch_windows:
+                        paused_notice = await self._pause_for_opened_window(
+                            parsed[step_idx:]
+                        )
+                        if paused_notice is not None:
+                            break
                     # Pre-grounding Tier 0 / read-only check: reject blocked targets, secrets,
                     # shells, shortcuts, and read-only modes BEFORE taking screenshots or
                     # calling L2/L3 grounding models.
@@ -3183,6 +3326,12 @@ class DesktopSession:
                                 done_steps,
                                 f"stopped: {self._abort_reason or 'Interrupted by user'}",
                             )
+                        if resolved is None and watch_windows:
+                            paused_notice = await self._pause_for_opened_window(
+                                parsed[step_idx:]
+                            )
+                            if paused_notice is not None:
+                                break
                         if resolved is None:
                             is_stale_num = bool(
                                 cmd.target
@@ -3323,6 +3472,14 @@ class DesktopSession:
                     if pre_frame is None and self.store.latest_frame is not None:
                         pre_frame = self.store.latest_frame
 
+                    if watch_windows and resolved is not None:
+                        # Finding the target took time in which a window may have opened.
+                        paused_notice = await self._pause_for_opened_window(
+                            parsed[step_idx:]
+                        )
+                        if paused_notice is not None:
+                            break
+
                     step_already_focused = reused_focus or (
                         cmd.verb == "type"
                         and resolved is None
@@ -3338,15 +3495,26 @@ class DesktopSession:
                         and await self.driver.can_skip_action_wait("click")
                     )
                     t_disp0 = time.perf_counter()
-                    step_out = await self._run_single(
-                        cmd,
-                        resolved,
-                        resolved_to,
-                        already_focused=step_already_focused,
-                        explicit_app=batch_app,
-                        explicit_window_id=batch_window_id,
-                        skip_wait=skip_wait,
-                    )
+                    try:
+                        step_out = await self._run_single(
+                            cmd,
+                            resolved,
+                            resolved_to,
+                            already_focused=step_already_focused,
+                            explicit_app=batch_app,
+                            explicit_window_id=batch_window_id,
+                            skip_wait=skip_wait,
+                        )
+                    except Exception as exc:
+                        # A modal alert keeps the app from answering the click that
+                        # opened it, so the driver reports a failure that did land.
+                        if (
+                            cmd.verb != "click"
+                            or _AX_CANNOT_COMPLETE not in str(exc)
+                            or await self._detect_opened_window() is None
+                        ):
+                            raise
+                        step_out = "ok: clicked; a window opened"
                     quick_click_at = time.monotonic() if skip_wait else None
                     step_disp_ms = (time.perf_counter() - t_disp0) * 1000.0
                     if cmd.verb == "wait":
@@ -3354,6 +3522,7 @@ class DesktopSession:
                     else:
                         dispatch_ms += step_disp_ms
                     done_steps.append(step_out)
+                    mutated_in_batch = mutated_in_batch or cmd.verb != "wait"
 
                     if cmd.verb == "click":
                         # Only foreground clicks establish OS keyboard focus; background UIA/PostMessage
@@ -3391,6 +3560,7 @@ class DesktopSession:
                         ui_mutated_since_observe = (
                             False  # open/focus already re-observed
                         )
+                        await self._snapshot_windows()
                     elif cmd.verb in {"double", "right"}:
                         focused_target = None
                         if bool(getattr(self.driver, "_last_click_foregrounded", True)):
@@ -3447,15 +3617,21 @@ class DesktopSession:
                 )
                 self._last_action_finished_at = time.monotonic()
                 self._last_action_abort_epoch = self._abort_epoch
-                self._post_action_evaluated = False
+                self._post_action_evaluated = paused_notice is not None
 
-                tail = ""
+                window_notice = paused_notice
+                tail = f"\n{paused_notice}" if paused_notice else ""
                 if observe_after:
                     t_ver0 = time.perf_counter()
+                    if window_notice is None:
+                        window_notice = await self._follow_window_change()
+                    if window_notice is not None:
+                        await asyncio.sleep(_NEW_WINDOW_SETTLE_S)
                     post_wid = self._active_window_id
                     expected_luma = THUMB_WIDTH * THUMB_HEIGHT
                     will_poll_pixels = (
-                        self._last_mutating_cmd is not None
+                        window_notice is None
+                        and self._last_mutating_cmd is not None
                         and self._last_mutating_cmd.verb
                         not in {"hover", "open", "focus"}
                         and pre_frame is not None
@@ -3517,10 +3693,13 @@ class DesktopSession:
                                     pre_sig is not None
                                     and element_table_signature(table) != pre_sig
                                 )
+                                or window_notice is not None
                                 or (time.perf_counter() - t_vis0) >= 0.60
                             ):
                                 break
                             await asyncio.sleep(0.20)
+                            window_notice = await self._follow_window_change()
+                            post_wid = self._active_window_id
                     elif return_post_screenshot and verify_frame is None:
                         vis_f, vis_t = await self.driver.observe(
                             self.store,
@@ -3545,6 +3724,8 @@ class DesktopSession:
                     self.store.latest_frame = None
 
                     notices = await self._build_post_action_notices(verify_frame, table)
+                    if window_notice:
+                        notices.insert(0, window_notice)
                     parts_tail: list[str] = list(notices)
                     if table is not None:
                         self.store.mark_exposed(table, limit=120)
@@ -3559,6 +3740,7 @@ class DesktopSession:
                         tail = "\n" + "\n".join(parts_tail)
                     verify_ms += (time.perf_counter() - t_ver0) * 1000.0
 
+                self._watched_window_id = self._acting_window_id()
                 total_ms = (time.perf_counter() - t_batch) * 1000.0
                 self.last_action_timings = {
                     "total_ms": round(total_ms, 1),
@@ -3571,7 +3753,11 @@ class DesktopSession:
                     "verify_ms": round(verify_ms, 1),
                     "via": dict(via_counts),
                 }
-                summary = "; ".join(done_steps) + f" ({total_ms:.0f}ms)" + tail
+                summary = (
+                    ("; ".join(done_steps) or "paused: nothing sent")
+                    + f" ({total_ms:.0f}ms)"
+                    + tail
+                )
                 verbs_meta = ",".join(c.verb for c in parsed)
                 obs_count = (
                     len(self.store.exposed_table)

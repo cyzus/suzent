@@ -19,7 +19,7 @@ import sys
 import time
 import weakref
 import webbrowser
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Collection, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -504,6 +504,89 @@ def _inspect_win32_focused_control(
                 ole32.CoUninitialize()
     except Exception:
         return None
+
+
+def _macos_focused_window_frame(pid: int) -> tuple[float, float, float, float] | None:
+    """Frame of the window that receives ``pid``'s keystrokes, in screen points."""
+    if sys.platform != "darwin":
+        return None
+    ax = ctypes.CDLL(
+        "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+    )
+    cf = ctypes.CDLL(
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+    )
+    ref = ctypes.c_void_p
+    cf.CFStringCreateWithCString.restype = ref
+    cf.CFStringCreateWithCString.argtypes = [ref, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFRelease.argtypes = [ref]
+    ax.AXUIElementCreateApplication.restype = ref
+    ax.AXUIElementCreateApplication.argtypes = [ctypes.c_int32]
+    ax.AXUIElementSetMessagingTimeout.argtypes = [ref, ctypes.c_float]
+    ax.AXUIElementCopyAttributeValue.argtypes = [ref, ref, ctypes.POINTER(ref)]
+    ax.AXValueGetValue.restype = ctypes.c_bool
+    ax.AXValueGetValue.argtypes = [ref, ctypes.c_uint32, ref]
+
+    owned: list[int] = []
+
+    def _copy(element: int, name: bytes) -> int | None:
+        key = cf.CFStringCreateWithCString(None, name, 0x08000100)  # UTF-8
+        owned.append(key)
+        out = ref()
+        if ax.AXUIElementCopyAttributeValue(element, key, ctypes.byref(out)) != 0:
+            return None
+        if out.value:
+            owned.append(out.value)
+        return out.value
+
+    def _pair(value: int | None, kind: int) -> tuple[float, float] | None:
+        pair = (ctypes.c_double * 2)()
+        if not value or not ax.AXValueGetValue(value, kind, pair):
+            return None
+        return pair[0], pair[1]
+
+    try:
+        app = ax.AXUIElementCreateApplication(pid)
+        if not app:
+            return None
+        owned.append(app)
+        ax.AXUIElementSetMessagingTimeout(app, 0.5)
+        window = _copy(app, b"AXFocusedWindow")
+        if not window:
+            return None
+        ax.AXUIElementSetMessagingTimeout(window, 0.5)
+        origin = _pair(_copy(window, b"AXPosition"), 1)
+        size = _pair(_copy(window, b"AXSize"), 2)
+        return (*origin, *size) if origin and size else None
+    finally:
+        for item in reversed(owned):
+            cf.CFRelease(item)
+
+
+def _win32_active_window_of_thread(window_id: int) -> int | None:
+    """The active window on the UI thread that owns ``window_id``."""
+    if os.name != "nt":
+        return None
+    from ctypes import wintypes
+
+    class _GuiThreadInfo(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("hwndActive", wintypes.HWND),
+            ("hwndOthers", wintypes.HWND * 5),
+            ("rcCaret", wintypes.RECT),
+        ]
+
+    user32 = ctypes.WinDLL("user32")
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.c_void_p]
+    thread = user32.GetWindowThreadProcessId(window_id, None)
+    info = _GuiThreadInfo(cbSize=ctypes.sizeof(_GuiThreadInfo))
+    if not thread or not user32.GetGUIThreadInfo(thread, ctypes.byref(info)):
+        return None
+    return info.hwndActive
 
 
 def _inspect_macos_focused_control() -> FocusedControlInfo | None:
@@ -2245,6 +2328,47 @@ class CuaDesktopDriver:
                 iter(owned), None
             )
         return hit
+
+    async def find_opened_window(
+        self, pid: int, known_ids: Collection[int]
+    ) -> WindowSummary | None:
+        """The window ``pid`` opened since ``known_ids`` was read, if it took the keyboard.
+
+        Suggestion lists, tooltips and menus are windows too. They leave the keyboard
+        where it was, so they are not returned.
+        """
+        opened = [
+            w
+            for w in await self.list_windows()
+            if w.pid == pid and w.window_id not in known_ids and w.is_visible_geometry
+        ]
+        if not opened:
+            return None
+        if sys.platform == "darwin":
+            frame = await asyncio.to_thread(_macos_focused_window_frame, pid)
+            if frame is None:
+                return None
+            return next(
+                (
+                    w
+                    for w in opened
+                    if all(
+                        abs(a - b) <= 2.0
+                        for a, b in zip((w.x, w.y, w.width, w.height), frame)
+                    )
+                ),
+                None,
+            )
+        if os.name == "nt":
+            return next(
+                (
+                    w
+                    for w in opened
+                    if _win32_active_window_of_thread(w.window_id) == w.window_id
+                ),
+                None,
+            )
+        return next((w for w in opened if w.title), None)
 
     async def _focus_window_handle(
         self, pid: int, window_id: int, *, restore: bool = False
