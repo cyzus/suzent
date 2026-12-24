@@ -79,6 +79,7 @@ dependencies = [
     "websockets>=15",
     "pygit2==1.21.0",
     "suzent-identity==0.3.0",
+    "certifi>=2024.7.4",
 ]
 
 [project.urls]

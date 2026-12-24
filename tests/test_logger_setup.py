@@ -197,3 +197,26 @@ def test_diagnose_off_keeps_secrets_out_of_a_logged_traceback(tmp_path):
     text = log.read_text()
     assert "polling conflict" in text
     assert "secret-token-1234" not in text
+
+
+def test_a_logged_telegram_request_hides_the_bot_token(tmp_path):
+    """httpx logs every request URL, and Telegram puts the token in it."""
+    log = tmp_path / "server.log"
+    sink = logger_module.logger.add(str(log), format="{message}")
+    try:
+        record = logging.LogRecord(
+            "httpx",
+            logging.INFO,
+            __file__,
+            1,
+            'HTTP Request: %s %s "HTTP/1.1 200 OK"',
+            ("POST", "https://api.telegram.org/bot123:SECRET/getUpdates"),
+            None,
+        )
+        logger_module.InterceptHandler().emit(record)
+    finally:
+        logger_module.logger.remove(sink)
+
+    line = log.read_text()
+    assert "SECRET" not in line
+    assert "https://api.telegram.org/bot***/getUpdates" in line

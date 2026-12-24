@@ -233,9 +233,6 @@ export const en = {
     exit: 'Exit setup',
     progress: 'Setup progress',
     restart: 'Setup guide',
-    step1: 'Pick a service',
-    step2: 'Connect',
-    step3: 'Done',
     heading_pick: 'Give your agent a brain.',
     intro_pick:
       'Suzent is sovereign: it runs on your own computer, and your chats, memory and keys stay there. It just needs an AI service to think with. Pick one below; you can add more later.',
@@ -243,10 +240,6 @@ export const en = {
     intro_manual:
       'For custom addresses, self-hosted gateways or several services at once. Connect a service, then enable the models you want.',
     connectHeading: 'Connect {name}',
-    intro_connect: 'Paste your key and Suzent checks that everything works.',
-    heading_done: "You're all set.",
-    intro_done: 'Pick the model Suzent chats with by default. You can change it any time.',
-    intro_done_connected: '{name} is connected and replied to a test message.',
     recommendedFor: 'Recommended {where}',
     whereChina: 'for mainland China',
     whereGlobal: 'for you',
@@ -301,7 +294,6 @@ export const en = {
     connect: 'Connect →',
     retry: 'Try again',
     continueAnyway: 'Continue anyway',
-    changeService: '← Pick another service',
     progress_saving: 'Saving…',
     progress_listing: 'Connecting to the service…',
     progress_probing: 'Sending a test message…',
@@ -326,12 +318,39 @@ export const en = {
     saveCredentialsFirst: 'Save or cancel your credential edits first.',
     manualReady: 'Ready when you are.',
     defaultModel: 'Default chat model',
-    rolesAuto:
-      'Small background jobs, like naming chats and tidying memory, go to a suitable model automatically. Adjust them any time in Settings › Model Roles.',
     continue: 'Continue →',
     back: '← Back',
-    start: 'Start chatting →',
     otherProvider: 'Use another service',
+    step1: 'Connect an AI service',
+    step2: 'Create your identity',
+    heading_existing: 'Welcome back.',
+    intro_existing:
+      'Bring this computer into the identity you already have, so your devices trust each other. Your other computers can then send it their API keys.',
+    heading_syncing: 'Getting your API keys.',
+    intro_syncing:
+      'Your other computers send their keys here, encrypted. Keep Suzent open on one of them.',
+    syncingStatus: 'Looking for keys from your other computers…',
+    syncingSkip: 'Connect a service myself',
+    heading_identity: 'Create your identity.',
+    intro_identity:
+      'Your identity links your computers and phones without a cloud account. This computer becomes your first device, and you get 24 words to keep safe.',
+    identityLater: 'Later',
+    identityLaterHint: 'You can create it any time in Settings › Identity.',
+    heading_backup: 'Write down your recovery phrase.',
+    intro_backup: 'This is the last step.',
+    haveIdentity: 'Already have a Suzent identity?',
+    haveIdentityHint:
+      'Bring it here first. Your API keys can come along, so you may not need to connect a service.',
+    haveIdentityUse: 'Use my identity',
+    existingHint: 'Already use Suzent on another computer?',
+    existingLink: 'Set up from there',
+    existingJoined: 'This computer now belongs to {name}.',
+    method_join: 'Join from another computer',
+    method_join_desc: 'Best if you still have it at hand. Your API keys can come along.',
+    method_phrase: 'Use my recovery phrase',
+    method_phrase_desc: 'The 24 words you wrote down when you created your identity.',
+    method_key: 'Use a security key',
+    method_key_desc: 'A YubiKey that holds your identity.',
   },
   modelResponseWaiting: 'Waiting for the model to respond. You can stop at any time.',
   modelResponseSlow: 'The model is taking longer than usual. You can stop or allow more time.',
@@ -2474,6 +2493,47 @@ export const en = {
       wechatWaiting: 'Scan this QR code in WeChat, then keep this panel open.',
       wechatStatus: 'Status',
       wechatQrAlt: 'WeChat login QR code',
+      setupTitle: 'Quick setup',
+      setupSteps: {
+        telegram:
+          'Create a bot with @BotFather by sending /newbot, paste its token below, then click Check and connect.',
+        discord:
+          'Create an application, open Bot, click Reset Token, paste the token below, then click Check and connect.',
+        slack:
+          'Create the app with the settings already filled in. Under Basic Information, generate an app-level token with connections:write; under Install App, install it and copy the bot token. Paste both below, then click Check and connect.',
+      },
+      setupCreate: {
+        telegram: 'Open @BotFather',
+        discord: 'Open Discord Developer Portal',
+        slack: 'Create Slack app',
+      },
+      setupConnect: 'Check and connect',
+      setupChecking: 'Checking…',
+      setupConnecting: 'Connecting {bot}. The first time can take a minute.',
+      setupClaim: {
+        telegram:
+          'Scan with your phone and press Start in {bot}. This adds you to the allowed users.',
+        slack: 'Send this code to {bot} as a direct message. This adds you to the allowed users.',
+      },
+      setupOpenBot: 'Open {bot}',
+      setupDone: 'Connected. You can message {bot} now.',
+      setupExpired: 'This code has expired. Click Check and connect for a new one.',
+      setupQrAlt: 'QR code that opens your bot',
+      setupDiscordReady:
+        '{bot} is set up and its owner was added to the allowed users. Invite it to a server, then message it.',
+      setupDiscordNoOwner:
+        '{bot} is set up. Invite it to a server, then add your user ID on the Access control tab.',
+      setupDiscordIntent:
+        'Discord did not allow turning on Message Content Intent. Turn it on under Bot in the Developer Portal.',
+      setupDiscordInvite: 'Invite to a server',
+      setupErrors: {
+        invalid_token: 'This token was not accepted. Copy it again and retry.',
+        invalid_bot_token: 'Slack did not accept the bot token. It starts with xoxb-.',
+        invalid_app_token:
+          'Slack did not accept the app token. It starts with xapp- and needs connections:write.',
+        unreachable: 'The chat service could not be reached. Check your network and retry.',
+        failed: 'The setup did not finish. Try again.',
+      },
       feishuConnectTitle: 'Connect by QR code',
       feishuConnectDesc:
         'Scan with Feishu or Lark to create the bot and fill in the settings below.',

@@ -49,6 +49,7 @@ describe('Social channel settings', () => {
     expect(html).toContain('type="search"');
     expect(html).toContain('Connect WeChat');
     expect(html).toContain('Show QR code');
+    expect(html).toContain('Open @BotFather');
     expect(html).toContain('for="social-channel-feishu-app_secret"');
     expect(html).toContain('for="social-channel-telegram-token"');
     expect(html).toContain('type="password"');

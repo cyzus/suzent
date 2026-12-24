@@ -9,6 +9,7 @@ on:
       - 'apps/desktop/**'
       - 'apps/desktop-setup/**'
       - 'scripts/build_desktop_runtime.py'
+      - 'scripts/pack_cli_archive.py'
       - 'src/suzent/config/paths.py'
       - 'src/suzent/version.py'
       - '.github/workflows/desktop-installers.yml'
@@ -218,12 +219,27 @@ jobs:
           (cd "$RUNNER_TEMP" && "$OLDPWD/$appimage" --appimage-extract >/dev/null)
           xvfb-run -a npm run e2e -- --app "$RUNNER_TEMP/squashfs-root/suzent-desktop"
 
+      # The same runtime without the desktop app, for servers and containers.
+      # Tried where users have least: no Python, no network, an older glibc.
+      - name: Pack and try the command-line archive (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          uv run --no-project python scripts/pack_cli_archive.py
+          mkdir "$RUNNER_TEMP/cli"
+          tar -xzf apps/desktop/release/Suzent-CLI-*.tar.gz -C "$RUNNER_TEMP/cli" --strip-components=1
+          docker run --rm --network none -v "$RUNNER_TEMP/cli:/opt/suzent:ro" debian:11-slim sh -ec '
+            /opt/suzent/bin/suzent --version
+            /opt/suzent/bin/suzent run --help > /dev/null
+            /opt/suzent/runtime/python/bin/python3 -c "import suzent.server"
+          '
+
       - name: Report sizes
         if: always()
         shell: bash
         working-directory: apps/desktop
         run: |
-          ls -l release/ 2>/dev/null | grep -E '\.(exe|dmg|zip|AppImage|deb)$' || true
+          ls -l release/ 2>/dev/null | grep -E '\.(exe|dmg|zip|AppImage|deb|tar\.gz)$' || true
 
       - name: Upload screenshot
         if: always()
@@ -245,7 +261,7 @@ jobs:
             mv latest-mac.yml "latest-mac-$(uname -m).yml"
             gh release upload "$RELEASE_TAG" Suzent-*.dmg Suzent-*.zip Suzent-*.blockmap --clobber
           else
-            gh release upload "$RELEASE_TAG" Suzent-*.exe Suzent-*.AppImage Suzent-*.deb Suzent-*.blockmap latest*.yml --clobber
+            gh release upload "$RELEASE_TAG" Suzent-*.exe Suzent-*.AppImage Suzent-*.deb Suzent-*.tar.gz Suzent-*.blockmap latest*.yml --clobber
           fi
         env:
           GH_TOKEN: ${{ github.token }}
@@ -270,6 +286,7 @@ jobs:
             apps/desktop/release/*.zip
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
+            apps/desktop/release/*.tar.gz
           retention-days: 7
           compression-level: 0
           if-no-files-found: error

@@ -19,6 +19,7 @@ from typing import Dict, Optional
 from suzent.config import CONFIG
 from suzent.database import ChatDatabase, get_database
 from suzent.logger import get_logger
+from suzent.core import run_trace
 from suzent.core.stream_registry import (
     bind_producer_replay,
     register_background_stream,
@@ -409,6 +410,7 @@ async def spawn_subagent(
     )
 
     _record_spawn_for_tool_call(tool_call_id, task_id)
+    run_trace.link_subagent(task.chat_id, parent_chat_id)
 
     async with _tasks_lock:
         _tasks[task_id] = task

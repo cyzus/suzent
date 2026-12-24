@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pygit2
+from suzent.libgit2 import pygit2
 
 from suzent.logger import get_logger
 

@@ -148,6 +148,10 @@ class TelegramChannel(SocialChannel):
         self._option_sessions: dict[str, list[tuple[str, str]]] = {}
 
     @property
+    def is_connected(self) -> bool:
+        return self._running
+
+    @property
     def supports_interactive(self) -> bool:
         return True
 
