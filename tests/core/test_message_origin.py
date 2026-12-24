@@ -4,6 +4,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from starlette.applications import Starlette
+from starlette.routing import Route
+from starlette.testclient import TestClient
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from suzent.core.chat_processor import ChatProcessor
@@ -109,3 +112,26 @@ async def test_steer_turn_carries_origin_and_history(
     assert deps.last_messages == history
     # Answering an approval is not a message, wherever it was answered.
     assert deps.message_origin == (None if resume else "ios")
+
+
+@pytest.mark.parametrize(("heartbeat", "expected"), [(False, "other"), (True, None)])
+def test_terminal_message_leaves_the_phone(
+    monkeypatch: pytest.MonkeyPatch, heartbeat: bool, expected: str | None
+) -> None:
+    from suzent.routes import chat_routes
+
+    captured: dict[str, Any] = {}
+
+    async def process_turn(self: Any, **kwargs: Any):
+        captured.update(kwargs)
+        yield "data: [DONE]\n\n"
+
+    monkeypatch.setattr(ChatProcessor, "process_turn", process_turn)
+    monkeypatch.setattr(chat_routes, "_resolve_chat_runtime", lambda *_: "native")
+    app = Starlette(routes=[Route("/chat", chat_routes.chat, methods=["POST"])])
+    response = TestClient(app).post(
+        "/chat", json={"message": "hi", "is_heartbeat": heartbeat}
+    )
+
+    assert response.status_code == 200
+    assert captured["message_origin"] == expected

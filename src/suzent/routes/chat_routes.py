@@ -397,6 +397,8 @@ async def chat(request: Request) -> StreamingResponse:
                 resume_approvals=resume_approvals,
                 is_heartbeat=is_heartbeat,
                 prompt_context=prompt_context or None,
+                # The terminal and editors send here; the phone app does not.
+                message_origin=None if is_heartbeat else "other",
             )
 
         if stream:
