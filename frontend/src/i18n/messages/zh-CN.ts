@@ -2498,6 +2498,44 @@ export const zhCN = {
       wechatWaiting: '请用微信扫描此二维码，并保持此面板打开。',
       wechatStatus: '状态',
       wechatQrAlt: '微信登录二维码',
+      setupTitle: '快速设置',
+      setupSteps: {
+        telegram:
+          '给 @BotFather 发送 /newbot 创建机器人，把它给的令牌粘贴到下方，再点“检查并连接”。',
+        discord: '新建一个应用，在 Bot 页面点 Reset Token，把令牌粘贴到下方，再点“检查并连接”。',
+        slack:
+          '用已填好的配置创建应用。在 Basic Information 中生成带 connections:write 权限的应用令牌，在 Install App 中安装并复制机器人令牌。把两个令牌粘贴到下方，再点“检查并连接”。',
+      },
+      setupCreate: {
+        telegram: '打开 @BotFather',
+        discord: '打开 Discord 开发者后台',
+        slack: '创建 Slack 应用',
+      },
+      setupConnect: '检查并连接',
+      setupChecking: '检查中…',
+      setupConnecting: '正在连接 {bot}，首次连接可能需要一分钟。',
+      setupClaim: {
+        telegram: '用手机扫码，在 {bot} 中点“开始”，即可将你加入允许的用户。',
+        slack: '把这个代码私信发给 {bot}，即可将你加入允许的用户。',
+      },
+      setupOpenBot: '打开 {bot}',
+      setupDone: '已连接，现在可以给 {bot} 发消息了。',
+      setupExpired: '代码已过期，请点“检查并连接”获取新的。',
+      setupQrAlt: '打开机器人的二维码',
+      setupDiscordReady:
+        '{bot} 已设置好，并已将其所有者加入允许的用户。邀请它进入服务器后即可给它发消息。',
+      setupDiscordNoOwner: '{bot} 已设置好。邀请它进入服务器，再在“访问控制”中添加你的用户 ID。',
+      setupDiscordIntent:
+        'Discord 不允许自动打开 Message Content Intent，请在开发者后台的 Bot 页面手动打开。',
+      setupDiscordInvite: '邀请到服务器',
+      setupErrors: {
+        invalid_token: '令牌无效，请重新复制后再试。',
+        invalid_bot_token: 'Slack 未接受机器人令牌，它应以 xoxb- 开头。',
+        invalid_app_token:
+          'Slack 未接受应用令牌，它应以 xapp- 开头，并带有 connections:write 权限。',
+        unreachable: '无法连接到聊天服务，请检查网络后重试。',
+        failed: '设置未完成，请重试。',
+      },
       feishuConnectTitle: '扫码连接',
       feishuConnectDesc: '用飞书或 Lark 扫码，自动创建机器人并填好下方设置。',
       feishuConnected: '已配置应用；重新扫码将替换它。',
