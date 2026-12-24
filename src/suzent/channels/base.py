@@ -93,6 +93,11 @@ class SocialChannel(ABC):
         return False
 
     @property
+    def is_connected(self) -> bool:
+        """True once the driver receives messages, for drivers that track it."""
+        return False
+
+    @property
     def supports_interactive(self) -> bool:
         """True if this channel can render interactive buttons."""
         return False

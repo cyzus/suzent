@@ -10,6 +10,7 @@ the fact, and it is the copy the console's log viewer has to parse.
 
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Optional
@@ -60,6 +61,9 @@ def _is_where_stdout_already_goes(path: Path) -> bool:
     return (stream.st_dev, stream.st_ino) == (target.st_dev, target.st_ino)
 
 
+_TELEGRAM_TOKEN = re.compile(r"(api\.telegram\.org/(?:file/)?bot)[^/\s\"]+")
+
+
 class InterceptHandler(logging.Handler):
     """Hands a standard-library log record to loguru.
 
@@ -84,7 +88,9 @@ class InterceptHandler(logging.Handler):
                 name=record.name, function=record.funcName, line=record.lineno
             )
         )
-        origin.opt(exception=record.exc_info).log(level, record.getMessage())
+        # httpx logs each request's URL, and Telegram's carry the bot token.
+        message = _TELEGRAM_TOKEN.sub(r"\1***", record.getMessage())
+        origin.opt(exception=record.exc_info).log(level, message)
 
 
 def _stdlib_threshold(level: str) -> int:
