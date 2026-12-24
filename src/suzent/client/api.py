@@ -303,6 +303,10 @@ class ChatAPI:
     async def create_chat(self, payload: dict) -> dict:
         return await self.client.post("/chats", json=payload)
 
+    async def start_trace(self, chat_id: str) -> dict:
+        """Have the backend record what the chat's runs do."""
+        return await self.client.post(f"/chats/{chat_id}/trace")
+
     async def stream_message(self, payload: dict, timeout: float | None = 60.0):
         """Stream one turn. ``timeout=None`` waits as long as the model runs."""
         async for chunk in self.client.stream_post(

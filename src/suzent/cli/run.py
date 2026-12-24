@@ -20,6 +20,7 @@ from types import FrameType
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 import typer
 
 from suzent.client import get_client
@@ -42,6 +43,7 @@ EXIT_TERMINATED = 128 + signal.SIGTERM
 STOP_LEAD_SEC = 15.0
 STOP_RETRY_SEC = 0.5
 TIME_BUDGET_STOP_REASON = "time_budget"
+TRACE_TIMEOUT_SEC = 30.0
 
 _SUMMED_USAGE_KEYS = (
     "input_tokens",
@@ -108,24 +110,33 @@ def _exit_on_sigterm() -> Iterator[None]:
         signal.signal(signal.SIGTERM, previous)
 
 
-def _save_trajectory(
-    path: Path, chat_id: str, prompt: str, model: str | None, since: float
-) -> None:
+def _fetch_trace(chat_id: str) -> dict[str, Any]:
+    """What the backend recorded of the run.
+
+    Synchronous, on a connection of its own: after an interrupted run the
+    event loop that owned the shared client is gone.
+    """
+    url = get_server_url()
+    response = httpx.get(
+        f"{url}/chats/{chat_id}/trace",
+        timeout=TRACE_TIMEOUT_SEC,
+        trust_env=not _is_loopback_url(url),
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _save_trajectory(path: Path, chat_id: str, prompt: str, model: str | None) -> None:
     """Write the run as an ATIF file; a failure only warns, the work is done."""
-    from suzent.config import DATA_DIR
-    from suzent.core.atif import build_trajectory, read_run_chats, write_trajectory
-    from suzent.database.chat_log import ChatEventLog, default_log_root
-    from suzent.version import get_backend_version
+    from suzent.core.atif import build_trajectory, write_trajectory
 
     try:
-        db_path = Path(os.getenv("CHATS_DB_PATH") or DATA_DIR / "chats.db")
-        log = ChatEventLog(default_log_root(db_path))
-        chats = read_run_chats(log, chat_id, since)
+        trace = _fetch_trace(chat_id)
         write_trajectory(
             path,
-            build_trajectory(chats, chat_id, prompt, get_backend_version(), model),
+            build_trajectory(trace["chats"], chat_id, prompt, trace["version"], model),
         )
-    except Exception as e:
+    except (httpx.HTTPError, OSError, KeyError, ValueError) as e:
         typer.secho(
             f"Could not write the trajectory to {path}: {e}",
             fg=typer.colors.YELLOW,
@@ -351,11 +362,12 @@ async def _run(
     quiet: bool,
     deadline: float | None = None,
     budget: float | None = None,
-    on_chat: Callable[[str], None] | None = None,
+    on_trace: Callable[[str], None] | None = None,
 ) -> RunResult:
     """Send ``prompt`` and follow the turn, stopping it shortly before ``deadline``.
 
-    ``on_chat`` gets the chat's ID before the turn starts, so a caller knows it
+    With ``on_trace`` the backend records the run, and ``on_trace`` gets the
+    chat's ID before the turn starts, so the caller can fetch the recording
     even when the run is cut short.
     """
     client = get_client()
@@ -363,8 +375,15 @@ async def _run(
         {"title": f"[run] {prompt[:40]}", "messages": [], "config": config}
     )
     result = RunResult(chat_id=chat["id"])
-    if on_chat:
-        on_chat(result.chat_id)
+    if on_trace:
+        try:
+            await client.chat.start_trace(result.chat_id)
+        except ClientError as e:
+            raise ClientError(
+                f"The Suzent server cannot record this run for --atif ({e}). "
+                "It may be older than this command."
+            ) from e
+        on_trace(result.chat_id)
     if deadline is None:
         await _follow_turn(prompt, config, result, quiet, None, None)
         return result
@@ -478,7 +497,6 @@ def register_run_command(app: typer.Typer) -> None:
         ),
     ) -> None:
         """Run one task without a terminal session, then exit."""
-        started = time.time()
         deadline = time.monotonic() + time_budget if time_budget else None
         if prompt is None and not sys.stdin.isatty():
             prompt = sys.stdin.read()
@@ -521,21 +539,19 @@ def register_run_command(app: typer.Typer) -> None:
                 as_json,
                 deadline,
                 time_budget,
-                chat_ids.append,
+                traced.append if atif else None,
             )
 
-        chat_ids: list[str] = []
-        with _exit_on_sigterm():
+        traced: list[str] = []
+        with _exit_on_sigterm(), _backend(startup_timeout, keep_background):
             try:
-                with _backend(startup_timeout, keep_background):
-                    try:
-                        result = asyncio.run(_execute())
-                    except ClientError as e:
-                        raise _fail(str(e), EXIT_RUN_FAILED)
+                result = asyncio.run(_execute())
+            except ClientError as e:
+                raise _fail(str(e), EXIT_RUN_FAILED)
             finally:
-                # After the backend stopped, so its last writes are in the log.
-                if atif and chat_ids:
-                    _save_trajectory(atif, chat_ids[0], prompt.strip(), model, started)
+                # Before the backend stops: the recording is in its memory.
+                if traced:
+                    _save_trajectory(atif, traced[0], prompt.strip(), model)
 
         if as_json:
             typer.echo(result.to_json())

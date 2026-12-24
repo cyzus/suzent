@@ -74,7 +74,9 @@ from suzent.routes.chat_routes import (
     get_focal_panel,
     get_permission_mode,
     live_stream,
+    get_chat_trace,
     mark_chat_read,
+    start_chat_trace,
     set_chat_resolved,
     retry_chat,
     fork_chat_route,
@@ -1536,6 +1538,8 @@ app = Starlette(
         Route("/focal/chats", get_chat_states, methods=["GET"]),
         Route("/focal/wakeups/{job_id:int}", delete_focal_wakeup, methods=["DELETE"]),
         Route("/chats/{chat_id}/mark-read", mark_chat_read, methods=["POST"]),
+        Route("/chats/{chat_id}/trace", start_chat_trace, methods=["POST"]),
+        Route("/chats/{chat_id}/trace", get_chat_trace, methods=["GET"]),
         Route("/chats/{chat_id}/resolved", set_chat_resolved, methods=["POST"]),
         Route(
             "/chats/{chat_id}/permission-mode",

@@ -2297,6 +2297,25 @@ async def delete_chat(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+async def start_chat_trace(request: Request) -> JSONResponse:
+    """Record what the chat's runs do from now on (see ``suzent run --atif``)."""
+    from suzent.core import run_trace
+
+    run_trace.start(request.path_params["chat_id"])
+    return JSONResponse({"success": True})
+
+
+async def get_chat_trace(request: Request) -> JSONResponse:
+    """The recorded messages of a traced chat and its sub-agents."""
+    from suzent.core import run_trace
+    from suzent.version import get_backend_version
+
+    chats = await asyncio.to_thread(run_trace.export, request.path_params["chat_id"])
+    if chats is None:
+        return JSONResponse({"error": "This chat is not traced"}, status_code=404)
+    return JSONResponse({"version": get_backend_version(), "chats": chats})
+
+
 async def mark_chat_read(request: Request) -> JSONResponse:
     """POST /chats/{chat_id}/mark-read — reset unread counter for a chat."""
     try:

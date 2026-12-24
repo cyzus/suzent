@@ -1,8 +1,8 @@
-"""Export a finished run as an ATIF trajectory (Harbor's Agent Trajectory Format).
+"""Export a recorded run as an ATIF trajectory (Harbor's Agent Trajectory Format).
 
-The trajectory is rebuilt from the chat log, which records every model response
-with its parts and token usage, and every tool result with the ID of the call it
-answers. Benchmarks read it to see what the agent did.
+The input is what ``suzent.core.run_trace`` recorded: every model response with
+its parts and token usage, and every tool result with the ID of the call it
+answers. Benchmarks read the trajectory to see what the agent did.
 """
 
 import json
@@ -10,11 +10,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
-
-from suzent.database.chat_log import ChatEventLog, ChatLogError
-from suzent.logger import get_logger
-
-logger = get_logger(__name__)
 
 SCHEMA_VERSION = "ATIF-v1.8"
 
@@ -25,42 +20,8 @@ _TOTALS = {
 }
 
 
-def read_run_chats(log: ChatEventLog, chat_id: str, since: float) -> dict[str, dict]:
-    """The run's chat and the sub-agent chats under it, by chat ID.
-
-    ``since`` is when the run started: only logs written after it can belong to
-    a sub-agent of this run, so a long chat history is not read.
-    """
-    main, _ = log.fold(chat_id)
-    if main is None:
-        return {}
-    recent: dict[str, dict] = {}
-    for key in log.chat_ids():
-        if key == chat_id or log.path(key).stat().st_mtime < since:
-            continue
-        try:
-            chat, _ = log.fold(key)
-        except ChatLogError as exc:
-            logger.warning("Leaving a chat out of the trajectory: {}", exc)
-            continue
-        if chat is not None:
-            recent[key] = chat
-
-    chats = {chat_id: main}
-    grew = True
-    while grew:
-        children = {
-            key: chat
-            for key, chat in recent.items()
-            if key not in chats and chat["config"].get("parent_chat_id") in chats
-        }
-        chats.update(children)
-        grew = bool(children)
-    return chats
-
-
 def build_trajectory(
-    chats: Mapping[str, dict],
+    chats: Mapping[str, list[dict]],
     chat_id: str,
     instruction: str,
     version: str,
@@ -69,11 +30,11 @@ def build_trajectory(
     """The run's chat as one trajectory, its sub-agents' chats nested in it."""
     warnings: list[str] = []
     main = _trajectory(
-        chat_id, chats.get(chat_id), version, model, warnings, instruction
+        chat_id, chats.get(chat_id, []), version, model, warnings, instruction
     )
     children = [
-        _trajectory(key, chat, version, model, warnings)
-        for key, chat in chats.items()
+        _trajectory(key, messages, version, model, warnings)
+        for key, messages in chats.items()
         if key != chat_id
     ]
     if children:
@@ -99,16 +60,15 @@ def write_trajectory(path: Path, trajectory: dict[str, Any]) -> None:
 
 def _trajectory(
     chat_id: str,
-    chat: dict | None,
+    messages: list[dict],
     version: str,
     model: str | None,
     warnings: list[str],
     instruction: str | None = None,
 ) -> dict[str, Any]:
-    history = chat["state"]["history"] if chat else []
-    if chat is None:
-        warnings.append(f"{chat_id}: no conversation log was found")
-    steps = _steps(history, chat_id, warnings)
+    if not messages:
+        warnings.append(f"{chat_id}: no model call was recorded")
+    steps = _steps(messages, chat_id, warnings)
     if not any(step["source"] == "user" for step in steps):
         if instruction is not None:
             steps.insert(0, {"source": "user", "message": instruction})
@@ -136,11 +96,11 @@ def _trajectory(
     }
 
 
-def _steps(history: list[dict], chat_id: str, warnings: list[str]) -> list[dict]:
+def _steps(messages: list[dict], chat_id: str, warnings: list[str]) -> list[dict]:
     """One step per user prompt and per model response, results on their calls."""
     steps: list[dict] = []
     calls: dict[str, dict] = {}
-    for message in history:
+    for message in messages:
         parts = message.get("parts") or []
         if message.get("kind") == "response":
             step = _agent_step(message, parts)
@@ -225,4 +185,15 @@ def _add_result(
 def _text(value: Any) -> str:
     if isinstance(value, str):
         return value
+    if isinstance(value, list):
+        value = [_without_bytes(item) for item in value]
+    else:
+        value = _without_bytes(value)
     return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _without_bytes(value: Any) -> Any:
+    """Name an image or file the agent saw instead of embedding it."""
+    if isinstance(value, dict) and value.get("kind") == "binary":
+        return {"kind": "binary", "media_type": value.get("media_type")}
+    return value
