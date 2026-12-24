@@ -465,6 +465,7 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
         PromptCacheRoutingCapability,
         RequestRecorderCapability,
     )
+    from suzent.core.run_trace import RunTraceCapability
 
     if config.get("code_mode"):
         from suzent.core.code_mode import CodeModeEventsCapability, build_code_mode
@@ -479,6 +480,7 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
     capabilities.append(ContextUsageCapability(model_id=model_id))
     capabilities.append(PromptCacheRoutingCapability())
     capabilities.append(ForkPrefixCapability())
+    capabilities.append(RunTraceCapability())
     capabilities.append(RequestRecorderCapability(model_id=model_id or ""))
 
     agent = Agent(

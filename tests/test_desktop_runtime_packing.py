@@ -59,3 +59,13 @@ def test_pure_packages_move_into_one_importable_zip(tmp_path: Path) -> None:
     )
     assert out.stdout.strip() == "42"
     assert (site / "pure-packages.pth").read_text().strip() == builder.PACKED_ZIP
+
+
+def test_linux_wheels_fit_older_distributions(monkeypatch) -> None:
+    builder = _builder()
+    monkeypatch.setattr(builder.sys, "platform", "linux")
+    monkeypatch.setattr(builder.platform, "machine", lambda: "x86_64")
+    assert builder.wheel_platform() == ["--python-platform", "x86_64-manylinux_2_28"]
+
+    monkeypatch.setattr(builder.sys, "platform", "darwin")
+    assert builder.wheel_platform() == []
