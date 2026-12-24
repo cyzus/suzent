@@ -14204,6 +14204,21 @@ and become the turn's trigger row, but no global or per-turn hooks run, since
 their output points at Suzent's own tools. The trigger row is announced on the
 stream with the same `incoming_message` event the native runtime sends.
 
+History keeps every reminder, so a provider whose content rarely changes should
+not repeat it. `sent_fragments(deps)` returns the fragments still in the chat's
+history, and each provider compares against them:
+
+| Provider | Sent again when |
+| --- | --- |
+| Goal and tasks | The goal, subgoals or listed tasks change (a `[plan rev=…]` line identifies the snapshot). Other turns carry one line for the goal with its turn count and one for the current tasks. |
+| Skill catalog | The rendered catalog changes (`[skills-catalog rev=…]`). |
+| Repository agents | The list changes, including when it becomes empty. |
+| Retrieved memories | A memory is not in an earlier reminder. `persona.md`, `user.md` and `MEMORY.md` are left out, since the system prompt carries them whole. |
+
+Because history is the record, compaction that drops a reminder makes its
+provider send it again on the next turn. Rules for using a tool belong in the
+tool's description, not in a reminder.
+
 Providers should read state without mutating it: goal turn accounting belongs to
 turn completion, not prompt construction. Log metadata rather than prompt or
 reminder bodies.
@@ -14224,7 +14239,7 @@ untrusted output from becoming runtime reminder blocks. Stored user prompts are
 sanitized on reuse; blocks carrying any other nonce (history from before the
 nonce was persisted, or after the file was lost) are dropped. A per-process
 nonce would rewrite every stored reminder on each restart and miss the prompt
-cache for the whole history on the next request. This does not imply all same-process reminder history is deduplicated.
+cache for the whole history on the next request.
 
 Keep per-turn reminders in the user-prompt suffix so the stable system-prompt
 prefix can be cached. Do not move mutable context into that prefix as a shortcut
