@@ -134,11 +134,8 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
     ? getMarkerTopPx(hoveredMarker) - railOffsetPx
     : viewportHeightPx / 2;
   // Counted on the same ordinal axis as the ticks, so the total covers the
-  // whole chat, unloaded outline included, and the hovered tick names itself.
-  const positionOrder = hoveredMarker
-    ? markers.indexOf(hoveredMarker)
-    : Math.round(scrollCenterRatio * Math.max(0, markers.length - 1));
-  const positionLabel = `${positionOrder + 1}/${markers.length}`;
+  // whole chat, unloaded outline included.
+  const hoveredOrder = hoveredMarker ? markers.indexOf(hoveredMarker) + 1 : 0;
   const scrollCenterPx =
     TRACK_PADDING_PX + scrollCenterRatio * Math.max(0, trackHeightPx - TRACK_PADDING_PX * 2);
 
@@ -340,8 +337,19 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
                   {hoveredMarker.kind}
                 </div>
               )}
-              <div className="truncate text-[13px] font-semibold leading-snug text-neutral-900 dark:text-neutral-50">
-                {hoveredMarker.title}
+              <div className="flex min-w-0 items-baseline gap-3">
+                <div className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-snug text-neutral-900 dark:text-neutral-50">
+                  {hoveredMarker.title}
+                </div>
+                <span
+                  className="shrink-0 text-[10px] font-bold tabular-nums text-neutral-400 dark:text-neutral-500"
+                  aria-label={t('chatWindow.minimapPosition', {
+                    current: hoveredOrder,
+                    total: markers.length,
+                  })}
+                >
+                  {hoveredOrder}/{markers.length}
+                </span>
               </div>
               {hoveredMarker.snippet && (
                 <div className="chat-minimap-preview-body mt-1 text-[12px] leading-relaxed text-neutral-500 dark:text-neutral-300">
@@ -426,16 +434,6 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
               );
             })}
           </div>
-        </div>
-        <div
-          className="chat-minimap-count"
-          aria-live="off"
-          aria-label={t('chatWindow.minimapPosition', {
-            current: positionOrder + 1,
-            total: markers.length,
-          })}
-        >
-          {positionLabel}
         </div>
       </div>
     </div>
