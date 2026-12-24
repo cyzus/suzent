@@ -14,6 +14,7 @@ from typing import AsyncIterator, Awaitable, Callable, Optional, Dict
 from suzent.logger import get_logger
 from suzent.channels.manager import ChannelManager
 from suzent.channels.base import MESSAGE_BREAK, UnifiedMessage
+from suzent.channels.claims import claims
 from suzent.config import CONFIG
 from suzent.core.base_brain import BaseBrain, get_active
 from suzent.core.approval_manager import PendingApprovalSession
@@ -340,6 +341,10 @@ class SocialBrain(BaseBrain):
 
     async def _route_message(self, message: UnifiedMessage):
         """Route a message through the run state manager: steer, queue, or process."""
+        if self._redeem_claim(message):
+            await self._allow_claimed_sender(message)
+            return
+
         # Handshake protocol: intercept unauthorized users before the hard deny
         if self.handshake_enabled and not self._is_authorized(message):
             await self._handle_handshake(message)
@@ -607,6 +612,29 @@ class SocialBrain(BaseBrain):
             message.platform,
             message.sender_id,
             "⏳ Your access request is pending admin approval.",
+        )
+
+    def _redeem_claim(self, message: UnifiedMessage) -> bool:
+        """Use up the setup code in a direct message to the bot it was shown for."""
+        if not message.is_direct:
+            return False
+        claim = claims.find(message.platform, message.content)
+        if claim is None:
+            return False
+        channel = self.channel_manager.channels.get(message.platform)
+        if channel is None or not claim.is_for(channel.config):
+            return False
+        claim.user_id = message.sender_id
+        return True
+
+    async def _allow_claimed_sender(self, message: UnifiedMessage) -> None:
+        """Allow the person who sent the code shown on the settings page."""
+        platform, sender_id = message.platform, message.sender_id
+        self.platform_allowlists.setdefault(platform, set()).add(sender_id)
+        await self._persist_approved_user(sender_id, platform)
+        logger.info(f"Setup code confirmed on {platform}")
+        await self.channel_manager.send_message(
+            platform, sender_id, "✅ You're connected. Send me a message to start."
         )
 
     # -- Public API (called by REST routes and CLI) -- #

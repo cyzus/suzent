@@ -95,6 +95,7 @@ from suzent.routes.chatgpt_routes import (
     logout_chatgpt,
     start_chatgpt_login,
 )
+from suzent.routes.bot_setup_routes import get_claim, set_up_bot
 from suzent.routes.feishu_routes import poll_feishu_login, start_feishu_login
 from suzent.routes.wechat_routes import poll_wechat_login, start_wechat_login
 from suzent.routes.commands_routes import get_commands
@@ -1657,6 +1658,8 @@ app = Starlette(
         Route("/social/pairing", list_pairings, methods=["GET"]),
         Route("/social/pairing/approve", approve_pairing, methods=["POST"]),
         Route("/social/pairing/deny", deny_pairing, methods=["POST"]),
+        Route("/social/setup/claims/{claim_id}", get_claim, methods=["GET"]),
+        Route("/social/setup/{platform}", set_up_bot, methods=["POST"]),
         Route("/social/feishu/login", start_feishu_login, methods=["POST"]),
         Route("/social/feishu/login/{session_id}", poll_feishu_login, methods=["GET"]),
         Route("/social/wechat/login", start_wechat_login, methods=["POST"]),

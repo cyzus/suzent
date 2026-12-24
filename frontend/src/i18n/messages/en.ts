@@ -2474,6 +2474,47 @@ export const en = {
       wechatWaiting: 'Scan this QR code in WeChat, then keep this panel open.',
       wechatStatus: 'Status',
       wechatQrAlt: 'WeChat login QR code',
+      setupTitle: 'Quick setup',
+      setupSteps: {
+        telegram:
+          'Create a bot with @BotFather by sending /newbot, paste its token below, then click Check and connect.',
+        discord:
+          'Create an application, open Bot, click Reset Token, paste the token below, then click Check and connect.',
+        slack:
+          'Create the app with the settings already filled in. Under Basic Information, generate an app-level token with connections:write; under Install App, install it and copy the bot token. Paste both below, then click Check and connect.',
+      },
+      setupCreate: {
+        telegram: 'Open @BotFather',
+        discord: 'Open Discord Developer Portal',
+        slack: 'Create Slack app',
+      },
+      setupConnect: 'Check and connect',
+      setupChecking: 'Checking…',
+      setupConnecting: 'Connecting {bot}. The first time can take a minute.',
+      setupClaim: {
+        telegram:
+          'Scan with your phone and press Start in {bot}. This adds you to the allowed users.',
+        slack: 'Send this code to {bot} as a direct message. This adds you to the allowed users.',
+      },
+      setupOpenBot: 'Open {bot}',
+      setupDone: 'Connected. You can message {bot} now.',
+      setupExpired: 'This code has expired. Click Check and connect for a new one.',
+      setupQrAlt: 'QR code that opens your bot',
+      setupDiscordReady:
+        '{bot} is set up and its owner was added to the allowed users. Invite it to a server, then message it.',
+      setupDiscordNoOwner:
+        '{bot} is set up. Invite it to a server, then add your user ID on the Access control tab.',
+      setupDiscordIntent:
+        'Discord did not allow turning on Message Content Intent. Turn it on under Bot in the Developer Portal.',
+      setupDiscordInvite: 'Invite to a server',
+      setupErrors: {
+        invalid_token: 'This token was not accepted. Copy it again and retry.',
+        invalid_bot_token: 'Slack did not accept the bot token. It starts with xoxb-.',
+        invalid_app_token:
+          'Slack did not accept the app token. It starts with xapp- and needs connections:write.',
+        unreachable: 'The chat service could not be reached. Check your network and retry.',
+        failed: 'The setup did not finish. Try again.',
+      },
       feishuConnectTitle: 'Connect by QR code',
       feishuConnectDesc:
         'Scan with Feishu or Lark to create the bot and fill in the settings below.',

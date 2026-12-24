@@ -20,9 +20,10 @@ with the same memory and files, whether you're at your desk or on your phone.
 ## How it works
 
 1. Create a bot in the app. Each app's page has the steps.
-2. In Suzent, open **Settings → Social Channels**, pick the app, paste the
-   bot's credentials on the **Connection** tab, and enable it.
-3. On the **Access control** tab, add your own user ID to **Allowed users**.
+2. In Suzent, open **Settings → Social Channels**, pick the app, and connect it
+   on the **Connection** tab.
+3. Suzent adds you to **Allowed users**. Check or change the list on the
+   **Access control** tab.
 
 Suzent keeps these settings in `~/.suzent/config/social.json`, which you can
 also edit by hand. `config/social.example.json` shows every option.

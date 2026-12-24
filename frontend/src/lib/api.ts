@@ -1863,6 +1863,48 @@ export async function pollWeChatLogin(sessionId: string): Promise<WeChatLoginSta
   return res.json();
 }
 
+export interface BotSetup {
+  bot_name: string;
+  link: string;
+  owner_id: string | null;
+  reads_messages: boolean;
+  claim?: { id: string; code: string };
+}
+
+export interface BotClaim {
+  status: 'connecting' | 'waiting' | 'claimed' | 'expired';
+  user_id?: string;
+}
+
+/** `code` is a reason the backend names, such as `invalid_token`. */
+export class BotSetupError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+export async function setUpBot(
+  platform: string,
+  tokens: Record<string, string>
+): Promise<BotSetup> {
+  const res = await fetch(`${getApiBase()}/social/setup/${platform}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(tokens),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new BotSetupError(body.error || 'failed');
+  }
+  return res.json();
+}
+
+export async function getBotClaim(claimId: string): Promise<BotClaim> {
+  const res = await fetch(`${getApiBase()}/social/setup/claims/${claimId}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 export interface FeishuLoginSession {
   session_id: string;
   status: 'pending' | 'confirmed' | 'denied' | 'expired';
