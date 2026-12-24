@@ -1,5 +1,21 @@
 # Mobile changelog
 
+## [mobile-v0.16.2] - 2026-12-23
+
+### Release notes
+- Unread count on home rows, cleaner Android pin icon
+- Intelligent UI primitives, strict HTML CSP/themes, and inline a2ui streaming
+- Prevent narrow-column kv overflow and metric clipping on long CJK values
+- Switch computers from the chat list
+- Files tab loading animation and desktop-matching filters
+- Soften the outline around a running tool
+- Keep viewer controls still and drag images away
+- Keep a paused reply in one piece while it streams, and remove large empty gaps in chats
+- See clear video previews and play videos in the app
+- Play videos right away while the rest loads
+- Read PDFs inside the phone app
+- Connect directly on the same Wi-Fi after your computer's address changes
+
 ## [mobile-v0.16.1] - 2026-12-22
 
 ### Release notes
