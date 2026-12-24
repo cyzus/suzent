@@ -276,6 +276,20 @@ export function Onboarding({
     }
   }
 
+  /** Settle on a model that is already enabled, with any edits still unsaved. */
+  async function settleExisting(): Promise<void> {
+    setBusy(true);
+    setError('');
+    try {
+      await saveProviders();
+    } catch {
+      setError(t('onboarding.actionFailed'));
+      setBusy(false);
+      return;
+    }
+    await settle(model);
+  }
+
   // A computer that joined an identity gets its API keys from the others.
   useEffect(() => {
     if (screen !== 'syncing') return;
@@ -352,7 +366,7 @@ export function Onboarding({
           setFailure(null);
         }}
         onConnect={() => void connect(selected)}
-        onSkipCheck={available.includes(model) ? () => void settle(model) : undefined}
+        onSkipCheck={available.includes(model) ? () => void settleExisting() : undefined}
         locale={locale}
       />
     </div>
@@ -362,7 +376,8 @@ export function Onboarding({
     <div className="mx-auto w-full max-w-3xl px-5 py-8 text-left sm:px-8 sm:py-12">
       <header className="mb-10 flex items-center justify-between border-b border-neutral-200 pb-4 dark:border-zinc-700">
         <span className="text-sm font-black tracking-[0.2em]">SUZENT</span>
-        {onExit && screen !== 'backup' && (
+        {/* Leaving while an identity is created would lose its phrase; that step has "Later". */}
+        {onExit && step === 1 && (
           <BrutalButton surface="flat" size="sm" disabled={busy} onClick={onExit}>
             {t('onboarding.exit')}
           </BrutalButton>
@@ -411,7 +426,7 @@ export function Onboarding({
                 variant="dark"
                 size="sm"
                 disabled={busy || !available.includes(model)}
-                onClick={() => void settle(model)}
+                onClick={() => void settleExisting()}
               >
                 {t('onboarding.useExisting')}
               </BrutalButton>
