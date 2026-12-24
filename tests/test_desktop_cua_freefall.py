@@ -7469,3 +7469,37 @@ async def test_post_action_capture_follows_a_dialog() -> None:
     _frame, table, text = await session.capture_post_action_state(settle_s=0)
     assert table is not None and table.window_id == 2
     assert "NEW_WINDOW" in text
+
+
+async def test_keys_wait_for_the_dialog_that_the_click_before_them_opens() -> None:
+    driver = _DialogDriver(opens_after=4)
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(
+        ['click @"Details"', 'type "hello"', "press enter"], observe_after=True
+    )
+    assert driver.typed == []
+    assert "NEW_WINDOW" in out and "NOT_SENT" in out
+
+
+async def test_dialog_that_fades_out_returns_to_its_parent() -> None:
+    driver = _DialogDriver()
+    session = await _dialog_session(driver)
+    await session.execute_lines(['click @"Details"'], observe_after=True)
+
+    async def _fading(*_a: Any, **_kw: Any) -> tuple[None, None]:
+        """The dialog is still listed but no longer has any controls."""
+        driver.open_ids.remove(2)
+        driver.observe = observe  # type: ignore[method-assign]
+        return None, None
+
+    observe, click = driver.observe, driver.click_element
+
+    async def _close(el: TrackedElement, **kw: Any) -> str:
+        out = await click(el, **kw)
+        driver.open_ids.insert(0, 2)
+        driver.observe = _fading  # type: ignore[method-assign]
+        return out
+
+    driver.click_element = _close  # type: ignore[method-assign]
+    out = await session.execute_lines(['click @"OK"'], observe_after=True)
+    assert "WINDOW_CLOSED" in out and '"Details"' in out

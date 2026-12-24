@@ -545,6 +545,9 @@ _QUICK_CLICK_SETTLE_S = 0.4
 # How long after a batch a window may still open because of it.
 _LATE_WINDOW_S = 15.0
 _NEW_WINDOW_SETTLE_S = 0.14
+# How long a window takes to open or fade out after the input that caused it.
+_WINDOW_OPEN_S = 0.4
+_WINDOW_CLOSE_S = 0.5
 # kAXErrorCannotComplete: the app did not answer in time.
 _AX_CANNOT_COMPLETE = "-25204"
 
@@ -1103,11 +1106,16 @@ class DesktopSession:
         self._prev_no_change_batch_sig = None
 
     async def _pause_for_opened_window(
-        self, unsent: list[DesktopCommand]
+        self, unsent: list[DesktopCommand], *, until: float = 0.0
     ) -> str | None:
-        """Follow a window that has opened and say which commands were held back."""
-        if await self._detect_opened_window() is None:
-            return None
+        """Follow a window that has opened and say which commands were held back.
+
+        Keeps looking until the monotonic time ``until``.
+        """
+        while await self._detect_opened_window() is None:
+            if time.monotonic() >= until or self._abort_event.is_set():
+                return None
+            await asyncio.sleep(0.05)
         notice = await self._follow_window_change()
         if notice is None:
             return None
@@ -1152,6 +1160,19 @@ class DesktopSession:
             f'[WINDOW_CLOSED: Back to "{live[parent_id].title}" '
             f"(window_id={parent_id}), shown below.]"
         )
+
+    async def _follow_after_reaction(self, table: ElementTable | None) -> str | None:
+        """Check again once the screen has reacted; a dialog that emptied is closing."""
+        closing = self._active_window_id in self._opened_from and not table
+        deadline = time.monotonic() + (_WINDOW_CLOSE_S if closing else 0.0)
+        while True:
+            notice = await self._follow_window_change()
+            if notice is not None:
+                await asyncio.sleep(_NEW_WINDOW_SETTLE_S)
+                return notice
+            if time.monotonic() >= deadline:
+                return None
+            await asyncio.sleep(0.05)
 
     async def _build_post_action_notices(
         self,
@@ -1384,6 +1405,11 @@ class DesktopSession:
                 frame, table = await _capture_once()
                 if window_notice:
                     break
+
+            if can_follow and window_notice is None:
+                window_notice = await self._follow_after_reaction(table)
+                if window_notice:
+                    frame, table = await _capture_once()
 
             notices = await self._build_post_action_notices(frame, table)
             if window_notice:
@@ -3018,6 +3044,7 @@ class DesktopSession:
 
                 paused_notice: str | None = None
                 mutated_in_batch = False
+                clicked_at: float | None = None
                 if (
                     window_id is None
                     and self._windows_before
@@ -3101,7 +3128,7 @@ class DesktopSession:
                         "open",
                         "focus",
                     }
-                    if watch_windows:
+                    if watch_windows and (cmd.target or cmd.coords):
                         paused_notice = await self._pause_for_opened_window(
                             parsed[step_idx:]
                         )
@@ -3472,10 +3499,20 @@ class DesktopSession:
                     if pre_frame is None and self.store.latest_frame is not None:
                         pre_frame = self.store.latest_frame
 
-                    if watch_windows and resolved is not None:
-                        # Finding the target took time in which a window may have opened.
+                    if watch_windows:
+                        # Last look before input. Keys go wherever the keyboard is, so
+                        # give a window the preceding click opened time to take it.
+                        keys_after_click = (
+                            clicked_at is not None
+                            and resolved is None
+                            and focused_target is None
+                            and cmd.verb in {"type", "press"}
+                        )
                         paused_notice = await self._pause_for_opened_window(
-                            parsed[step_idx:]
+                            parsed[step_idx:],
+                            until=(clicked_at or 0.0) + _WINDOW_OPEN_S
+                            if keys_after_click
+                            else 0.0,
                         )
                         if paused_notice is not None:
                             break
@@ -3523,6 +3560,12 @@ class DesktopSession:
                         dispatch_ms += step_disp_ms
                     done_steps.append(step_out)
                     mutated_in_batch = mutated_in_batch or cmd.verb != "wait"
+                    if cmd.verb != "wait":
+                        clicked_at = (
+                            time.monotonic()
+                            if cmd.verb in {"click", "double", "right"}
+                            else None
+                        )
 
                     if cmd.verb == "click":
                         # Only foreground clicks establish OS keyboard focus; background UIA/PostMessage
@@ -3713,6 +3756,16 @@ class DesktopSession:
                         verify_frame = vis_f
                         if vis_t is not None:
                             table = vis_t
+
+                    if window_notice is None:
+                        window_notice = await self._follow_after_reaction(table)
+                        if window_notice is not None:
+                            frame, table = await self.driver.observe(
+                                self.store,
+                                window_id=self._active_window_id,
+                                include_screenshot=return_post_screenshot,
+                            )
+                            verify_frame = frame
 
                     if (
                         verify_frame is not None
