@@ -35,6 +35,9 @@ DEFAULT_MEMORY_SEARCH_LIMIT = 10
 # Kind lives in a JSON metadata column, so a kind-filtered search ranks this many
 # rows first and filters them in Python; a plain top-N would leave few or none.
 FILTERED_SEARCH_DEPTH = 200
+# Extra hits read when core files are left out, so their chunks do not use up the
+# limit. Small because this search runs on every turn and each row has its vector.
+CORE_FILE_HEADROOM = 20
 
 # Already-known facts shown to the extractor so a re-mention is not stored again.
 # Ten is enough to cover the stable identity/preference facts that dominate the
@@ -434,8 +437,13 @@ class MemoryManager:
         user_id: Optional[str] = None,
         limit: int = DEFAULT_MEMORY_RETRIEVAL_LIMIT,
         use_embedding: bool = True,
+        exclude_core_files: bool = False,
     ) -> List[Dict[str, Any]]:
-        """The memories :meth:`retrieve_relevant_memories` would inject, unformatted."""
+        """The memories :meth:`retrieve_relevant_memories` would inject, unformatted.
+
+        *exclude_core_files* leaves out persona.md, user.md and MEMORY.md, for a
+        caller whose system prompt already carries them whole.
+        """
         try:
             import time
 
@@ -449,18 +457,35 @@ class MemoryManager:
             if count == 0:
                 return []
 
+            depth = limit + CORE_FILE_HEADROOM if exclude_core_files else limit
             if use_embedding:
                 memories = await self.search_memories(
-                    query=query, limit=limit, chat_id=chat_id, user_id=user_id
+                    query=query,
+                    limit=depth,
+                    chat_id=chat_id,
+                    user_id=user_id,
+                    record_access=not exclude_core_files,
                 )
             else:
                 t1 = time.monotonic()
                 memories = await self.store.fts_search(
-                    query_text=query, user_id=user_id or "", chat_id=None, limit=limit
+                    query_text=query,
+                    user_id=user_id or "",
+                    chat_id=None,
+                    limit=depth,
+                    record_access=not exclude_core_files,
                 )
                 logger.debug(
                     f"[retrieve_relevant_memories] fts_search elapsed={time.monotonic() - t1:.3f}s results={len(memories)}"
                 )
+
+            if exclude_core_files:
+                memories = [
+                    m
+                    for m in memories
+                    if (m.get("metadata") or {}).get("source_type") != "core_file"
+                ][:limit]
+                self.store.record_accesses(memories)
 
             if not memories:
                 return []

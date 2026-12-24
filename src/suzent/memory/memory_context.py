@@ -4,6 +4,7 @@ Memory system prompt templates and context formatting.
 Centralizes all prompt engineering for the memory system.
 """
 
+import json
 from datetime import datetime
 from dataclasses import dataclass
 from functools import cache
@@ -227,6 +228,10 @@ def _clip_memory(content: str) -> str:
     )
 
 
+#: Opens the retrieved-memories reminder, so an earlier one is found in history.
+RETRIEVED_MEMORIES_TAG = "<relevant_memories>"
+
+
 def format_retrieved_memories_section(
     memories: List[Dict[str, Any]], tag_important: bool = True
 ) -> str:
@@ -235,44 +240,36 @@ def format_retrieved_memories_section(
 
     Kept lean — one line per memory so the agent can scan quickly.
     """
-    import json as json_module
-
     if not memories:
         return ""
 
-    lines = []
-
-    for i, memory in enumerate(memories, 1):
-        if isinstance(memory, str):
-            lines.append(f"- {_clip_memory(memory)}")
-            continue
-
-        content = _clip_memory(memory.get("content", ""))
-        importance = memory.get("importance", 0)
-
-        metadata = memory.get("metadata", {})
-        if isinstance(metadata, str):
-            try:
-                metadata = json_module.loads(metadata)
-            except (json_module.JSONDecodeError, TypeError):
-                metadata = {}
-        metadata = metadata or {}
-
-        # Single-line format: "- [category] content"
-        category = metadata.get("category", "")
-        prefix = f"[{category}] " if category else ""
-        marker = "★ " if tag_important and importance > 0.7 else ""
-
-        lines.append(f"- {marker}{prefix}{content}")
-
-    memories_text = "\n".join(lines)
-
-    return f"""<relevant_memories>
-Here are relavant memories retrieved based on the user's query. 
-Use these to inform your response, but do not feel obligated to include everything — prioritize relevance and importance.
+    memories_text = "\n".join(
+        format_retrieved_memory(memory, tag_important) for memory in memories
+    )
+    return f"""{RETRIEVED_MEMORIES_TAG}
+Memories retrieved for the user's message. Use only what is relevant.
 {memories_text}
 </relevant_memories>
 """
+
+
+def format_retrieved_memory(
+    memory: Dict[str, Any] | str, tag_important: bool = True
+) -> str:
+    """One memory as it is injected: "- [category] content"."""
+    if isinstance(memory, str):
+        return f"- {_clip_memory(memory)}"
+
+    metadata = memory.get("metadata", {})
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except json.JSONDecodeError:
+            metadata = {}
+    category = (metadata or {}).get("category", "")
+    prefix = f"[{category}] " if category else ""
+    marker = "★ " if tag_important and memory.get("importance", 0) > 0.7 else ""
+    return f"- {marker}{prefix}{_clip_memory(memory.get('content', '')).strip()}"
 
 
 def format_local_date(moment: datetime) -> str:

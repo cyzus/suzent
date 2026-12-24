@@ -263,10 +263,9 @@ async def judge_goal(
 
 CONTINUATION_PROMPT = (
     "[Goal mode] You are autonomously continuing toward your active goal (shown "
-    "in the goal reminder above). Do not wait for the user — take the next "
-    "concrete action now. When the goal is fully achieved, call "
-    "manage_goal(action='clear'); if you cannot make progress, call "
-    "manage_goal(action='pause') and explain why."
+    "under [ACTIVE GOAL]). Do not wait for the user — take the next concrete "
+    "action now. If you cannot make progress, call manage_goal(action='pause') "
+    "and explain why."
 )
 
 

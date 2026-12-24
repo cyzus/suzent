@@ -77,6 +77,13 @@ class TaskUpdateTool(Tool):
             Field(description="Path to the output file in this chat's workspace"),
         ] = None,
     ) -> ToolResult:
+        """Update the status, ownership, description, or dependencies of an existing task.
+
+        Keep tasks current as you work. When pausing for a user decision, approval,
+        or input, set status='blocked' with waiting_kind='user'; never imply that
+        execution continues while waiting. If the user abandons a task, mark it
+        cancelled. Reuse existing tasks rather than creating duplicates.
+        """
         db = get_database()
         task = db.get_task(task_id)
         if not task:

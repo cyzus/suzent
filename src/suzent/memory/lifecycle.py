@@ -11,7 +11,11 @@ from typing import Any
 
 from suzent.config import CONFIG
 from suzent.logger import get_logger
-from suzent.memory.memory_context import format_retrieved_memories_section
+from suzent.memory.memory_context import (
+    RETRIEVED_MEMORIES_TAG,
+    format_retrieved_memories_section,
+    format_retrieved_memory,
+)
 
 logger = get_logger(__name__)
 
@@ -301,16 +305,34 @@ async def _memory_rag_hook(chat_id: str, deps: Any, user_message: str) -> str | 
             chat_id=chat_id,
             user_id=getattr(deps, "user_id", None),
             use_embedding=False,
+            exclude_core_files=True,
         )
         elapsed = time.monotonic() - t0
         logger.debug(
             f"[memory-rag-hook] chat={chat_id} elapsed={elapsed:.3f}s results={len(memories)}"
         )
         await _remember_recall(chat_id, memories)
-        return format_retrieved_memories_section(memories) or None
+        return format_retrieved_memories_section(_unsent(memories, deps)) or None
     except Exception as e:
         logger.debug(f"RAG hook failed: {e}")
         return None
+
+
+def _unsent(memories: list[dict[str, Any]], deps: Any) -> list[dict[str, Any]]:
+    """The memories no earlier reminder still in the chat's history carries."""
+    from suzent.core.system_reminder import as_sent, sent_fragments
+
+    # Newline-bounded, so a memory that begins another one is not taken for it.
+    sent = "\n".join(
+        fragment
+        for fragment in sent_fragments(deps)
+        if fragment.startswith(RETRIEVED_MEMORIES_TAG)
+    )
+    return [
+        memory
+        for memory in memories
+        if f"\n{as_sent(format_retrieved_memory(memory))}\n" not in sent
+    ]
 
 
 def recall_items(memories: list[dict[str, Any]]) -> list[dict[str, Any]]:
