@@ -19,11 +19,13 @@ export function SecurityKeyRestore({
   deviceName,
   onRestored,
   onCancel,
+  cancelLabel,
 }: {
   name: string;
   deviceName: string;
   onRestored: (state: IdentityState) => void;
   onCancel: () => void;
+  cancelLabel?: string;
 }): React.ReactElement {
   const { t } = useI18n();
   const [pin, setPin] = useState('');
@@ -124,7 +126,7 @@ export function SecurityKeyRestore({
           {t('identity.restore')}
         </BrutalButton>
         <BrutalButton type="button" size="sm" surface="flat" disabled={busy} onClick={onCancel}>
-          {t('identity.restoreCancel')}
+          {cancelLabel ?? t('identity.restoreCancel')}
         </BrutalButton>
       </div>
       {ready && !busy && !name.trim() && (
