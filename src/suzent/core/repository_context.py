@@ -389,12 +389,28 @@ def build_repo_context_capabilities(roots: RepositoryContextRoots) -> list[objec
     ]
 
 
+_AGENTS_HEADER = "Repository agent definitions are"
+
+
 async def repository_agents_reminder_hook(chat_id: str, deps: object) -> str | None:
-    """Surface discovered declarative agent definitions to the orchestrator."""
+    """Surface discovered declarative agent definitions, once per distinct list."""
     del chat_id
+    from suzent.core.system_reminder import (
+        as_sent,
+        run_provider_blocking,
+        sent_fragments,
+    )
+
+    last_sent = next(
+        (f for f in reversed(sent_fragments(deps)) if f.startswith(_AGENTS_HEADER)),
+        None,
+    )
     agent_files = getattr(deps, "repository_agent_files", None) or []
     if not agent_files:
-        return None
+        if last_sent is None:
+            return None
+        gone = f"{_AGENTS_HEADER} no longer available; ignore the earlier list."
+        return None if last_sent == gone else gone
 
     sandbox_enabled = bool(getattr(deps, "sandbox_enabled", True))
     resolver = getattr(deps, "path_resolver", None)
@@ -412,10 +428,9 @@ async def repository_agents_reminder_hook(chat_id: str, deps: object) -> str | N
             rendered.append(f"- {path.stem} ({agent_file.source}): {location}")
         return rendered
 
-    from suzent.core.system_reminder import run_provider_blocking
-
     lines = await run_provider_blocking(_render)
-    return (
-        "Repository agent definitions are available. Read the matching definition "
+    reminder = (
+        f"{_AGENTS_HEADER} available. Read the matching definition "
         "before delegating work that fits it:\n" + "\n".join(lines)
     )
+    return None if last_sent == as_sent(reminder) else reminder
