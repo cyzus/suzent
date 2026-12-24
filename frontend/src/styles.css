@@ -201,6 +201,24 @@
     width: 2rem;
   }
 
+  /* Below the rail and right-aligned with it, so a wide count such as
+     "128/340" grows toward the chat rather than off the window edge. */
+  .chat-minimap-count {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    white-space: nowrap;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: rgb(163 163 163);
+  }
+
+  .dark .chat-minimap-count {
+    color: rgb(115 115 115);
+  }
+
   .chat-minimap-viewport {
     position: relative;
     height: 100%;

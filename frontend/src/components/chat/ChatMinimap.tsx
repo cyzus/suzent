@@ -133,6 +133,12 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   const previewTop = hoveredMarker
     ? getMarkerTopPx(hoveredMarker) - railOffsetPx
     : viewportHeightPx / 2;
+  // Counted on the same ordinal axis as the ticks, so the total covers the
+  // whole chat, unloaded outline included, and the hovered tick names itself.
+  const positionOrder = hoveredMarker
+    ? markers.indexOf(hoveredMarker)
+    : Math.round(scrollCenterRatio * Math.max(0, markers.length - 1));
+  const positionLabel = `${positionOrder + 1}/${markers.length}`;
   const scrollCenterPx =
     TRACK_PADDING_PX + scrollCenterRatio * Math.max(0, trackHeightPx - TRACK_PADDING_PX * 2);
 
@@ -420,6 +426,16 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
               );
             })}
           </div>
+        </div>
+        <div
+          className="chat-minimap-count"
+          aria-live="off"
+          aria-label={t('chatWindow.minimapPosition', {
+            current: positionOrder + 1,
+            total: markers.length,
+          })}
+        >
+          {positionLabel}
         </div>
       </div>
     </div>
