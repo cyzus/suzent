@@ -9,8 +9,8 @@ description: Connect a Feishu (Lark) custom app so you can talk to your agent fr
 ## Connect with a QR code
 
 1. In **Settings → Social Channels → Feishu**, click **Show QR code**.
-2. Scan it with the Feishu or Lark app and confirm creating the bot. The code
-   is valid for about 10 minutes; keep the panel open until it connects.
+2. Scan it with the Feishu or Lark app and confirm creating the bot. Keep
+   the panel open until it connects; if the code expires, show a new one.
 
 Suzent fills in the **App ID** and **App Secret**, turns Feishu on, and adds you
 to **Allowed users**, so you can message the bot as soon as it connects. If
