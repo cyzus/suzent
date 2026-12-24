@@ -1626,6 +1626,11 @@ def remember_model(chat_id: str, config: dict, native: bool) -> None:
         get_database().merge_chat_config(chat_id, {"model": config["model"]})
 
 
+def _sent_from(sender: Principal) -> str | None:
+    """The paired device's platform, or None for the desktop itself."""
+    return sender.grant.platform if sender.grant else None
+
+
 async def send(request: Request) -> JSONResponse:
     body = await parse(request, SendRequest)
     grant = authorize(request, body.chat_id, "send")
@@ -1644,6 +1649,7 @@ async def send(request: Request) -> JSONResponse:
             raise HTTPException(400, "Attachment expired; attach it again")
         payload["files"] = files
     payload["config"] = config
+    payload["sent_from"] = _sent_from(grant)
     already_sent = body.client_message_id is not None and db.has_client_message(
         body.chat_id, body.client_message_id
     )
@@ -1656,7 +1662,7 @@ async def send(request: Request) -> JSONResponse:
 async def steer(request: Request) -> JSONResponse:
     """Interrupt the running turn and continue it with a new message, like Enter mid-turn on desktop."""
     body = await parse(request, SteerRequest)
-    authorize(request, body.chat_id, "send")
+    device = authorize(request, body.chat_id, "send")
     authorize(request, body.chat_id, "stop")
     if body.message.lstrip().startswith("/"):
         raise HTTPException(403, "Desktop commands are not available to mobile clients")
@@ -1664,7 +1670,12 @@ async def steer(request: Request) -> JSONResponse:
     from suzent.routes.chat_routes import chat_send, steer_chat_send
 
     config, native = turn_config(body.chat_id, body.model)
-    payload = {"chat_id": body.chat_id, "message": body.message, "config": config}
+    payload = {
+        "chat_id": body.chat_id,
+        "message": body.message,
+        "config": config,
+        "sent_from": _sent_from(device),
+    }
     # The turn may have ended while the phone was deciding; then the message
     # simply starts the next one.
     route = steer_chat_send if is_background_streaming(body.chat_id) else chat_send
@@ -1790,6 +1801,7 @@ async def message_action(request: Request) -> JSONResponse:
                 if body.action == "edit"
                 else "/retry",
                 "config": config,
+                "sent_from": _sent_from(grant),
             },
         )
     )

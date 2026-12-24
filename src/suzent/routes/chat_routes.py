@@ -485,6 +485,7 @@ async def chat_send(request: Request) -> JSONResponse:
         encode_permission_resolutions,
     )
     from suzent.agent_manager import build_agent_config
+    from suzent.core.message_origin import message_origin
     from suzent.streaming import remove_pending_approvals
 
     processor = ChatProcessor()
@@ -569,6 +570,7 @@ async def chat_send(request: Request) -> JSONResponse:
                     config_override=config_override,
                     resume_approvals=resume_approvals or [],
                     approvals_already_resolved=approvals_already_resolved,
+                    message_origin=message_origin(data.get("sent_from")),
                 )
             async for chunk in generator:
                 await stream_queue.put(chunk)
@@ -623,6 +625,7 @@ async def steer_chat_send(request: Request) -> JSONResponse:
 
     from suzent.core.chat_processor import ChatProcessor
     from suzent.agent_manager import build_agent_config
+    from suzent.core.message_origin import message_origin
 
     processor = ChatProcessor()
     config_override = build_agent_config(
@@ -658,6 +661,7 @@ async def steer_chat_send(request: Request) -> JSONResponse:
                     config_override=config_override,
                     files=files_list or None,
                     file_mentions=file_mentions or None,
+                    message_origin=message_origin(data.get("sent_from")),
                 )
             async for chunk in generator:
                 await stream_queue.put(chunk)
