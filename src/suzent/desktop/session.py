@@ -645,6 +645,11 @@ def _can_skip_wait_before(
     )
 
 
+async def _sleep_until(deadline: float) -> None:
+    """Sleep until ``time.perf_counter()`` reaches ``deadline``."""
+    await asyncio.sleep(max(0.0, deadline - time.perf_counter()))
+
+
 def _element_center(el: TrackedElement) -> tuple[float, float]:
     rx, ry, rw, rh = el.phys_rect
     return (rx + rw / 2.0, ry + rh / 2.0)
@@ -1072,23 +1077,34 @@ class DesktopSession:
         table = self.store.latest_table
         return table.window_id if table is not None else None
 
-    async def _snapshot_windows(self) -> None:
-        """Remember which windows are on screen before acting."""
+    async def _list_windows(self) -> list[WindowSummary]:
         try:
-            wins = await self.driver.list_windows()
-            self._windows_before = {w.window_id: w for w in wins}
+            return await self.driver.list_windows()
         except Exception as exc:
-            logger.debug("Window snapshot unavailable ({})", type(exc).__name__)
-            self._windows_before = {}
+            logger.debug("Window list unavailable ({})", type(exc).__name__)
+            return []
 
-    async def _detect_opened_window(self) -> WindowSummary | None:
-        """A window the acted-on app has opened, and focused, since the snapshot."""
+    async def _snapshot_windows(
+        self, windows: list[WindowSummary] | None = None
+    ) -> None:
+        """Remember which windows are on screen before acting."""
+        if windows is None:
+            windows = await self._list_windows()
+        self._windows_before = {w.window_id: w for w in windows}
+
+    async def _detect_opened_window(
+        self, windows: list[WindowSummary] | None = None
+    ) -> WindowSummary | None:
+        """A window the acted-on app has opened, and focused, since the snapshot.
+
+        ``windows`` is a list the caller has just read; without it a new one is read.
+        """
         anchor = self._windows_before.get(self._acting_window_id() or 0)
         if anchor is None:
             return None
         try:
             return await self.driver.find_opened_window(
-                anchor.pid, self._windows_before.keys()
+                anchor.pid, self._windows_before.keys(), windows
             )
         except Exception as exc:
             logger.debug("Opened-window check failed ({})", type(exc).__name__)
@@ -3045,6 +3061,7 @@ class DesktopSession:
                 paused_notice: str | None = None
                 mutated_in_batch = False
                 clicked_at: float | None = None
+                windows_now = await self._list_windows()
                 if (
                     window_id is None
                     and self._windows_before
@@ -3052,14 +3069,14 @@ class DesktopSession:
                     and (time.monotonic() - self._last_action_finished_at)
                     <= _LATE_WINDOW_S
                 ):
-                    late = await self._detect_opened_window()
+                    late = await self._detect_opened_window(windows_now)
                     if late is not None and (
                         explicit_app is None
                         or await self._window_matches_app_query(late, explicit_app)
                     ):
                         paused_notice = await self._pause_for_opened_window(parsed)
                 if paused_notice is None:
-                    await self._snapshot_windows()
+                    await self._snapshot_windows(windows_now)
 
                 t_pg0 = time.perf_counter()
                 (
@@ -3128,6 +3145,7 @@ class DesktopSession:
                         "open",
                         "focus",
                     }
+                    step_started = time.perf_counter()
                     if watch_windows and (cmd.target or cmd.coords):
                         paused_notice = await self._pause_for_opened_window(
                             parsed[step_idx:]
@@ -3247,7 +3265,7 @@ class DesktopSession:
                                     self.driver, "observe"
                                 ):
                                     t_obs1 = time.perf_counter()
-                                    await asyncio.sleep(0.06)
+                                    await _sleep_until(step_started + 0.06)
                                     pre_full_desktop = bool(
                                         pre_grounded_base_frame is not None
                                         and pre_grounded_base_frame.window_id is None
@@ -3311,7 +3329,7 @@ class DesktopSession:
                                     ui_mutated_since_observe = False
                                 else:
                                     t_obs2 = time.perf_counter()
-                                    await asyncio.sleep(0.10)
+                                    await _sleep_until(step_started + 0.10)
                                     if self.store.latest_table is not None:
                                         self.store.latest_table.captured_at = 0.0
                                     self.store.latest_frame = None
@@ -3712,7 +3730,11 @@ class DesktopSession:
                             else 0
                         )
                         if trailing_wait_ms < 140:
-                            await asyncio.sleep((140 - trailing_wait_ms) / 1000.0)
+                            # The window check above ran while the screen was settling.
+                            settle_from = t_ver0 if settle_first else t_vis0
+                            await _sleep_until(
+                                settle_from + (140 - trailing_wait_ms) / 1000.0
+                            )
                         while not self._aborted_since(batch_abort_epoch):
                             vis_f, vis_t = await self.driver.observe(
                                 self.store,

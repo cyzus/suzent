@@ -7329,8 +7329,11 @@ class _DialogDriver:
                 self.open_ids.insert(0, 2)
         return [self._window(wid) for wid in self.open_ids]
 
-    async def find_opened_window(self, pid: int, known_ids: Any) -> Any:
-        opened = [w for w in await self.list_windows() if w.window_id not in known_ids]
+    async def find_opened_window(
+        self, pid: int, known_ids: Any, windows: Any = None
+    ) -> Any:
+        windows = await self.list_windows() if windows is None else windows
+        opened = [w for w in windows if w.window_id not in known_ids]
         return opened[0] if opened and self.takes_focus and pid == 7 else None
 
     async def find_window(

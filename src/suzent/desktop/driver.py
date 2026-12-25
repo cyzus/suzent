@@ -2330,16 +2330,22 @@ class CuaDesktopDriver:
         return hit
 
     async def find_opened_window(
-        self, pid: int, known_ids: Collection[int]
+        self,
+        pid: int,
+        known_ids: Collection[int],
+        windows: list[WindowSummary] | None = None,
     ) -> WindowSummary | None:
         """The window ``pid`` opened since ``known_ids`` was read, if it took the keyboard.
 
         Suggestion lists, tooltips and menus are windows too. They leave the keyboard
-        where it was, so they are not returned.
+        where it was, so they are not returned. ``windows`` is a list the caller has
+        just read; without it a new one is read.
         """
+        if windows is None:
+            windows = await self.list_windows()
         opened = [
             w
-            for w in await self.list_windows()
+            for w in windows
             if w.pid == pid and w.window_id not in known_ids and w.is_visible_geometry
         ]
         if not opened:
