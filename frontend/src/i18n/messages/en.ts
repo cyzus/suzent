@@ -1196,9 +1196,16 @@ export const en = {
     },
     regentTodo: {
       answer: 'Needs your answer',
+      review: 'Ready for you to look at',
+      kind: {
+        decide: 'Your decision',
+        review: 'Finished',
+      },
+      seen: 'Seen it',
+      sendFailed: 'That didn’t go through. Try again, or open the chat.',
       onlyProject: 'Only showing {project}',
       emptyTitle: 'Nothing needs you',
-      emptyHint: 'What needs your decision will show up here.',
+      emptyHint: 'What needs your decision, or is finished and worth a look, shows up here.',
       handled: 'Already handled',
       back: 'Back to to-dos',
       open: {

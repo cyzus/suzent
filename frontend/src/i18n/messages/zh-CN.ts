@@ -1126,9 +1126,16 @@ export const zhCN = {
     },
     regentTodo: {
       answer: '等你回答',
+      review: '做完等你看',
+      kind: {
+        decide: '要你决定',
+        review: '做完了',
+      },
+      seen: '看过了',
+      sendFailed: '没有送到，请重试，或打开会话回答。',
       onlyProject: '只看 {project}',
       emptyTitle: '没有等你处理的事',
-      emptyHint: '需要你决定的事会出现在这里。',
+      emptyHint: '需要你决定的事，和做完要你看的结果，会出现在这里。',
       handled: '已经处理了',
       back: '返回待办',
       open: {

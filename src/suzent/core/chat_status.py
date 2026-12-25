@@ -14,8 +14,20 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, StrictBool, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StrictBool,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
+from suzent.core.regent_todos import (
+    TodoDraft,
+    record_turn,
+    take_surface,
+)
 from suzent.database import get_database
 from suzent.logger import get_logger
 
@@ -78,8 +90,27 @@ JUDGE_SYSTEM_PROMPT = (
     "project, a standing rule for all their work), a short phrase saying what; "
     "otherwise an empty string. Work inside this conversation is never for "
     "Regent.\n"
+    "to_review: true only when this turn finished concrete work the user should "
+    "check or act on (a code change, a document, a report, a fix not yet merged). "
+    "False for answers, explanations, small talk and interim progress.\n"
+    "todo: fill it when turn_outcome is blocked_on_user or to_review is true, "
+    "otherwise null. It becomes a card the user reads without opening the chat, "
+    "in the language the conversation uses:\n"
+    "- title: the decision as one short question, or what is ready to look at, "
+    "at most 40 characters. Name the subject; never write 'this' or 'it' alone.\n"
+    "- options: up to 3 short answers the user could give to move the work on, "
+    "the one the agent recommends first, each a complete instruction on its own "
+    "such as 'Open the PR'. Only choices the agent actually offered; empty when "
+    "it offered none. Never add 'other' or 'open the chat'.\n"
+    "- outcome: one sentence on what happens after the first option, only if the "
+    "agent said so; otherwise an empty string.\n"
+    "- facts: up to 5 {label, value} pairs the user needs to decide, such as "
+    "test results, cost, or what was not checked. Copy them from the reply; never "
+    "infer one. Include what is missing or failed, not only what went well.\n"
     'Respond with JSON only: {"turn_outcome": "blocked_on_user"|"optional_followup"|'
-    '"completed"|"in_progress", "reason": str, "summary": str, "for_regent": str}'
+    '"completed"|"in_progress", "reason": str, "summary": str, "for_regent": str, '
+    '"to_review": bool, "todo": {"title": str, "options": [str], "outcome": str, '
+    '"facts": [{"label": str, "value": str}]} | null}'
 )
 # The user's own words kept per chat for Regent's view.
 USER_WORDS_MAX_CHARS = 300
@@ -134,9 +165,12 @@ def set_resolved(chat_id: str, resolved: bool) -> bool:
         fields["waiting_on_user"] = False
         fields["waiting_reason"] = None
         fields["regent_told"] = None
-    row = get_database().update_chat_status(chat_id, **fields)
+    db = get_database()
+    row = db.update_chat_status(chat_id, **fields)
     if row is None:
         return False
+    if resolved:
+        db.close_chat_todos(chat_id, "dismissed")
     notify_chat_status_changed(chat_id)
     return True
 
@@ -149,6 +183,7 @@ _turns: dict[str, int] = {}
 def begin_turn(chat_id: str) -> int:
     """Mark a new turn: reopen the chat and return the turn's number."""
     _turns[chat_id] = _turns.get(chat_id, 0) + 1
+    take_surface(chat_id)
     reopen_on_turn_start(chat_id)
     return _turns[chat_id]
 
@@ -173,6 +208,19 @@ class TurnJudgement(BaseModel):
     reason: str = ""
     summary: str = ""
     for_regent: str = ""
+    to_review: bool = False
+    todo: TodoDraft = Field(default_factory=TodoDraft)
+
+    @field_validator("to_review", mode="before")
+    @classmethod
+    def _review_flag(cls, value: Any) -> bool:
+        return value is True
+
+    @field_validator("todo", mode="before")
+    @classmethod
+    def _todo_or_empty(cls, value: Any) -> Any:
+        # The card is extra: a bad one must not cost the chat its judgement.
+        return value if isinstance(value, dict) else {}
 
     @model_validator(mode="after")
     def _resolve_outcome(self) -> "TurnJudgement":
@@ -335,6 +383,8 @@ async def schedule_judgement(
         db.update_chat_status(
             chat_id, user_words=words, user_words_at=datetime.now(timezone.utc)
         )
+        # Whatever the chat had left for the user, they have now replied to it.
+        db.close_chat_todos(chat_id, "answered")
     if not reply.strip():
         return
     from suzent.core.task_registry import register_background_task
@@ -455,6 +505,16 @@ async def judge_turn(
     # starts in between would otherwise get the previous turn's judgement.
     if get_database().update_chat_status(chat_id, **fields) is None:
         return
+    try:
+        record_turn(
+            chat_id,
+            kind=_todo_kind(waiting, judgement),
+            draft=judgement.todo if judgement is not None else TodoDraft(),
+            fallback_title=fields["waiting_reason"] or fields.get("summary"),
+            surface=take_surface(chat_id),
+        )
+    except Exception as exc:
+        logger.warning(f"[chat_status] could not record a to-do for {chat_id}: {exc}")
     notify_chat_status_changed(chat_id)
     _tell_regent(
         chat_id,
@@ -462,6 +522,18 @@ async def judge_turn(
         judgement,
         fields,
     )
+
+
+def _todo_kind(waiting: bool, judgement: Optional[TurnJudgement]) -> Optional[str]:
+    if waiting:
+        return "decide"
+    if (
+        judgement is not None
+        and judgement.to_review
+        and judgement.turn_outcome != "in_progress"
+    ):
+        return "review"
+    return None
 
 
 def _tell_regent(

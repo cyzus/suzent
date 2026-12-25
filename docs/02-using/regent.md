@@ -89,10 +89,19 @@ sidebar collapsed, Regent's picture takes the logo's place in the header.
 The left side tells you where things are; Regent's side panel on the right tells
 you what to do next. It has two tabs:
 
-- **To do** lists what waits on you, one item per matter. The first one is open,
-  with where the work stands and a button to go and answer. Click another to
-  open that one instead. **Already handled** takes an item off the list. While
-  you peek a session, **Back to to-dos** at its top shows how many are left.
+- **To do** lists what is yours to deal with, one item per chat, in two groups:
+  **Needs your answer**, where work has stopped until you reply, and **Ready for
+  you to look at**, where the work is finished but you should see it or pick
+  what happens to it. The first item is open and shows the question, where the
+  work stands, and what you need to decide: a comparison, a chart, or a short
+  list of facts, taken from what the chat last showed you. Click another item to
+  open that one instead.
+
+  When the chat's question has clear answers, they are buttons, with the
+  suggested one first. Clicking one sends it to that chat as your reply and the
+  work goes on; replying in the chat yourself does the same. **Already handled**
+  and **Seen it** take an item off without a reply. While you peek a session,
+  its question stays at the top, and **Back to to-dos** shows how many are left.
   Filtering the left list to one project filters this list too.
 - **Runtime & Context** shows Regent's workspace, instructions, memory,
   scheduled wake-ups, heartbeat, and context window.
@@ -121,8 +130,8 @@ in the header. Resolving doesn't touch the chat's tasks. If the chat starts
 working again or needs you again, it leaves **Resolved** by itself.
 
 Suzent's **Decision** model (**Settings → Model Roles**) reads the end of each
-reply to tell whether the chat is waiting on you and to write the one-line
-note.
+reply to tell whether the chat is waiting on you, to write the one-line note,
+and to fill in the to-do item.
 
 Regent's picture tells you its state at a glance, here and on the sidebar card:
 
