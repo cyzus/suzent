@@ -1407,11 +1407,11 @@ export const zhCN = {
         GoalTool: { name: '管理目标', description: '创建、查看和完成能够跨回合持续执行的目标。' },
         TaskCreateTool: {
           name: '创建任务',
-          description: '创建包含依赖、负责人和进度信息的结构化项目任务。',
+          description: '列出当前工作的步骤，或创建带依赖和负责人的长期项目任务。',
         },
         TaskUpdateTool: {
           name: '更新任务',
-          description: '更新现有任务的状态、负责人、描述或依赖关系。',
+          description: '一次更新一个或多个步骤或任务的状态、负责人、描述或依赖关系。',
         },
         TaskListTool: { name: '列出任务', description: '列出项目任务及其状态、负责人和依赖关系。' },
         RenderUITool: { name: '渲染界面', description: '渲染交互式表单、表格、卡片或操作面板。' },
@@ -3049,6 +3049,7 @@ export const zhCN = {
     dragDropDesc: '支持图片、PDF、文档等',
     scrollToBottom: '滚动到底部',
     minimapLabel: '对话小地图',
+    minimapPosition: '第 {current} 轮，共 {total} 轮',
     jumpToMessage: '跳转到第 {count} 条消息',
     minimapPreview: {
       user: '你',
@@ -3401,6 +3402,8 @@ export const zhCN = {
   taskFlow: {
     checklist: '任务清单',
     checklistProgress: '已完成 {completed} / {total}',
+    completedSteps: '已完成 {count} 步',
+    waitingOnYou: '{count} 项等你决定',
     scope: '任务范围',
     entireProject: '整个项目',
     expand: '展开',

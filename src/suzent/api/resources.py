@@ -899,6 +899,7 @@ async def overview(request: Request) -> JSONResponse:
             chat_id=chat_id,
             include_completed=True,
             include_cancelled=True,
+            steps_for_chat=chat_id,
         )
         if project_id
         else []

@@ -856,6 +856,42 @@ def iter_reminder_fragments(
     return blocks
 
 
+def sent_fragments(deps: Any) -> list[str]:
+    """Reminder fragments the model can still see in this chat, oldest first.
+
+    Read from history rather than kept in a store, so a provider that skips what
+    it already sent offers it again once compaction drops the message.
+    """
+    from pydantic_ai.messages import ModelRequest, TextContent, UserPromptPart
+
+    texts: list[str] = []
+    for message in getattr(deps, "last_messages", None) or []:
+        if not isinstance(message, ModelRequest):
+            continue
+        for part in message.parts:
+            if not isinstance(part, UserPromptPart):
+                continue
+            # A turn with an image is stored as [text, *media].
+            items = [part.content] if isinstance(part.content, str) else part.content
+            for item in items:
+                if isinstance(item, TextContent):
+                    item = item.content
+                if isinstance(item, str):
+                    texts.append(item)
+    return [
+        fragment.strip()
+        for block in iter_reminder_fragments("\n".join(texts), authenticated_only=True)
+        for fragment in block
+    ]
+
+
+def as_sent(fragment: str) -> str:
+    """*fragment* as ``build_combined_reminder`` writes it into the block."""
+    return sanitize_untrusted_text(fragment.strip()).replace(
+        FRAGMENT_SEPARATOR, "\n---\n"
+    )
+
+
 def extract_system_reminder_display_trigger(text: str) -> str:
     """Return user-visible trigger text explicitly marked inside reminders."""
     if not text:
@@ -1384,9 +1420,7 @@ async def build_combined_reminder(
     # task text is unrestricted, so collapse the blank lines that make it a
     # boundary: the rule stays visible and no characters are lost.
     result = wrap_in_system_reminder(
-        FRAGMENT_SEPARATOR.join(
-            part.replace(FRAGMENT_SEPARATOR, "\n---\n") for part in parts
-        ),
+        FRAGMENT_SEPARATOR.join(as_sent(part) for part in parts),
         display_trigger=display_trigger,
     )
     # Metadata only. The wrapped text carries RUNTIME_NONCE, and file logging

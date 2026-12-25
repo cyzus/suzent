@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel
 from sqlalchemy import Index, desc, literal_column
@@ -275,6 +275,11 @@ class GoalModel(SQLModel, table=True):
     project: Optional[ProjectModel] = Relationship(back_populates="goals")
 
 
+TaskKind = Literal["step", "task"]
+"""``step``: a chat's own checklist item, invisible to the rest of the project.
+``task``: durable project work that other sessions, goals and Regent act on."""
+
+
 class TaskModel(SQLModel, table=True):
     """Project-level task supporting multi-agent collaboration."""
 
@@ -291,6 +296,9 @@ class TaskModel(SQLModel, table=True):
     status: str = Field(
         default="pending"
     )  # pending | in_progress | blocked | completed | cancelled
+    kind: str = Field(
+        default="task", sa_column_kwargs={"server_default": "task"}
+    )  # TaskKind
     assignee: Optional[str] = None
     waiting_kind: Optional[str] = None
     waiting_reason: Optional[str] = None

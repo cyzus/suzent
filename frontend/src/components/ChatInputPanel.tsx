@@ -76,6 +76,8 @@ import { StreamingPeekButton } from './chat/StreamingPeekButton';
 import { ComposerEnginePicker } from './chat/ComposerEnginePicker';
 import { QuoteCard } from './chat/QuoteCard';
 
+export type ComposerFocusHandle = Pick<MentionTextAreaHandle, 'focus'>;
+
 interface ChatInputPanelProps {
   input: string;
   setInput: React.Dispatch<React.SetStateAction<string>>;
@@ -93,6 +95,8 @@ interface ChatInputPanelProps {
   backendConfig: ConfigOptions | null;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** Lets the owner focus the message editor. */
+  focusRef?: React.Ref<ComposerFocusHandle>;
   configReady: boolean;
   streamingForCurrentChat: boolean;
   stopStreaming?: () => void; // Optional because only used in footer sometimes
@@ -224,6 +228,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   stopStreaming,
   stopInFlight = false,
   modelSelectDropUp = true,
+  focusRef,
   modelValue,
   onModelChange,
   onRequestForkToEngine,
@@ -286,6 +291,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     null
   );
   const editorRef = React.useRef<MentionTextAreaHandle | null>(null);
+  React.useImperativeHandle(focusRef, () => ({ focus: () => editorRef.current?.focus() }), []);
   const editorMaxHeight = useComposerEditorMaxHeight();
   const isComposingRef = React.useRef(false);
   const mentionActive = mentionQuery !== null;

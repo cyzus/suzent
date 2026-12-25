@@ -3231,6 +3231,7 @@ export const en = {
     dragDropDesc: 'Images, PDFs, documents, etc.',
     scrollToBottom: 'Scroll to bottom',
     minimapLabel: 'Chat minimap',
+    minimapPosition: 'Turn {current} of {total}',
     jumpToMessage: 'Jump to message {count}',
     minimapPreview: {
       user: 'You',
@@ -3595,6 +3596,8 @@ export const en = {
   taskFlow: {
     checklist: 'Checklist',
     checklistProgress: '{completed} / {total} done',
+    completedSteps: '{count} done',
+    waitingOnYou: '{count} waiting on you',
     scope: 'Task scope',
     entireProject: 'project',
     expand: 'Expand',

@@ -14,16 +14,29 @@ it on when it needs it.
 
 ## Tracked tasks
 
-When a job has several steps, the agent writes them down as tasks. Each task
+For long work, the agent lists the steps and ticks them off as it goes. Small
+jobs, such as one change plus its tests, get no list. These steps belong to this chat only. When the agent starts a new list,
+it replaces the old one, so there is nothing to tidy up.
+
+Work that needs to last becomes a task: something that spans many turns, is
+handed to another agent, or is waiting for you. A step that gets stuck waiting
+turns into a task by itself, so it isn't lost. Each task
 has a title, a description, and a status, and can depend on other tasks
 ("blocked by #3"). The agent marks tasks as it goes and sees the open ones at
 the start of every turn, so it keeps its place even in a long conversation.
 
-Tasks belong to the [project](../../02-using/projects.md), not just the chat.
+Unlike steps, tasks belong to the [project](../../02-using/projects.md), not just the chat.
 Every chat in the project sees the same list, and each task shows which chat
 it's assigned to.
 
 ## Follow task progress
+
+While the agent works through a list, one line above the message box shows the
+current step, how many are done, and whether anything is waiting on you. Click
+it to see every step; click anything waiting on you to go straight to the
+message box and answer. The line goes away when every step is done, and stays
+hidden while the sidebar already shows the same progress. Close the sidebar once
+and new chats keep it closed, until you open it again.
 
 The task panel shows this conversation's goal, current steps, and anything
 waiting for your input. This conversation uses a checklist in creation order,
