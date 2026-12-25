@@ -178,7 +178,9 @@ class DesktopTool(Tool):
                     '`click|double|right|hover #N|@"target"|x y` (0..1000 grid), '
                     '`drag #N|@"from"|x1 y1 #M|@"to"|x2 y2`, '
                     '`type #N|@"field" "text"` (auto-focuses & replaces; `type "text"` appends), '
-                    '`press enter|ctrl+a|space|...`, `scroll [#N|@"area"] down|up N`, `wait ms`.'
+                    '`press enter|ctrl+a|space|...`, `scroll [#N|@"area"] down|up N`, `wait ms`, '
+                    '`wait @"control" [max_ms]` (continue as soon as it appears, also in a dialog that opens; '
+                    'e.g. `click @"Save as"`, `wait @"File name"`, `type @"File name" "a.txt"`).'
                 )
             ),
         ] = None,
