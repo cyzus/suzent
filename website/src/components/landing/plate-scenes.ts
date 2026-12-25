@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { progress, type Pointer } from "./cube-expression";
 import type { Backdrop } from "./engraving";
-import { POSES, SKIN, blendPose, type HandFactory } from "./hand";
+import { PALM, POSES, SKIN, blendPose, type HandFactory } from "./hand";
 import { Character, box, path, ring, solid } from "./plate-kit";
 
 export type PlateName =
@@ -126,36 +126,39 @@ const regent: Builder = (hands) => {
       const catching = pulse(t, 3.42, 3.52, 3.55, 4.1);
       const palm = vec(
         0.12,
-        -0.82 - catching * 0.1 + Math.sin(time * 1.3) * 0.03,
+        -0.98 - catching * 0.1 + Math.sin(time * 1.3) * 0.03,
         0,
       );
-      hand.place(palm, vec(-1, 0.04, 0.12), vec(0, 1, 0.08));
-      hand.pose(POSES.cradle);
+      hand.place(palm, vec(-1, 0, 0.12), vec(0, 1, 0));
+      hand.pose({ ...POSES.flat, thumb: -0.28 });
       cube.object.position.set(
-        -0.12,
-        palm.y + 0.27 + cube.side / 2 + hop * 0.55,
+        -0.2,
+        palm.y + PALM + cube.side / 2 + hop * 0.6,
         0,
       );
       cube.object.rotation.set(
         -hop * 0.25,
-        Math.sin(time * 0.7) * 0.14 + spin(t, 2.75, 3.5),
-        Math.sin(time * 1.3) * 0.03,
+        Math.sin(time * 0.7) * 0.14 + spin(t, 2.8, 3.45),
+        0,
       );
       cube.update(time, dt, attend(pointer, Math.cos(time), 0.5, hop > 0.1));
-      // Each loop one project leaves the orbit and drops into the cube.
+      // Each loop one project leaves the orbit and drops onto the cube.
       const caller = Math.floor(time / 4.4) % projects.length;
       projects.forEach((project, i) => {
         const angle = time * 0.5 + (i / projects.length) * Math.PI * 2;
         const home = vec(Math.cos(angle) * 1.6, Math.sin(angle) * 1.6)
           .applyEuler(orbit.rotation)
           .add(orbit.position);
-        const call = i === caller ? during(t, 1.3, 2.7) : 0;
-        const gone = i === caller ? during(t, 2.55, 2.75) : 0;
+        const call = i === caller ? during(t, 1.2, 2.6) : 0;
+        const gone = i === caller ? during(t, 2.3, 2.65) : 0;
         const back = i === caller ? during(t, 3.6, 4.2) : 0;
         project.position.copy(home);
         if (call > 0 && back === 0) {
           project.position.lerp(
-            vec(-0.12, 0.35 + Math.sin(call * Math.PI) * 0.9),
+            vec(
+              -0.2,
+              palm.y + PALM + cube.side + 0.2 + Math.sin(call * Math.PI) * 0.7,
+            ),
             call,
           );
         }
@@ -184,14 +187,14 @@ const memory: Builder = (hands) => {
     still: 2.2,
     update(time, dt, pointer) {
       const t = time % 6.4;
-      const come = pulse(t, 0.2, 0.9, 5.4, 6.1);
-      const part = pulse(t, 0.5, 1, 4.9, 5.5);
-      const grip = pulse(t, 0.9, 1.25, 4.8, 5.1);
-      const pull = pulse(t, 1.3, 2.2, 3.7, 4.7);
+      const come = pulse(t, 0.5, 1.2, 4.8, 5.5);
+      const part = pulse(t, 0.1, 0.7, 5.4, 6);
+      const grip = pulse(t, 1.2, 1.5, 4.5, 4.8);
+      const pull = pulse(t, 1.55, 2.4, 3.6, 4.5);
       const base = vec(-0.5, -1.35);
       sheets.forEach((sheet, i) => {
         // The stack opens around the page, so there is room for the fingers.
-        const gap = i > drawn ? 0.5 : i === drawn ? 0.25 : 0;
+        const gap = i > drawn ? 0.84 : i === drawn ? 0.4 : 0;
         sheet.position.set(base.x, base.y + i * 0.17 + gap * part, 0);
         sheet.rotation.y =
           Math.sin(i * 2.1) * 0.08 * (i === drawn ? 1 - part : 1);
@@ -199,11 +202,11 @@ const memory: Builder = (hands) => {
       });
       const page = sheets[drawn].position;
       hand.hold(
-        vec(page.x + 0.72 + (1 - come) * 1.3, page.y, 0.15 + (1 - come) * 0.3),
+        vec(page.x + 0.76 + (1 - come) * 1.3, page.y, 0.15 + (1 - come) * 0.3),
         vec(0, 1, 0),
         vec(1, 0.12, 0.4),
-        0.1,
-        1 - grip,
+        0.12,
+        (1 - grip) * 0.2,
       );
       const top = sheets[sheets.length - 1].position.y + 0.05;
       const lean = pull * 0.3;
@@ -274,7 +277,7 @@ const workbench: Builder = (hands) => {
       });
 
       const jump = pulse(t, 1.08, 1.3, 1.3, 1.6);
-      cube.object.position.set(-0.98, -0.98 + jump * 0.3, 0.75);
+      cube.object.position.set(-0.98, -1.08 + jump * 0.22, 0.85);
       cube.object.rotation.set(
         -0.12 - jump * 0.2,
         0.55 + (turn % 2 ? spin(t, 1.08, 1.6) : 0),
@@ -318,14 +321,14 @@ const governance: Builder = (hands) => {
       const side = stop + cube.side / 2;
       hand.place(
         vec(
-          side + 0.15 + push * 0.09 + allow * 0.3,
+          side + PALM + 0.03 + push * 0.12 + allow * 0.3,
           -0.4 - allow * 0.1,
           -allow * 1.3,
         ),
-        vec(allow * 0.35, 1, -0.1),
-        vec(-1, 0, 0.1 + allow * 1.2),
+        vec(allow * 0.35, 1, 0),
+        vec(-1, 0, allow * 1.3),
       );
-      hand.pose(blendPose(POSES.open, POSES.cradle, allow));
+      hand.pose(POSES.flat);
       cube.update(
         time,
         dt,
@@ -346,7 +349,7 @@ const models: Builder = (hands) => {
   const shapes = engines(0.5);
   const track = ring(radius);
   track.rotation.x = Math.PI / 2;
-  track.position.y = -0.72;
+  track.position.y = -0.5;
   root.add(hand.object, cube.object, track, ...shapes);
 
   const scene: PlateScene = {
@@ -372,18 +375,16 @@ const models: Builder = (hands) => {
         shape.position.copy(place(i + step));
         shape.rotation.set(0.35, time * 0.5 + i, 0.15);
       });
-      // The finger pushes the front shape off, then lets the ring run on.
-      const contact = place(Math.min(turned, 0.32)).add(
-        vec(0.36 + SKIN, 0.02, 0.05),
-      );
-      const away = 1 - pulse(t, 0.4, 1, 1.42, 2.1);
-      hand.place(vec(0, 0), vec(-0.95, -0.12, -0.28), vec(-0.15, -0.8, -0.35));
+      // The finger pushes the front shape off from outside the ring, where no
+      // other shape comes by, then lets the ring run on.
+      const contact = place(Math.min(turned, 0.4));
+      const outward = vec(contact.x, 0, contact.z).normalize();
+      const away = 1 - pulse(t, 0.4, 1, 1.45, 2.1);
+      contact.addScaledVector(outward, 0.36 + SKIN + away * 0.3);
+      hand.place(vec(0, 0), vec(-0.8, 0.2, -0.5), vec(-0.2, -0.85, -0.2));
       hand.pose(POSES.point);
-      hand.touch(
-        "index",
-        contact.add(vec(away * 0.55, away * 0.12, away * 0.1)),
-      );
-      cube.object.position.set(0, 0.42 + Math.sin(time * 1.3) * 0.05, 0);
+      hand.touch("index", contact.add(vec(away * 0.25, -away * 0.1)));
+      cube.object.position.set(0, 0.55 + Math.sin(time * 1.3) * 0.05, 0);
       cube.object.rotation.set(
         0.12,
         0.35 - pulse(t, 1, 2, 2.3, 3) * 0.95,
@@ -420,17 +421,19 @@ const everywhere: Builder = (hands) => {
       orbit.position.copy(globe.position);
       hand.place(vec(0, 0), vec(sway * 0.6, 1, 0), vec(0.25, 0, -1));
       hand.pose(POSES.point);
-      hand.touch(
-        "index",
-        globe.position.clone().add(vec(0, -radius - SKIN * 0.6)),
-      );
+      hand.touch("index", globe.position.clone().add(vec(0, -radius - 0.12)));
       // Runs from side to side over the top, leaning with the curve.
       const lean = Math.sin(time * 1.1 + 2.4) * 0.38;
-      const out = radius + cube.side / 2;
+      const out = radius + cube.side / 2 + 0.01;
       cube.object.position
         .set(Math.sin(lean) * out, Math.cos(lean) * out, 0)
         .add(globe.position);
-      cube.object.rotation.set(0.1, Math.cos(time * 1.1 + 2.4) * 0.75, -lean);
+      cube.object.rotation.set(
+        0,
+        Math.cos(time * 1.1 + 2.4) * 0.75,
+        -lean,
+        "ZYX",
+      );
       cube.update(time, dt, attend(pointer, Math.cos(time * 1.1 + 2.4), -0.5));
       homes.forEach((home, i) => {
         const angle = -time * 0.45 + (i / homes.length) * Math.PI * 2;
@@ -563,17 +566,25 @@ const authority: Builder = (hands) => {
   return scene;
 };
 
-/** Two hands hold the cube, let it float and turn, and close again. */
+/** Cupped hands: the cube rests in them, floats up to turn, and settles back. */
 const vessel: Builder = (hands) => {
   const root = new THREE.Group();
   const left = hands();
   const right = hands(true);
-  const cube = new Character(1.3);
+  const cube = new Character(1.25);
   const circles = [ring(2.1), ring(2.35)];
   for (const circle of circles) {
     circle.rotation.x = Math.PI / 2;
     circle.position.y = -0.5;
   }
+  const CUPPED = {
+    index: 0.16,
+    middle: 0.18,
+    ring: 0.2,
+    pinky: 0.22,
+    thumb: -0.3,
+  };
+  const REST = 0.36;
   const strays = [0, 1].map(() =>
     solid(new THREE.OctahedronGeometry(0.24).toNonIndexed()),
   );
@@ -581,7 +592,7 @@ const vessel: Builder = (hands) => {
 
   return {
     root,
-    view: [0.3, 0],
+    view: [0.34, 0],
     backdrop: { kind: "halo", disc: [0, 0.1, 2.1] },
     floor: [0, -9, 1, 1],
     still: 1.4,
@@ -589,24 +600,20 @@ const vessel: Builder = (hands) => {
       const t = time % 7.5;
       const free = pulse(t, 2, 2.9, 5.4, 6.3);
       const breath = Math.sin(time * 1.4) * 0.02;
-      cube.object.position.set(0, 0.12 + breath + free * 0.3, 0);
+      cube.object.position.set(0, REST + breath + free * 0.55, 0.42);
       cube.object.rotation.set(
         free * 0.3 * Math.sin(time * 1.1),
-        spin(t, 2.7, 5.5),
+        spin(t, 2.9, 5.3),
         free * 0.22 * Math.sin(time * 0.9),
       );
       [left, right].forEach((hand, i) => {
         const side = i === 0 ? -1 : 1;
         hand.place(
-          vec(
-            side * (cube.side / 2 + 0.14 + free * 0.5),
-            -0.3 + breath - free * 0.12,
-            -0.3,
-          ),
-          vec(-side * 0.06, 0.86, -0.5),
-          vec(-side, free * 0.5, 0),
+          vec(side, -0.85 + breath, 0.1),
+          vec(-side * 0.16, 0.62, -0.6),
+          vec(-side * 0.5, 0.62, 0.62),
         );
-        hand.pose(blendPose(POSES.open, POSES.cradle, free));
+        hand.pose(blendPose(CUPPED, POSES.flat, free * 0.8));
       });
       strays.forEach((stray, i) => {
         const side = i === 0 ? -1 : 1;
@@ -671,10 +678,10 @@ const continuity: Builder = (hands) => {
       hand.hold(
         cube.object.position
           .clone()
-          .add(vec(-Math.sin(swing) * 0.12, 0.12 + (1 - over) * 0.95)),
+          .add(vec(-Math.sin(swing) * 0.34, 0.34 + (1 - over) * 0.95)),
         vec(-Math.cos(swing), -Math.sin(swing), 0),
         vec(0.3 - swing, 1, -0.35),
-        cube.side,
+        cube.side + 0.3,
         1 - grip,
       );
       cube.update(
@@ -713,17 +720,20 @@ const closing: Builder = (hands) => {
         near * 0.18 + Math.sin(time * 0.6) * 0.12,
         lean,
       );
-      const top = floor + cube.side * squash;
+      // The hand rides on the top face, tilting with it.
+      const up = vec(-Math.sin(lean), Math.cos(lean));
+      const along = vec(Math.cos(lean), Math.sin(lean));
+      const above = PALM + near * (1 - pat) * 0.2 + (1 - near) * 0.75;
       hand.place(
-        vec(
-          0.5 + (1 - near) * 0.8,
-          top + 0.15 + near * (1 - pat) * 0.2 + (1 - near) * 0.75,
-          0.12,
-        ),
-        vec(-1, -0.03 + (1 - near) * 0.2, -0.05),
-        vec(0, -1, 0),
+        cube.object.position
+          .clone()
+          .addScaledVector(up, (cube.side / 2) * squash + above)
+          .addScaledVector(along, 0.6 + (1 - near) * 0.8)
+          .add(vec(0, 0, 0.1)),
+        along.clone().negate(),
+        up.negate(),
       );
-      hand.pose(POSES.open);
+      hand.pose(POSES.flat);
       cube.update(time, dt, attend(pointer, 0.4, 0.9));
     },
   };

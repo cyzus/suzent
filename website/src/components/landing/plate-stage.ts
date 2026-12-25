@@ -10,6 +10,8 @@ const VIEW_HEIGHT = 4;
 /** About 30 fps, like the hero. */
 const FRAME_MS = 30;
 const ENTRANCE_SECONDS = 1.6;
+/** Width of one character in CSS pixels. */
+const CELL_WIDTH = 3.3;
 
 interface Plate {
   canvas: HTMLCanvasElement;
@@ -19,6 +21,9 @@ interface Plate {
   /** Seconds since the plate first came into view. */
   age: number;
   visible: boolean;
+  /** Size of the drawing in its own pixels. */
+  width: number;
+  height: number;
   lean: { x: number; y: number };
 }
 
@@ -53,7 +58,13 @@ class PlateStage {
     }
     this.wake();
   });
-  private readonly sizes = new ResizeObserver(() => this.redraw());
+  private readonly sizes = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const plate = this.byCanvas.get(entry.target);
+      if (plate) this.measure(plate);
+    }
+    this.redraw();
+  });
   private readonly theme = new MutationObserver(() => this.redraw());
 
   constructor() {
@@ -94,11 +105,14 @@ class PlateStage {
       name,
       age: 0,
       visible: false,
+      width: 0,
+      height: 0,
       lean: { x: 0, y: 0 },
     };
     this.plates.add(plate);
     this.byCanvas.set(canvas, plate);
     this.visibility.observe(canvas);
+    this.measure(plate);
     this.sizes.observe(canvas);
     return () => {
       this.plates.delete(plate);
@@ -163,9 +177,9 @@ class PlateStage {
     if (!this.hands) return;
     const { canvas } = plate;
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.round(rect.width * dpr);
-    const height = Math.round(rect.height * dpr);
+    const { width, height } = plate;
+    // Backing pixels per CSS pixel.
+    const density = width / rect.width;
     if (!width || !height) return;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
@@ -210,8 +224,11 @@ class PlateStage {
       ? 1
       : Math.min(1, plate.age / ENTRANCE_SECONDS);
     engrave.uResolution.value.set(this.target.width, this.target.height);
-    engrave.uCell.value.set(Math.round(4 * dpr), Math.round(6 * dpr));
-    engrave.uDot.value = Math.max(1, Math.round(1.5 * dpr));
+    engrave.uCell.value.set(
+      Math.round(CELL_WIDTH * density),
+      Math.round(CELL_WIDTH * 1.5 * density),
+    );
+    engrave.uDot.value = Math.round(density);
     engrave.uCenter.value.set(width / 2, height / 2);
     engrave.uUnit.value = height / VIEW_HEIGHT;
     engrave.uTime.value = time;
@@ -249,6 +266,18 @@ class PlateStage {
       width,
       height,
     );
+  }
+
+  /**
+   * Match the screen's own pixels, so the dots never get resampled into a
+   * blur. Ordinary screens get twice that, to keep the type legible.
+   */
+  private measure(plate: Plate): void {
+    const dpr = window.devicePixelRatio || 1;
+    const density = dpr < 2 ? dpr * 2 : dpr;
+    const { width, height } = plate.canvas.getBoundingClientRect();
+    plate.width = Math.round(width * density);
+    plate.height = Math.round(height * density);
   }
 
   /** Grow, never shrink, so plates of different sizes share the buffers. */

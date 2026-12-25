@@ -22,6 +22,8 @@ export interface HandPose {
 
 export const POSES = {
   open: { index: 0.05, middle: 0.02, ring: 0.05, pinky: 0.08, thumb: 0 },
+  /** Thumb swung aside, so the palm can lie flat against something. */
+  flat: { index: 0.05, middle: 0.05, ring: 0.05, pinky: 0.05, thumb: -0.6 },
   cradle: { index: 0.2, middle: 0.24, ring: 0.28, pinky: 0.32, thumb: 0.1 },
   point: { index: 0.04, middle: 0.72, ring: 0.82, pinky: 0.86, thumb: 0.75 },
   reach: { index: 0.1, middle: 0.32, ring: 0.42, pinky: 0.48, thumb: 0.3 },
@@ -44,6 +46,8 @@ const GRIP_CLOSED: HandPose = {
 };
 /** From a fingertip joint to the skin, in scene units. */
 export const SKIN = 0.09;
+/** From the palm centre to whatever a flat hand lies against. */
+export const PALM = 0.37;
 
 export function blendPose(
   from: HandPose,
@@ -353,20 +357,24 @@ function withForearm(source: THREE.BufferGeometry): THREE.BufferGeometry {
 
 export type HandFactory = (mirrored?: boolean) => Hand;
 
-/** Loads the model once; every hand made from it shares its geometry. */
-export async function loadHands(): Promise<HandFactory> {
-  const { scene } = await new GLTFLoader().loadAsync(MODEL_URL);
+/** Turns the loaded model into hands that all share its geometry. */
+export function createHands(model: THREE.Object3D): HandFactory {
   const material = new THREE.ShaderMaterial({
     vertexShader: handVertexShader,
     fragmentShader: handFragmentShader,
     blending: THREE.NoBlending,
     side: THREE.DoubleSide,
   });
-  scene.traverse((node) => {
+  model.traverse((node) => {
     if (!(node instanceof THREE.SkinnedMesh)) return;
     node.geometry = withForearm(node.geometry);
     node.material = material;
     node.frustumCulled = false;
   });
-  return (mirrored = false) => new Hand(cloneSkinned(scene), mirrored);
+  return (mirrored = false) => new Hand(cloneSkinned(model), mirrored);
+}
+
+export async function loadHands(): Promise<HandFactory> {
+  const { scene } = await new GLTFLoader().loadAsync(MODEL_URL);
+  return createHands(scene);
 }

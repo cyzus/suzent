@@ -119,10 +119,10 @@ export function AsciiCube(): ReactNode {
 
       engrave.uResolution.value.copy(buffer);
       engrave.uCell.value.set(
-        Math.round((stacked ? 5 : 6) * dpr),
-        Math.round((stacked ? 7.5 : 9) * dpr),
+        Math.round((stacked ? 4 : 5) * dpr),
+        Math.round((stacked ? 6 : 7.5) * dpr),
       );
-      engrave.uDot.value = Math.round((stacked ? 2 : 2.5) * dpr);
+      engrave.uDot.value = Math.round((stacked ? 1.5 : 2) * dpr);
       engrave.uCenter.value.set(layout.x * dpr, (height - layout.y) * dpr);
       engrave.uUnit.value = layout.unit * dpr;
     }
