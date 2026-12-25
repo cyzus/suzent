@@ -29,7 +29,9 @@ Chats that someone or something else started go to **Inbound**: messages from
 [chat apps](../05-chat-apps/README.md), other people's Suzents, enoxian circles,
 and editors or other programs that talk to Suzent over ACP. In the sidebar,
 Inbound groups its chats by where they came from, one group per chat app,
-circle or program, so they stay out of the way of your own chats. Chats that
+circle or program, so they stay out of the way of your own chats. Inside a
+circle's group, each chat is named after the agent and the channel it answers
+in, such as "suzent @ ops". Chats that
 your own other computers start count as yours and stay in **Home**.
 
 Create a project from the **Projects** list in the sidebar, or pick one on the
