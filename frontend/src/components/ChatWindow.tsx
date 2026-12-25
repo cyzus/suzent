@@ -4917,14 +4917,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             {t('backgroundTasks.memoryProcessing')}
                           </div>
                         )}
-                        {goalChatId === currentChatId && !taskProgressInSidebar && (
-                          <ChatChecklistStrip
-                            key={currentChatId}
-                            tasks={tasks}
-                            running={subAgentLive || streamingForCurrentChat}
-                            onAnswer={() => composerFocusRef.current?.focus()}
-                          />
-                        )}
+                        {goalChatId === currentChatId &&
+                          currentChatId !== FOCAL_CHAT_ID &&
+                          !taskProgressInSidebar && (
+                            <ChatChecklistStrip
+                              key={currentChatId}
+                              tasks={tasks}
+                              running={subAgentLive || streamingForCurrentChat}
+                              onAnswer={() => composerFocusRef.current?.focus()}
+                            />
+                          )}
                         {currentQueue && currentQueue.length > 0 && (
                           <QueuedMessages
                             items={currentQueue}

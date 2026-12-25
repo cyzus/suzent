@@ -151,7 +151,14 @@ export function evaluateSidebarAutoOpen(
   const canvasRose = prev.canvasResolved && flags.canvasResolved && !prev.canvas && flags.canvas;
   const canvasRequested =
     !!flags.canvasRequestNonce && prev.canvasRequestNonce !== flags.canvasRequestNonce;
-  const goalRose = prev.goalResolved && flags.goalResolved && !prev.goal && flags.goal;
+  // Only Regent's board opens for new tasks. Other chats show theirs above the
+  // composer, so the sidebar stays as the user left it.
+  const goalRose =
+    flags.chatId === FOCAL_CHAT_ID &&
+    prev.goalResolved &&
+    flags.goalResolved &&
+    !prev.goal &&
+    flags.goal;
 
   let nextTab: TabId | null = null;
   if (fileTriggered) {
@@ -828,11 +835,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     } else if (nextTab) {
       externalFileReturn.current = null;
     }
-    // Regent's board needs the full panel; any other plan is status, so it unfolds in place.
-    if (nextTab === 'plan' && currentChatId !== FOCAL_CHAT_ID) {
-      setActiveTab('overview');
-      setExpandedSections((current) => new Set(current).add('plan'));
-    } else if (nextTab) {
+    if (nextTab) {
       setActiveTab(nextTab);
     }
     if (!isOpen && shouldOpen) {
