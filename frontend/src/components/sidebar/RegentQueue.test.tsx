@@ -55,6 +55,13 @@ describe("Regent's sidebar queue", () => {
     expect(html).toContain('chatList.regentQueue.showMore:2');
   });
 
+  it("shows where a thread's pull request stands, whatever the thread's state", () => {
+    const pr = { number: 7, state: 'MERGED', url: 'https://github.com/o/r/pull/7' };
+    const html = render([row('a', { state: 'idle', waitingKind: null, pr })]);
+    expect(html).toContain('#7');
+    expect(html).toContain('status.gitPrMerged');
+  });
+
   it('leaves what a thread needs to the to-do panel, with the reason as a tooltip', () => {
     const html = render([row('a', { waitingReason: 'Keep the old field?', summary: 'Done' })]);
     expect(html).toContain('title="Chat a\nKeep the old field?"');
