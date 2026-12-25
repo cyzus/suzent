@@ -3231,6 +3231,7 @@ export const en = {
     dragDropDesc: 'Images, PDFs, documents, etc.',
     scrollToBottom: 'Scroll to bottom',
     minimapLabel: 'Chat minimap',
+    minimapPosition: 'Turn {current} of {total}',
     jumpToMessage: 'Jump to message {count}',
     minimapPreview: {
       user: 'You',
