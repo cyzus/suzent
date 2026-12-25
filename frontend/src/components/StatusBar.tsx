@@ -21,6 +21,7 @@ import { InformationPopover } from './InformationPopover';
 import { isImeComposing } from '../lib/ime';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
 import { LiveRegentIdentity } from './regent/RegentHeader';
+import { CountBadge } from './CountBadge';
 import { RegentMark } from './regent/RegentMark';
 import { ResolveChatButton } from './chat/ResolveChatButton';
 import { forgetRegentReturnUnless, useOpenedFromRegent } from '../lib/regentReturn';
@@ -603,6 +604,8 @@ interface ChatIdentityProps {
   projectName?: string | null;
   /** Given for a chat reached from Regent: the way back, and the resolve box. */
   onBackToRegent?: () => void;
+  /** To-dos waiting on Regent's panel, shown on the way back to it. */
+  todoCount?: number;
 }
 
 /**
@@ -614,20 +617,25 @@ export function ChatIdentity({
   title: rawTitle,
   projectName,
   onBackToRegent,
+  todoCount = 0,
 }: ChatIdentityProps): React.ReactElement | null {
   const { t } = useI18n();
   const title = rawTitle?.trim();
+  const backLabel = todoCount > 0 ? t('sidebar.regentTodo.back') : t('chatList.focal.back');
   const backToRegent = onBackToRegent && (
     <span className="flex shrink-0 items-center gap-1.5 self-center">
       <button
         type="button"
         onClick={onBackToRegent}
-        title={t('chatList.focal.back')}
-        aria-label={t('chatList.focal.back')}
+        title={backLabel}
+        aria-label={backLabel}
         className="regent-back -ml-1 inline-flex items-center gap-1.5 px-1 py-0.5 text-sm font-bold text-neutral-500 transition-colors hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400 dark:hover:text-brutal-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
       >
         <RegentMark size={14} />
-        <span className="hidden sm:inline">{t('chatList.focal.name')}</span>
+        <span className="hidden sm:inline">
+          {todoCount > 0 ? backLabel : t('chatList.focal.name')}
+        </span>
+        {todoCount > 0 && <CountBadge count={todoCount} />}
       </button>
       <span aria-hidden="true" className="text-sm text-neutral-300 dark:text-zinc-600">
         /
