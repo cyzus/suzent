@@ -162,9 +162,8 @@ export const engraveFragmentShader = /* glsl */ `
 
   float moon(vec2 p) {
     float r = length(p);
-    // A little past the rim, which main() then trims to a clean circle.
-    if (r > 1.03) return 0.0;
-    vec3 n = vec3(p, sqrt(max(1.0 - r * r, 0.0)));
+    if (r > 1.0) return 0.0;
+    vec3 n = vec3(p, sqrt(1.0 - r * r));
     float lit = dot(n, normalize(vec3(0.62, -0.5, 0.35)));
     return smoothstep(-0.25, 1.05, lit) * 0.85;
   }
@@ -249,6 +248,35 @@ export const engraveFragmentShader = /* glsl */ `
     return step(r, 0.95) * (1.0 - bar) * (0.2 + 0.36 * smoothstep(-0.9, 0.9, p.y));
   }
 
+  float skyAt(vec2 p) {
+    vec2 centre = uMoonDisc.xy - vec2(0.0, 0.7 * (1.0 - uMoon));
+    return sky((p - centre) / uMoonDisc.z) * uMoon;
+  }
+
+  // Dots are printed whole, except across a hard edge such as the moon's rim:
+  // there the edge cuts through them, so curves do not end in steps.
+  float printedSky(vec2 frag, vec2 dotCentre, float threshold) {
+    float whole = skyAt(dotCentre);
+    float ink = 0.0;
+    for (int i = 0; i < 4; i++) {
+      float n = float(i);
+      vec2 offset = vec2(fract(n * 0.5 + 0.125), n * 0.25 + 0.125) - 0.5;
+      float exact = skyAt((frag + offset - uCenter) / uUnit);
+      ink += step(threshold, abs(exact - whole) > 0.12 ? exact : whole);
+    }
+    return ink * 0.25;
+  }
+
+  // 1 inside a shape, 0 on its outermost pixels.
+  float inside(vec2 frag) {
+    float covered = 1.0;
+    for (int i = 0; i < 4; i++) {
+      vec2 corner = vec2(i < 2 ? -1.0 : 1.0, mod(float(i), 2.0) * 2.0 - 1.0);
+      covered = min(covered, texture2D(tScene, (frag + corner * uDot * 0.45) / uResolution).a);
+    }
+    return covered;
+  }
+
   // Bare paper around the block, so it never merges with the moon behind it.
   float nearBlock(vec2 frag) {
     float found = 0.0;
@@ -310,6 +338,9 @@ export const engraveFragmentShader = /* glsl */ `
       glyph = mix(glyph, glyphAt(variant, bright, local), flipped);
     }
 
+    // A sliver of black keeps cut-off type from fraying the outline.
+    glyph *= mix(inside(frag), 1.0, pale);
+
     float eye = clamp(here.g * 2.0 - 1.0, 0.0, 1.0);
     float cut = mix(max(glyph, max(eye, here.b)), (1.0 - glyph) * (1.0 - here.b), pale);
     float solid = here.a * shown;
@@ -318,16 +349,11 @@ export const engraveFragmentShader = /* glsl */ `
     // Backdrop, one hard dot at a time.
     vec2 dotCell = floor(frag / uDot);
     vec2 p = ((dotCell + 0.5) * uDot - uCenter) / uUnit;
-    vec2 discCentre = uMoonDisc.xy - vec2(0.0, 0.7 * (1.0 - uMoon));
-    float tone = sky((p - discCentre) / uMoonDisc.z) * uMoon;
-    float printed = step(bayer8(dotCell) + 0.008, tone);
-    if (uBackdrop < 0.5) {
-      vec2 at = (frag - uCenter) / uUnit - discCentre;
-      printed *= clamp((uMoonDisc.z - length(at)) * uUnit + 0.5, 0.0, 1.0);
-    }
+    float threshold = bayer8(dotCell) + 0.008;
+    float printed = printedSky(frag, p, threshold);
     vec2 floorP = (p - uFloor.xy) / (uFloor.zw * max(uScan, 0.01));
     float shadow = 0.9 * (1.0 - smoothstep(0.0, 1.0, length(floorP)));
-    float backdrop = max(printed, step(bayer8(dotCell) + 0.008, shadow));
+    float backdrop = max(printed, step(threshold, shadow));
     if (backdrop > 0.0) backdrop *= 1.0 - nearBlock(frag) * shown;
     backdrop = max(backdrop, here.b * (1.0 - here.a) * max(shown, step(here.a, 0.0)));
 
