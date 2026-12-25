@@ -138,7 +138,7 @@ export const en = {
     filter: {
       all: 'All',
       notifications: 'Notifications',
-      inbound: 'Inbound',
+      external: 'Inbound',
       agent: 'Agents',
       unrouted: 'Unrouted',
     },
