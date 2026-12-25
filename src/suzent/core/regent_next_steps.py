@@ -52,8 +52,7 @@ def open_next_steps() -> list[dict[str, Any]]:
 def dismissed_titles() -> list[str]:
     """Next steps the user turned down lately, newest first."""
     since = datetime.now(timezone.utc) - DISMISSED_FOR
-    steps = get_database().next_steps_since(since)
-    return [step.title for step in reversed(steps) if step.status == "dismissed"]
+    return [step.title for step in get_database().next_steps_dismissed_since(since)]
 
 
 def suggestions_due(now: datetime) -> bool:

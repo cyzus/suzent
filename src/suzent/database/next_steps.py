@@ -37,6 +37,20 @@ class NextStepOperationsMixin:
                 ).all()
             )
 
+    def next_steps_dismissed_since(self, since: datetime) -> list[NextStepModel]:
+        """Suggestions the user turned down after *since*, newest first."""
+        with self._session() as session:
+            return list(
+                session.exec(
+                    select(NextStepModel)
+                    .where(
+                        NextStepModel.status == "dismissed",
+                        col(NextStepModel.closed_at) >= since,
+                    )
+                    .order_by(col(NextStepModel.closed_at).desc())
+                ).all()
+            )
+
     def get_next_step(self, step_id: int) -> NextStepModel | None:
         with self._session() as session:
             return session.get(NextStepModel, step_id)

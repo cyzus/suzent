@@ -107,6 +107,14 @@ def test_finished_work_nobody_looked_at_is_raised_after_a_while(db) -> None:
     assert "LEFT TO REVIEW: Open a PR?" in build_focal_board()
 
 
+def test_a_dismissal_lasts_two_weeks_from_when_it_was_made(db) -> None:
+    long_ago = datetime.now(timezone.utc) - timedelta(days=15)
+    db.replace_next_steps([NextStepModel(title="Old", why="Then", created_at=long_ago)])
+    step_id = db.next_steps_since(long_ago)[0].id
+    db.close_next_step(step_id, "dismissed")
+    assert regent_next_steps.dismissed_titles() == ["Old"]
+
+
 @pytest.fixture
 def client(db, monkeypatch) -> TestClient:
     from suzent.api import resources
