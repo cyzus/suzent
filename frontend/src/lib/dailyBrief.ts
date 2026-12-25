@@ -1,4 +1,3 @@
-import type { Message } from '../types/api';
 import type { ChatStateRow } from './chatStates';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,6 +15,12 @@ export interface DailyBrief {
   more: number;
   running: number;
   waiting: number;
+}
+
+/** Any turn of the conversation, loaded or known only from its outline. */
+export interface DatedTurn {
+  role: string;
+  timestamp?: string;
 }
 
 function dayStart(moment: Date): Date {
@@ -40,17 +45,17 @@ function movedAt(row: ChatStateRow): number {
  */
 export function dailyBrief(
   rows: readonly ChatStateRow[],
-  messages: readonly Pick<Message, 'role' | 'timestamp'>[],
+  turns: readonly DatedTurn[],
   now: Date
 ): DailyBrief | null {
   const today = dayStart(now);
   const yesterday = dayStart(new Date(today.getTime() - 1));
   let since = yesterday;
 
-  const last = messages.map((message) => message.role).lastIndexOf('user');
+  const last = turns.map((turn) => turn.role).lastIndexOf('user');
   if (last !== -1) {
     // Stored user messages carry no time of their own; the reply that follows does.
-    const dated = messages.slice(last).find((message) => message.timestamp);
+    const dated = turns.slice(last).find((turn) => turn.timestamp);
     const talkedAt = dated?.timestamp ? new Date(dated.timestamp) : now;
     if (Number.isNaN(talkedAt.getTime()) || talkedAt >= today) return null;
     since = new Date(Math.max(dayStart(talkedAt).getTime(), today.getTime() - MAX_DAYS * DAY_MS));

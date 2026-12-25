@@ -4811,7 +4811,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             currentChatId === FOCAL_CHAT_ID ? (
                               <>
                                 <FocalBriefing />
-                                <RegentDailyBrief messages={safeMessages} />
+                                <RegentDailyBrief turns={safeMessages} />
                               </>
                             ) : undefined
                           }
@@ -4880,7 +4880,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           )}
                           {currentChatId === FOCAL_CHAT_ID && !isStreaming && (
                             <div className="chat-transcript-column mx-auto mt-6">
-                              <RegentDailyBrief messages={safeMessages} />
+                              <RegentDailyBrief turns={[...unloadedOutline, ...safeMessages]} />
                             </div>
                           )}
                         </>

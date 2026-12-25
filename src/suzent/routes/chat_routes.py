@@ -1395,6 +1395,9 @@ def _build_earlier_outline(messages: list[Any]) -> list[dict[str, Any]]:
                 current = entry
             elif current["role"] in ("user", "trigger"):
                 current["reply"] = text
+                # Stored user messages are undated; their reply says when.
+                if "timestamp" in entry:
+                    current.setdefault("timestamp", entry["timestamp"])
     return outline
 
 

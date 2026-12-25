@@ -2,17 +2,16 @@ import React from 'react';
 import { useChatStates } from '../../hooks/useChatStates';
 import { useI18n } from '../../i18n';
 import { plainSummary, type ChatStateRow } from '../../lib/chatStates';
-import { dailyBrief, type DailyBrief } from '../../lib/dailyBrief';
-import type { Message } from '../../types/api';
+import { dailyBrief, type DailyBrief, type DatedTurn } from '../../lib/dailyBrief';
 import { ChatStatusMark } from '../ChatStatusMark';
 import { ChatPrStatus } from '../sidebar/ChatPrStatus';
 import { useOpenChat } from './openChatContext';
 
 /** The day's first look at Regent: what happened while the user was away. */
-export function RegentDailyBrief({ messages }: { messages: Message[] }): React.ReactElement | null {
+export function RegentDailyBrief({ turns }: { turns: DatedTurn[] }): React.ReactElement | null {
   const { states } = useChatStates();
   const openChat = useOpenChat();
-  const brief = states && dailyBrief(states.chats, messages, new Date());
+  const brief = states && dailyBrief(states.chats, turns, new Date());
   if (!brief) return null;
   return <DailyBriefView brief={brief} onOpenChat={(chatId) => void openChat?.(chatId)} />;
 }
