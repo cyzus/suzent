@@ -80,6 +80,25 @@ describe('parseTrigger drops what was written for the model', () => {
   });
 });
 
+describe('parseTrigger for what Regent hears about a session', () => {
+  it('reads the status and the one line that matters', () => {
+    const trigger = parseTrigger(
+      agentTrigger(
+        'Fill in the page',
+        'Task blocked in project web.\nSession: Fill in the page (`c1`)\nTask #3: Copy\nWaiting on: user\nReason: Which tone?\nNext action: not given'
+      ).content
+    );
+    expect(trigger.notice).toEqual({ status: 'blocked', detail: 'Which tone?' });
+    expect(trigger.body).not.toContain('Session:');
+    expect(
+      parseTrigger(
+        agentTrigger('X', 'Session run failed in project web.\nSession: X (`c1`)\nError: not given')
+          .content
+      ).notice
+    ).toEqual({ status: 'failed', detail: '' });
+  });
+});
+
 describe('parseTrigger for sub-chats', () => {
   const finished =
     'Sub-agent `sub_1` has finished.\nModel: (default)\nTask: Read the notes\nElapsed: 2m 1s\n\n' +
@@ -146,7 +165,7 @@ describe('buildTriggerPlan', () => {
     const plan = buildTriggerPlan(rows, new Set());
 
     expect([...plan.rows.keys()]).toEqual([4]);
-    expect(plan.rows.get(4)?.map((entry) => entry.state)).toEqual(['quiet', 'quiet', 'quiet']);
+    expect(plan.rows.get(4)?.[0].map((entry) => entry.state)).toEqual(['quiet', 'quiet', 'quiet']);
     expect([...plan.skipIndices].sort()).toEqual([0, 1, 2, 3, 5]);
     expect(plan.replies.size).toBe(0);
   });
@@ -160,18 +179,36 @@ describe('buildTriggerPlan', () => {
     expect([...plan.skipIndices].sort()).toEqual([0, 1, 2]);
   });
 
-  it('keeps different senders apart', () => {
+  it('joins rows from different senders with nothing between them into one block', () => {
     const rows = [agentTrigger('A', 'one', 'a'), quiet(), agentTrigger('B', 'two', 'b'), quiet()];
     const plan = buildTriggerPlan(rows, new Set());
 
-    expect([...plan.rows.keys()]).toEqual([0, 2]);
+    expect([...plan.rows.keys()]).toEqual([2]);
+    expect(plan.rows.get(2)?.map((run) => run[0].trigger.source)).toEqual(['A', 'B']);
+    expect([...plan.skipIndices].sort()).toEqual([0, 1, 3]);
+  });
+
+  it('starts a new block after something the user can see', () => {
+    const rows = [
+      cron('A'),
+      quiet(),
+      { role: 'user', content: 'hi' } as Message,
+      cron('B'),
+      cron('C'),
+    ];
+    const plan = buildTriggerPlan(rows, new Set());
+
+    expect([...plan.rows].map(([index, runs]) => [index, runs.length])).toEqual([
+      [0, 1],
+      [4, 2],
+    ]);
   });
 
   it('leaves a trigger before a live reply on its own row, still pending', () => {
     const rows = [cron('Check'), reply('')];
     const plan = buildTriggerPlan(rows, new Set(), 1);
 
-    expect(plan.rows.get(0)?.[0].state).toBe('pending');
+    expect(plan.rows.get(0)?.[0][0].state).toBe('pending');
     expect(plan.replies.size).toBe(0);
     expect(plan.skipIndices.size).toBe(0);
   });
@@ -242,7 +279,7 @@ describe('buildTriggerPlan for background commands', () => {
       result('b2', 'Second'),
     ];
     const plan = buildTriggerPlan(rows, new Set());
-    expect([...plan.rows.values()].map((run) => run.map((e) => e.trigger.source))).toEqual([
+    expect(plan.rows.get(2)?.map((run) => run.map((e) => e.trigger.source))).toEqual([
       ['First'],
       ['Second'],
     ]);

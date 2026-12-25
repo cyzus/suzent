@@ -31,8 +31,16 @@ export interface ParsedTrigger {
   command?: CommandResult;
   /** How the work a trigger reports on ended. */
   outcome?: TriggerOutcome;
+  /** What Regent is told about a session it follows, for agent triggers. */
+  notice?: SessionNotice;
   /** How many results arrived together, for batch triggers. */
   count?: number;
+}
+
+export interface SessionNotice {
+  status: 'blocked' | 'waiting' | 'finished' | 'failed';
+  /** The one thing worth knowing at a glance: the reason, the question or the error. */
+  detail: string;
 }
 
 export interface TriggerOutcome {
@@ -58,8 +66,8 @@ export interface TriggerEntry {
 export interface TriggerPlan {
   /** Trigger rows folded into a later row, and the silent replies between them. */
   skipIndices: Set<number>;
-  /** Trigger runs that render as their own row, keyed by the row's index. */
-  rows: Map<number, TriggerEntry[]>;
+  /** Runs with nothing shown between them, oldest first, drawn as one block at the last one's index. */
+  rows: Map<number, TriggerEntry[][]>;
   /** Trigger runs shown as a reference on the reply they started, keyed by the reply's index. */
   replies: Map<number, TriggerEntry[]>;
 }
@@ -77,6 +85,15 @@ const COMMAND_FOOTER = /\n?Use check_command for the retained full output if nee
 const SCHEDULED_PREAMBLE =
   /^[^\n]*\n(?:Current local time: [^\n]*\n+)(?:Last run: [^\n]*(?:\n+|$))/;
 const SESSION_REPLY_HEADER = /^Reply from session [^\n]* in project [^\n]*:\n+/;
+const SESSION_NOTICE =
+  /^(Task blocked|Session waiting on the user|Session finished|Session run failed) in project [^\n]*\.\n(?:Session: [^\n]*(?:\n|$))?/;
+const SESSION_NOTICE_STATUS: Record<string, SessionNotice['status']> = {
+  'Task blocked': 'blocked',
+  'Session waiting on the user': 'waiting',
+  'Session finished': 'finished',
+  'Session run failed': 'failed',
+};
+const SESSION_NOTICE_DETAIL = /^(?:Reason|Needs|Error|- #\d+ [^\n:]*): (?!not given$)(.+)$/m;
 const GOAL_FEEDBACK = /^Next verification gap to address: ([\s\S]+)$/m;
 const HEARTBEAT_HEADER = /^\*\*Background Heartbeat Check\*\*\s*/;
 const HEARTBEAT_RULES = /^[\s\S]*?Do not narrate that you are idle\.\s*/;
@@ -162,12 +179,21 @@ export function parseTrigger(content: string | undefined | null): ParsedTrigger 
   const agent = raw.match(AGENT_HEADER);
   if (agent) {
     const source = agent[1].trim();
+    const text = raw.slice(agent[0].length).replace(SESSION_REPLY_HEADER, '').trim();
+    const notice = text.match(SESSION_NOTICE);
+    const body = notice ? text.slice(notice[0].length).trim() : text;
     return {
       kind: 'agent',
       source,
       reference: agent[2].trim(),
-      body: raw.slice(agent[0].length).replace(SESSION_REPLY_HEADER, '').trim(),
+      body,
       key: `agent:${agent[2].trim()}`,
+      ...(notice && {
+        notice: {
+          status: SESSION_NOTICE_STATUS[notice[1]],
+          detail: body.match(SESSION_NOTICE_DETAIL)?.[1].trim() ?? '',
+        },
+      }),
     };
   }
 
@@ -280,7 +306,8 @@ function isPlainTrigger(message: Message): boolean {
 /**
  * Fold background triggers into as few rows as possible. Repeats of the same
  * trigger that the agent answered with nothing merge into one row, and a run
- * the agent answered moves onto that answer as a reference line.
+ * the agent answered moves onto that answer as a reference line. Rows left with
+ * nothing between them join into one block.
  *
  * `rows` may end with a live message; it never counts as silent or as a
  * finished answer, so a trigger right before it keeps its own row.
@@ -291,7 +318,9 @@ export function buildTriggerPlan(
   liveIndex?: number
 ): TriggerPlan {
   const skipIndices = new Set<number>();
-  const rowRuns = new Map<number, TriggerEntry[]>();
+  const blocks = new Map<number, TriggerEntry[][]>();
+  // The open block, and the first row shown after it.
+  let block: { index: number; end: number } | null = null;
   const replies = new Map<number, TriggerEntry[]>();
 
   const nextShown = (from: number): number => {
@@ -355,10 +384,16 @@ export function buildTriggerPlan(
       skipIndices.add(last.index);
       replies.set(following, run);
     } else {
-      rowRuns.set(last.index, run);
+      const earlier: TriggerEntry[][] = block?.end === i ? (blocks.get(block.index) ?? []) : [];
+      if (block && earlier.length > 0) {
+        blocks.delete(block.index);
+        skipIndices.add(block.index);
+      }
+      blocks.set(last.index, [...earlier, run]);
+      block = { index: last.index, end: cursor };
     }
     i = Math.max(cursor, last.index + 1);
   }
 
-  return { skipIndices, rows: rowRuns, replies };
+  return { skipIndices, rows: blocks, replies };
 }

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NoticeMessage,
   SystemTriggeredMessage,
+  TriggerBlock,
   TriggerReference,
   TriggerRow,
 } from './StatusMessages';
@@ -142,6 +143,33 @@ describe('TriggerRow', () => {
     );
 
     expect(html).toContain('×3');
+  });
+});
+
+describe('TriggerBlock', () => {
+  const block = (count: number): string =>
+    renderToStaticMarkup(
+      <I18nProvider>
+        <TriggerBlock
+          rowIndex={(index) => index + 10}
+          runs={Array.from({ length: count }, (_, index) => [
+            { index, trigger: parseTrigger(`**Scheduled Task: Job ${index}**`), state: 'quiet' },
+          ])}
+        />
+      </I18nProvider>
+    );
+
+  it('keeps the latest three and counts the rest', () => {
+    const html = block(6);
+    expect(html).toMatch(/3 earlier events|3 条更早的动态/);
+    expect(html).not.toContain('Job 2');
+    expect(html).toContain('Job 5');
+    expect(html).toContain('data-message-index="15"');
+  });
+
+  it('shows a short block whole', () => {
+    expect(block(4)).toContain('Job 0');
+    expect(block(4)).not.toMatch(/earlier events|更早的动态/);
   });
 });
 

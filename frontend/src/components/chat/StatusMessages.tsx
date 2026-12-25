@@ -3,6 +3,7 @@ import type { Message } from '../../types/api';
 import { useI18n } from '../../i18n';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CompactionDivider } from './CompactionDivider';
+import { messageDayLabel } from '../../lib/chatUtils';
 import { compactionNoticeDetails } from '../../lib/compactionNotices';
 import { NoteLine } from './NoteLine';
 import { DisclosureChevron } from '../DisclosureChevron';
@@ -244,6 +245,23 @@ function outcomeSummary(
     : t(`chatMessage.trigger.command.${key}`);
 }
 
+/** What a line says after its name: how the work ended, or the first words of the message. */
+function triggerSummary(
+  trigger: ParsedTrigger,
+  t: (key: string, params?: Record<string, string>) => string
+): string | undefined {
+  if (trigger.outcome) return outcomeSummary(trigger.outcome, t);
+  if (trigger.notice) {
+    const status = t(`chatMessage.trigger.session.${trigger.notice.status}`);
+    return trigger.notice.detail ? `${status} · ${trigger.notice.detail}` : status;
+  }
+  return triggerPreview(trigger.body) || undefined;
+}
+
+function hasFailed(trigger: ParsedTrigger): boolean {
+  return trigger.outcome?.status === 'failed' || trigger.notice?.status === 'failed';
+}
+
 const CommandResultDetails: React.FC<{ command: CommandResult; showSummary: boolean }> = ({
   command,
   showSummary,
@@ -332,6 +350,8 @@ interface EventLineProps {
   failed?: boolean;
   count?: number;
   timestamp?: string;
+  /** Puts the time in a column at the right edge, for lines stacked in a list. */
+  stacked?: boolean;
   /** Opens the chat the subject names. */
   onOpen?: () => void;
   /** Shown under the line once it is unfolded. */
@@ -357,6 +377,7 @@ const EventLine: React.FC<EventLineProps> = ({
   failed = false,
   count = 1,
   timestamp,
+  stacked = false,
   onOpen,
   details,
 }) => {
@@ -364,6 +385,10 @@ const EventLine: React.FC<EventLineProps> = ({
   const [expanded, setExpanded] = React.useState(false);
   const [before, after] = labelParts(label);
   const time = formatTriggerTime(timestamp, locale);
+  const day = messageDayLabel(timestamp, locale, {
+    today: '',
+    yesterday: t('chatMessage.yesterday'),
+  })?.label;
   const toggle = (): void => setExpanded((value) => !value);
 
   const name = (
@@ -391,8 +416,11 @@ const EventLine: React.FC<EventLineProps> = ({
         <span className="shrink-0 tabular-nums">{t('chatMessage.trigger.count', { count })}</span>
       )}
       {time && (
-        <time dateTime={timestamp} className="shrink-0 text-[11px] tabular-nums">
-          {time}
+        <time
+          dateTime={timestamp}
+          className={`shrink-0 text-[11px] tabular-nums ${stacked ? 'ml-auto pl-2' : ''}`}
+        >
+          {day ? `${day} ${time}` : time}
         </time>
       )}
       {details && (
@@ -402,7 +430,7 @@ const EventLine: React.FC<EventLineProps> = ({
   );
   const nameClass = 'min-w-0 truncate';
   // A long preview gives way before the name does.
-  const restClass = 'flex min-w-0 shrink-[4] items-center gap-2';
+  const restClass = `flex min-w-0 shrink-[4] items-center gap-2 ${stacked ? 'flex-1' : ''}`;
 
   return (
     <>
@@ -438,7 +466,7 @@ const EventLine: React.FC<EventLineProps> = ({
         ) : details ? (
           <button
             type="button"
-            className={`${LINE_BUTTON_CLASS} flex min-w-0 items-center gap-2 pr-1 hover:text-neutral-800 dark:hover:text-zinc-100`}
+            className={`${LINE_BUTTON_CLASS} flex min-w-0 items-center gap-2 pr-1 hover:text-neutral-800 dark:hover:text-zinc-100 ${stacked ? 'flex-1' : ''}`}
             onClick={toggle}
             aria-expanded={expanded}
           >
@@ -487,10 +515,11 @@ function useOpenTriggerChat(trigger: ParsedTrigger | undefined): (() => void) | 
  * scheduled task, goal mode or a background result. Repeats that got no reply
  * arrive here merged as one row.
  */
-export const TriggerRow: React.FC<{ entries: TriggerEntry[]; className?: string }> = ({
-  entries,
-  className = '',
-}) => {
+export const TriggerRow: React.FC<{
+  entries: TriggerEntry[];
+  className?: string;
+  stacked?: boolean;
+}> = ({ entries, className = '', stacked }) => {
   const { t } = useI18n();
   const last = entries[entries.length - 1];
   const onOpen = useOpenTriggerChat(last?.trigger);
@@ -501,22 +530,68 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[]; className?: string 
     <div className={`w-full max-w-3xl ${className}`}>
       <EventLine
         icon={TRIGGER_ICONS[trigger.kind]}
-        label={triggerLabel(trigger, false, t)}
+        // In a list of messages the icon says it; "From" on every line is noise.
+        label={
+          stacked && trigger.kind === 'agent' ? (source) => source : triggerLabel(trigger, false, t)
+        }
         subject={triggerSourceLabel(trigger, t)}
         subjectTitle={trigger.reference}
         kind={t(`chatMessage.trigger.kind.${trigger.kind}`)}
-        preview={
-          (trigger.outcome ? outcomeSummary(trigger.outcome, t) : triggerPreview(trigger.body)) ||
-          undefined
-        }
-        failed={trigger.outcome?.status === 'failed'}
+        preview={triggerSummary(trigger, t)}
+        failed={hasFailed(trigger)}
         count={entries.length}
         timestamp={last.timestamp}
+        stacked={stacked}
         onOpen={onOpen}
         details={
           hasTriggerDetails(entries) ? <TriggerDetails entries={entries} summaryShown /> : undefined
         }
       />
+    </div>
+  );
+};
+
+const FOLDED_BLOCK_LINES = 3;
+
+/**
+ * Events that came in one after another with nothing said between them. They
+ * read as one list; all but the latest few wait behind a count.
+ */
+export const TriggerBlock: React.FC<{
+  runs: TriggerEntry[][];
+  /** The `data-message-index` a run is jumped to by. */
+  rowIndex: (index: number) => number;
+}> = ({ runs, rowIndex }) => {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = React.useState(false);
+  // Folding a single line away would save nothing.
+  const folds = runs.length > FOLDED_BLOCK_LINES + 1;
+  const shown = folds && !expanded ? runs.slice(-FOLDED_BLOCK_LINES) : runs;
+  return (
+    <div className="w-full max-w-3xl space-y-1">
+      {folds && (
+        <button
+          type="button"
+          className={`${LINE_BUTTON_CLASS} flex min-h-6 items-center gap-2 text-[12px] text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-100`}
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+        >
+          <span className="flex w-3.5 justify-center">
+            <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
+          </span>
+          {expanded
+            ? t('chatMessage.trigger.hideEarlier')
+            : t('chatMessage.trigger.earlier', { count: runs.length - shown.length })}
+        </button>
+      )}
+      {shown.map((run) => {
+        const index = run[run.length - 1].index;
+        return (
+          <div key={index} data-message-index={rowIndex(index)}>
+            <TriggerRow entries={run} stacked={runs.length > 1} />
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -540,8 +615,8 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
         subject={triggerSourceLabel(trigger, t)}
         subjectTitle={trigger.reference}
         kind={t(`chatMessage.trigger.kind.${trigger.kind}`)}
-        preview={trigger.outcome && outcomeSummary(trigger.outcome, t)}
-        failed={trigger.outcome?.status === 'failed'}
+        preview={trigger.outcome || trigger.notice ? triggerSummary(trigger, t) : undefined}
+        failed={hasFailed(trigger)}
         count={entries.length}
         onOpen={onOpen}
         details={hasTriggerDetails(entries) ? <TriggerDetails entries={entries} /> : undefined}

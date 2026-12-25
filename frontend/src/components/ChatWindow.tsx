@@ -95,7 +95,7 @@ import {
   DragOverlay,
   ChatLoadFailed,
   ChatLoadSlow,
-  TriggerRow,
+  TriggerBlock,
   TriggerReference,
   NoticeMessage,
 } from './chat';
@@ -723,7 +723,8 @@ const MessageList: React.FC<{
         const globalIdx = messageIndexOffset + idx;
         const rowKey = globalIdx - messageKeyShift;
         const timeLabel =
-          chatId === FOCAL_CHAT_ID
+          // An event line carries its own date.
+          chatId === FOCAL_CHAT_ID && !triggerPlan.rows.has(idx)
             ? conversationTimeLabel(m.timestamp, previousTimestamp, locale, {
                 today: t('chatMessage.today'),
                 yesterday: t('chatMessage.yesterday'),
@@ -841,15 +842,14 @@ const MessageList: React.FC<{
         }
 
         if (m.role === 'system_triggered') {
-          const triggerRun = triggerPlan.rows.get(idx);
-          if (!triggerRun) return null;
+          const triggerRuns = triggerPlan.rows.get(idx);
+          if (!triggerRuns) return null;
           return withDate(
             <div
               key={rowKey}
-              data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
-              <TriggerRow entries={triggerRun} />
+              <TriggerBlock runs={triggerRuns} rowIndex={(index) => messageIndexOffset + index} />
             </div>
           );
         }
