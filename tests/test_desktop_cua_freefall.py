@@ -7506,3 +7506,31 @@ async def test_dialog_that_fades_out_returns_to_its_parent() -> None:
     driver.click_element = _close  # type: ignore[method-assign]
     out = await session.execute_lines(['click @"OK"'], observe_after=True)
     assert "WINDOW_CLOSED" in out and '"Details"' in out
+
+
+async def test_find_window_lists_every_window_only_when_not_on_screen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from suzent.desktop.driver import CuaDesktopDriver, WindowSummary
+
+    on_screen = [
+        WindowSummary(1, 10, "Notes", "Budget", 0, 0, 500, 400),
+        WindowSummary(2, 20, "Mail", "Inbox", 0, 0, 500, 400),
+    ]
+    elsewhere = WindowSummary(3, 30, "Budget", "Plan", 0, 0, 500, 400, minimized=True)
+    full_lists = 0
+    driver = CuaDesktopDriver()
+
+    async def _list(*, include_minimized: bool = False, **_kw: Any) -> list[Any]:
+        nonlocal full_lists
+        full_lists += include_minimized
+        return [*on_screen, elsewhere] if include_minimized else on_screen
+
+    monkeypatch.setattr(driver, "list_windows", _list)
+    assert await driver.find_window(None, window_id=20) is on_screen[1]
+    assert await driver.find_window("Mail") is on_screen[1]
+    assert full_lists == 0
+    # An exact app name still beats another app's title.
+    assert await driver.find_window("Budget") is elsewhere
+    assert await driver.find_window(None, window_id=30) is elsewhere
+    assert full_lists == 2
