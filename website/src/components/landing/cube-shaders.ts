@@ -1,10 +1,11 @@
 /**
- * Shaders for the engraved hero cube.
+ * Shaders for the engraved artwork: the hero cube and the plates below it.
  *
  * The scene pass writes data rather than colour:
  *   R = light on the surface, later set in type
- *   G = eye shape, kept at full resolution so expressions stay crisp
- *   B = fine line work (eye rays, orbit)
+ *   G = 1 inside an eye, kept at full resolution so expressions stay crisp;
+ *       0.5 on pale matter (the hand), where lines print as ink, not cream
+ *   B = fine line work (eye rays, orbits, outlines)
  *   A = solid coverage
  * The engrave pass turns that into cream characters cut out of a black block,
  * with an ordered-dither moon and floor shadow printed behind it.
@@ -111,8 +112,9 @@ export const orbitVertexShader = /* glsl */ `
 export const orbitFragmentShader = /* glsl */ `
   varying vec2 vUv;
   uniform float uDraw;
+  uniform float uDashes;
   void main() {
-    float dash = step(fract(vUv.x * 150.0), 0.55) * step(vUv.x, uDraw);
+    float dash = step(fract(vUv.x * uDashes), 0.55) * step(vUv.x, uDraw);
     gl_FragColor = vec4(0.0, 0.0, dash, 0.0);
   }
 `;
@@ -128,12 +130,15 @@ export const engraveFragmentShader = /* glsl */ `
   uniform sampler2D tScene;
   uniform sampler2D tGlyphs;
   uniform vec2 uGlyphGrid;   // variants, levels
+  uniform float uInkLevels;  // levels that are pale type on black
   uniform vec2 uResolution;
   uniform vec2 uCell;
   uniform float uDot;
   uniform vec2 uCenter;      // cube centre, px
   uniform float uUnit;       // px per world unit at the cube
   uniform float uTime;
+  uniform vec3 uMoonDisc;    // x, y, radius, world units
+  uniform vec4 uFloor;       // x, y, half width, half height
   uniform float uMoon;       // entrance progress, 0 to 1
   uniform float uScan;
   uniform vec3 uInk;
@@ -192,29 +197,129 @@ export const engraveFragmentShader = /* glsl */ `
     float light = min(source.r / max(source.a, 0.001) + fresh, 1.0);
 
     // Characters: ordered dither picks between neighbouring densities.
+    // Pale matter uses the same type the other way round: ink on paper.
+    float pale = step(0.25, source.g) * step(source.g, 0.75);
     float levels = uGlyphGrid.y;
-    float level = floor(light * (levels - 1.0) + bayer8(cell));
-    level = clamp(level, 0.0, levels - 1.0);
+    float top = mix(levels, uInkLevels, pale) - 1.0;
+    float level = floor(mix(light, 1.0 - light, pale) * top + bayer8(cell));
+    level = clamp(level, 0.0, top);
     float tick = floor(uTime * (fresh > 0.05 ? 14.0 : 1.5) + grain * 60.0);
     float variant = floor(hash(cell + tick * 0.37) * uGlyphGrid.x);
     vec2 glyphUv = vec2(variant + local.x, levels - 1.0 - level + local.y);
     float glyph = texture2D(tGlyphs, glyphUv / uGlyphGrid).r;
 
-    float cut = max(glyph, max(here.g, here.b));
+    float eye = clamp(here.g * 2.0 - 1.0, 0.0, 1.0);
+    float cut = mix(max(glyph, max(eye, here.b)), (1.0 - glyph) * (1.0 - here.b), pale);
     float solid = here.a * shown;
     vec3 block = mix(uBlack, uCream, clamp(cut, 0.0, 1.0));
 
     // Backdrop, one hard dot at a time.
     vec2 dotCell = floor(frag / uDot);
     vec2 p = ((dotCell + 0.5) * uDot - uCenter) / uUnit;
-    float tone = moon((p - vec2(0.35, 0.3 - 0.7 * (1.0 - uMoon))) / 2.05) * uMoon;
-    vec2 floorP = (p - vec2(0.1, -2.02)) / (vec2(1.9, 0.2) * max(uScan, 0.01));
+    float tone = moon((p - uMoonDisc.xy + vec2(0.0, 0.7 * (1.0 - uMoon))) / uMoonDisc.z) * uMoon;
+    vec2 floorP = (p - uFloor.xy) / (uFloor.zw * max(uScan, 0.01));
     tone = max(tone, 0.9 * (1.0 - smoothstep(0.0, 1.0, length(floorP))));
     float backdrop = step(bayer8(dotCell) + 0.008, tone);
     if (backdrop > 0.0) backdrop *= 1.0 - nearBlock(frag) * shown;
-    backdrop = max(backdrop, here.b * (1.0 - here.a));
+    backdrop = max(backdrop, here.b * (1.0 - here.a) * max(shown, step(here.a, 0.0)));
 
     vec4 back = vec4(uInk * backdrop, backdrop);
     gl_FragColor = vec4(block * solid, solid) + back * (1.0 - solid);
+  }
+`;
+
+/** Black props: blocks, slabs, spheres, windows and a globe. */
+export const solidFragmentShader = /* glsl */ `
+  precision highp float;
+  varying vec3 vPosition;
+  varying vec3 vWorldNormal;
+  uniform vec3 uHalf;        // half size of a box; 0 for other shapes
+  uniform float uPattern;    // 0 plain, 1 window, 2 globe
+
+  float band(float value, float centre, float halfWidth) {
+    return step(abs(value - centre), halfWidth);
+  }
+
+  void main() {
+    vec3 n = normalize(vWorldNormal);
+    float light = 0.1
+      + 0.42 * pow(max(dot(n, normalize(vec3(-0.45, 1.0, 0.45))), 0.0), 1.5)
+      + 0.1 * max(dot(n, normalize(vec3(1.0, 0.1, 0.4))), 0.0);
+    float line = 0.0;
+
+    if (uHalf.x > 0.0) {
+      vec3 gap = uHalf - abs(vPosition);
+      float second = gap.x + gap.y + gap.z - max(gap.x, max(gap.y, gap.z))
+        - min(gap.x, min(gap.y, gap.z));
+      line = 1.0 - smoothstep(0.012, 0.022, second);
+    } else {
+      light += 0.75 * pow(1.0 - abs(n.z), 3.0);
+    }
+
+    if (uPattern > 0.5 && uPattern < 1.5 && vPosition.z > uHalf.z * 0.9) {
+      vec2 p = vPosition.xy / uHalf.xy;
+      line = max(line, band(p.y, 0.72, 0.012));
+      for (int i = 0; i < 3; i++) {
+        vec2 dot = vPosition.xy - uHalf.xy * vec2(-0.86, 0.86)
+          - vec2(float(i) * 0.12, 0.0);
+        line = max(line, step(length(dot), 0.032));
+      }
+      float row = floor((p.y + 1.0) * 5.0);
+      float reach = 0.25 + 0.6 * fract(sin(row * 12.9) * 43758.5);
+      float indent = mod(row, 3.0) * 0.14;
+      line = max(line, step(p.y, 0.55) * step(-0.75, p.y)
+        * step(abs(fract((p.y + 1.0) * 5.0) - 0.5), 0.11)
+        * step(-0.84 + indent, p.x) * step(p.x, -0.84 + indent + reach));
+    }
+
+    if (uPattern > 1.5) {
+      vec3 q = normalize(vPosition);
+      float lon = atan(q.z, q.x) / 6.28318 * 12.0;
+      float lat = asin(q.y) / 3.14159 * 6.0;
+      float width = 0.028;
+      line = max(line, step(abs(fract(lat) - 0.5), width));
+      line = max(line, step(abs(fract(lon) - 0.5), width / max(length(q.xz), 0.2)));
+    }
+    gl_FragColor = vec4(clamp(light, 0.0, 1.0), 0.0, line, 1.0);
+  }
+`;
+
+/** Cream edges for faceted props, so they hold up on a black page too. */
+export const edgeFragmentShader = /* glsl */ `
+  void main() {
+    gl_FragColor = vec4(0.0, 0.0, 1.0, 1.0);
+  }
+`;
+
+export const handVertexShader = /* glsl */ `
+  #include <common>
+  #include <skinning_pars_vertex>
+  varying vec3 vWorldNormal;
+  varying vec3 vToCamera;
+  void main() {
+    #include <beginnormal_vertex>
+    #include <skinbase_vertex>
+    #include <skinnormal_vertex>
+    #include <begin_vertex>
+    #include <skinning_vertex>
+    vec4 world = modelMatrix * vec4(transformed, 1.0);
+    vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+    vToCamera = cameraPosition - world.xyz;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+/** The hand is paper-pale with an ink outline, as in the README banner. */
+export const handFragmentShader = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorldNormal;
+  varying vec3 vToCamera;
+  void main() {
+    vec3 n = normalize(vWorldNormal);
+    float facing = abs(dot(n, normalize(vToCamera)));
+    float light = 0.2 + 0.8 * max(dot(n, normalize(vec3(-0.5, 0.8, 0.55))), 0.0);
+    light *= smoothstep(-0.1, 0.7, facing);
+    float outline = 1.0 - smoothstep(0.22, 0.32, facing);
+    gl_FragColor = vec4(clamp(light, 0.0, 1.0), 0.5, outline, 1.0);
   }
 `;

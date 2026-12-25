@@ -33,8 +33,6 @@ const IDLE_MOODS: Mood[] = [
 ];
 
 const BLINK_SECONDS = 0.2;
-/** When the eyes first light up, once the block has been typed out. */
-const WAKE_AT = 1.75;
 
 export interface Pointer {
   /** Offset from the cube centre, roughly -1 to 1; +y is up. */
@@ -73,13 +71,19 @@ export class CubeExpression {
   glow = 0;
 
   private mood: Mood = "idle";
-  private moodEnds = 4.8;
+  private moodEnds: number;
   private glance = { x: 0, y: 0 };
   private spread = 1;
   private reach = REST.glow;
   private lids: [number, number] = [1, 1];
   private blinkStart = -1;
-  private nextBlink = 3.7;
+  private nextBlink: number;
+
+  /** `wakeAt` is when the eyes first light up, in seconds. */
+  constructor(private readonly wakeAt: number) {
+    this.moodEnds = wakeAt + 3;
+    this.nextBlink = wakeAt + 2;
+  }
 
   update(time: number, dt: number, pointer: Pointer): void {
     if (pointer.overCube) {
@@ -106,7 +110,7 @@ export class CubeExpression {
 
     // Waking up: a slit draws open sideways, the lids lift, the light flares
     // once and sinks back to its resting size.
-    const awake = time - WAKE_AT;
+    const awake = time - this.wakeAt;
     if (awake < 0) {
       this.glow = 0;
       return;

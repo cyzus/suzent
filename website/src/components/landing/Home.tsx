@@ -6,6 +6,7 @@ import { useLocale, useTranslator, localePath } from "../locale";
 import { SiteNav } from "../site-nav";
 import { AsciiCube } from "./AsciiCube";
 import { ProductPreview } from "./ProductPreview";
+import { EngravedPlate } from "./EngravedPlate";
 import { FeatureShowcase } from "./FeatureShowcase";
 import styles from "./index.module.css";
 import heroStyles from "./Hero.module.css";
@@ -19,7 +20,7 @@ const CN_UNIX_CMD = `curl -fsSL https://cdn.jsdelivr.net/gh/cyzus/suzent@main/sc
 const CN_WIN_CMD = `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr.net/gh/cyzus/suzent@main/scripts/setup.ps1 | iex"`;
 const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
   {
-    key: "models",
+    plate: "mind" as const,
     arcana: translate({
       id: "homepage.features.modelAgnostic.arcana",
       message: "I · SOVEREIGN MIND",
@@ -37,7 +38,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "model ≠ identity",
   },
   {
-    key: "rules",
+    plate: "authority" as const,
     arcana: translate({
       id: "homepage.features.private.arcana",
       message: "II · SOVEREIGN AUTHORITY",
@@ -55,7 +56,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "action ⊆ your law",
   },
   {
-    key: "keys",
+    plate: "vessel" as const,
     arcana: translate({
       id: "homepage.features.automation.arcana",
       message: "III · SOVEREIGN VESSEL",
@@ -73,7 +74,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "runtime ∈ your domain",
   },
   {
-    key: "surfaces",
+    plate: "continuity" as const,
     arcana: translate({
       id: "homepage.features.crossPlatform.arcana",
       message: "IV · SOVEREIGN CONTINUITY",
@@ -527,34 +528,15 @@ export default function Home(): ReactNode {
               </Link>
             </div>
             <div className={styles.grid}>
-              {FEATURE_CARDS.map(({ key, arcana, sigil, title, desc, formula }) => (
-                <article key={key} className={styles.featureCard}>
+              {FEATURE_CARDS.map(({ plate, arcana, sigil, title, desc, formula }) => (
+                <article key={plate} className={styles.featureCard}>
                   <div className={styles.featureCardTop}>
                     <div className={styles.featureArcana}>{arcana}</div>
                     <div className={styles.featureSigil} aria-hidden="true">
                       {sigil}
                     </div>
                   </div>
-                  <div className={styles.featurePlate} aria-hidden="true">
-                    <img
-                      src={`/img/landing/sovereignty-${key}-light.webp`}
-                      alt=""
-                      width={960}
-                      height={480}
-                      loading="lazy"
-                      decoding="async"
-                      className={styles.featurePlateLight}
-                    />
-                    <img
-                      src={`/img/landing/sovereignty-${key}-dark.webp`}
-                      alt=""
-                      width={960}
-                      height={480}
-                      loading="lazy"
-                      decoding="async"
-                      className={styles.featurePlateDark}
-                    />
-                  </div>
+                  <EngravedPlate name={plate} className={styles.featurePlate} />
                   <h3 className={styles.featureTitle}>{title}</h3>
                   <p className={styles.featureDesc}>{desc}</p>
                   <div className={styles.featureFormula}>{formula}</div>
@@ -568,6 +550,7 @@ export default function Home(): ReactNode {
           aria-labelledby="open-source-title"
         >
           <div className={styles.openSourceBlock}>
+            <EngravedPlate name="closing" className={styles.openSourcePlate} />
             <div className={styles.openSourceContent}>
               <span className={styles.openSourceEyebrow}>Apache 2.0</span>
               <h2 id="open-source-title">

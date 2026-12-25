@@ -7,23 +7,10 @@ import {
   progress,
   type Pointer,
 } from "./cube-expression";
-import {
-  cubeFragmentShader,
-  cubeVertexShader,
-  engraveFragmentShader,
-  engraveVertexShader,
-  orbitFragmentShader,
-  orbitVertexShader,
-} from "./cube-shaders";
+import { orbitFragmentShader, orbitVertexShader } from "./cube-shaders";
+import { createEngraveMaterial } from "./engraving";
+import { CUBE, applyExpression, createCubeMaterial } from "./plate-kit";
 import styles from "./Hero.module.css";
-
-// Logo standard: 24-unit grid, 5×5 eyes with rx 1.5 at (5,8) and (14,8).
-const CUBE = 2;
-const EYE_SIZE = (5 / 24) * CUBE;
-const EYE_CENTER = new THREE.Vector2(
-  ((14 + 2.5) / 24) * CUBE - CUBE / 2,
-  CUBE / 2 - ((8 + 2.5) / 24) * CUBE,
-);
 
 const FOV = 28;
 /** World units visible top to bottom at the cube, before any shrinking. */
@@ -32,47 +19,10 @@ const VIEW_HEIGHT = 5.1;
 const STACKED_WIDTH = 760;
 /** About 30 fps: enough for the slow drift, and half the GPU work. */
 const FRAME_MS = 30;
+/** The eyes light up once the block has been typed out. */
+const WAKE_AT = 1.75;
 /** By now everything has arrived and the eyes have settled. */
 const ENTRANCE_SECONDS = 4.5;
-
-// Dark to light. The last rows are printed inverted: black type on cream.
-const GLYPH_LEVELS = [
-  "      ",
-  "......",
-  "::.,:'",
-  ";:-~;=",
-  "17+1?7",
-  "325437",
-  "690849",
-  "#8@0B8",
-];
-const INVERTED_LEVELS = ["690840", "::.:.:"];
-
-function glyphAtlas(): THREE.CanvasTexture {
-  const width = 36;
-  const height = 54;
-  const rows = [...GLYPH_LEVELS, ...INVERTED_LEVELS];
-  const canvas = document.createElement("canvas");
-  canvas.width = width * rows[0].length;
-  canvas.height = height * rows.length;
-  const context = canvas.getContext("2d")!;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.font = `700 ${height * 0.92}px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace`;
-  rows.forEach((row, y) => {
-    const inverted = y >= GLYPH_LEVELS.length;
-    context.fillStyle = inverted ? "#fff" : "#000";
-    context.fillRect(0, y * height, canvas.width, height);
-    context.fillStyle = inverted ? "#000" : "#fff";
-    [...row].forEach((glyph, x) => {
-      context.fillText(glyph, (x + 0.5) * width, (y + 0.54) * height);
-    });
-  });
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.generateMipmaps = false;
-  texture.minFilter = THREE.LinearFilter;
-  return texture;
-}
 
 /** The logo cube as an engraving: small type cut out of a black block. */
 export function AsciiCube(): ReactNode {
@@ -101,21 +51,7 @@ export function AsciiCube(): ReactNode {
     camera.position.z =
       VIEW_HEIGHT / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
-    const cubeMaterial = new THREE.ShaderMaterial({
-      vertexShader: cubeVertexShader,
-      fragmentShader: cubeFragmentShader,
-      blending: THREE.NoBlending,
-      uniforms: {
-        uEyeCenter: { value: EYE_CENTER },
-        uEyeSize: { value: EYE_SIZE },
-        uGaze: { value: new THREE.Vector2() },
-        uOpen: { value: new THREE.Vector2(1, 1) },
-        uWidth: { value: 1 },
-        uDrop: { value: 0 },
-        uGlow: { value: 1 },
-        uTime: { value: 0 },
-      },
-    });
+    const cubeMaterial = createCubeMaterial();
     const cube = new THREE.Mesh(
       new RoundedBoxGeometry(CUBE, CUBE, CUBE, 6, 0.1),
       cubeMaterial,
@@ -124,7 +60,7 @@ export function AsciiCube(): ReactNode {
     scene.add(cube);
 
     const orbitMaterial = new THREE.ShaderMaterial({
-      uniforms: { uDraw: { value: 0 } },
+      uniforms: { uDraw: { value: 0 }, uDashes: { value: 150 } },
       vertexShader: orbitVertexShader,
       fragmentShader: orbitFragmentShader,
       transparent: true,
@@ -143,34 +79,7 @@ export function AsciiCube(): ReactNode {
     scene.add(orbitTilt);
 
     const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });
-    const glyphs = glyphAtlas();
-    const engraveMaterial = new THREE.ShaderMaterial({
-      vertexShader: engraveVertexShader,
-      fragmentShader: engraveFragmentShader,
-      blending: THREE.NoBlending,
-      depthTest: false,
-      uniforms: {
-        tScene: { value: target.texture },
-        tGlyphs: { value: glyphs },
-        uGlyphGrid: {
-          value: new THREE.Vector2(
-            GLYPH_LEVELS[0].length,
-            GLYPH_LEVELS.length + INVERTED_LEVELS.length,
-          ),
-        },
-        uResolution: { value: new THREE.Vector2(1, 1) },
-        uCell: { value: new THREE.Vector2(1, 1) },
-        uDot: { value: 1 },
-        uCenter: { value: new THREE.Vector2() },
-        uUnit: { value: 1 },
-        uTime: { value: 0 },
-        uMoon: { value: 0 },
-        uScan: { value: 0 },
-        uInk: { value: new THREE.Color() },
-        uCream: { value: new THREE.Vector3(240, 237, 232).divideScalar(255) },
-        uBlack: { value: new THREE.Vector3(10, 10, 10).divideScalar(255) },
-      },
-    });
+    const engraveMaterial = createEngraveMaterial(target.texture);
     const engrave = engraveMaterial.uniforms;
     const screen = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
@@ -241,21 +150,12 @@ export function AsciiCube(): ReactNode {
       pointer.overCube = false;
     }
 
-    const expression = new CubeExpression();
+    const expression = new CubeExpression(WAKE_AT);
     const turn = { x: 0.42, y: -0.55 };
 
     function render(time: number, dt: number): void {
       expression.update(time, dt, pointer);
-      const eyes = cubeMaterial.uniforms;
-      eyes.uGaze.value.set(
-        expression.gazeX * EYE_SIZE * 0.42,
-        expression.gazeY * EYE_SIZE * 0.36,
-      );
-      eyes.uOpen.value.fromArray(expression.open);
-      eyes.uWidth.value = expression.width;
-      eyes.uDrop.value = expression.drop;
-      eyes.uGlow.value = expression.glow;
-      eyes.uTime.value = time;
+      applyExpression(cubeMaterial, expression, time);
 
       const lookX = pointer.active ? pointer.x : 0;
       const lookY = pointer.active ? pointer.y : 0;
@@ -349,7 +249,7 @@ export function AsciiCube(): ReactNode {
         mesh.geometry.dispose();
         (mesh.material as THREE.Material).dispose();
       }
-      glyphs.dispose();
+      engrave.tGlyphs.value.dispose();
       target.dispose();
       renderer.dispose();
       renderer.domElement.remove();
