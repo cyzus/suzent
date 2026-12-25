@@ -71,7 +71,7 @@ export const A2UIKeyValueComponent: React.FC<Props> = ({ component }) => {
                   {entry.value}
                 </dd>
                 {entry.hint && (
-                  <p className="m-0 text-[11px] text-neutral-400 wrap-break-word dark:text-zinc-500">
+                  <p className="m-0! text-[11px] text-neutral-400 wrap-break-word dark:text-zinc-500">
                     {entry.hint}
                   </p>
                 )}
@@ -89,7 +89,7 @@ export const A2UIKeyValueComponent: React.FC<Props> = ({ component }) => {
                   {entry.label}
                 </dt>
                 {entry.hint && (
-                  <p className="m-0 text-[11px] text-neutral-400 wrap-break-word dark:text-zinc-500">
+                  <p className="m-0! text-[11px] text-neutral-400 wrap-break-word dark:text-zinc-500">
                     {entry.hint}
                   </p>
                 )}
@@ -144,7 +144,7 @@ export const A2UIKeyValueComponent: React.FC<Props> = ({ component }) => {
             {entry.value}
           </dd>
           {entry.hint && (
-            <p className="m-0 text-[11px] text-neutral-400 wrap-break-word dark:text-zinc-500">
+            <p className="m-0! text-[11px] text-neutral-400 wrap-break-word dark:text-zinc-500">
               {entry.hint}
             </p>
           )}

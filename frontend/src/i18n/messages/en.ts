@@ -3567,6 +3567,8 @@ export const en = {
     copy: 'Copy',
     copied: 'Copied',
     total: 'Total',
+    imageUnavailable: 'Image unavailable',
+    openImage: 'Open image',
   },
   citations: {
     sourceCount: '{count} Source',
