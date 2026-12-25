@@ -162,8 +162,9 @@ export const engraveFragmentShader = /* glsl */ `
 
   float moon(vec2 p) {
     float r = length(p);
-    if (r > 1.0) return 0.0;
-    vec3 n = vec3(p, sqrt(1.0 - r * r));
+    // A little past the rim, which main() then trims to a clean circle.
+    if (r > 1.03) return 0.0;
+    vec3 n = vec3(p, sqrt(max(1.0 - r * r, 0.0)));
     float lit = dot(n, normalize(vec3(0.62, -0.5, 0.35)));
     return smoothstep(-0.25, 1.05, lit) * 0.85;
   }
@@ -259,6 +260,11 @@ export const engraveFragmentShader = /* glsl */ `
     return step(0.5, found);
   }
 
+  float glyphAt(float variant, float level, vec2 local) {
+    vec2 uv = vec2(variant + local.x, uGlyphGrid.y - 1.0 - level + local.y);
+    return texture2D(tGlyphs, uv / uGlyphGrid).r;
+  }
+
   void main() {
     vec2 frag = gl_FragCoord.xy;
     vec2 cell = floor(frag / uCell);
@@ -284,13 +290,25 @@ export const engraveFragmentShader = /* glsl */ `
     // Pale matter uses the same type the other way round: ink on paper.
     float pale = step(0.25, source.g) * step(source.g, 0.75);
     float levels = uGlyphGrid.y;
-    float top = mix(levels, uInkLevels, pale) - 1.0;
-    float level = floor(mix(light, 1.0 - light, pale) * top + bayer8(cell));
-    level = clamp(level, 0.0, top);
+    float top = levels - 1.0;
+    float dither = bayer8(cell);
+    float level = floor(mix(light * top, (1.0 - light) * (uInkLevels - 1.0), pale) + dither);
+    level = clamp(level, 0.0, uInkLevels - 1.0);
     float tick = floor(uTime * (fresh > 0.05 ? 14.0 : 1.5) + grain * 60.0);
     float variant = floor(hash(cell + tick * 0.37) * uGlyphGrid.x);
-    vec2 glyphUv = vec2(variant + local.x, levels - 1.0 - level + local.y);
-    float glyph = texture2D(tGlyphs, glyphUv / uGlyphGrid).r;
+    float glyph = glyphAt(variant, level, local);
+
+    // The brightest parts flip to black type on cream. Whole cells would step
+    // like a staircase along a slanted edge, so the flip follows the surface's
+    // own light, pixel by pixel.
+    float shine = here.r / max(here.a, 0.001) + fresh;
+    float flipAt = (uInkLevels - 0.5) / top;
+    float soft = max(fwidth(shine), 0.004);
+    float flipped = smoothstep(flipAt - soft, flipAt + soft, shine) * (1.0 - pale);
+    if (flipped > 0.0) {
+      float bright = clamp(floor(light * top + dither), uInkLevels, top);
+      glyph = mix(glyph, glyphAt(variant, bright, local), flipped);
+    }
 
     float eye = clamp(here.g * 2.0 - 1.0, 0.0, 1.0);
     float cut = mix(max(glyph, max(eye, here.b)), (1.0 - glyph) * (1.0 - here.b), pale);
@@ -300,10 +318,16 @@ export const engraveFragmentShader = /* glsl */ `
     // Backdrop, one hard dot at a time.
     vec2 dotCell = floor(frag / uDot);
     vec2 p = ((dotCell + 0.5) * uDot - uCenter) / uUnit;
-    float tone = sky((p - uMoonDisc.xy + vec2(0.0, 0.7 * (1.0 - uMoon))) / uMoonDisc.z) * uMoon;
+    vec2 discCentre = uMoonDisc.xy - vec2(0.0, 0.7 * (1.0 - uMoon));
+    float tone = sky((p - discCentre) / uMoonDisc.z) * uMoon;
+    float printed = step(bayer8(dotCell) + 0.008, tone);
+    if (uBackdrop < 0.5) {
+      vec2 at = (frag - uCenter) / uUnit - discCentre;
+      printed *= clamp((uMoonDisc.z - length(at)) * uUnit + 0.5, 0.0, 1.0);
+    }
     vec2 floorP = (p - uFloor.xy) / (uFloor.zw * max(uScan, 0.01));
-    tone = max(tone, 0.9 * (1.0 - smoothstep(0.0, 1.0, length(floorP))));
-    float backdrop = step(bayer8(dotCell) + 0.008, tone);
+    float shadow = 0.9 * (1.0 - smoothstep(0.0, 1.0, length(floorP)));
+    float backdrop = max(printed, step(bayer8(dotCell) + 0.008, shadow));
     if (backdrop > 0.0) backdrop *= 1.0 - nearBlock(frag) * shown;
     backdrop = max(backdrop, here.b * (1.0 - here.a) * max(shown, step(here.a, 0.0)));
 
