@@ -87,7 +87,7 @@ export const cubeFragmentShader = /* glsl */ `
       float dr = eyeDistance(right, uOpen.y);
       float d = min(dl, dr);
       float aa = fwidth(d);
-      eye = 1.0 - smoothstep(-aa, aa, d);
+      eye = (1.0 - smoothstep(-aa, aa, d)) * step(0.001, uGlow);
       // The halo breathes, with faint rings rolling outwards through the type.
       float halo = exp(-max(d, 0.0) * 9.0 / max(uGlow, 0.2));
       float ring = 0.5 + 0.5 * sin(d * 26.0 - uTime * 3.2);
@@ -110,8 +110,9 @@ export const orbitVertexShader = /* glsl */ `
 // where it passes in front of the cube.
 export const orbitFragmentShader = /* glsl */ `
   varying vec2 vUv;
+  uniform float uDraw;
   void main() {
-    float dash = step(fract(vUv.x * 150.0), 0.55);
+    float dash = step(fract(vUv.x * 150.0), 0.55) * step(vUv.x, uDraw);
     gl_FragColor = vec4(0.0, 0.0, dash, 0.0);
   }
 `;
@@ -133,7 +134,8 @@ export const engraveFragmentShader = /* glsl */ `
   uniform vec2 uCenter;      // cube centre, px
   uniform float uUnit;       // px per world unit at the cube
   uniform float uTime;
-  uniform float uReveal;
+  uniform float uMoon;       // entrance progress, 0 to 1
+  uniform float uScan;
   uniform vec3 uInk;
   uniform vec3 uCream;
   uniform vec3 uBlack;
@@ -177,35 +179,40 @@ export const engraveFragmentShader = /* glsl */ `
     vec2 local = fract(frag / uCell);
     float grain = hash(cell);
 
+    // Entrance: the block is typed from the top down. Cells at the print line
+    // arrive over-inked and reshuffling, then settle.
+    float cellY = ((cell.y + 0.5) * uCell.y - uCenter.y) / uUnit;
+    float below = cellY - mix(1.9, -2.8, uScan) - 0.22 * grain;
+    float shown = step(0.0, below);
+    float fresh = shown * exp(-below * 3.5) * step(uScan, 0.999);
+
     vec4 here = texture2D(tScene, frag / uResolution);
     vec4 mid = texture2D(tScene, (cell + 0.5) * uCell / uResolution);
     vec4 source = mid.a > 0.5 ? mid : here;
-    float light = source.r / max(source.a, 0.001);
+    float light = min(source.r / max(source.a, 0.001) + fresh, 1.0);
 
     // Characters: ordered dither picks between neighbouring densities.
     float levels = uGlyphGrid.y;
     float level = floor(light * (levels - 1.0) + bayer8(cell));
     level = clamp(level, 0.0, levels - 1.0);
-    float tick = floor(uTime * 1.5 + grain * 60.0);
+    float tick = floor(uTime * (fresh > 0.05 ? 14.0 : 1.5) + grain * 60.0);
     float variant = floor(hash(cell + tick * 0.37) * uGlyphGrid.x);
     vec2 glyphUv = vec2(variant + local.x, levels - 1.0 - level + local.y);
     float glyph = texture2D(tGlyphs, glyphUv / uGlyphGrid).r;
 
     float cut = max(glyph, max(here.g, here.b));
-    float shown = step(grain, uReveal * 1.3 - 0.15);
     float solid = here.a * shown;
     vec3 block = mix(uBlack, uCream, clamp(cut, 0.0, 1.0));
 
     // Backdrop, one hard dot at a time.
     vec2 dotCell = floor(frag / uDot);
     vec2 p = ((dotCell + 0.5) * uDot - uCenter) / uUnit;
-    float tone = moon((p - vec2(0.35, 0.3)) / 2.05);
-    vec2 floorP = (p - vec2(0.1, -2.02)) / vec2(1.9, 0.2);
+    float tone = moon((p - vec2(0.35, 0.3 - 0.7 * (1.0 - uMoon))) / 2.05) * uMoon;
+    vec2 floorP = (p - vec2(0.1, -2.02)) / (vec2(1.9, 0.2) * max(uScan, 0.01));
     tone = max(tone, 0.9 * (1.0 - smoothstep(0.0, 1.0, length(floorP))));
-    tone *= smoothstep(0.1, 1.0, uReveal);
     float backdrop = step(bayer8(dotCell) + 0.008, tone);
-    if (backdrop > 0.0) backdrop *= 1.0 - nearBlock(frag);
-    backdrop = max(backdrop, here.b * (1.0 - here.a) * shown);
+    if (backdrop > 0.0) backdrop *= 1.0 - nearBlock(frag) * shown;
+    backdrop = max(backdrop, here.b * (1.0 - here.a));
 
     vec4 back = vec4(uInk * backdrop, backdrop);
     gl_FragColor = vec4(block * solid, solid) + back * (1.0 - solid);

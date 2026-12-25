@@ -1,7 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { CubeExpression, approach, type Pointer } from "./cube-expression";
+import {
+  CubeExpression,
+  approach,
+  progress,
+  type Pointer,
+} from "./cube-expression";
 import {
   cubeFragmentShader,
   cubeVertexShader,
@@ -27,6 +32,8 @@ const VIEW_HEIGHT = 5.1;
 const STACKED_WIDTH = 760;
 /** About 30 fps: enough for the slow drift, and half the GPU work. */
 const FRAME_MS = 30;
+/** By now everything has arrived and the eyes have settled. */
+const ENTRANCE_SECONDS = 4.5;
 
 // Dark to light. The last rows are printed inverted: black type on cream.
 const GLYPH_LEVELS = [
@@ -116,17 +123,19 @@ export function AsciiCube(): ReactNode {
     cube.rotation.order = "YXZ";
     scene.add(cube);
 
+    const orbitMaterial = new THREE.ShaderMaterial({
+      uniforms: { uDraw: { value: 0 } },
+      vertexShader: orbitVertexShader,
+      fragmentShader: orbitFragmentShader,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+    });
     const orbit = new THREE.Mesh(
       new THREE.TorusGeometry(2.15, 0.009, 6, 320),
-      new THREE.ShaderMaterial({
-        vertexShader: orbitVertexShader,
-        fragmentShader: orbitFragmentShader,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.CustomBlending,
-        blendSrc: THREE.OneFactor,
-        blendDst: THREE.OneFactor,
-      }),
+      orbitMaterial,
     );
     const orbitTilt = new THREE.Group();
     orbitTilt.rotation.set(1.32, 0.3, 0);
@@ -155,7 +164,8 @@ export function AsciiCube(): ReactNode {
         uCenter: { value: new THREE.Vector2() },
         uUnit: { value: 1 },
         uTime: { value: 0 },
-        uReveal: { value: reduceMotion ? 1 : 0 },
+        uMoon: { value: 0 },
+        uScan: { value: 0 },
         uInk: { value: new THREE.Color() },
         uCream: { value: new THREE.Vector3(240, 237, 232).divideScalar(255) },
         uBlack: { value: new THREE.Vector3(10, 10, 10).divideScalar(255) },
@@ -261,8 +271,15 @@ export function AsciiCube(): ReactNode {
         3,
         dt,
       );
-      cube.rotation.set(turn.x, turn.y, 0.03);
+
+      // Entrance: the moon rises, the block is typed out as it swings round to
+      // face the reader, the orbit is drawn, and last the eyes open.
+      const settle = 1 - progress(time, 0.3, 1.9);
+      cube.rotation.set(turn.x, turn.y - settle * 0.9, 0.03 - settle * 0.12);
       cube.position.y = Math.sin(time * 0.9) * 0.05;
+      engrave.uMoon.value = progress(time, 0, 1.6);
+      engrave.uScan.value = THREE.MathUtils.smootherstep(time, 0.25, 1.75);
+      orbitMaterial.uniforms.uDraw.value = progress(time, 1.1, 1.4);
       orbit.rotation.z = time * 0.05;
 
       engrave.uTime.value = time;
@@ -274,7 +291,7 @@ export function AsciiCube(): ReactNode {
 
     let animation = 0;
     let last = 0;
-    let elapsed = 0;
+    let elapsed = reduceMotion ? ENTRANCE_SECONDS : 0;
 
     function loop(now: number): void {
       animation = requestAnimationFrame(loop);
@@ -282,7 +299,6 @@ export function AsciiCube(): ReactNode {
       const dt = last ? Math.min((now - last) / 1000, 0.05) : 0;
       last = now;
       elapsed += dt;
-      engrave.uReveal.value = Math.min(1, elapsed / 1.4);
       render(elapsed, dt);
     }
     function stop(): void {
@@ -292,7 +308,7 @@ export function AsciiCube(): ReactNode {
 
     resize();
     syncInk();
-    render(0, 0);
+    render(elapsed, 0);
 
     const resizeObserver = new ResizeObserver(() => {
       resize();
