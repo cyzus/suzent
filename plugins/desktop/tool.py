@@ -72,9 +72,7 @@ class DesktopTool(Tool):
     guidance_priority = 40
     session_guidance = (
         "Operate host GUI apps directly with the `desktop` tool (never via shell or sandbox). "
-        "Batch predictable steps in one `act` call, including steps in a dialog that a step opens: put "
-        '`wait @"control you expect"` (not `wait ms`) where the screen changes and go on, naming later controls as '
-        '@"name" since #N only covers what you have seen. Inspect its returned `#N` table and '
+        "Batch predictable steps in one `act` call; inspect its returned `#N` table and "
         "`[NO_CHANGE]` diagnostics (or use `check`) to verify outcomes rather than assuming `ok:` succeeded."
     )
 
@@ -181,9 +179,10 @@ class DesktopTool(Tool):
                     '`drag #N|@"from"|x1 y1 #M|@"to"|x2 y2`, '
                     '`type #N|@"field" "text"` (auto-focuses & replaces; `type "text"` appends), '
                     '`press enter|ctrl+a|space|...`, `scroll [#N|@"area"] down|up N`, `wait ms`, '
-                    '`wait @"control" [max_ms]` (continue as soon as it appears, also in a dialog that opens; '
-                    'e.g. in one call: `click #3`, `wait @"File name"`, `type @"File name" "a.txt"`, '
-                    '`click @"Save"`, `wait @"Export"`, `click @"Export"`).'
+                    '`wait @"control" [max_ms]` (goes on as soon as it appears, also in a dialog a step opens). '
+                    "Do not end a call at a dialog you can predict: use this instead of `wait ms` and name later "
+                    'controls as @"name", e.g. `click #3`, `wait @"File name"`, `type @"File name" "a.txt"`, '
+                    '`click @"Save"`, `wait @"Export"`, `click @"Export"`.'
                 )
             ),
         ] = None,
