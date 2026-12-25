@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+from suzent.config import CONFIG
 from suzent.logger import get_logger
 from suzent.memory import experience
 from suzent.memory.memory_context import format_local_date
@@ -542,9 +543,13 @@ class ExtractionQueue:
                             user_id=user_id,
                             recall_query=format_batch([], new),
                         )
-                    await memory_mgr.process_experience(
-                        format_batch(context, batch), chat_id=chat_id, user_id=user_id
-                    )
+                    # The dream finds lessons better: it reads whole conversations.
+                    if not CONFIG.memory_consolidation_enabled:
+                        await memory_mgr.process_experience(
+                            format_batch(context, batch),
+                            chat_id=chat_id,
+                            user_id=user_id,
+                        )
                     reached = max(e["pos"] for turn in batch for e in turn)
                     await self._record_span(chat_id, cursor, reached, batch)
                     await self._advance(chat_id, reached)

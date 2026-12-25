@@ -32,28 +32,29 @@ and so is anything that only matters today.
 Facts are saved in the language you write in, so if you chat in Chinese, your
 memory is in Chinese too.
 
-Lessons come from a separate check. When something goes wrong (a command fails,
-or you tell the agent it got something wrong) and the same exchanges then show
-what fixed it, the agent saves what to do next time and where it applies, such
-as a repository or a tool. A failure that was never fixed, or that will not
-happen again, like an expired login, teaches nothing and is not saved. This
-check also covers scheduled tasks. When a lesson already in your notebook comes
-up again, it is counted rather than saved twice; once a lesson about a
-repository has come up three times, the organizer asks whether to add it to that
-repository's agent instructions.
-
 **Overnight.** A background pass, the **organizer**, reads the new logs and
 folds them into tidy pages: one page per topic, duplicates merged,
 contradictions resolved. Saving stays fast during the day, and the tidying
-happens later. When a log line is not enough to go on, or something went wrong
-in a conversation, the organizer goes back and reads that conversation. That is
-how it learns from a problem and a fix that were hours, or chats, apart. It can
-only read what Suzent already looked at for memory in the last 90 days: chats
-you deleted, and anything said while memory was off, stay out of reach. Each
-change it makes is recorded in the notebook's history with the conversation it
-came from. If a day's log cannot be tidied after several tries, it stays
-searchable and is tried again later on its own. The **Organize** tab on the Memory page shows how far it has
-got and what it did last time, and has an **Organize now** button.
+happens later. The **Organize** tab on the Memory page shows how far it has got
+and what it did last time, and has an **Organize now** button.
+
+The organizer is also where lessons come from. It goes back to the conversations
+in which something went wrong (a command failed, or you told the agent it got
+something wrong), scheduled tasks included, and reads them from start to finish,
+several at a time. When it finds what fixed the problem, even hours later or in
+another chat, it saves what to do next time and where that applies, such as a
+repository or a tool. A failure that was never fixed, or that will not happen
+again, like an expired login, is not a lesson. When a lesson already in your
+notebook comes up again, it is counted rather than saved twice; once a lesson
+about a repository has come up three times, the organizer asks whether to add it
+to that repository's agent instructions. If you turn the organizer off, a simpler
+check during the day saves lessons instead, from a few messages at a time.
+
+The organizer can only read what Suzent already looked at for memory in the last
+90 days: chats you deleted, and anything said while memory was off, stay out of
+reach. Each change it makes is recorded in the notebook's history with the
+conversation it came from. If a day's log cannot be tidied after several tries,
+it stays searchable and is tried again later on its own.
 
 There are two kinds of memory:
 
@@ -300,7 +301,7 @@ to tell you, and if you agree, it can start a session to act on it.
 
 Choose where your memory vault lives in **Settings → Memory System**. Its models are set in
 **Settings → Model Roles**: the organizer uses the **Memory organizer** role, picking out facts
-uses **Memory Extraction**, and memory search uses **Embedding** (see
+and rereading conversations use **Memory Extraction**, and memory search uses **Embedding** (see
 [Model roles](../../04-models/model-roles.md)).
 
 **Vector search** in **Settings → Memory System** is off by default. Off, memory works as

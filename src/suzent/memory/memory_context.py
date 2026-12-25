@@ -507,6 +507,7 @@ def build_dream_instructions(
     questions: str = "   (none)",
     findings: str = "   (none)",
     conflicts: str = "   (none)",
+    reports: str = "   (none)",
     conversations: str = "   (none)",
 ) -> str:
     """The per-run judgment brief.
@@ -599,17 +600,29 @@ def build_dream_instructions(
    and where they contradict keep the more recent claim. Then write the copy back as an empty
    file; the runner deletes emptied copies.
 {conflicts}
-10. Go back to the conversations where the log is not enough. These are the ones behind these
-   logs; `[something went wrong]` marks a failure, or the user correcting the agent:
+10. Judge what the readers found. Before this run, each conversation behind these logs where
+   something went wrong was read in full, by a reader that saw only that one. They propose and
+   you decide:
+{reports}
+   - `lesson`: the conversation shows the failure and its fix. Treat it as a `kind:experience`
+     candidate: merge it with a lesson about the same situation, count a repeat as a
+     confirmation, and record a contrary outcome against the lesson it contradicts.
+   - `unresolved`: that conversation never shows a fix, so it is not a lesson by itself. Compare
+     these with each other, with the lessons above and with the experience pages. A failure in
+     one conversation that another one fixed is a lesson. The same failure in several
+     conversations is worth an entry that says what does not work.
+   - Keep a lesson only if a future task would go differently because of it. Write it for that
+     task: when it applies, what to do, and why. Leave out what only fits the one case, and do
+     not widen it beyond what the evidence shows.
+   - Before you combine conversations, or file something broad or surprising, open
+     the files and check the words; grep_search the folder for the same error text.
+   Filing none of them is a normal result; say why in the commit.
+11. Go back to a conversation yourself where the log is not enough: when an `ungrounded` or
+   contradictory candidate cannot be settled from its evidence line, or when the conversation is
+   marked `[not read from turn N]`, which means its reader stopped there. Read from that turn
+   and look for lessons as in step 10. About 8 conversations at most.
 {conversations}
-   Read the marked ones at the turns shown, those with no `kind:experience` candidate first,
-   about 8 conversations at most. Look for what capture misses because it sees a few turns at a
-   time: a failure early on and its fix much later, or an attempt that failed in one conversation
-   and worked in another; grep_search the folder for the same error text. File such a lesson as you would a `kind:experience` candidate. State
-   when it applies, and leave out details that only fit that one case. Also read a conversation
-   when an `ungrounded` or contradictory candidate cannot be settled from its evidence line.
-   Finding nothing to add is a normal result.
-11. Add `## Related` links using the schema's link style, update index.md as a map, and fix the
+12. Add `## Related` links using the schema's link style, update index.md as a map, and fix the
    MEMORY.md line of every page you created, retired or re-scoped.
 
 Return a one-paragraph summary of what you created, updated, retired, skipped, or queued.

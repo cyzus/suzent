@@ -19,7 +19,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date as Date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Awaitable, List, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, List, Optional
 
 from suzent.config import CONFIG
 from suzent.core.base_brain import BaseBrain, get_active
@@ -27,6 +27,9 @@ from suzent.database import get_database
 from suzent.logger import get_logger
 from suzent.memory.lifecycle import get_memory_manager
 from suzent.memory import memory_context
+
+if TYPE_CHECKING:
+    from suzent.memory.source_chats import SourceChat
 
 logger = get_logger(__name__)
 
@@ -554,33 +557,69 @@ class DreamRunner(BaseBrain):
 
     @staticmethod
     @asynccontextmanager
-    async def _source_files(after: str, through: str) -> AsyncIterator[list[str]]:
+    async def _source_files(
+        after: str, through: str
+    ) -> AsyncIterator[dict[str, "SourceChat"]]:
         """Export the conversations behind the logs of a run while the block runs.
 
-        Yields one line per conversation for the brief, with the path of its file.
+        Yields them by the path of their file.
         """
         from suzent.memory.source_chats import SourceChats
 
         folder = Path(CONFIG.sandbox_data_path) / "shared" / SOURCE_CHATS_DIR
 
-        def _export() -> list[str]:
+        def _export() -> dict[str, "SourceChat"]:
             source = SourceChats()
             chats = source.in_days(after, through)
             names = source.export(chats, folder)
-            return [
-                f"/shared/{SOURCE_CHATS_DIR}/{names[chat.chat_id]}: {chat.render()}"
-                for chat in chats[:SOURCE_CHATS_SHOWN]
-            ]
+            return {
+                f"/shared/{SOURCE_CHATS_DIR}/{names[chat.chat_id]}": chat
+                for chat in chats
+            }
 
         try:
             try:
-                lines = await asyncio.to_thread(_export)
+                files = await asyncio.to_thread(_export)
             except Exception as e:
                 logger.warning(f"[dream] could not export the conversations: {e}")
-                lines = []
-            yield lines
+                files = {}
+            yield files
         finally:
             await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
+
+    @staticmethod
+    async def _read_conversations(
+        mgr, files: dict[str, "SourceChat"]
+    ) -> tuple[list[str], list[str]]:
+        """Have readers go through the conversations where something went wrong.
+
+        Returns what they found and the list of conversations, one line each for the
+        brief. One a reader could not finish is marked for the dream to read.
+        """
+        from suzent.memory.source_readers import read_chats
+
+        findings = []
+        try:
+            findings = await read_chats(
+                mgr.llm_client,
+                [chat for chat in files.values() if chat.signal],
+                rejected=mgr.markdown_store.read_rejected(),
+            )
+        except Exception as e:
+            logger.warning(f"[dream] could not read the conversations: {e}")
+        unread = {f.chat.chat_id: f.unread_from for f in findings if f.unread_from}
+        found = [line for f in findings for line in f.render()]
+        logger.info(
+            f"[dream] read {len(findings) - len(unread)} of {len(findings)} "
+            f"conversation(s) where something went wrong: {len(found)} finding(s)"
+        )
+        listed = sorted(files.items(), key=lambda item: item[1].chat_id not in unread)
+        lines = []
+        for path, chat in listed[: max(SOURCE_CHATS_SHOWN, len(unread))]:
+            turn = unread.get(chat.chat_id)
+            mark = f" [not read from turn {turn}]" if turn else ""
+            lines.append(f"{path}: {chat.render()}{mark}")
+        return found, lines
 
     # ----- days given up on -----
 
@@ -1247,7 +1286,8 @@ class DreamRunner(BaseBrain):
         # Reads every page in the vault; see `_tick` for why it runs off the loop.
         revisits = await asyncio.to_thread(self._due_revisits, mgr)
         git_env = self._git_shell_env()
-        async with self._source_files(start, end) as conversations:
+        async with self._source_files(start, end) as files:
+            found, conversations = await self._read_conversations(mgr, files)
             return await self._run_forked_agent(
                 DREAM_CHAT_ID,
                 memory_context.build_dream_system_prompt(
@@ -1267,6 +1307,7 @@ class DreamRunner(BaseBrain):
                     ),
                     findings=await self._lint_findings_block(mgr),
                     conflicts=memory_context.format_lines_block(conflicts),
+                    reports=memory_context.format_lines_block(found),
                     conversations=memory_context.format_lines_block(conversations),
                 ),
                 git_env=git_env,

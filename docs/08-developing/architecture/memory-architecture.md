@@ -117,7 +117,7 @@ A deterministic gate then drops what the labels prove is not a memory. Its drop 
 | `evidence_not_in_user_line` | the evidence is not in any USER line of the new turns (≥0.8 bigram overlap) |
 | `tool_output_without_citation` | tool output that is not a World fact, or has no path or URL |
 | `outcome_not_experience` | an outcome filed as something other than Experience |
-| `experience_channel` | a lesson; only the experience step below proposes those |
+| `experience_channel` | a lesson; only the dream's readers or the experience step below propose those |
 | `context_free_choice` | a pick that only makes sense inside the chat ("option 2", "the second one") |
 | `rejected` | matches `.state/rejected.jsonl` |
 | `restatement` | ≥0.9 similar to a fact already in the recall set |
@@ -161,7 +161,9 @@ not in `_is_system_chat`: that list also makes a chat stateless.
 ### Experience capture
 
 The user-fact pass reads USER lines, so it never sees the agent fail and then find what
-works. `memory/experience.py` is a second step on every batch, scheduled turns included
+works. While the dream is on, its readers find those lessons (see
+[Readers](#readers)). With `memory_consolidation_enabled: false` nothing reads conversations
+later, so capture looks for them itself: `memory/experience.py` is then a second step on every batch, scheduled turns included
 (`MemoryManager.process_experience`, called from `ExtractionQueue.flush`):
 
 1. `has_signal` is a regex pre-filter: an error, failed exit code or named root cause in
@@ -285,11 +287,8 @@ A fact line is one sentence, so what capture missed cannot be recovered from the
 runner therefore exports the conversations of the days a run covers as text files, one per
 conversation (`memory/source_chats.py`), to `/shared/dream-conversations/`, and deletes them
 when the run ends. The dream opens and searches them with `read_file` and `grep_search`, so
-this needs no extra tool and works without a shell. Its brief lists the paths, those where
-something went wrong first (`experience.has_signal`). It reads the marked ones to
-find lessons whose failure and fix are far apart, and any conversation needed to settle an
-`ungrounded` or contradictory candidate. Lessons and facts found there pass the same rules
-as candidates. A day with such a conversation is pending even if capture logged nothing.
+this needs no extra tool and works without a shell. Its brief lists the paths. It uses them
+to settle an `ungrounded` or contradictory candidate, and to check a reader's finding.
 
 Only what extraction has read is readable. `ExtractionQueue.flush` records each batch as a
 span of log positions in `.memory_spans.json`, next to the cursors, with its UTC date and
@@ -300,6 +299,30 @@ limits, and the raw chat logs hold memory-off turns too, so the dream gets neith
 
 Provenance goes in the vault history, not on the page: a commit that files or changes a
 claim ends with a `Sources:` list of conversation ids, turns and dates.
+
+### Readers
+
+Before the dream agent starts, `memory/source_readers.py` reads the conversations of the run's
+days where something went wrong (`experience.has_signal`). A day with one is pending even if
+capture logged nothing.
+
+- **One reader per conversation, `MAX_READERS` (6) at once.** A reader is a structured model
+  call with no tools, on the Memory Extraction model. It can only report, so the dream agent
+  stays the only writer and readers cannot conflict.
+- **Pages in order.** A conversation is read a page at a time from `EARLIER_TURNS` (10) turns
+  before the new ones. Failures still open at the end of a page are carried into the next.
+- **Two kinds of finding.** A `lesson` has a failure and its fix, quoted. An `unresolved` is a
+  failure with no fix in that conversation; the dream compares these across conversations,
+  which no single reader can do.
+- **Checked in code.** Both quotes must be in the conversation, the fix must not come before
+  the failure and must be in a new turn, and the lesson must have a scope and not be on the
+  rejected list. The turn numbers in the brief come from this check, not from the model.
+- **Failures are visible.** A reader that errors, or runs out of the shared
+  `READ_BUDGET_S` (20 minutes), leaves its conversation marked `[not read from turn N]`, and
+  the dream reads that one itself.
+
+The dream judges the findings like `kind:experience` candidates. They are not written to the
+daily log first.
 
 ### Days the dream cannot consolidate
 
