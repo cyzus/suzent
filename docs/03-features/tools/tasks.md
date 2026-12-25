@@ -14,12 +14,18 @@ it on when it needs it.
 
 ## Tracked tasks
 
-When a job has several steps, the agent writes them down as tasks. Each task
+For long work, the agent lists the steps and ticks them off as it goes. Small
+jobs, such as one change plus its tests, get no list. These steps belong to this chat only. When the agent starts a new list,
+it replaces the old one, so there is nothing to tidy up.
+
+Work that needs to last becomes a task: something that spans many turns, is
+handed to another agent, or is waiting for you. A step that gets stuck waiting
+turns into a task by itself, so it isn't lost. Each task
 has a title, a description, and a status, and can depend on other tasks
 ("blocked by #3"). The agent marks tasks as it goes and sees the open ones at
 the start of every turn, so it keeps its place even in a long conversation.
 
-Tasks belong to the [project](../../02-using/projects.md), not just the chat.
+Unlike steps, tasks belong to the [project](../../02-using/projects.md), not just the chat.
 Every chat in the project sees the same list, and each task shows which chat
 it's assigned to.
 

@@ -389,6 +389,13 @@ class DatabaseMigrationMixin:
                     )
                 if "active_form" not in task_cols:
                     conn.execute(text("ALTER TABLE tasks ADD COLUMN active_form TEXT"))
+                if "kind" not in task_cols:
+                    conn.execute(
+                        text(
+                            "ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL "
+                            "DEFAULT 'task'"
+                        )
+                    )
                 for column in (
                     "waiting_kind",
                     "waiting_reason",

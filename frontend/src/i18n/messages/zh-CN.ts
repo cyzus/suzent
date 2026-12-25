@@ -1407,11 +1407,11 @@ export const zhCN = {
         GoalTool: { name: '管理目标', description: '创建、查看和完成能够跨回合持续执行的目标。' },
         TaskCreateTool: {
           name: '创建任务',
-          description: '创建包含依赖、负责人和进度信息的结构化项目任务。',
+          description: '列出当前工作的步骤，或创建带依赖和负责人的长期项目任务。',
         },
         TaskUpdateTool: {
           name: '更新任务',
-          description: '更新现有任务的状态、负责人、描述或依赖关系。',
+          description: '一次更新一个或多个步骤或任务的状态、负责人、描述或依赖关系。',
         },
         TaskListTool: { name: '列出任务', description: '列出项目任务及其状态、负责人和依赖关系。' },
         RenderUITool: { name: '渲染界面', description: '渲染交互式表单、表格、卡片或操作面板。' },
