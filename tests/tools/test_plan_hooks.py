@@ -23,9 +23,11 @@ def _task(
     waiting_kind: str | None = None,
     waiting_reason: str | None = None,
     next_action: str | None = None,
+    kind: str = "task",
 ):
     return SimpleNamespace(
         id=task_id,
+        kind=kind,
         title=title,
         description=description,
         chat_id=chat_id,

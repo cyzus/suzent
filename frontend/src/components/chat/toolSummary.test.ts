@@ -106,6 +106,14 @@ describe('getToolSummary', () => {
     expect(line('update_task', { task_id: 'T-3', status: 'completed' })).toBe(
       'Update task T-3 → completed'
     );
+    expect(
+      line('update_task', {
+        updates: [
+          { task_id: 3, status: 'completed' },
+          { task_id: 4, status: 'in_progress' },
+        ],
+      })
+    ).toBe('Update task #3 → completed, #4 → in_progress');
   });
 
   it('gives the tooltip more of a long detail than the pill, but not all of it', () => {

@@ -53,8 +53,7 @@ deferred search pool.
 
 Because such a run can never load a tool outside its named set, `create_agent`
 also passes that set to the prompt as `closed_tool_set`, and sections that only
-describe missing tools are left out: Tool Discovery always, Task Management
-without `TaskCreateTool`, Citation Rules without a tool that emits source ids
+describe missing tools are left out: Tool Discovery always, Citation Rules without a tool that emits source ids
 (`WebSearchTool`, `WebpageTool`, `AgentTool`, `AgentReadTool`), the model list
 without `AgentTool` or `FocalDispatchTool`, and core memory without a memory
 tool. In an open tool set these sections stay unconditional, since any of those
@@ -124,8 +123,8 @@ Tools that are **stateless** (e.g. `web_search`, `webpage_fetch`) omit `RunConte
 | Tool | Function | Context | Description |
 |------|----------|---------|-------------|
 | GoalTool | `manage_goal` | chat_id | Create, pause, resume, clear, inspect, and track subgoals for a durable goal (`src/suzent/tools/tasks/goal_tool.py`) |
-| TaskCreateTool | `create_tasks` | project_id | Create structured project tasks with descriptions and dependencies (`src/suzent/tools/tasks/task_create_tool.py`) |
-| TaskUpdateTool | `update_task` | project_id | Update task status, assignee, wait reasons, dependencies, or completion results (`src/suzent/tools/tasks/task_update_tool.py`) |
+| TaskCreateTool | `create_tasks` | project_id | Create checklist steps for the current chat, or durable project tasks with dependencies (`src/suzent/tools/tasks/task_create_tool.py`) |
+| TaskUpdateTool | `update_task` | project_id | Update one or more steps or tasks: status, assignee, wait reasons, dependencies, or completion results (`src/suzent/tools/tasks/task_update_tool.py`) |
 | TaskListTool | `list_tasks` | project_id | List project tasks with optional status and assignee filters (`src/suzent/tools/tasks/task_list_tool.py`) |
 | ScheduleTool | `schedule_task` | chat_id | Create, list, update, or cancel scheduled turns in the current conversation |
 | MemorySearchTool | `memory_search` | MemoryManager | Semantic search over long-term memory |
@@ -285,8 +284,8 @@ Filesystem search tools.
 Task and goal tracking lives in `src/suzent/tools/tasks/` under `ToolCapability.TASKS`:
 
 - `GoalTool` (`manage_goal`): Manages a chat's durable goal across turns (`action` in `set`, `pause`, `resume`, `clear`, `status`, `subgoal`), including optional `max_turns` for multi-turn continuation.
-- `TaskCreateTool` (`create_tasks`): Creates one or more structured project tasks with `title`, `description`, and optional `blocks` / `blocked_by` dependency links.
-- `TaskUpdateTool` (`update_task`): Updates a task's `status` (`pending`, `in_progress`, `blocked`, `completed`, `cancelled`), `assignee`, explicit wait metadata (`waiting_kind`, `waiting_reason`, `next_action`), dependencies, or completion results (`result_summary`, `result_path`).
+- `TaskCreateTool` (`create_tasks`): Creates items of one of two kinds, stored together in `tasks`. A `step` (the default) is an item on the current chat's checklist; new steps replace that chat's previous ones unless `keep_steps` is set. A `task` is durable project work and can carry `blocks` / `blocked_by`, or `after` to depend on earlier items in the same call. `list_tasks()` in the database layer leaves steps out unless the caller passes `steps_for_chat`, so steps never hold a goal open, reach the project board, or notify Regent.
+- `TaskUpdateTool` (`update_task`): Takes a list of `updates`, checked together before any is saved. Each changes an item's `status` (`pending`, `in_progress`, `blocked`, `completed`, `cancelled`), `assignee`, explicit wait metadata (`waiting_kind`, `waiting_reason`, `next_action`), dependencies, or completion results (`result_summary`, `result_path`). A step becomes a task when it is set to `blocked` or given `kind='task'`.
 - `TaskListTool` (`list_tasks`): Lists project tasks with optional `status` and `assignee` filters and returns structured `TaskListMetadata`.
 
 ### `memory_search` / `memory_update`

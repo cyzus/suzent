@@ -251,6 +251,8 @@ export interface Task {
   id: number;
   projectId: string;
   chatId?: string | null;
+  /** `step` is an item on one chat's own checklist; `task` is durable project work. */
+  kind?: 'step' | 'task';
   title: string;
   description: string;
   activeForm?: string | null;

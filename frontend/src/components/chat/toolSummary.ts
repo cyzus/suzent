@@ -472,10 +472,17 @@ const BUILDERS: Record<string, Builder> = {
   },
 
   update_task: (args, t) => {
-    const id = str(args.task_id);
-    const status = str(args.status);
-    const detail = [id, status].filter(Boolean).join(' → ');
-    return { verb: verb(t, 'updateTask'), detail: detail || null };
+    // Chats saved before batch updates carry one task's fields at the top level.
+    const updates = Array.isArray(args.updates) ? args.updates : [args];
+    const detail = updates
+      .map((update) => {
+        const number = int(update?.task_id);
+        const id = number !== null ? `#${number}` : str(update?.task_id);
+        return [id, str(update?.status)].filter(Boolean).join(' → ');
+      })
+      .filter(Boolean)
+      .join(', ');
+    return { verb: verb(t, 'updateTask'), detail: detail ? compact(detail) : null };
   },
 
   list_tasks: (args, t) => ({
