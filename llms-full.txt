@@ -3035,6 +3035,11 @@ to **Send**, and a running agent task shows **Stop**. A progress indicator
 replaces the action while a message is being processed. If voice needs setup or
 additional permissions, tapping its button explains what to change.
 
+The agent knows when you write from the phone app, so it can send files into the
+chat instead of pointing to paths on your computer. If you continue the same
+conversation on the computer, it is told that too. This doesn't apply to
+conversations run by an external coding agent.
+
 ### Redirect or queue while the agent works
 
 You don't have to wait for a reply to finish. Type while the agent is working and
@@ -14572,6 +14577,7 @@ history, and each provider compares against them:
 | Provider | Sent again when |
 | --- | --- |
 | Goal and tasks | The goal, subgoals or listed tasks change (a `[plan rev=…]` line identifies the snapshot). Other turns carry one line for the goal with its turn count and one for the current tasks. |
+| Message origin | The user moves to the phone app, to the other phone platform, or away from it. A paired device's platform sets it; chats never used from a phone carry nothing, and turns the user did not send leave it as it was. |
 | Skill catalog | The rendered catalog changes (`[skills-catalog rev=…]`). |
 | Repository agents | The list changes, including when it becomes empty. |
 | Retrieved memories | A memory is not in an earlier reminder. `persona.md`, `user.md` and `MEMORY.md` are left out, since the system prompt carries them whole. |
