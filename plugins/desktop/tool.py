@@ -179,7 +179,7 @@ class DesktopTool(Tool):
                     '`drag #N|@"from"|x1 y1 #M|@"to"|x2 y2`, '
                     '`type #N|@"field" "text"` (auto-focuses & replaces; `type "text"` appends), '
                     '`press enter|ctrl+a|space|...`, `scroll [#N|@"area"] down|up N`, `wait ms`, '
-                    '`wait @"control" [max_ms]` (goes on as soon as it appears, also in a dialog a step opens). '
+                    '`wait @"control" [max_ms]` (a button or field, not plain text; goes on as soon as it appears, also in a dialog a step opens). '
                     "Do not end a call at a dialog you can predict: use this instead of `wait ms` and name later "
                     'controls as @"name", e.g. `click #3`, `wait @"File name"`, `type @"File name" "a.txt"`, '
                     '`click @"Save"`, `wait @"Export"`, `click @"Export"`.'
