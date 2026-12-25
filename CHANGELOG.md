@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Follow long jobs as a step-by-step checklist in the chat
 - Follow the agent's checklist in one line above the message box
+- Follow dialogs and alerts that a click opens in desktop control
 
 ## [v0.34.4] - 2026-12-25
 
