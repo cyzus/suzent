@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/locales";
+import type { PlateName } from "./plate-scenes";
 
 export interface WorkspaceScreen {
   id: string;
@@ -42,9 +43,8 @@ export interface EditorialFeature {
   title: string;
   description: string;
   href: string;
-  imageLight: string;
-  imageDark: string;
-  imageAlt: string;
+  plate: PlateName;
+  plateAlt: string;
 }
 
 export interface LandingShowcaseCopy {
@@ -291,10 +291,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "One calm thread orchestrates isolated project sessions, recurring schedules, and ACP coding agents—bringing back only what needs your call.",
       href: "/docs/using/regent",
-      imageLight: "/img/landing/feature-regent-light.webp",
-      imageDark: "/img/landing/feature-regent-dark.webp",
-      imageAlt:
-        "Monochrome stipple architectural monolith gathering orbital filaments into a single vertical beam",
+      plate: "regent",
+      plateAlt:
+        "Engraved open palm holding the Suzent cube while project blocks orbit it and drop in one at a time",
     },
     {
       id: "memory",
@@ -303,10 +302,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Daily archives, failure lessons, and an Obsidian-ready notebook stay as plain Markdown on disk—indexed locally for recall across sessions.",
       href: "/docs/features/memory",
-      imageLight: "/img/landing/feature-memory-light.webp",
-      imageDark: "/img/landing/feature-memory-dark.webp",
-      imageAlt:
-        "Monochrome stipple stack of translucent stone folios crystallizing from fine particles into orderly layers",
+      plate: "memory",
+      plateAlt:
+        "Engraved hand drawing one page out of a stack while the Suzent cube looks on from the top",
     },
     {
       id: "workbench",
@@ -315,10 +313,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Act inside your signed-in Chrome tabs, render interactive forms and charts inline, or isolate runs in Docker sandboxes and git worktrees.",
       href: "/docs/features/tools",
-      imageLight: "/img/landing/feature-workbench-light.webp",
-      imageDark: "/img/landing/feature-workbench-dark.webp",
-      imageAlt:
-        "Monochrome stipple precision aperture lens and drafting geometry branching cleanly into parallel paths",
+      plate: "workbench",
+      plateAlt:
+        "Engraved finger tapping a floating app window beside the Suzent cube",
     },
     {
       id: "governance",
@@ -327,10 +324,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Approve actions manually, let a second reviewer model vet risky calls, lock sensitive tools off completely, and roll back any turn.",
       href: "/docs/features/tools/human-in-the-loop",
-      imageLight: "/img/landing/feature-governance-light.webp",
-      imageDark: "/img/landing/feature-governance-dark.webp",
-      imageAlt:
-        "Monochrome stipple sculptural balance beam resting in quiet equilibrium atop a geometric fulcrum",
+      plate: "governance",
+      plateAlt:
+        "Engraved raised hand stopping the Suzent cube, then letting it pass",
     },
     {
       id: "models",
@@ -339,10 +335,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Connect 26+ cloud providers or local runtimes and assign separate models to chat, memory, vision, and review—extendable via Skills and MCP.",
       href: "/docs/models",
-      imageLight: "/img/landing/feature-models-light.webp",
-      imageDark: "/img/landing/feature-models-dark.webp",
-      imageAlt:
-        "Monochrome stipple faceted prism refracting one beam into three serene parallel rays",
+      plate: "models",
+      plateAlt:
+        "Engraved finger turning a carousel of shapes around the Suzent cube, which stays put",
     },
     {
       id: "surfaces",
@@ -351,10 +346,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Desktop, web, iOS, Android, paired machines, and Telegram, Slack, Discord, Feishu, or WeChat—one memory, allowlisted access, local keys.",
       href: "/docs/features/mobile",
-      imageLight: "/img/landing/feature-everywhere-light.webp",
-      imageDark: "/img/landing/feature-everywhere-dark.webp",
-      imageAlt:
-        "Monochrome stipple sphere rising above concentric halftone ripples and orbiting satellites",
+      plate: "everywhere",
+      plateAlt:
+        "Engraved globe spinning on a fingertip with the Suzent cube riding on top",
     },
   ],
 };
@@ -372,9 +366,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "一条安静的主对话统筹各项目会话、定时巡检与 ACP 编程代理，只把需要你拍板的决策带回。",
       href: "/docs/using/regent",
-      imageLight: "/img/landing/feature-regent-light.webp",
-      imageDark: "/img/landing/feature-regent-dark.webp",
-      imageAlt: "黑白点刻几何立方体将多条轨道信号汇聚为一道向上的光束",
+      plate: "regent",
+      plateAlt:
+        "版画风格：张开的手掌托着 Suzent 方块，环绕的项目小方块逐个落入",
     },
     {
       id: "memory",
@@ -383,9 +377,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "每日归档、经验教训与 Obsidian 笔记本全存为本机 Markdown，经本地混合索引跨会话持续成长。",
       href: "/docs/features/memory",
-      imageLight: "/img/landing/feature-memory-light.webp",
-      imageDark: "/img/landing/feature-memory-dark.webp",
-      imageAlt: "黑白点刻层叠石板与书页从细密粒子沉淀为有序地层",
+      plate: "memory",
+      plateAlt:
+        "版画风格：一只手从纸页堆中抽出一页，Suzent 方块在顶上看着",
     },
     {
       id: "workbench",
@@ -394,9 +388,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "直接操作已登录 Chrome，在对话内渲染表单与图表，或用沙盒与 worktree 独立运行代码。",
       href: "/docs/features/tools",
-      imageLight: "/img/landing/feature-workbench-light.webp",
-      imageDark: "/img/landing/feature-workbench-dark.webp",
-      imageAlt: "黑白点刻精密光圈透镜与建筑制图网格延伸出两条平行光路",
+      plate: "workbench",
+      plateAlt:
+        "版画风格：手指轻点悬浮的应用窗口，Suzent 方块在一旁抬头看",
     },
     {
       id: "governance",
@@ -405,9 +399,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "支持逐次确认、独立安全模型审查高风险调用、彻底封禁敏感工具，并在任意回合一键回滚文件。",
       href: "/docs/features/tools/human-in-the-loop",
-      imageLight: "/img/landing/feature-governance-light.webp",
-      imageDark: "/img/landing/feature-governance-dark.webp",
-      imageAlt: "黑白点刻极简雕塑天平在几何支点上保持沉静平衡",
+      plate: "governance",
+      plateAlt:
+        "版画风格：竖起的手掌拦下 Suzent 方块，随后放行",
     },
     {
       id: "models",
@@ -416,9 +410,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "接入 26+ 云端或本地算力，为对话、记忆、视觉与审查各配模型，并按需扩展技能与 MCP。",
       href: "/docs/models",
-      imageLight: "/img/landing/feature-models-light.webp",
-      imageDark: "/img/landing/feature-models-dark.webp",
-      imageAlt: "黑白点刻几何棱镜将一道光线平静折射为三束平行光柱",
+      plate: "models",
+      plateAlt:
+        "版画风格：手指拨动一圈不同形状的引擎，中间的 Suzent 方块始终不动",
     },
     {
       id: "surfaces",
@@ -427,9 +421,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "桌面、网页、手机、多机节点与 Telegram、Slack、飞书、微信共用同一记忆，密钥留本地。",
       href: "/docs/features/mobile",
-      imageLight: "/img/landing/feature-everywhere-light.webp",
-      imageDark: "/img/landing/feature-everywhere-dark.webp",
-      imageAlt: "黑白点刻球体升起于同心半调波纹与环绕卫星之上",
+      plate: "everywhere",
+      plateAlt:
+        "版画风格：地球在指尖上旋转，Suzent 方块站在顶端",
     },
   ],
 };
