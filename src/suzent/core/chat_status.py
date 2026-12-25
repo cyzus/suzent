@@ -180,10 +180,16 @@ def set_resolved(chat_id: str, resolved: bool) -> bool:
 _turns: dict[str, int] = {}
 
 
-def begin_turn(chat_id: str) -> int:
-    """Mark a new turn: reopen the chat and return the turn's number."""
+def begin_turn(chat_id: str, typed_message: str = "") -> int:
+    """Mark a new turn: reopen the chat and return the turn's number.
+
+    ``typed_message`` is what the user typed to start it. It answers whatever
+    the chat had left for them, even if the turn then fails or is stopped.
+    """
     _turns[chat_id] = _turns.get(chat_id, 0) + 1
     take_surface(chat_id)
+    if typed_message.strip():
+        get_database().close_chat_todos(chat_id, "answered")
     reopen_on_turn_start(chat_id)
     return _turns[chat_id]
 
@@ -383,8 +389,6 @@ async def schedule_judgement(
         db.update_chat_status(
             chat_id, user_words=words, user_words_at=datetime.now(timezone.utc)
         )
-        # Whatever the chat had left for the user, they have now replied to it.
-        db.close_chat_todos(chat_id, "answered")
     if not reply.strip():
         return
     from suzent.core.task_registry import register_background_task

@@ -164,7 +164,7 @@ def attach_todos(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if item is None:
             continue
         applies = (
-            row["state"] == "waiting" and row["waitingKind"] == "reply"
+            row["state"] == "waiting" and row["waitingKind"] in ("reply", "task")
             if item.kind == "decide"
             else row["state"] == "idle"
         )

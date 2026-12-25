@@ -119,11 +119,25 @@ async def test_a_surface_from_an_earlier_turn_is_not_reused(chat_id, judge) -> N
     assert _todo(chat_id)["body"]["type"] == "kv"
 
 
-async def test_replying_or_resolving_clears_the_card(
-    db, chat_id, judge, monkeypatch
+async def test_a_chat_blocked_on_a_user_task_still_shows_its_card(
+    db, chat_id, judge
 ) -> None:
+    project_id = db.get_chat(chat_id).project_id
+    task = db.create_task(project_id, "Pick a layout", "", chat_id=chat_id)
+    db.update_task(
+        task.id, status="blocked", waiting_kind="user", waiting_reason="Which one?"
+    )
     await judge(chat_id, DECIDE)
-    await chat_status.schedule_judgement(chat_id, "Use B", "", 1)
+    assert chat_status.list_chat_states()[0]["waitingKind"] == "task"
+    assert _todo(chat_id)["options"] == ["Use B", "Use A"]
+
+
+async def test_replying_or_resolving_clears_the_card(db, chat_id, judge) -> None:
+    await judge(chat_id, DECIDE)
+    begin_turn(chat_id)
+    assert db.open_todos([chat_id])
+    # Closed as the turn starts, so one that fails cannot bring the card back.
+    begin_turn(chat_id, "Use B")
     assert db.open_todos([chat_id]) == {}
 
     await judge(chat_id, DECIDE)
