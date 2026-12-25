@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Follow the agent's checklist in one line above the message box
 - Follow dialogs and alerts that a click opens in desktop control
 - Let the agent know when you write from your phone
+- Name circle chats after the agent and the channel, such as "suzent @ ops"
 
 ## [v0.34.4] - 2026-12-25
 
