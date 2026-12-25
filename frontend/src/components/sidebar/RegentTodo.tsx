@@ -17,11 +17,11 @@ import {
   type NextStep,
 } from '../../lib/chatStates';
 import { formatRelativeTime } from '../../lib/chatUtils';
-import { openUrl } from '../../lib/desktop';
 import { setRegentConsoleProjectFilter, useRegentConsoleNav } from '../../lib/regentReturn';
 import { A2UIRenderer } from '../a2ui/A2UIRenderer';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { ChatStatusMark } from '../ChatStatusMark';
+import { ChatPrStatus } from './ChatPrStatus';
 
 interface RegentTodoProps {
   onOpenChat: (chatId: string) => void;
@@ -304,16 +304,7 @@ function TodoItem({
       {todo?.body && <A2UIRenderer component={todo.body} onAction={() => {}} unboxRoot />}
       {(pr || totalTasks > 0) && (
         <p className={`flex items-center gap-3 text-[11px] tabular-nums ${quiet}`}>
-          {pr && (
-            <button
-              type="button"
-              onClick={() => pr.url && void openUrl(pr.url)}
-              title={pr.title || undefined}
-              className="font-mono hover:text-neutral-900 hover:underline dark:hover:text-white"
-            >
-              PR #{pr.number}
-            </button>
-          )}
+          {pr && <ChatPrStatus pr={pr} />}
           {totalTasks > 0 && (
             <span>
               {t('chatList.regentQueue.tasksProgress', { done: row.doneTasks, total: totalTasks })}

@@ -81,7 +81,8 @@ pinned contact; **New chat** and **Search** sit just above your projects. Open
 Regent and the left sidebar switches to Regent's console: a hero card with
 **Back** (or `Esc`) that shrinks as you scroll, and two tabs. **Threads** lists
 the chats in your projects by last activity, with search and a project filter;
-each row is just the chat's state, title, project and time. **Projects** lists
+each row is the chat's state, title, project and time, and where its pull
+request stands if it has one. **Projects** lists
 your projects. Clicking a session lets you peek it beside Regent or switch to
 it. The header shows Regent's name and a small tag for what needs you; with the
 sidebar collapsed, Regent's picture takes the logo's place in the header.

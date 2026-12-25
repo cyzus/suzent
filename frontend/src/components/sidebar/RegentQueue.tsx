@@ -24,6 +24,7 @@ import {
   useRegentConsoleNav,
   useRegentPeekChatId,
 } from '../../lib/regentReturn';
+import { ChatPrStatus } from './ChatPrStatus';
 import { ChatStatusMark } from '../ChatStatusMark';
 import { BoardRowMenu, type BoardRowMenuItem } from './BoardRowMenu';
 
@@ -168,6 +169,7 @@ export function RegentQueueView({
     const isResolved = row.state === 'resolved';
     const isSelected = activePeekChatId === row.chatId;
     const time = formatRelativeTime(row.lastActiveAt, locale);
+    const pr = row.pr ?? null;
     const quickResolve = isWaiting && canResolve(row);
     const reason = isWaiting ? chatWaitReason(row, t) : null;
 
@@ -213,13 +215,21 @@ export function RegentQueueView({
                 </span>
               )}
             </span>
-            {!isResolved && row.projectName && (
-              <span className="mt-0.5 block truncate font-sans text-[10.5px] leading-4 text-neutral-500 dark:text-zinc-400">
-                {row.projectName}
+            {!isResolved && (row.projectName || pr) && (
+              <span
+                className={`mt-0.5 block truncate font-sans text-[10.5px] leading-4 text-neutral-500 dark:text-zinc-400 ${pr ? 'pr-24' : ''}`}
+              >
+                {row.projectName || '\u00a0'}
               </span>
             )}
           </span>
         </button>
+        {pr && !isResolved && (
+          <ChatPrStatus
+            pr={pr}
+            className="absolute bottom-2 right-2.5 font-sans text-[10.5px] leading-4"
+          />
+        )}
         {quickResolve && (
           <button
             type="button"
