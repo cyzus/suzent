@@ -101,15 +101,15 @@ you what to do next. It has two tabs:
   When the chat's question has clear answers, they are buttons, with the
   suggested one first. Clicking one sends it to that chat as your reply and the
   work goes on; replying in the chat yourself does the same. **Already handled**
-  and **Seen it** take an item off without a reply.
+  and **Seen it** take an item off without a reply. In the session itself, the
+  same question waits right above the message box.
 
   Below them, **Suggested next** holds up to three things Regent thinks are
   worth starting, each with its reason. Nothing begins until you press
   **Start**, which hands it to Regent as if you had asked for it. **Not this
   one** removes it, and Regent won't suggest the same thing again for two weeks.
 
-  While you peek a session, its question stays at the top, and **Back to
-  to-dos** shows how many are left.
+  While you peek a session, **Back to to-dos** shows how many are left.
   Filtering the left list to one project filters this list too.
 - **Runtime & Context** shows Regent's workspace, instructions, memory,
   scheduled wake-ups, heartbeat, and context window.

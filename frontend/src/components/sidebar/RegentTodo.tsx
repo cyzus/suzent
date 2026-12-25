@@ -477,21 +477,31 @@ function TodoOptions({
   );
 }
 
-/** The open to-do of the chat beside Regent, kept above its conversation. */
-export function PeekTodo({ chatId }: { chatId: string }): React.ReactElement | null {
+/** A chat's open to-do, kept right above its message box. */
+export function ChatTodoPrompt({ chatId }: { chatId: string }): React.ReactElement | null {
   const { states } = useChatStates();
   const todo = states?.chats.find((row) => row.chatId === chatId)?.todo ?? null;
   const answer = useTodoAnswer(todo);
   if (!todo || todo.options.length === 0) return null;
   return (
-    <div className="shrink-0 space-y-2 border-b border-neutral-200 bg-white px-4 py-2.5 dark:border-zinc-800 dark:bg-zinc-800/60">
-      <p className="flex items-start gap-2 text-[13px] font-semibold leading-snug text-neutral-900 dark:text-white">
-        <span className="flex h-[1.3em] items-center">
-          <ChatStatusMark status={todo.kind === 'review' ? 'resolved' : 'reply'} decorative />
-        </span>
-        {todo.title}
-      </p>
+    <section
+      aria-label={todo.title}
+      className="space-y-2.5 border border-neutral-300 bg-white px-3.5 py-3 dark:border-zinc-700 dark:bg-zinc-800"
+    >
+      <div>
+        <p className="flex items-start gap-2 text-[13px] font-semibold leading-snug text-neutral-900 dark:text-white">
+          <span className="flex h-[1.3em] items-center">
+            <ChatStatusMark status={todo.kind === 'review' ? 'resolved' : 'reply'} decorative />
+          </span>
+          {todo.title}
+        </p>
+        {todo.outcome && (
+          <p className="mt-1 pl-4 text-[11.5px] leading-relaxed text-neutral-500 dark:text-zinc-400">
+            {todo.outcome}
+          </p>
+        )}
+      </div>
       <TodoOptions options={todo.options} answer={answer} />
-    </div>
+    </section>
   );
 }
