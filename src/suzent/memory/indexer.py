@@ -348,6 +348,8 @@ class CoreMemoryFileIndexer:
 
         # Watermark (archives ≤ W are consolidated → dropped) + tombstones (skip deleted facts)
         watermark = await asyncio.to_thread(markdown_store.read_watermark)
+        # A day the dream gave up on is not in the vault, so its log stays searchable.
+        deferred = await asyncio.to_thread(markdown_store.read_deferred_days)
         tombstones = await asyncio.to_thread(markdown_store.read_tombstones)
 
         state_dirty = False
@@ -364,7 +366,7 @@ class CoreMemoryFileIndexer:
             # must NOT remain in the search index — drop it once.
             if label == "archive" and watermark:
                 date = filename.removesuffix(".md")
-                if date <= watermark:
+                if date <= watermark and date not in deferred:
                     # Sweep once per log, whether or not *this* indexer remembers
                     # having written it: rows from an older chunking scheme, or from
                     # before a state reset, are otherwise stranded forever.

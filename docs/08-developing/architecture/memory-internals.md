@@ -39,7 +39,7 @@ DATA_DIR/
       cleanup/YYYY-MM-DD/         # `suzent memory cleanup` drafts
       devices/<computer>/         # one per computer, written only by that computer
         logs/YYYY-MM-DD.md        # daily logs, append-only
-        dream_state.json          # watermark and retry counters
+        dream_state.json          # watermark, retry counters, deferred days
         confirmations.jsonl       # restatements waiting for the dream
         superseded.txt            # log lines the dream folded, for the runner to retire
     0_Inbox/
@@ -328,6 +328,8 @@ Main responsibilities:
 - Start a hidden dream chat for the consolidation agent.
 - Run the notebook ingest instructions over daily logs.
 - Advance the watermark only after a clean agent run with content-page changes or commits.
+- Set aside the days of a batch that keeps failing, and retry them one at a time.
+- List the source conversations of the days covered (`memory/source_chats.py`).
 - Schedule reindexing after durable consolidation.
 - Run notebook lint when ingestion is caught up and lint is due.
 
@@ -359,7 +361,7 @@ Deleting an archival memory removes the indexed row and records a normalized tom
 The memory system is designed to avoid silent loss:
 
 - Per-turn extraction stores raw facts without semantic deduplication.
-- Dream watermarks do not advance on failed or non-productive runs.
+- Dream watermarks do not advance on failed or non-productive runs. After repeated failures the days are deferred, not dropped: their logs stay indexed until a retry succeeds.
 - Embedding failures abort file replacement before old rows are deleted.
 - Tombstones are applied during every source-type reindex.
 - Invalid bytes in markdown are replaced during reads instead of aborting the whole pass.

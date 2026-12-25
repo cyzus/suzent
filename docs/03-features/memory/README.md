@@ -45,7 +45,14 @@ repository's agent instructions.
 **Overnight.** A background pass, the **organizer**, reads the new logs and
 folds them into tidy pages: one page per topic, duplicates merged,
 contradictions resolved. Saving stays fast during the day, and the tidying
-happens later. The **Organize** tab on the Memory page shows how far it has
+happens later. When a log line is not enough to go on, or something went wrong
+in a conversation, the organizer goes back and reads that conversation. That is
+how it learns from a problem and a fix that were hours, or chats, apart. It can
+only read what Suzent already looked at for memory in the last 90 days: chats
+you deleted, and anything said while memory was off, stay out of reach. Each
+change it makes is recorded in the notebook's history with the conversation it
+came from. If a day's log cannot be tidied after several tries, it stays
+searchable and is tried again later on its own. The **Organize** tab on the Memory page shows how far it has
 got and what it did last time, and has an **Organize now** button.
 
 There are two kinds of memory:

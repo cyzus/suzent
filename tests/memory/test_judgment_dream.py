@@ -188,6 +188,8 @@ def _runner(monkeypatch, mgr, *, last_attempt_hours_ago: float, failures=None):
     monkeypatch.setattr(r, "_pending_dates", lambda m, wm: ["2026-10-21", "2026-10-22"])
     monkeypatch.setattr(r, "_count_fact_lines", lambda m, d: m.markdown_store.facts)
     monkeypatch.setattr(r, "_queues_due", lambda m: False)
+    monkeypatch.setattr(r, "_days_gone_wrong", lambda: set())
+    monkeypatch.setattr(r, "_deferred_days", lambda m: {})
     monkeypatch.setattr(r, "_lint_due", lambda m: False)
     calls = {"dream": 0, "advanced": []}
 

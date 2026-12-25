@@ -36,9 +36,14 @@ _GENERIC_SCOPES = frozenset(
 )
 
 
+def is_failure(text: str) -> bool:
+    """Whether *text* reports a failure."""
+    return bool(_FAILURE.search(text))
+
+
 def has_signal(batch: str) -> bool:
     """Whether the new turns show a failure, or the user correcting the agent."""
-    if any(_FAILURE.search(m) for m in capture.messages(batch, "ASSISTANT: |ACTION: ")):
+    if any(is_failure(m) for m in capture.messages(batch, "ASSISTANT: |ACTION: ")):
         return True
     return any(_CORRECTION.search(m) for m in capture.messages(batch))
 

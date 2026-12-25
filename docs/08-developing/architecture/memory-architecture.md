@@ -68,6 +68,11 @@ the old transcript-based queue still had pending; those are carried over by coun
 trailing turns. Turns from a chat with memory switched off, and chats the app runs for
 itself (the organizer, subagents), are skipped rather than queued.
 
+A turn is rendered in at most 8k characters (`format_turn`). What was said is placed
+first and tool calls share the rest, failed calls before the latest ones, so the final
+reply of a long task is kept. Long text is cut in the middle, and tool output also keeps
+the last failure line it reports, because test runs and tracebacks end with the error.
+
 Each turn in a batch is the user's message with hidden reminders stripped, the tool
 calls made this turn with the start of each result, and the final reply. The main
 agent's system prompt and reminders are left out on purpose: the reminder carries
@@ -268,10 +273,39 @@ prompt under "Open memory questions", for the main agent to ask when natural and
 through `memory_update`. `review_queue.md` is part of `core_memory_revision`, so an
 answered question invalidates the cached prompt.
 
-The trigger: days with no fact lines advance the watermark without a model call;
+The trigger: days with no fact lines, and no conversation that went wrong, advance the
+watermark without a model call;
 otherwise a run starts on `memory_consolidation_min_facts` (20) or once
 `memory_consolidation_min_hours` (24) have passed, whichever comes first. A batch that
 already failed waits out the hours rather than retrying on volume.
+
+### Back to the source conversations
+
+A fact line is one sentence, so what capture missed cannot be recovered from the log. The
+dream therefore gets `source_chat` (`tools/recall/source_chat_tool.py`), which reads the
+turns behind a log, and its brief lists the conversations of the days it covers, those
+where something went wrong first (`experience.has_signal`). It reads the marked ones to
+find lessons whose failure and fix are far apart, and any conversation needed to settle an
+`ungrounded` or contradictory candidate. Lessons and facts found there pass the same rules
+as candidates. A day with such a conversation is pending even if capture logged nothing.
+
+Only what extraction has read is readable. `ExtractionQueue.flush` records each batch as a
+span of log positions in `.memory_spans.json`, next to the cursors, with its UTC date and
+whether it held a failure; `skip_pending` records nothing, so turns said with memory off
+are never shown. Spans are kept for 90 days, and conversations extracted before spans
+existed have none. A deleted chat has no log to read. `session_search` has none of these
+limits, which is why the dream does not get it.
+
+Provenance goes in the vault history, not on the page: a commit that files or changes a
+claim ends with a `Sources:` list of conversation ids, turns and dates.
+
+### Days the dream cannot consolidate
+
+After `memory_consolidation_max_retries` (3) failed runs the watermark moves past a batch so
+it cannot block the ones after it. Its days are written to `deferred` in `dream_state.json`
+first. The indexer keeps a deferred day's log searchable, and once ingest has caught up the
+dream retries the days one at a time, after 1, 2, 4… days and at most 30 days apart, until
+each one succeeds. **Organize now** retries the oldest when nothing else is pending.
 
 ### Why the reconcile belongs to the runner
 

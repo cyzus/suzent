@@ -14,7 +14,7 @@ import asyncio
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import date as Date, datetime, timedelta, timezone
 from typing import Any, Awaitable, List, Optional
 
 from suzent.config import CONFIG
@@ -44,6 +44,10 @@ DREAM_LINT_CHAT_ID = "system-dream-lint"
 DREAM_MERGE_CHAT_ID = "system-dream-merge"
 # A merge settles a few pages; it should not hold sync up for a whole tidy-up's time.
 MERGE_TIMEOUT_S = 600
+# A day the dream gave up on is retried after 1, 2, 4... days, never further apart.
+MAX_DEFERRED_WAIT_DAYS = 30
+# Conversations listed in one brief; the rest are reachable from the log headings.
+SOURCE_CHATS_SHOWN = 30
 _MERGE_TOOLS = ["ReadFileTool", "WriteFileTool", "EditFileTool", "GlobTool", "GrepTool"]
 # Two worker threads must not merge the same conflict copies at once.
 _CONFLICTS_LOCK = threading.Lock()
@@ -136,11 +140,15 @@ class DreamRunner(BaseBrain):
             logger.warning(f"[dream] could not persist pacing state: {e}")
 
     def _pending_dates(self, mgr, watermark: Optional[str]) -> List[str]:
-        """Daily-log dates not yet consolidated and strictly before today (UTC)."""
+        """Dates not yet consolidated and strictly before today (UTC).
+
+        A day counts when it has a log, or when a conversation went wrong on it:
+        capture may have taken nothing from exactly the day worth reading.
+        """
         today = self._today_utc()
+        days = {p.stem for p in mgr.markdown_store.archive_dir.glob("????-??-??.md")}
         dates: List[str] = []
-        for p in sorted(mgr.markdown_store.archive_dir.glob("????-??-??.md")):
-            d = p.stem
+        for d in sorted(days | self._days_gone_wrong()):
             if d >= today:  # never touch today's in-progress log
                 continue
             if watermark and d <= watermark:
@@ -284,8 +292,9 @@ class DreamRunner(BaseBrain):
             for p in sorted(mgr.markdown_store.archive_dir.glob("????-??-??.md"))
             if p.stem < self._today_utc()
         ]
+        deferred = self._deferred_days(mgr)
         consolidated_count = len(
-            [date for date in all_dates if watermark and date <= watermark]
+            [d for d in all_dates if watermark and d <= watermark and d not in deferred]
         )
         total_count = len(all_dates)
         progress_percent = (
@@ -306,6 +315,8 @@ class DreamRunner(BaseBrain):
             "pending_dates": pending,
             "pending_count": len(pending),
             "pending_facts": pending_facts,
+            # Days set aside after repeated failures, each waiting for its own retry.
+            "deferred_dates": sorted(deferred),
             # Surfaced so a caught-up install does not read as "nothing pending" while
             # the sidecar holds work: these are facts memory captured that no daily log
             # shows, and only a dream retires them.
@@ -349,8 +360,10 @@ class DreamRunner(BaseBrain):
         pending = await asyncio.to_thread(self._pending_dates, mgr, watermark)
         if pending:
             facts = await asyncio.to_thread(self._count_fact_lines, mgr, pending)
-            if facts == 0:
-                # Logs with no candidates leave nothing to judge; no model call.
+            if facts == 0 and not (
+                await asyncio.to_thread(self._days_gone_wrong) & set(pending)
+            ):
+                # No candidates and nothing that went wrong: no model call.
                 async with self._lock:
                     await self._advance_watermark(mgr, pending[-1])
                 return
@@ -382,6 +395,14 @@ class DreamRunner(BaseBrain):
                 await self._run_dream(mgr, watermark, [])
                 return
 
+        day = self._deferred_due(mgr)
+        if day and (
+            time.time() - self._last_attempt_at
+            >= CONFIG.memory_consolidation_min_hours * 3600
+        ):
+            await self._run_dream(mgr, watermark, [], retry_day=day)
+            return
+
         # Ingest is caught up. Only now consider the (slower) lint pass, so the
         # editorial audit never starves new-log consolidation.
         if self._lint_due(mgr):
@@ -395,6 +416,8 @@ class DreamRunner(BaseBrain):
         watermark = mgr.markdown_store.read_watermark()
         pending = await asyncio.to_thread(self._pending_dates, mgr, watermark)
         if not pending and not self._pending_confirmations(mgr):
+            if day := min(self._deferred_days(mgr), default=None):
+                return await self._run_dream(mgr, watermark, [], retry_day=day)
             return {"ran": False, "reason": "nothing pending"}
         return await self._run_dream(mgr, watermark, pending)
 
@@ -413,13 +436,18 @@ class DreamRunner(BaseBrain):
 
         watermark = mgr.markdown_store.read_watermark()
         pending = self._pending_dates(mgr, watermark)
+        retry_day = None
         if not pending and not self._pending_confirmations(mgr):
-            return {"ran": False, "started": False, "reason": "nothing pending"}
+            retry_day = min(self._deferred_days(mgr), default=None)
+            if not retry_day:
+                return {"ran": False, "started": False, "reason": "nothing pending"}
 
         self._phase = "queued"
         batch = pending[: CONFIG.memory_consolidation_max_days]
-        target = batch[-1] if batch else (watermark or self._today_utc())
-        task = asyncio.create_task(self._run_dream(mgr, watermark, pending))
+        target = retry_day or (batch[-1] if batch else (watermark or self._today_utc()))
+        task = asyncio.create_task(
+            self._run_dream(mgr, watermark, pending, retry_day=retry_day)
+        )
         self._background_task = task
 
         def _done(done_task: asyncio.Task) -> None:
@@ -507,14 +535,89 @@ class DreamRunner(BaseBrain):
             finally:
                 self._phase = "idle"
 
+    @staticmethod
+    def _days_gone_wrong() -> set[str]:
+        """Days on which a conversation held a failure or a correction."""
+        from suzent.memory.source_chats import SourceChats
+
+        try:
+            return SourceChats().days_gone_wrong()
+        except Exception as e:
+            logger.warning(f"[dream] could not check the source conversations: {e}")
+            return set()
+
+    @staticmethod
+    def _source_chats(after: str, through: str) -> list[str]:
+        """The conversations behind the logs of a run, one line each for the brief."""
+        from suzent.memory.source_chats import SourceChats
+
+        try:
+            chats = SourceChats().in_days(after, through)
+        except Exception as e:
+            logger.warning(f"[dream] could not list the source conversations: {e}")
+            return []
+        return [chat.render() for chat in chats[:SOURCE_CHATS_SHOWN]]
+
+    # ----- days given up on -----
+
+    @staticmethod
+    def _deferred_days(mgr) -> dict[str, dict]:
+        try:
+            return mgr.markdown_store.read_deferred_days()
+        except Exception as e:
+            logger.warning(f"[dream] could not read the deferred days: {e}")
+            return {}
+
+    def _deferred_due(self, mgr) -> Optional[str]:
+        """The oldest deferred day whose wait is over."""
+        today = Date.fromisoformat(self._today_utc())
+        for day, row in sorted(self._deferred_days(mgr).items()):
+            wait = min(2 ** row["attempts"], MAX_DEFERRED_WAIT_DAYS)
+            try:
+                last = Date.fromisoformat(str(row.get("last")))
+            except ValueError:
+                return day
+            if today >= last + timedelta(days=wait):
+                return day
+        return None
+
+    def _defer(self, mgr, days: List[str]) -> None:
+        """Set *days* aside to be retried one at a time, waiting longer each time."""
+        deferred = self._deferred_days(mgr)
+        for day in days:
+            attempts = deferred[day]["attempts"] + 1 if day in deferred else 0
+            deferred[day] = {"attempts": attempts, "last": self._today_utc()}
+        mgr.markdown_store.write_deferred_days(deferred)
+
+    def _settle_deferred(self, mgr, day: str) -> None:
+        deferred = self._deferred_days(mgr)
+        deferred.pop(day, None)
+        mgr.markdown_store.write_deferred_days(deferred)
+
     async def _run_dream(
-        self, mgr, watermark: Optional[str], pending: List[str]
+        self,
+        mgr,
+        watermark: Optional[str],
+        pending: List[str],
+        *,
+        retry_day: Optional[str] = None,
     ) -> dict:
-        return await self._in_history(self._run_dream_once(mgr, watermark, pending))
+        return await self._in_history(
+            self._run_dream_once(mgr, watermark, pending, retry_day=retry_day)
+        )
 
     async def _run_dream_once(
-        self, mgr, watermark: Optional[str], pending: List[str]
+        self,
+        mgr,
+        watermark: Optional[str],
+        pending: List[str],
+        *,
+        retry_day: Optional[str] = None,
     ) -> dict:
+        """One ingest run: the oldest pending days, or a *retry_day* set aside earlier.
+
+        A retried day is behind the watermark, which therefore stays where it is.
+        """
         if self._lock.locked():
             return {"ran": False, "reason": "already running"}
         async with self._lock:
@@ -527,18 +630,24 @@ class DreamRunner(BaseBrain):
             # A queue-only run has no new logs, so there is no new watermark: it stays
             # where it is and the agent works the confirmations and revisit queues over
             # an empty date range. `w_new` is still needed as the retry-counter key.
-            queues_only = not batch
-            w_new = batch[-1] if batch else (watermark or self._today_utc())
+            queues_only = not batch and not retry_day
+            w_new = retry_day or (
+                batch[-1] if batch else (watermark or self._today_utc())
+            )
+            advances = bool(batch) and not retry_day
 
-            # retry-then-skip: a batch that keeps producing nothing must not wedge the backlog.
+            # A batch that keeps producing nothing must not wedge the backlog, so its
+            # days are set aside and retried one by one once the rest is done.
             # A queue-only run has no backlog to wedge and shares its key with the date
             # already consolidated, so it neither reads nor writes the retry counters.
             if (
-                not queues_only
+                advances
                 and self._failures.get(w_new, 0)
                 >= CONFIG.memory_consolidation_max_retries
             ):
-                logger.warning(f"[dream] skipping un-consolidatable batch <= {w_new}")
+                logger.warning(f"[dream] setting aside the batch through {w_new}")
+                # Before the watermark moves: the indexer drops the days behind it.
+                self._defer(mgr, batch)
                 await self._advance_watermark(mgr, w_new)
                 self._failures.pop(w_new, None)
                 self._save_failures(mgr)
@@ -552,6 +661,8 @@ class DreamRunner(BaseBrain):
                 return result
 
             start = watermark or "0000-00-00"
+            if retry_day:
+                start = (Date.fromisoformat(retry_day) - timedelta(days=1)).isoformat()
             before = await asyncio.to_thread(self._content_pages_state, mgr)
             head_before = await self._history_head()
             # What the agent is about to be shown, in both senses that matter when the
@@ -594,8 +705,16 @@ class DreamRunner(BaseBrain):
             # A batch the dream judged and skipped in full changes no page but is
             # still worked: it commits its skips to the vault history.
             recorded = await self._made_own_commits(head_before)
+            if agent_ok and advances and not (changed or recorded):
+                # With no candidates to file or skip, reading the conversations and
+                # finding no lesson in them is a finished run.
+                recorded = not await asyncio.to_thread(
+                    self._count_fact_lines, mgr, batch
+                )
             if not (agent_ok and (changed or recorded)):
-                if not queues_only:
+                if retry_day:
+                    self._defer(mgr, [retry_day])
+                elif advances:
                     self._failures[w_new] = self._failures.get(w_new, 0) + 1
                     self._save_failures(mgr)
                 reason = (
@@ -617,7 +736,9 @@ class DreamRunner(BaseBrain):
                 self._record_result(result)
                 return result
 
-            if not queues_only:
+            if retry_day:
+                self._settle_deferred(mgr, retry_day)
+            elif advances:
                 self._failures.pop(w_new, None)
                 self._save_failures(mgr)
                 await self._advance_watermark(mgr, w_new)
@@ -646,7 +767,7 @@ class DreamRunner(BaseBrain):
                 "phase": "ingest",
                 "changed": True,
                 "advanced": True,
-                "watermark": w_new,
+                "watermark": watermark if retry_day else w_new,
                 "summary": result_summary,
             }
             # Consolidation is durably complete now (watermark + MEMORY.md). The search
@@ -1115,6 +1236,9 @@ class DreamRunner(BaseBrain):
                 questions=memory_context.format_lines_block(store.read_review_queue()),
                 findings=await self._lint_findings_block(mgr),
                 conflicts=memory_context.format_lines_block(conflicts),
+                conversations=memory_context.format_lines_block(
+                    await asyncio.to_thread(self._source_chats, start, end)
+                ),
             ),
             git_env=git_env,
         )
@@ -1227,13 +1351,13 @@ class DreamRunner(BaseBrain):
     @staticmethod
     def _dream_tools(git_shell: bool, base: Optional[list[str]] = None) -> list[str]:
         """The configured tools, plus a way to use the vault history."""
-        tools = list(CONFIG.memory_dream_tools if base is None else base)
+        tools = [*CONFIG.memory_dream_tools, "SourceChatTool"] if base is None else base
         extra = (
             ["RunCommandTool", "CheckCommandTool", "StopCommandTool"]
             if git_shell
             else ["VaultHistoryTool"]
         )
-        return tools + [name for name in extra if name not in tools]
+        return list(dict.fromkeys([*tools, *extra]))
 
     async def _run_forked_agent(
         self,
