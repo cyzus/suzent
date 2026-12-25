@@ -40,6 +40,23 @@ function glyphAtlas(): THREE.CanvasTexture {
   return texture;
 }
 
+/** What is printed behind the scene, in the order the shader knows them. */
+export const BACKDROPS = [
+  "moon",
+  "rays",
+  "strata",
+  "blueprint",
+  "shaft",
+  "rings",
+  "night",
+  "clouds",
+  "arches",
+  "halo",
+  "dunes",
+  "sunrise",
+] as const;
+export type Backdrop = (typeof BACKDROPS)[number];
+
 /** The pass that turns scene data into type and dither; see cube-shaders. */
 export function createEngraveMaterial(
   scene: THREE.Texture,
@@ -66,6 +83,7 @@ export function createEngraveMaterial(
       uUnit: { value: 1 },
       uTime: { value: 0 },
       uMoon: { value: 0 },
+      uBackdrop: { value: 0 },
       uMoonDisc: { value: new THREE.Vector3(0.35, 0.3, 2.05) },
       uFloor: { value: new THREE.Vector4(0.1, -2.02, 1.9, 0.2) },
       uScan: { value: 0 },

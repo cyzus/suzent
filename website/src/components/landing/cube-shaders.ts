@@ -137,6 +137,7 @@ export const engraveFragmentShader = /* glsl */ `
   uniform vec2 uCenter;      // cube centre, px
   uniform float uUnit;       // px per world unit at the cube
   uniform float uTime;
+  uniform float uBackdrop;   // index into BACKDROPS in engraving.ts
   uniform vec3 uMoonDisc;    // x, y, radius, world units
   uniform vec4 uFloor;       // x, y, half width, half height
   uniform float uMoon;       // entrance progress, 0 to 1
@@ -167,6 +168,86 @@ export const engraveFragmentShader = /* glsl */ `
     return smoothstep(-0.25, 1.05, lit) * 0.85;
   }
 
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+
+  // Each plate has its own sky. p is centred on the disc, one radius = 1.
+  float sky(vec2 p) {
+    float r = length(p);
+    float fade = 1.0 - smoothstep(0.55, 1.0, r);
+
+    if (uBackdrop < 0.5) return moon(p);
+
+    if (uBackdrop < 1.5) { // rays
+      float beam = sin(atan(p.y, p.x) * 18.0 + uTime * 0.25);
+      return smoothstep(0.0, 0.5, beam) * (1.0 - smoothstep(0.25, 1.0, r)) * 0.9;
+    }
+    if (uBackdrop < 2.5) { // strata
+      float y = p.y + 0.07 * sin(p.x * 4.0 + uTime * 0.3)
+        + 0.04 * sin(p.x * 9.0 - uTime * 0.2);
+      return fract(y * 3.6) * 0.75 * fade;
+    }
+    if (uBackdrop < 3.5) { // blueprint
+      vec2 g = abs(fract(p * 4.0 + vec2(uTime * 0.03, 0.0)) - 0.5);
+      float line = step(0.455, max(g.x, g.y));
+      return max(line * 0.6, 0.16) * fade;
+    }
+    if (uBackdrop < 4.5) { // a shaft of light from the upper right
+      vec2 q = vec2(p.x + p.y * 0.55, p.y);
+      float width = 0.42 + 0.3 * (1.0 - p.y);
+      float edge = 1.0 - smoothstep(0.0, width, abs(q.x - 0.45));
+      return pow(edge, 0.6) * 0.62 * smoothstep(-0.95, 0.9, p.y);
+    }
+    if (uBackdrop < 5.5) { // rings
+      return fract(r * 4.5 - uTime * 0.12) * 0.7 * fade;
+    }
+    if (uBackdrop < 6.5) { // night: a crescent and stars
+      vec2 c = p - vec2(0.52, 0.55);
+      float crescent = step(length(c), 0.3) * step(0.27, length(c + vec2(0.13, -0.05)));
+      vec2 id = floor(p * 6.0);
+      vec2 at = fract(p * 6.0) - 0.5
+        - 0.6 * (vec2(hash(id), hash(id + 9.0)) - 0.5);
+      float size = 0.26 * step(0.55, hash(id + 3.0))
+        * (0.6 + 0.4 * sin(uTime * 2.0 + hash(id) * 40.0));
+      float star = step(min(abs(at.x) + abs(at.y) * 6.0, abs(at.y) + abs(at.x) * 6.0), size);
+      return max(crescent * 0.8, star * 0.95);
+    }
+    if (uBackdrop < 7.5) { // clouds
+      vec2 q = p * vec2(2.2, 4.2) + vec2(uTime * 0.12, 0.0);
+      float cloud = noise(q) * 0.55 + noise(q * 2.1) * 0.3 + noise(q * 4.3) * 0.15;
+      return smoothstep(0.42, 0.85, cloud)
+        * (1.0 - smoothstep(0.5, 1.0, length(p * vec2(0.62, 1.05))));
+    }
+    if (uBackdrop < 8.5) { // arches, one inside the other
+      float d = p.y > 0.0 ? r : abs(p.x);
+      return fract(d * 3.4) * 0.72 * step(d, 0.88) * step(-0.85, p.y);
+    }
+    if (uBackdrop < 9.5) { // halo
+      float wide = 0.16 + 0.03 * sin(uTime * 1.1);
+      return exp(-pow((r - 0.72) / wide, 2.0)) * 0.7;
+    }
+    if (uBackdrop < 10.5) { // dunes under a low sun
+      float tone = step(length(p - vec2(0.55, 0.42)), 0.2) * 0.45;
+      for (int i = 0; i < 3; i++) {
+        float n = float(i);
+        float crest = 0.12 - n * 0.27
+          + 0.13 * sin(p.x * (2.1 + n * 0.7) + n * 2.4 + uTime * 0.12 * (n + 1.0));
+        if (p.y < crest) tone = 0.72 * exp((p.y - crest) * 3.2);
+      }
+      return tone * (1.0 - smoothstep(1.2, 1.9, abs(p.x))) * smoothstep(-1.0, -0.5, p.y);
+    }
+    // sunrise, cut by bars that widen towards the horizon
+    float low = clamp(0.35 - p.y, 0.0, 1.2);
+    float bar = step(fract(p.y * 7.0 - uTime * 0.12), low * 0.6);
+    return step(r, 0.95) * (1.0 - bar) * (0.2 + 0.36 * smoothstep(-0.9, 0.9, p.y));
+  }
+
   // Bare paper around the block, so it never merges with the moon behind it.
   float nearBlock(vec2 frag) {
     float found = 0.0;
@@ -193,7 +274,10 @@ export const engraveFragmentShader = /* glsl */ `
 
     vec4 here = texture2D(tScene, frag / uResolution);
     vec4 mid = texture2D(tScene, (cell + 0.5) * uCell / uResolution);
-    vec4 source = mid.a > 0.5 ? mid : here;
+    // Never let a cell carry the hand's tone onto the cube, or back.
+    bool same = step(0.25, mid.g) * step(mid.g, 0.75)
+      == step(0.25, here.g) * step(here.g, 0.75);
+    vec4 source = mid.a > 0.5 && (same || here.a < 0.5) ? mid : here;
     float light = min(source.r / max(source.a, 0.001) + fresh, 1.0);
 
     // Characters: ordered dither picks between neighbouring densities.
@@ -216,7 +300,7 @@ export const engraveFragmentShader = /* glsl */ `
     // Backdrop, one hard dot at a time.
     vec2 dotCell = floor(frag / uDot);
     vec2 p = ((dotCell + 0.5) * uDot - uCenter) / uUnit;
-    float tone = moon((p - uMoonDisc.xy + vec2(0.0, 0.7 * (1.0 - uMoon))) / uMoonDisc.z) * uMoon;
+    float tone = sky((p - uMoonDisc.xy + vec2(0.0, 0.7 * (1.0 - uMoon))) / uMoonDisc.z) * uMoon;
     vec2 floorP = (p - uFloor.xy) / (uFloor.zw * max(uScan, 0.01));
     tone = max(tone, 0.9 * (1.0 - smoothstep(0.0, 1.0, length(floorP))));
     float backdrop = step(bayer8(dotCell) + 0.008, tone);

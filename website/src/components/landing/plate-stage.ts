@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { approach, type Pointer } from "./cube-expression";
-import { createEngraveMaterial } from "./engraving";
+import { BACKDROPS, createEngraveMaterial } from "./engraving";
 import { loadHands, type HandFactory } from "./hand";
 import { PLATE_SCENES, type PlateName, type PlateScene } from "./plate-scenes";
 
@@ -189,7 +189,11 @@ class PlateStage {
       5,
       dt,
     );
-    scene.root.rotation.set(-plate.lean.y * 0.12, plate.lean.x * 0.22, 0);
+    scene.root.rotation.set(
+      scene.view[0] - plate.lean.y * 0.12,
+      scene.view[1] + plate.lean.x * 0.22,
+      0,
+    );
     const time = this.reduceMotion ? scene.still : plate.age;
     if (this.reduceMotion) {
       // Eyes ease towards their pose, so let them arrive before the still.
@@ -211,7 +215,8 @@ class PlateStage {
     engrave.uCenter.value.set(width / 2, height / 2);
     engrave.uUnit.value = height / VIEW_HEIGHT;
     engrave.uTime.value = time;
-    engrave.uMoonDisc.value.fromArray(scene.moon);
+    engrave.uBackdrop.value = BACKDROPS.indexOf(scene.backdrop.kind);
+    engrave.uMoonDisc.value.fromArray(scene.backdrop.disc);
     engrave.uFloor.value.fromArray(scene.floor);
     engrave.uMoon.value = 1 - (1 - arrival) ** 3;
     engrave.uScan.value = THREE.MathUtils.smootherstep(arrival, 0, 1);

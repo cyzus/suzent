@@ -25,9 +25,25 @@ export const POSES = {
   cradle: { index: 0.2, middle: 0.24, ring: 0.28, pinky: 0.32, thumb: 0.1 },
   point: { index: 0.04, middle: 0.72, ring: 0.82, pinky: 0.86, thumb: 0.75 },
   reach: { index: 0.1, middle: 0.32, ring: 0.42, pinky: 0.48, thumb: 0.3 },
-  grasp: { index: 0.42, middle: 0.44, ring: 0.46, pinky: 0.5, thumb: 0.4 },
-  pinch: { index: 0.4, middle: 0.46, ring: 0.52, pinky: 0.58, thumb: 0.7 },
 } satisfies Record<string, HandPose>;
+
+/** The two ends of a grip; the hand closes until it fits what it holds. */
+const GRIP_OPEN: HandPose = {
+  index: 0.08,
+  middle: 0.08,
+  ring: 0.1,
+  pinky: 0.14,
+  thumb: 0.2,
+};
+const GRIP_CLOSED: HandPose = {
+  index: 0.62,
+  middle: 0.64,
+  ring: 0.68,
+  pinky: 0.74,
+  thumb: 0.75,
+};
+/** From a fingertip joint to the skin, in scene units. */
+export const SKIN = 0.09;
 
 export function blendPose(
   from: HandPose,
@@ -62,6 +78,8 @@ interface Joint {
 export class Hand {
   readonly object = new THREE.Group();
   private readonly joints: Joint[] = [];
+  private readonly tips: Record<keyof HandPose, THREE.Object3D>;
+  private readonly grips = new Map<number, HandPose>();
 
   constructor(model: THREE.Object3D, mirrored: boolean) {
     model.updateMatrixWorld(true);
@@ -89,6 +107,14 @@ export class Hand {
         return child;
       });
     }
+
+    this.tips = {
+      index: chains[0][4],
+      middle: chains[1][4],
+      ring: chains[2][4],
+      pinky: chains[3][4],
+      thumb: thumb[3],
+    };
 
     const palm = new THREE.Vector3(1, 0, 0);
     chains.forEach((chain, i) => {
@@ -146,6 +172,63 @@ export class Hand {
     this.object.position.copy(position);
   }
 
+  /** Slide the posed, placed hand until a fingertip is exactly at a point. */
+  touch(finger: keyof HandPose, point: THREE.Vector3): void {
+    const tip = this.tipOffset(finger).applyQuaternion(this.object.quaternion);
+    this.object.position.copy(point).sub(tip);
+  }
+
+  /**
+   * Hold something `width` thick, centred on a point, between thumb and
+   * fingers. `axis` runs from the thumb to the fingers; `palm` is the way from
+   * the object to the palm. `spread` opens the grip without moving it.
+   */
+  hold(
+    point: THREE.Vector3,
+    axis: THREE.Vector3,
+    palm: THREE.Vector3,
+    width: number,
+    spread = 0,
+  ): void {
+    this.pose(blendPose(this.gripFor(width), GRIP_OPEN, spread));
+    const thumb = this.tipOffset("thumb");
+    const fingers = this.tipOffset("index").lerp(this.tipOffset("middle"), 0.5);
+    const middle = thumb.clone().lerp(fingers, 0.5);
+    const from = frame(fingers.clone().sub(thumb), middle.clone().negate());
+    const to = frame(axis, palm);
+    this.object.quaternion.setFromRotationMatrix(to.multiply(from.transpose()));
+    this.object.position
+      .copy(point)
+      .sub(middle.applyQuaternion(this.object.quaternion));
+  }
+
+  /** The pose whose fingertips close on something this wide. */
+  private gripFor(width: number): HandPose {
+    const known = this.grips.get(width);
+    if (known) return known;
+    let [open, closed] = [0, 1];
+    for (let i = 0; i < 14; i++) {
+      const amount = (open + closed) / 2;
+      this.pose(blendPose(GRIP_OPEN, GRIP_CLOSED, amount));
+      const gap = this.tipOffset("index")
+        .lerp(this.tipOffset("middle"), 0.5)
+        .distanceTo(this.tipOffset("thumb"));
+      if (gap > width + SKIN * 2) open = amount;
+      else closed = amount;
+    }
+    const pose = blendPose(GRIP_OPEN, GRIP_CLOSED, open);
+    this.grips.set(width, pose);
+    return pose;
+  }
+
+  /** A fingertip in the hand's own space, before it is placed. */
+  private tipOffset(finger: keyof HandPose): THREE.Vector3 {
+    this.object.updateWorldMatrix(true, true);
+    return this.object.worldToLocal(
+      this.tips[finger].getWorldPosition(new THREE.Vector3()),
+    );
+  }
+
   private addJoint(
     bone: THREE.Object3D,
     next: THREE.Object3D,
@@ -165,6 +248,17 @@ export class Hand {
       finger,
     });
   }
+}
+
+/** A right-handed frame along `x`, with `y` as close to its hint as it goes. */
+function frame(x: THREE.Vector3, y: THREE.Vector3): THREE.Matrix4 {
+  const a = x.clone().normalize();
+  const b = y.clone().addScaledVector(a, -y.dot(a)).normalize();
+  return new THREE.Matrix4().makeBasis(
+    a,
+    b,
+    new THREE.Vector3().crossVectors(a, b),
+  );
 }
 
 /** Take the cap off the wrist and carry its edge on into a forearm that can leave the frame. */

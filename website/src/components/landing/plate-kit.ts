@@ -60,14 +60,14 @@ export class Character {
   private readonly material = createCubeMaterial();
   private readonly expression = new CubeExpression(0.3);
 
-  constructor(side: number) {
+  constructor(readonly side: number) {
     const mesh = new THREE.Mesh(
       new RoundedBoxGeometry(CUBE, CUBE, CUBE, 5, 0.1),
       this.material,
     );
     mesh.scale.setScalar(side / CUBE);
     this.object.add(mesh);
-    this.object.rotation.set(0.34, -0.5, 0.02, "YXZ");
+    this.object.rotation.order = "YXZ";
   }
 
   update(time: number, dt: number, look: Pointer): void {
