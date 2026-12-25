@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftIcon,
   FolderIcon,
   LinkIcon,
   MagnifyingGlassIcon,
@@ -194,12 +193,21 @@ function BrowsePane({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <BrutalIconButton label={t('pluginsView.browse.back')} onClick={onBack} className="-ml-1.5">
-          <ArrowLeftIcon className="h-5 w-5 stroke-2" />
-        </BrutalIconButton>
-        <h2 className="mr-auto font-sans text-xl font-semibold leading-tight tracking-tight text-neutral-900 dark:text-white">
-          {t('pluginsView.browse.title')}
-        </h2>
+        <div className="mr-auto flex min-w-0 items-center gap-2 font-sans text-xl font-semibold leading-tight tracking-tight">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={t('pluginsView.browse.back')}
+            title={t('pluginsView.browse.back')}
+            className="text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
+          >
+            {t('pluginsView.title')}
+          </button>
+          <span aria-hidden="true" className="font-normal text-neutral-300 dark:text-zinc-600">
+            /
+          </span>
+          <h2 className="text-neutral-900 dark:text-white">{t('pluginsView.browse.title')}</h2>
+        </div>
         <BrutalSegmentedTabs
           value={tab}
           onChange={setTab}
