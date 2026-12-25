@@ -3594,6 +3594,14 @@ export const en = {
     retry: 'Retry',
     loading: 'Loading…',
   },
+  dailyBrief: {
+    title: 'Daily brief',
+    sinceYesterday: 'Since yesterday',
+    since: 'Since {date}',
+    running: '{count} still running',
+    waiting: '{count} waiting on you',
+    more: '{count} more moved on',
+  },
   focalBriefing: {
     greeting: 'Hey, I’m here.',
     invitation: 'What’s on your mind?',

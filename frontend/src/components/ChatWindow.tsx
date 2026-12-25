@@ -72,6 +72,7 @@ import {
 import { NewChatView } from './NewChatView';
 import { ChatTodoPrompt } from './sidebar/RegentTodo';
 import { FocalBriefing } from './chat/FocalBriefing';
+import { RegentDailyBrief } from './chat/RegentDailyBrief';
 import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
 import { FocalRequestMessage } from './chat/FocalRequestMessage';
 import {
@@ -4806,7 +4807,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           onPaste={handlePaste}
                           onImageClick={setViewingImage}
                           currentChatId={currentChatId}
-                          briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
+                          briefing={
+                            currentChatId === FOCAL_CHAT_ID ? (
+                              <>
+                                <FocalBriefing />
+                                <RegentDailyBrief messages={safeMessages} />
+                              </>
+                            ) : undefined
+                          }
                           voice={voice}
                           onAdoptSession={async (adoptedChatId, adoptResponse) => {
                             const adoptSeed = adoptResponse
@@ -4869,6 +4877,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               onEditUserMessage={!isStreaming ? stableEditUserMessage : undefined}
                               fallbackModel={fallbackModelSignature}
                             />
+                          )}
+                          {currentChatId === FOCAL_CHAT_ID && !isStreaming && (
+                            <div className="chat-transcript-column mx-auto mt-6">
+                              <RegentDailyBrief messages={safeMessages} />
+                            </div>
                           )}
                         </>
                       )}

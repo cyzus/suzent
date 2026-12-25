@@ -3404,6 +3404,14 @@ export const zhCN = {
     retry: '重试',
     loading: '加载中…',
   },
+  dailyBrief: {
+    title: '每日简报',
+    sinceYesterday: '昨天以来的进展',
+    since: '{date}以来的进展',
+    running: '{count} 个还在进行',
+    waiting: '{count} 个在等你',
+    more: '另有 {count} 个有进展',
+  },
   focalBriefing: {
     greeting: '我在，聊聊吧。',
     invitation: '有什么想法，或者想一起做的事？',

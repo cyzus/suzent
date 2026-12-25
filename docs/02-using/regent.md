@@ -67,6 +67,11 @@ that back.
 
 ## See what's going on
 
+The first time you look at Regent each day, a short brief under the conversation
+lists what finished or moved on since the last day you were here, with each
+session's pull request. Click an item to open its session. The brief is gone
+once you write to Regent.
+
 The Regent card in the sidebar shows, at a glance, how many chats are
 **waiting on you** and how many are **running**.
 

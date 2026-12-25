@@ -367,7 +367,9 @@ const EventLine: React.FC<EventLineProps> = ({
   const rest = (
     <>
       {preview && (
-        <span className={`min-w-0 truncate ${failed ? 'text-red-600 dark:text-red-400' : ''}`}>
+        <span
+          className={`min-w-0 shrink-[4] truncate ${failed ? 'text-red-600 dark:text-red-400' : ''}`}
+        >
           {preview}
         </span>
       )}
@@ -384,8 +386,9 @@ const EventLine: React.FC<EventLineProps> = ({
       )}
     </>
   );
-  const nameClass = 'min-w-0 max-w-[60%] shrink-0 truncate';
-  const restClass = 'flex min-w-0 items-center gap-2';
+  const nameClass = 'min-w-0 truncate';
+  // A long preview gives way before the name does.
+  const restClass = 'flex min-w-0 shrink-[4] items-center gap-2';
 
   return (
     <>
@@ -421,7 +424,7 @@ const EventLine: React.FC<EventLineProps> = ({
         ) : details ? (
           <button
             type="button"
-            className={`${LINE_BUTTON_CLASS} ${restClass} pr-1 hover:text-neutral-800 dark:hover:text-zinc-100`}
+            className={`${LINE_BUTTON_CLASS} flex min-w-0 items-center gap-2 pr-1 hover:text-neutral-800 dark:hover:text-zinc-100`}
             onClick={toggle}
             aria-expanded={expanded}
           >
