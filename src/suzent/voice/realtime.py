@@ -491,6 +491,7 @@ def build_front_desk_agent(
             - click @"底部播放进度条约 30% 处" (sliders/canvas controls work via visual description)
             - type @"input" "text" (auto-focuses & replaces; `type "text"` appends; never use ctrl+l on page inputs)
             - press enter|ctrl+a|space|escape | scroll [@"area"] down|up 4 | wait 300
+            - wait @"control" (continues once it appears, also in a dialog the previous step opens)
             """
             denial = _voice_desktop_denial(
                 "act", {"action": "act", "lines": lines, "app": app}

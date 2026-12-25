@@ -7508,6 +7508,73 @@ async def test_dialog_that_fades_out_returns_to_its_parent() -> None:
     assert "WINDOW_CLOSED" in out and '"Details"' in out
 
 
+def test_wait_for_control_syntax() -> None:
+    from suzent.desktop.session import parse_command_line
+
+    cmd = parse_command_line('wait @"Save"')
+    assert (cmd.verb, cmd.target, cmd.wait_ms) == ("wait", "Save", 3000)
+    assert parse_command_line('wait for @"Save" 800ms').wait_ms == 800
+    assert parse_command_line('wait @"Save" 99999').wait_ms == 10_000
+    assert parse_command_line("wait 300").target is None
+    for bad in ("wait #3", 'wait @"Save" soon'):
+        with pytest.raises(ValueError):
+            parse_command_line(bad)
+
+
+async def test_wait_for_control_carries_the_batch_into_the_dialog() -> None:
+    driver = _DialogDriver(opens_after=4)
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(
+        ['click @"Details"', 'wait @"OK"', 'type "hello"', 'click @"OK"'],
+        app="App",
+        observe_after=True,
+    )
+    assert driver.clicks == [(1, "Details"), (2, "OK")] and driver.typed == ["hello"]
+    assert "NOT_SENT" not in out and "WINDOW_CLOSED" in out
+
+
+async def test_wait_for_control_can_start_the_next_batch() -> None:
+    driver = _DialogDriver(opens_after=1000)
+    session = await _dialog_session(driver)
+    await session.execute_lines(['click @"Details"'], observe_after=True)
+    driver.pending = 0
+    out = await session.execute_lines(['wait @"OK"', 'click @"OK"'], observe_after=True)
+    assert driver.clicks == [(1, "Details"), (2, "OK")] and "NOT_SENT" not in out
+
+
+async def test_wait_for_control_as_last_step_reports_the_new_window() -> None:
+    driver = _DialogDriver()
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(
+        ['click @"Details"', 'wait @"OK"'], observe_after=True
+    )
+    assert out.startswith("ok:") and "window_id=2" in out and "NO_CHANGE" not in out
+
+
+async def test_wait_for_control_that_never_appears_holds_back_the_rest() -> None:
+    driver = _DialogDriver()
+    session = await _dialog_session(driver)
+    out = await session.execute_lines(
+        ['click @"Details"', 'wait @"Upload" 50', 'click @"OK"', 'type "hello"'],
+        observe_after=True,
+    )
+    assert driver.clicks == [(1, "Details")] and driver.typed == []
+    assert "NOT_FOUND" in out and "NOT_SENT" in out and "hello" not in out
+    assert "window_id=2" in out and '"OK"' in out
+
+
+async def test_wait_for_control_stops_when_interrupted() -> None:
+    driver = _DialogDriver()
+    session = await _dialog_session(driver)
+    task = asyncio.create_task(
+        session.execute_lines(['wait @"Upload" 9000', 'click @"Apply"'])
+    )
+    await asyncio.sleep(0.05)
+    session.request_abort("Interrupted by user")
+    assert "stopped" in await asyncio.wait_for(task, timeout=2)
+    assert driver.clicks == []
+
+
 async def test_find_window_lists_every_window_only_when_not_on_screen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

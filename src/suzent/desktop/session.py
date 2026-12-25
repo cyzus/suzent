@@ -55,6 +55,8 @@ _DEFAULT_WIN32_HWND_FOREGROUND = _is_win32_hwnd_foreground
 
 ACT_LINE_LIMIT = 12
 MAX_WAIT_MS = 5000
+DEFAULT_WAIT_FOR_MS = 3000
+MAX_WAIT_FOR_MS = 10_000
 DECISION_MIN_CONFIDENCE = 0.6
 
 
@@ -436,6 +438,26 @@ def parse_command_line(line: str, *, allow_raw_coords: bool = False) -> DesktopC
         )
 
     if verb == "wait":
+        target, coords, after = _extract_target_token(
+            re.sub(r"^for\s+", "", rest, flags=re.IGNORECASE)
+        )
+        if target:
+            if _NUMBERED_REF_RE.fullmatch(target):
+                raise ValueError(
+                    "'wait' needs a description of the control to wait for, "
+                    'e.g. wait @"Save", not a #N reference'
+                )
+            limit_str = after.lower().rstrip("ms").strip()
+            try:
+                limit = int(float(limit_str)) if limit_str else DEFAULT_WAIT_FOR_MS
+            except ValueError as exc:
+                raise ValueError(f"Invalid wait duration '{after}'") from exc
+            return DesktopCommand(
+                verb="wait",
+                raw=cleaned,
+                target=target,
+                wait_ms=max(0, min(MAX_WAIT_FOR_MS, limit)),
+            )
         ms_str = rest.lower().rstrip("ms").strip()
         try:
             ms = int(float(ms_str)) if ms_str else 300
@@ -617,11 +639,23 @@ def redact_command_for_log(
                 cmd.to_target, cmd.to_coords, redact_targets=True
             )
             return f"drag {ep1} {ep2}".strip()
+        if cmd.verb == "wait" and cmd.target:
+            ep = _format_redacted_endpoint(cmd.target, None, redact_targets=True)
+            return f"wait {ep} {cmd.wait_ms}"
         if cmd.verb == "scroll":
             ep = _format_redacted_endpoint(cmd.target, cmd.coords, redact_targets=True)
             parts = ["scroll", *([ep] if ep else []), cmd.direction, str(cmd.amount)]
             return " ".join(parts)
     return redact_sensitive_text(cmd.raw)
+
+
+@dataclass(frozen=True)
+class _WaitForResult:
+    """What a `wait @"control"` step saw."""
+
+    found: ResolvedTarget | None
+    window_notice: str | None  # set when another window took over while waiting
+    appeared: bool  # the control was not there at the first look
 
 
 def _can_skip_wait_before(
@@ -642,6 +676,12 @@ def _can_skip_wait_before(
         and following.target
         and following.coords is None
         and following.target != cmd.target
+    )
+
+
+def _describe_unsent(commands: list[DesktopCommand]) -> str:
+    return "; ".join(
+        redact_command_for_log(c, force_redact_text=True) for c in commands
     )
 
 
@@ -1135,11 +1175,8 @@ class DesktopSession:
         notice = await self._follow_window_change()
         if notice is None:
             return None
-        held = "; ".join(
-            redact_command_for_log(c, force_redact_text=True) for c in unsent
-        )
         return (
-            f"{notice}\n[NOT_SENT: {held}. These steps were planned before the window "
+            f"{notice}\n[NOT_SENT: {_describe_unsent(unsent)}. These steps were planned before the window "
             "opened; look at it, then send what still applies.]"
         )
 
@@ -2054,6 +2091,51 @@ class DesktopSession:
                 self.store.latest_table.captured_at = 0.0
             self.store.latest_frame = None
 
+    async def _wait_for_control(
+        self,
+        cmd: DesktopCommand,
+        *,
+        app: str | None,
+        window_id: int | None,
+        abort_epoch: int,
+    ) -> _WaitForResult:
+        """Look until ``cmd.target`` is among the controls, following a dialog to it.
+
+        Reads the accessibility tree only, so waiting never calls a model.
+        """
+        assert cmd.target is not None
+        deadline = time.monotonic() + cmd.wait_ms / 1000.0
+        window_notice: str | None = None
+        looks = 0
+        while True:
+            moved = await self._follow_window_change()
+            if moved is not None:
+                window_notice, app, window_id = moved, None, None
+                await asyncio.sleep(_NEW_WINDOW_SETTLE_S)
+            win = await self._resolve_active_scope_window(app, window_id)
+            _frame, table = await self.driver.observe(
+                self.store,
+                app=None if win is not None else (app or self._active_app_hint),
+                window_id=win.window_id if win is not None else None,
+                # A window that has just opened has no earlier picture to compare with.
+                include_screenshot=window_notice is not None,
+            )
+            looks += 1
+            hit = self.resolver.resolve_fast(cmd.target, table=table)
+            if (
+                hit is not None
+                or time.monotonic() >= deadline
+                or self._aborted_since(abort_epoch)
+            ):
+                return _WaitForResult(
+                    found=hit,
+                    window_notice=window_notice,
+                    appeared=hit is not None
+                    and (looks > 1 or window_notice is not None),
+                )
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._abort_event.wait(), timeout=0.1)
+
     async def _preground_visual_pointer_prefix(
         self,
         parsed: list[DesktopCommand],
@@ -2110,7 +2192,12 @@ class DesktopSession:
                 continue
             # Allow short inter-click settle pauses (e.g. `click @"A" -> wait 150 -> click @"B"`),
             # while keeping a leading `wait` (idx == 0) as an explicit observation barrier.
-            if candidate_indices and cmd.verb == "wait" and cmd.wait_ms <= 450:
+            if (
+                candidate_indices
+                and cmd.verb == "wait"
+                and not cmd.target
+                and cmd.wait_ms <= 450
+            ):
                 continue
             break
 
@@ -3061,21 +3148,27 @@ class DesktopSession:
                 paused_notice: str | None = None
                 mutated_in_batch = False
                 clicked_at: float | None = None
+                wait_confirmed = False
                 windows_now = await self._list_windows()
-                if (
+                may_have_late_window = (
                     window_id is None
-                    and self._windows_before
+                    and bool(self._windows_before)
                     and self._watched_window_id == self._acting_window_id()
                     and (time.monotonic() - self._last_action_finished_at)
                     <= _LATE_WINDOW_S
-                ):
+                )
+                # A leading `wait @"control"` expects the window, so it follows it itself.
+                expects_window = parsed[0].verb == "wait" and bool(parsed[0].target)
+                if may_have_late_window and not expects_window:
                     late = await self._detect_opened_window(windows_now)
                     if late is not None and (
                         explicit_app is None
                         or await self._window_matches_app_query(late, explicit_app)
                     ):
                         paused_notice = await self._pause_for_opened_window(parsed)
-                if paused_notice is None:
+                if paused_notice is None and not (
+                    may_have_late_window and expects_window
+                ):
                     await self._snapshot_windows(windows_now)
 
                 t_pg0 = time.perf_counter()
@@ -3535,6 +3628,63 @@ class DesktopSession:
                         if paused_notice is not None:
                             break
 
+                    if cmd.verb == "wait" and cmd.target:
+                        t_wait0 = time.perf_counter()
+                        waited = await self._wait_for_control(
+                            cmd,
+                            app=batch_app,
+                            window_id=batch_window_id,
+                            abort_epoch=batch_abort_epoch,
+                        )
+                        step_wait_ms = (time.perf_counter() - t_wait0) * 1000.0
+                        wait_ms += step_wait_ms
+                        if self._aborted_since(batch_abort_epoch):
+                            return self._summarize_partial(
+                                done_steps,
+                                f"stopped: {self._abort_reason or 'Interrupted by user'}",
+                            )
+                        if waited.window_notice is not None:
+                            # Later steps belong to the window now in front.
+                            batch_app = None
+                            batch_window_id = None
+                            cached_scoped_explicit = None
+                            has_cached_scoped_explicit = False
+                            focused_target = None
+                            window_focused_in_batch = True
+                            pre_frame = self.store.latest_frame
+                            pre_sig = element_table_signature(self.store.latest_table)
+                        if waited.found is None:
+                            paused_notice = (
+                                f"{waited.window_notice}\n"
+                                if waited.window_notice
+                                else ""
+                            ) + (
+                                f"[NOT_FOUND: {_describe_unsent([cmd])} did not appear "
+                                f"within {cmd.wait_ms}ms."
+                            )
+                            if step_idx + 1 < len(parsed):
+                                paused_notice += (
+                                    " NOT_SENT: "
+                                    f"{_describe_unsent(parsed[step_idx + 1 :])}."
+                                )
+                            paused_notice += " Continue from what is on screen now.]"
+                            break
+                        if waited.appeared:
+                            clicked_at = None
+                            wait_confirmed = True
+                        ui_mutated_since_observe = False
+                        done_steps.append(
+                            f"ok: {waited.found.label} is there after "
+                            f"{step_wait_ms:.0f}ms"
+                            + (
+                                f' in window "{self.store.latest_table.window_title}"'
+                                if waited.window_notice
+                                and self.store.latest_table is not None
+                                else ""
+                            )
+                        )
+                        continue
+
                     step_already_focused = reused_focus or (
                         cmd.verb == "type"
                         and resolved is None
@@ -3579,6 +3729,7 @@ class DesktopSession:
                     done_steps.append(step_out)
                     mutated_in_batch = mutated_in_batch or cmd.verb != "wait"
                     if cmd.verb != "wait":
+                        wait_confirmed = False
                         clicked_at = (
                             time.monotonic()
                             if cmd.verb in {"click", "double", "right"}
@@ -3678,7 +3829,10 @@ class DesktopSession:
                 )
                 self._last_action_finished_at = time.monotonic()
                 self._last_action_abort_epoch = self._abort_epoch
-                self._post_action_evaluated = paused_notice is not None
+                # A control that appeared on cue already shows that the action worked.
+                self._post_action_evaluated = (
+                    paused_notice is not None or wait_confirmed
+                )
 
                 window_notice = paused_notice
                 tail = f"\n{paused_notice}" if paused_notice else ""
@@ -3692,6 +3846,7 @@ class DesktopSession:
                     expected_luma = THUMB_WIDTH * THUMB_HEIGHT
                     will_poll_pixels = (
                         window_notice is None
+                        and not wait_confirmed
                         and self._last_mutating_cmd is not None
                         and self._last_mutating_cmd.verb
                         not in {"hover", "open", "focus"}
@@ -3726,7 +3881,7 @@ class DesktopSession:
                         # Skip redundant 140ms sleep if the batch just ended with an explicit `wait >= 140ms`.
                         trailing_wait_ms = (
                             parsed[-1].wait_ms
-                            if (parsed and parsed[-1].verb == "wait")
+                            if parsed[-1].verb == "wait" and not parsed[-1].target
                             else 0
                         )
                         if trailing_wait_ms < 140:
