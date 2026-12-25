@@ -1,4 +1,4 @@
-/* Hero: a heavy title on the left, the 3D logo cube behind it. */
+/* Hero: a heavy title beside the logo cube, engraved in type and dither. */
 .hero {
   --hero-field: var(--h-bg);
   --hero-ink: var(--h-text);
@@ -26,10 +26,7 @@
 .art {
   position: absolute;
   z-index: 0;
-  top: -6%;
-  bottom: -6%;
-  left: 38%;
-  right: 0;
+  inset: 0;
 }
 
 .art canvas {
@@ -95,9 +92,6 @@
 }
 
 @media (max-width: 996px) {
-  .art {
-    left: 30%;
-  }
   .inner {
     padding: 2rem 1.5rem;
   }
@@ -111,7 +105,7 @@
     position: relative;
     inset: auto;
     width: 100%;
-    height: min(46svh, 380px);
+    height: min(50svh, 420px);
   }
   .inner {
     min-height: 0;
@@ -121,7 +115,6 @@
     align-items: center;
     max-width: none;
     width: 100%;
-    margin-top: -1.5rem;
   }
   .titleArea {
     align-items: center;

@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { useLocale, useTranslator, localePath } from "../locale";
 import { SiteNav } from "../site-nav";
-import { HeroCube } from "./HeroCube";
+import { AsciiCube } from "./AsciiCube";
 import { ProductPreview } from "./ProductPreview";
 import { FeatureShowcase } from "./FeatureShowcase";
 import styles from "./index.module.css";
@@ -454,7 +454,7 @@ function HomepageHeader(): ReactNode {
 
   return (
     <header className={heroStyles.hero}>
-      <HeroCube />
+      <AsciiCube />
       <div className={heroStyles.inner}>
         <div className={heroStyles.copy}>
           <div className={heroStyles.titleArea}>
