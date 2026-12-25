@@ -105,7 +105,8 @@ export function AsciiCube(): ReactNode {
         uOpen: { value: new THREE.Vector2(1, 1) },
         uWidth: { value: 1 },
         uDrop: { value: 0 },
-        uSmile: { value: 0 },
+        uGlow: { value: 1 },
+        uTime: { value: 0 },
       },
     });
     const cube = new THREE.Mesh(
@@ -243,7 +244,8 @@ export function AsciiCube(): ReactNode {
       eyes.uOpen.value.fromArray(expression.open);
       eyes.uWidth.value = expression.width;
       eyes.uDrop.value = expression.drop;
-      eyes.uSmile.value = expression.smile;
+      eyes.uGlow.value = expression.glow;
+      eyes.uTime.value = time;
 
       const lookX = pointer.active ? pointer.x : 0;
       const lookY = pointer.active ? pointer.y : 0;

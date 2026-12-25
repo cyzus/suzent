@@ -30,7 +30,8 @@ export const cubeFragmentShader = /* glsl */ `
   uniform vec2 uOpen;        // left, right
   uniform float uWidth;
   uniform float uDrop;
-  uniform float uSmile;
+  uniform float uGlow;
+  uniform float uTime;
 
   float hash(float n) { return fract(sin(n * 91.345) * 47453.545); }
 
@@ -40,31 +41,26 @@ export const cubeFragmentShader = /* glsl */ `
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
   }
 
-  float arch(vec2 p, float r, float thickness) {
-    p.y += r * 0.45;
-    p.x = abs(p.x);
-    float ring = abs(length(p) - r) - thickness;
-    float foot = length(p - vec2(r, 0.0)) - thickness;
-    return p.y > 0.0 ? ring : foot;
-  }
-
   float eyeDistance(vec2 p, float open) {
     float h = uEyeSize * 0.5;
     vec2 box = vec2(h * uWidth, h * max(open, 0.09));
-    float square = roundedBox(p + vec2(0.0, uDrop * h), box, uEyeSize * 0.3);
-    return mix(square, arch(p, h * 0.92, h * 0.27), uSmile);
+    return roundedBox(p + vec2(0.0, uDrop * h), box, uEyeSize * 0.3);
   }
 
-  // Engraved rays: thin spokes of uneven length around an eye.
+  // Engraved rays: thin spokes around an eye. Each one stretches and shrinks
+  // at its own pace, and gaps travel outwards along it like escaping light.
   float rays(vec2 p, float d) {
     const float COUNT = 44.0;
     float turn = (atan(p.y, p.x) / 6.28318 + 0.5) * COUNT;
     float spoke = floor(turn);
     float across = abs(fract(turn) - 0.5) / COUNT * 6.28318 * length(p);
-    float reach = 0.1 + 0.22 * hash(spoke);
+    float seed = hash(spoke);
+    float flicker = 0.5 + 0.5 * sin(uTime * (1.6 + 2.6 * seed) + seed * 40.0);
+    float reach = (0.09 + 0.25 * seed) * (0.45 + 0.75 * flicker) * uGlow;
+    float travel = fract(d * 7.0 - uTime * (0.7 + 0.5 * seed) + seed * 9.0);
     float start = 0.035 + 0.03 * hash(spoke + 7.0);
     return (1.0 - smoothstep(0.003, 0.008, across))
-      * step(start, d) * step(d, reach)
+      * step(start, d) * step(d, reach) * step(0.22, travel)
       * step(uEyeSize * 0.6, length(p));
   }
 
@@ -92,7 +88,10 @@ export const cubeFragmentShader = /* glsl */ `
       float d = min(dl, dr);
       float aa = fwidth(d);
       eye = 1.0 - smoothstep(-aa, aa, d);
-      light += 0.75 * exp(-max(d, 0.0) * 9.0);
+      // The halo breathes, with faint rings rolling outwards through the type.
+      float halo = exp(-max(d, 0.0) * 9.0 / max(uGlow, 0.2));
+      float ring = 0.5 + 0.5 * sin(d * 26.0 - uTime * 3.2);
+      light += halo * (0.5 + 0.35 * ring) * min(uGlow, 1.2);
       line = dl < dr ? rays(left, dl) : rays(right, dr);
     }
     gl_FragColor = vec4(clamp(light, 0.0, 1.0), eye, line, 1.0);

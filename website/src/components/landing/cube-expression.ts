@@ -3,36 +3,28 @@ interface EyeShape {
   open: [number, number];
   width: number;
   drop: number;
-  smile: number;
+  /** How far the light reaches; 1 is normal. */
+  glow: number;
 }
 
 type Mood =
-  | "idle"
-  | "glance"
-  | "happy"
-  | "wink"
-  | "squint"
-  | "sleepy"
-  | "wide"
-  | "curious";
+  "idle" | "glance" | "wink" | "squint" | "sleepy" | "wide" | "curious";
 
-const REST: EyeShape = { open: [1, 1], width: 1, drop: 0, smile: 0 };
+const REST: EyeShape = { open: [1, 1], width: 1, drop: 0, glow: 1 };
 
 const SHAPES: Record<Mood, EyeShape> = {
   idle: REST,
   glance: REST,
-  happy: { ...REST, smile: 1 },
   wink: { ...REST, open: [1, 0.12], width: 1.08 },
-  squint: { ...REST, open: [0.32, 0.32], width: 1.15 },
-  sleepy: { ...REST, open: [0.4, 0.4], drop: 0.55 },
-  wide: { ...REST, open: [1.25, 1.25], width: 1.2 },
+  squint: { ...REST, open: [0.32, 0.32], width: 1.15, glow: 0.8 },
+  sleepy: { ...REST, open: [0.4, 0.4], drop: 0.55, glow: 0.5 },
+  wide: { ...REST, open: [1.25, 1.25], width: 1.2, glow: 1.5 },
   curious: { ...REST, open: [1.25, 0.6], width: 1.05 },
 };
 
 const IDLE_MOODS: Mood[] = [
   "glance",
   "glance",
-  "happy",
   "wink",
   "squint",
   "sleepy",
@@ -66,29 +58,29 @@ export class CubeExpression {
   open: [number, number] = [1, 1];
   width = 1;
   drop = 0;
-  smile = 0;
+  glow = 1;
 
   private mood: Mood = "idle";
   private moodEnds = 3.5;
   private glance = { x: 0, y: 0 };
+  private reach = 1;
   private lids: [number, number] = [1, 1];
   private blinkStart = -1;
   private nextBlink = 2.2;
 
   update(time: number, dt: number, pointer: Pointer): void {
     if (pointer.overCube) {
-      this.mood = "happy";
+      this.mood = "wide";
       this.moodEnds = time + 0.8;
     } else if (time > this.moodEnds) {
       this.changeMood(time);
     }
 
-    const look =
-      pointer.active && !pointer.overCube
-        ? pointer
-        : this.mood === "glance"
-          ? this.glance
-          : { x: 0, y: 0 };
+    const look = pointer.active
+      ? pointer
+      : this.mood === "glance"
+        ? this.glance
+        : { x: 0, y: 0 };
     this.gazeX = approach(this.gazeX, look.x, 9, dt);
     this.gazeY = approach(this.gazeY, look.y, 9, dt);
 
@@ -97,9 +89,11 @@ export class CubeExpression {
     this.lids[1] = approach(this.lids[1], shape.open[1], 14, dt);
     this.width = approach(this.width, shape.width, 14, dt);
     this.drop = approach(this.drop, shape.drop, 14, dt);
-    this.smile = approach(this.smile, shape.smile, 18, dt);
+    this.reach = approach(this.reach, shape.glow, 6, dt);
 
     const lid = this.blink(time);
+    const breath = 1 + 0.16 * Math.sin(time * 1.7);
+    this.glow = this.reach * breath * (0.35 + 0.65 * lid);
     this.open = [this.lids[0] * lid, this.lids[1] * lid];
   }
 
