@@ -101,8 +101,9 @@ you what to do next. It has two tabs:
   When the chat's question has clear answers, they are buttons, with the
   suggested one first. Clicking one sends it to that chat as your reply and the
   work goes on; replying in the chat yourself does the same. **Already handled**
-  and **Seen it** take an item off without a reply. While you peek a session,
-  its question stays at the top, and **Back to to-dos** shows how many are left.
+  and **Seen it** take an item off without a reply. In the session itself, the
+  same question waits right above the message box. While you peek a session,
+  **Back to to-dos** shows how many are left.
   Filtering the left list to one project filters this list too.
 - **Runtime & Context** shows Regent's workspace, instructions, memory,
   scheduled wake-ups, heartbeat, and context window.

@@ -5,7 +5,6 @@ import { useEventBus } from '../../hooks/useEventBus';
 import { useI18n } from '../../i18n';
 import { needsUser } from '../../lib/chatStates';
 import { PanelResizeHandle } from '../PanelResizeHandle';
-import { PeekTodo } from '../sidebar/RegentTodo';
 import { ChatIdentity } from '../StatusBar';
 
 const WIDTH_KEY = 'suzent.chatPeekWidth';
@@ -119,7 +118,6 @@ export const ChatPeekPanel: React.FC<ChatPeekPanelProps> = ({
           <XMarkIcon className="h-4 w-4" aria-hidden="true" />
         </button>
       </header>
-      <PeekTodo key={chatId} chatId={chatId} />
       <div className="relative flex min-h-0 flex-1">{renderChat(chatId)}</div>
     </aside>
   );
