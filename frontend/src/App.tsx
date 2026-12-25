@@ -1182,27 +1182,34 @@ function AppInner(): React.ReactElement {
                   <HeaderTitle text={t('settings.title')} />
                 ) : mainView !== 'chat' ? (
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setMainView('chat')}
-                      className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
-                      aria-label={
-                        currentChatId === FOCAL_CHAT_ID
-                          ? t('chatList.focal.back')
-                          : t('sidebar.backToChats')
-                      }
-                    >
-                      <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
-                      <span>
-                        {currentChatId === FOCAL_CHAT_ID
-                          ? t('chatList.focal.back')
-                          : t('sidebar.backToChats')}
-                      </span>
-                    </button>
-                    <span
-                      aria-hidden="true"
-                      className="h-3.5 w-px shrink-0 bg-neutral-200 dark:bg-zinc-700"
-                    />
+                    {!mobile && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setMainView('chat')}
+                          className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
+                          aria-label={
+                            currentChatId === FOCAL_CHAT_ID
+                              ? t('chatList.focal.back')
+                              : t('sidebar.backToChats')
+                          }
+                        >
+                          <ArrowLeftIcon
+                            className="h-3.5 w-3.5 shrink-0 stroke-2"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {currentChatId === FOCAL_CHAT_ID
+                              ? t('chatList.focal.back')
+                              : t('sidebar.backToChats')}
+                          </span>
+                        </button>
+                        <span
+                          aria-hidden="true"
+                          className="h-3.5 w-px shrink-0 bg-neutral-200 dark:bg-zinc-700"
+                        />
+                      </>
+                    )}
                     <span className="truncate text-xs font-semibold text-neutral-500 dark:text-zinc-400">
                       {mainView === 'artifacts'
                         ? t('nav.artifacts')

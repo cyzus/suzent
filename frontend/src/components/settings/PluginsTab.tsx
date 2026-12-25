@@ -22,6 +22,7 @@ import {
 } from '../../lib/api';
 import type { PluginBinary, PluginInfo, PluginIntegration } from '../../lib/api';
 import { BrutalIconButton } from '../BrutalButton';
+import { PluginLogo } from '../plugins/PluginLogo';
 import { RefreshButton } from '../RefreshButton';
 import { MailAccounts } from './MailAccounts';
 import {
@@ -57,11 +58,7 @@ function PluginIcon({ plugin }: { plugin: PluginInfo }): React.ReactElement {
       aria-hidden="true"
       className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-neutral-600 dark:text-zinc-300"
     >
-      {plugin.icon ? (
-        <img src={plugin.icon} alt="" className="h-5 w-5 object-contain" />
-      ) : (
-        <Fallback className="h-5 w-5" />
-      )}
+      {plugin.icon ? <PluginLogo src={plugin.icon} /> : <Fallback className="h-5 w-5" />}
     </div>
   );
 }

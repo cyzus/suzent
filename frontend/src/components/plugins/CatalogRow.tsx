@@ -2,6 +2,7 @@ import React from 'react';
 import { LinkIcon, PuzzlePieceIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { BrutalOnOff } from '../BrutalOnOff';
 import type { CatalogItem } from './catalog';
+import { PluginLogo } from './PluginLogo';
 
 export function CatalogIcon({ item }: { item: CatalogItem }): React.ReactElement {
   const Glyph =
@@ -10,7 +11,7 @@ export function CatalogIcon({ item }: { item: CatalogItem }): React.ReactElement
   return (
     <div aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center">
       {image ? (
-        <img src={image} alt="" className="h-5 w-5 object-contain" />
+        <PluginLogo src={image} />
       ) : (
         <Glyph className="h-5 w-5 text-neutral-500 dark:text-zinc-400" />
       )}
