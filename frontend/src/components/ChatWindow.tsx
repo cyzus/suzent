@@ -4942,7 +4942,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             />
                           )}
                         {currentChatId && currentChatId !== FOCAL_CHAT_ID && !childTaskId && (
-                          <ChatTodoPrompt key={currentChatId} chatId={currentChatId} />
+                          <ChatTodoPrompt key={`todo-${currentChatId}`} chatId={currentChatId} />
                         )}
                         {currentQueue && currentQueue.length > 0 && (
                           <QueuedMessages
