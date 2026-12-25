@@ -1,4 +1,4 @@
-/* ASCII hero: a heavy title on the left, the cube drawn in characters behind. */
+/* Hero: a heavy title on the left, the 3D logo cube behind it. */
 .hero {
   --hero-field: var(--h-bg);
   --hero-ink: var(--h-text);
@@ -28,7 +28,7 @@
   z-index: 0;
   top: -6%;
   bottom: -6%;
-  left: 34%;
+  left: 38%;
   right: 0;
 }
 
