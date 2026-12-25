@@ -371,6 +371,16 @@
     <string name="haptics">Haptics</string>
     <string name="language">Language</string>
     <string name="preferences_footer">These settings apply to this phone only.</string>
+    <string name="location_title">Share your location?</string>
+    <string name="location_approximate">Approximate, within about 1 km</string>
+    <string name="location_precise">Exact position</string>
+    <string name="location_privacy">Shared once. It is added to this conversation and sent to your AI model.</string>
+    <string name="location_share">Share once</string>
+    <string name="location_decline">Not now</string>
+    <string name="location_finding">Finding your location…</string>
+    <string name="location_denied">Allow location access in Settings to share it.</string>
+    <string name="location_unavailable">Your location isn’t available. Check that location is turned on, then try again.</string>
+    <string name="location_settings">Open Settings</string>
     <string name="surface_answer_failed">The answer could not be delivered. The question may have expired.</string>
     <string name="surface_submit">Submit</string>
     <string name="surface_choose">Choose</string>

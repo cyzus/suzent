@@ -118,12 +118,14 @@ public indirect enum A2UIComponent: Decodable, Sendable, Equatable {
     case stack(children: [A2UIComponent], gap: String?)
     case tabs(tabs: [A2UITabItem], defaultTab: String?)
     case collapsible(title: String, summary: String?, defaultOpen: Bool, children: [A2UIComponent])
+    /// The agent asks where the phone is; only a deferred surface may, since the answer goes to the waiting tool.
+    case locationRequest(reason: String, precise: Bool)
     /// A component this app version does not know; it renders nothing rather than failing the whole surface.
     case unknown(String)
 
     private enum Keys: String, CodingKey {
         case type, content, variant, markdown, label, color, action, context, disabled, columns, rows
-        case sortable, searchable, tabs, summary
+        case sortable, searchable, tabs, summary, reason, precise
         case delta, trend, caption, sparkline, labels, series, unit, tone, events, entries, layout
         case src, alt, subtitle, aspect
         case fields, items, ordered, value, html, height, title, children, ratios, gap, paged
@@ -205,6 +207,9 @@ public indirect enum A2UIComponent: Decodable, Sendable, Equatable {
                                 summary: try c.decodeIfPresent(String.self, forKey: .summary),
                                 defaultOpen: try c.decodeIfPresent(Bool.self, forKey: .defaultOpen) ?? false,
                                 children: try children())
+        case "location_request":
+            self = .locationRequest(reason: try c.decodeIfPresent(String.self, forKey: .reason) ?? "",
+                                    precise: try c.decodeIfPresent(Bool.self, forKey: .precise) ?? false)
         default: self = .unknown(type)
         }
     }
@@ -231,6 +236,7 @@ public indirect enum A2UIComponent: Decodable, Sendable, Equatable {
         case .stack: "stack"
         case .tabs: "tabs"
         case .collapsible: "collapsible"
+        case .locationRequest: "location_request"
         case .unknown: "unknown"
         }
     }

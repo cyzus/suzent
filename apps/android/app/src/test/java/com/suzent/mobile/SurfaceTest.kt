@@ -57,6 +57,18 @@ class SurfaceTest {
         assertEquals("square", image.aspect)
     }
 
+    @Test fun locationRequestDecodesAndAnswersWithNoMoreThanAsked() {
+        val request = A2UISurface.parse(JSONObject("""{"id":"location_1","deferred":true,"component":{"type":"location_request","reason":"To find cafes","precise":true}}"""))
+        assertEquals(A2UIComponent.LocationRequest("To find cafes", true), request.component)
+        assertTrue(request.deferred)
+        val cases = fixtures.getJSONArray("location_answers")
+        for (index in 0 until cases.length()) {
+            val case = cases.getJSONObject(index)
+            assertEquals(case.getString("name"), compactJson(jsonMap(case.getJSONObject("answer"))),
+                compactJson(locationAnswer(case.getDouble("latitude"), case.getDouble("longitude"), case.getDouble("accuracy"), case.getBoolean("precise"))))
+        }
+    }
+
     @Test fun surfaceActionsMatchTheDesktopMessages() {
         val actions = fixtures.getJSONArray("actions")
         for (index in 0 until actions.length()) {

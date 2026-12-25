@@ -2723,6 +2723,32 @@
             "title": "Chat Id",
             "type": "string"
           },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Zone"
+          },
+          "can_share_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Can Share Location"
+          },
           "action": {
             "enum": [
               "retry",
@@ -2783,6 +2809,32 @@
             "pattern": "^[^/]+$",
             "title": "Chat Id",
             "type": "string"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Zone"
+          },
+          "can_share_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Can Share Location"
           },
           "message": {
             "default": "",
@@ -2860,6 +2912,32 @@
             "pattern": "^[^/]+$",
             "title": "Chat Id",
             "type": "string"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Zone"
+          },
+          "can_share_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Can Share Location"
           },
           "message": {
             "maxLength": 100000,

@@ -138,6 +138,7 @@ Tools that are **stateless** (e.g. `web_search`, `webpage_fetch`) omit `RunConte
 |------|----------|---------|-------------|
 | RenderUITool | `render_ui` | a2ui_queue | Render interactive UI surfaces (tables, forms, cards, buttons) in the sidebar canvas or inline in chat |
 | AskQuestionTool | `ask_question` | a2ui_queue | Builtin. Pause execution to ask the user a focused question inline |
+| GetLocationTool | `get_location` | a2ui_queue, message_origin | Pause execution until the user shares their phone's position once, or declines |
 
 See [Canvas (A2UI)](./canvas.md) for full documentation.
 

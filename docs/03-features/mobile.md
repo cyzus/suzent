@@ -56,6 +56,28 @@ chat instead of pointing to paths on your computer. If you continue the same
 conversation on the computer, it is told that too. This doesn't apply to
 conversations run by an external coding agent.
 
+If your phone is in a different time zone from your computer, the agent is told
+so, and gives times in the phone's zone.
+
+### Share your location
+
+Ask something that depends on where you are, such as "find a cafe near me", and
+the agent can ask for your location. A card in the conversation says why. Tap
+**Share once** to send it, or **Not now** to carry on without it. Nothing is
+read before you tap, and every request asks again. The first time, your phone
+also asks whether Suzent may use your location; allow it while using the app.
+
+- **How exact it is.** Usually about 1 km. For something like directions the
+  agent can ask for your exact position, and the card says so.
+- **Where it goes.** The location becomes part of the conversation, so it is
+  kept on your computer and sent to the AI model you use. Memory isn't given the
+  shared position, but it can still learn from what is written in the
+  conversation, such as a place name in a reply.
+- **When it isn't available.** The agent can ask only while you write from the
+  phone app, not in Regent, in conversations run by an external coding agent,
+  or in the background. On the computer, the card says it is waiting for your
+  phone, and **Don't share** ends the wait.
+
 ### Redirect or queue while the agent works
 
 You don't have to wait for a reply to finish. Type while the agent is working and

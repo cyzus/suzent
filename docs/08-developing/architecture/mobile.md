@@ -434,6 +434,22 @@ from an action render as a "↳ label" line. Shared expectations live in
 `packages/mobile-contract/surface-fixtures.json`; the offline demo's trip conversation
 carries a sample surface.
 
+### Location requests
+
+`get_location` waits on a deferred surface like `ask_question`, whose component is
+`{"type": "location_request", "reason", "precise"}`. The card reads one fix after the
+user taps Share (`CLLocationManager.requestLocation`, or Android's own
+`LocationManager`, so phones without Google services work) with while-in-use permission
+only, and answers `{status: "shared", latitude, longitude, accuracy_m}` or
+`{status: "declined"}`. Unless the request is precise, the phone rounds to two decimals
+before sending and the tool rounds again. The desktop renderer can only decline.
+Memory extraction drops the tool's output.
+
+The tool works only when the turn's `MessageOrigin` says the phone can answer. Apps send
+`time_zone` and `can_share_location` with a send, steer or message action when the
+session reports `phone_context: 1`; the origin reminder names the zone when its offset
+differs from the computer's, and mentions `get_location`.
+
 ### Mobile tool approvals and activity rail
 
 New desktop invitations and desktop approvals default to the **Full control** preset, which grants every scope. The desktop picker offers presets that map onto `ClientPermissions` (`full`: every flag; `chat`: `all_chats`, `create_chats`, `send`, `stop`; `read`: `all_chats` only) plus **Custom** for individual flags and per-chat sharing. The presets exist only in the desktop UI; the wire format and stored grants are unchanged, and `ClientPermissions` still defaults every flag to false for API callers that omit them. Existing grants keep their scope. The permission allows once-only decisions on pending requests, not automatic tool execution or policy editing.

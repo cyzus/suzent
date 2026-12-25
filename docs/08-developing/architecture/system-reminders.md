@@ -52,7 +52,7 @@ history, and each provider compares against them:
 | Provider | Sent again when |
 | --- | --- |
 | Goal and tasks | The goal, subgoals or listed tasks change (a `[plan rev=…]` line identifies the snapshot). Other turns carry one line for the goal with its turn count and one for the current tasks. |
-| Message origin | The user moves to the phone app, to the other phone platform, or away from it. A paired device's platform sets it; chats never used from a phone carry nothing, and turns the user did not send leave it as it was. |
+| Message origin | The user moves to the phone app, to the other phone platform, or away from it, or its time zone or ability to share a location changes. A paired device's platform sets it; chats never used from a phone carry nothing, and turns the user did not send leave it as it was. |
 | Skill catalog | The rendered catalog changes (`[skills-catalog rev=…]`). |
 | Repository agents | The list changes, including when it becomes empty. |
 | Retrieved memories | A memory is not in an earlier reminder. `persona.md`, `user.md` and `MEMORY.md` are left out, since the system prompt carries them whole. |

@@ -363,6 +363,16 @@
 "Haptics" = "触感反馈";
 "Language" = "语言";
 "These settings apply to this phone only. Language opens iOS Settings for Suzent." = "这些设置只对本机生效。「语言」会打开 iOS 设置中的 Suzent 页面。";
+"Share your location?" = "要分享你的位置吗？";
+"Approximate, within about 1 km" = "大致位置，误差约 1 公里";
+"Exact position" = "精确位置";
+"Shared once. It is added to this conversation and sent to your AI model." = "只分享这一次。位置会加入此对话，并发送给你使用的 AI 模型。";
+"Share once" = "分享一次";
+"Not now" = "暂不";
+"Finding your location…" = "正在获取位置…";
+"Allow location access in Settings to share it." = "请在设置中允许访问位置，才能分享。";
+"Your location isn’t available. Check that location is turned on, then try again." = "无法获取位置。请确认已打开定位服务，然后重试。";
+"Open Settings" = "打开设置";
 "The answer could not be delivered. The question may have expired." = "无法提交回答，问题可能已失效。";
 "Submit" = "提交";
 "Choose" = "请选择";

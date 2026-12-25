@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
+from suzent.core.message_origin import MessageOrigin
 from suzent.core.run_clock import RunClock
 
 
@@ -68,7 +69,7 @@ class AgentDeps:
 
     # Where the user sent this turn's message from (core.message_origin); None for
     # turns the user did not send.
-    message_origin: Optional[str] = None
+    message_origin: Optional[MessageOrigin] = None
 
     # --- Skills ---
     skill_manager: Any = None  # SkillManager instance

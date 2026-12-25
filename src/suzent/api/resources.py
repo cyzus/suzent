@@ -44,6 +44,7 @@ from suzent.api.contracts import (
     MessageActionRequest,
     SurfaceAnswerRequest,
     ObserveRequest,
+    PhoneMessage,
     ChatPageRequest,
     ChatStatusRequest,
     StarModelRequest,
@@ -218,6 +219,8 @@ async def session(request: Request) -> JSONResponse:
         # /voice without chat_id creates the call's chat and drops it if unused.
         "voice_new_chat": 1,
         "steer": 1,
+        # Sends may carry the phone's time zone and whether it can share a location.
+        "phone_context": 1,
         "media": 1,
         "tool_detail": 1,
         "artifacts": 1,
@@ -1627,9 +1630,15 @@ def remember_model(chat_id: str, config: dict, native: bool) -> None:
         get_database().merge_chat_config(chat_id, {"model": config["model"]})
 
 
-def _sent_from(sender: Principal) -> str | None:
-    """The paired device's platform, or None for the desktop itself."""
-    return sender.grant.platform if sender.grant else None
+def _sent_from(sender: Principal, body: PhoneMessage) -> dict[str, object] | None:
+    """Where the paired device sent this from, or None for the desktop itself."""
+    if sender.grant is None:
+        return None
+    return {
+        "platform": sender.grant.platform,
+        "time_zone": body.time_zone,
+        "can_share_location": bool(body.can_share_location),
+    }
 
 
 async def send(request: Request) -> JSONResponse:
@@ -1641,7 +1650,10 @@ async def send(request: Request) -> JSONResponse:
 
     db = get_database()
     config, native = turn_config(body.chat_id, body.model)
-    payload = body.model_dump(exclude={"model", "attachments"}, exclude_none=True)
+    payload = body.model_dump(
+        exclude={"model", "attachments", "time_zone", "can_share_location"},
+        exclude_none=True,
+    )
     if body.attachments:
         files = attachment_registry.resolve(
             grant.device_id, body.chat_id, body.attachments
@@ -1650,7 +1662,7 @@ async def send(request: Request) -> JSONResponse:
             raise HTTPException(400, "Attachment expired; attach it again")
         payload["files"] = files
     payload["config"] = config
-    payload["sent_from"] = _sent_from(grant)
+    payload["sent_from"] = _sent_from(grant, body)
     already_sent = body.client_message_id is not None and db.has_client_message(
         body.chat_id, body.client_message_id
     )
@@ -1675,7 +1687,7 @@ async def steer(request: Request) -> JSONResponse:
         "chat_id": body.chat_id,
         "message": body.message,
         "config": config,
-        "sent_from": _sent_from(device),
+        "sent_from": _sent_from(device, body),
     }
     # The turn may have ended while the phone was deciding; then the message
     # simply starts the next one.
@@ -1802,7 +1814,7 @@ async def message_action(request: Request) -> JSONResponse:
                 if body.action == "edit"
                 else "/retry",
                 "config": config,
-                "sent_from": _sent_from(grant),
+                "sent_from": _sent_from(grant, body),
             },
         )
     )

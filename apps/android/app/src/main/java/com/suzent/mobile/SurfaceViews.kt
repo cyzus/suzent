@@ -116,7 +116,9 @@ fun SurfaceBlock(surface: A2UISurface) {
         surface.title?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        SurfaceComponent(surface.component, interactive, act, root = true, titled = titled)
+        val request = surface.component as? A2UIComponent.LocationRequest
+        if (request != null && surface.deferred) LocationRequestCard(request, interactive, act)
+        else SurfaceComponent(surface.component, interactive, act, root = true, titled = titled)
     }
 }
 
@@ -165,7 +167,7 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
         })) { component.children.forEach { SurfaceComponent(it, interactive, act) } }
         is A2UIComponent.Tabs -> SurfaceTabs(component, interactive, act)
         is A2UIComponent.Collapsible -> SurfaceCollapsible(component, interactive, act)
-        is A2UIComponent.Unknown -> Unit
+        is A2UIComponent.LocationRequest, is A2UIComponent.Unknown -> Unit
     }
 }
 
@@ -547,7 +549,7 @@ private fun formPayload(fields: List<A2UIFormField>, values: Map<String, Any?>, 
 
 /** One dark main action per card; other actions sit on a soft gray fill, and [quiet] ones are plain text. */
 @Composable
-private fun SurfaceButton(label: String, onClick: () -> Unit, prominent: Boolean, destructive: Boolean = false, enabled: Boolean = true,
+internal fun SurfaceButton(label: String, onClick: () -> Unit, prominent: Boolean, destructive: Boolean = false, enabled: Boolean = true,
                           quiet: Boolean = false) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()

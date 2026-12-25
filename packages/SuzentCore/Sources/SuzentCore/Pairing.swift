@@ -39,6 +39,8 @@ public struct ClientSession: Decodable, Sendable {
     public var chatStates: Int? = nil
     public var surfaces: Int? = nil
     public var steer: Int? = nil
+    /// Sends may say the phone's time zone and that it can share a location.
+    public var phoneContext: Int? = nil
     public var toolDetail: Int? = nil
     public var artifacts: Int? = nil
     public var desktopName: String? = nil

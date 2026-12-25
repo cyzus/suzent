@@ -1399,6 +1399,10 @@ export const zhCN = {
           name: '询问问题',
           description: '需要用户输入时暂停执行并提出明确的问题。',
         },
+        GetLocationTool: {
+          name: '手机位置',
+          description: '从手机 App 发消息时，请求你分享一次当前位置。',
+        },
         SendFileTool: {
           name: '发送文件',
           description:
@@ -3334,6 +3338,9 @@ export const zhCN = {
     showPage: '查看网页',
   },
   a2uiSurface: {
+    locationTitle: '正在等待你的位置',
+    locationOnPhone: '请在手机 App 中打开此对话来分享位置。',
+    locationDecline: '不分享',
     saveAsFile: '保存为文件（artifacts/）',
     savedTo: '已保存到 {path}',
     saveFailed: '保存失败',
@@ -3694,6 +3701,7 @@ export const zhCN = {
       openPage: '打开网页',
       searchWeb: '搜索网络',
       ask: '提问',
+      askLocation: '请求位置',
       setGoal: '设定目标',
       finishGoal: '完成目标',
       goal: '目标',
@@ -3742,6 +3750,7 @@ export const zhCN = {
       openPage: '正在打开网页',
       searchWeb: '正在搜索网络',
       ask: '正在提问',
+      askLocation: '正在请求位置',
       setGoal: '正在设定目标',
       finishGoal: '正在完成目标',
       goal: '目标',
@@ -3790,6 +3799,7 @@ export const zhCN = {
       openPage: '已打开网页',
       searchWeb: '已搜索网络',
       ask: '已提问',
+      askLocation: '已请求位置',
       setGoal: '已设定目标',
       finishGoal: '已完成目标',
       goal: '目标',

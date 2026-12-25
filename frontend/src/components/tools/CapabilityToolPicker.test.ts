@@ -112,6 +112,7 @@ const translatedToolIds = [
   'WebpageTool',
   'WebSearchTool',
   'AskQuestionTool',
+  'GetLocationTool',
   'SendFileTool',
   'SkillTool',
   'GoalTool',

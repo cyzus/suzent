@@ -194,6 +194,13 @@ export interface A2UICollapsible {
   children: A2UIComponent[];
 }
 
+/** The agent waits for the user to share their phone's location; only the phone app can. */
+export interface A2UILocationRequest {
+  type: 'location_request';
+  reason?: string;
+  precise?: boolean;
+}
+
 // ── Union ────────────────────────────────────────────────────────────
 
 export type A2UIComponent =
@@ -216,7 +223,8 @@ export type A2UIComponent =
   | A2UIColumns
   | A2UIStack
   | A2UITabs
-  | A2UICollapsible;
+  | A2UICollapsible
+  | A2UILocationRequest;
 
 // ── Top-level Surface ────────────────────────────────────────────────
 

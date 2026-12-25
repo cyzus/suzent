@@ -215,6 +215,8 @@ export interface WireManageRequest {
 
 export interface WireMessageActionRequest {
   chat_id: string;
+  time_zone?: string | null;
+  can_share_location?: boolean | null;
   action: "retry" | "edit" | "fork";
   message_index: number;
   text?: string | null;
@@ -239,6 +241,8 @@ export interface WireRegentWakeupCancelRequest {
 
 export interface WireSendRequest {
   chat_id: string;
+  time_zone?: string | null;
+  can_share_location?: boolean | null;
   message?: string;
   model?: string | null;
   client_message_id?: string | null;
@@ -252,6 +256,8 @@ export interface WireStarModelRequest {
 
 export interface WireSteerRequest {
   chat_id: string;
+  time_zone?: string | null;
+  can_share_location?: boolean | null;
   message: string;
   model?: string | null;
 }

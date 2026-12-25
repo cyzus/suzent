@@ -20,6 +20,8 @@ from suzent.mobile.media import media_id
 from suzent.mobile.pairing import ClientPermissions, PairingStore
 from suzent.routes.mobile_routes import mobile_routes
 
+FROM_PHONE = {"platform": "ios", "time_zone": None, "can_share_location": False}
+
 
 def grant(store, **permissions):
     invite = store.invite()
@@ -377,15 +379,28 @@ def test_send_cannot_override_permissions_or_run_commands(setup_client, monkeypa
     )
     assert calls == []
     assert client.post("/mobile/client/send", json=base).status_code == 202
-    assert calls == [{**base, "config": {"model": "test/model"}, "sent_from": "ios"}]
+    assert calls == [
+        {**base, "config": {"model": "test/model"}, "sent_from": FROM_PHONE}
+    ]
 
     identified = {**base, "client_message_id": "phone-send-1"}
     assert client.post("/mobile/client/send", json=identified).status_code == 202
     assert calls[-1] == {
         **identified,
         "config": {"model": "test/model"},
-        "sent_from": "ios",
+        "sent_from": FROM_PHONE,
     }
+
+    context = {"time_zone": "Asia/Tokyo", "can_share_location": True}
+    assert (
+        client.post("/mobile/client/send", json={**base, **context}).status_code == 202
+    )
+    assert calls[-1] == {
+        **base,
+        "config": {"model": "test/model"},
+        "sent_from": {"platform": "ios", **context},
+    }
+    assert client.get("/mobile/client/session").json()["phone_context"] == 1
 
 
 def test_created_chat_added_to_only_its_device(setup_client, monkeypatch):
@@ -702,7 +717,7 @@ def test_model_selection_only_forwards_enabled_native_model(setup_client, monkey
             "chat_id": "shared",
             "message": "Hello",
             "config": {"model": "test/other"},
-            "sent_from": "ios",
+            "sent_from": FROM_PHONE,
         }
     ]
     from suzent.api.resources import get_database
@@ -800,7 +815,14 @@ def test_steer_needs_send_and_stop_and_redirects_only_a_running_turn(
     redirect = {**base, "model": "test/other"}
     assert client.post("/mobile/client/steer", json=redirect).status_code == 202
     assert calls == [
-        ("steer", {**base, "config": {"model": "test/other"}, "sent_from": "ios"})
+        (
+            "steer",
+            {
+                **base,
+                "config": {"model": "test/other"},
+                "sent_from": FROM_PHONE,
+            },
+        )
     ]
     assert get_database().get_chat("shared").config == {"model": "test/other"}
 
@@ -809,7 +831,7 @@ def test_steer_needs_send_and_stop_and_redirects_only_a_running_turn(
     assert client.post("/mobile/client/steer", json=base).status_code == 202
     assert calls[-1] == (
         "send",
-        {**base, "config": {"model": "test/other"}, "sent_from": "ios"},
+        {**base, "config": {"model": "test/other"}, "sent_from": FROM_PHONE},
     )
     assert client.get("/mobile/client/session").json()["steer"] == 1
 
@@ -973,7 +995,7 @@ def test_message_actions_replay_only_latest_turn(
             "chat_id": "shared",
             "message": expected,
             "config": {"model": "test/other", "_retry_expected_revision": 0},
-            "sent_from": "ios",
+            "sent_from": FROM_PHONE,
         }
     ]
     monkeypatch.setattr(

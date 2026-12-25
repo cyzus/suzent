@@ -5,7 +5,7 @@ description: How the Suzent mobile app for iPhone, iPad and Android handles your
 
 # Suzent Mobile Privacy Policy
 
-Last updated: October 31, 2026
+Last updated: December 25, 2026
 
 Publisher: Yizhou Chi  
 Privacy contact: [support@suzent.com](mailto:support@suzent.com)
@@ -22,12 +22,16 @@ When you use the app, it processes:
 - Photos, camera captures, and files you choose to attach to a message.
 - The pairing invitation you scan or paste, including your desktop's network addresses and certificate details.
 - Your model choice for each conversation.
+- Your phone's time zone, sent with your messages so the agent can give times correctly.
+- Your location, only when the agent asks for it and you tap **Share once**.
 
 The camera is used only to scan a pairing QR code or to take a photo you choose to send. The app reads only the photos and files you pick.
 
+Location is read once for each request you accept, and only while you are using the app. It is rounded to about 1 km unless the request says it needs your exact position. The app never reads your location in the background, and you can decline any request or turn off location access in your phone's settings.
+
 ## Where information goes
 
-The app sends messages and attachments directly to the Suzent desktop you paired with, over an encrypted HTTPS connection. The publisher does not receive, store, or have access to this information.
+The app sends messages, attachments, your time zone, and any location you share to the Suzent desktop you paired with, over an encrypted HTTPS connection. The publisher does not receive, store, or have access to this information.
 
 Your Suzent desktop may keep this information in its conversations, memory, and logs, and may send relevant parts to the AI model provider or other services you have configured, such as OpenAI, Anthropic, Google, or a local model. Those providers handle the information under their own terms and privacy policies. Review your desktop's model and service settings before sharing sensitive information.
 
