@@ -187,45 +187,15 @@
   text-wrap: pretty;
 }
 
-/* Theme-native 1:1 archival plate — flush-aligned across each row */
-.plateWrap {
-  position: relative;
+/* Living engraving, printed straight onto the page */
+.plate {
+  display: block;
+  width: 100%;
   margin-top: auto;
   aspect-ratio: 1 / 1;
-  width: 100%;
-  overflow: hidden;
+  color: var(--h-text);
+  border: 1px solid var(--h-border-faint);
   border-radius: 2px;
-  background: var(--h-feat-bg);
-  outline: 1px solid var(--h-border-faint);
-  outline-offset: -1px;
-}
-
-:global([data-theme="dark"]) .plateWrap,
-:global(.dark) .plateWrap {
-  background: #0a0a0a;
-  outline: 1px solid rgba(240, 237, 232, 0.12);
-}
-
-.plateImgLight,
-.plateImgDark {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.plateImgDark {
-  display: none;
-}
-
-:global([data-theme="dark"]) .plateImgLight,
-:global(.dark) .plateImgLight {
-  display: none;
-}
-
-:global([data-theme="dark"]) .plateImgDark,
-:global(.dark) .plateImgDark {
-  display: block;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
