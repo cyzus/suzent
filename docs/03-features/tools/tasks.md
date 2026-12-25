@@ -31,6 +31,13 @@ it's assigned to.
 
 ## Follow task progress
 
+While the agent works through a list, one line above the message box shows the
+current step, how many are done, and whether anything is waiting on you. Click
+it to see every step; click anything waiting on you to go straight to the
+message box and answer. The line goes away when every step is done, and stays
+hidden while the sidebar already shows the same progress. Close the sidebar once
+and new chats keep it closed, until you open it again.
+
 The task panel shows this conversation's goal, current steps, and anything
 waiting for your input. This conversation uses a checklist in creation order,
 with checked, struck-through completed steps kept visible. Status markers are

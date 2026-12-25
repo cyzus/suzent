@@ -3402,6 +3402,8 @@ export const zhCN = {
   taskFlow: {
     checklist: '任务清单',
     checklistProgress: '已完成 {completed} / {total}',
+    completedSteps: '已完成 {count} 步',
+    waitingOnYou: '{count} 项等你决定',
     scope: '任务范围',
     entireProject: '整个项目',
     expand: '展开',
