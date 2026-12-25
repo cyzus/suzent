@@ -88,9 +88,9 @@ def test_windows_powershell_cmd_is_pure_ascii_and_initializes_utf8() -> None:
 def test_resolve_windows_shell_prefers_pwsh_then_falls_back(monkeypatch) -> None:
     monkeypatch.setattr(
         "suzent.tools.shell.bash_tool.shutil.which",
-        lambda name: (
-            r"C:\Program Files\PowerShell\7\pwsh.exe" if name == "pwsh" else None
-        ),
+        lambda name: r"C:\Program Files\PowerShell\7\pwsh.exe"
+        if name == "pwsh"
+        else None,
     )
     assert _resolve_windows_shell() == r"C:\Program Files\PowerShell\7\pwsh.exe"
 
