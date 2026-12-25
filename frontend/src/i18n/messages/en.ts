@@ -3406,6 +3406,8 @@ export const en = {
       restart: 'Continued after restart',
       other: 'Background event',
       repliesTo: 'Replying to {source}',
+      from: 'From {source}',
+      wokenBy: 'Woken by {source}',
       command: {
         completed: 'Finished',
         completedAfter: 'Finished in {elapsed}',

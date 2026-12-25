@@ -3216,6 +3216,8 @@ export const zhCN = {
       restart: '已在重启后继续',
       other: '后台事件',
       repliesTo: '回应 {source}',
+      from: '来自 {source}',
+      wokenBy: '由 {source} 唤醒',
       command: {
         completed: '已完成',
         completedAfter: '已完成，用时 {elapsed}',

@@ -154,7 +154,18 @@ describe('TriggerReference', () => {
       </I18nProvider>
     );
 
-    expect(html).toMatch(/Replying to Release check|回应 Release check/);
+    expect(html.replace(/<[^>]+>/g, '')).toMatch(/Replying to Release check|回应 Release check/);
+  });
+
+  it('says a scheduled task woke the agent instead of being answered', () => {
+    const trigger = parseTrigger('**Scheduled Task: Morning check**\n\nLook around');
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <TriggerReference entries={[{ index: 0, trigger, state: 'replied' }]} />
+      </I18nProvider>
+    );
+
+    expect(html.replace(/<[^>]+>/g, '')).toMatch(/Woken by Morning check|由 Morning check 唤醒/);
   });
 
   it('links to the sending local chat while keeping the details toggle when OpenChatContext is provided', () => {

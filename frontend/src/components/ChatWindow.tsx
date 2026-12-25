@@ -848,7 +848,7 @@ const MessageList: React.FC<{
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
-              <TriggerRow entries={triggerRun} className={isFocal ? undefined : ''} />
+              <TriggerRow entries={triggerRun} />
             </div>
           );
         }
