@@ -1,0 +1,218 @@
+/* Halftone hero: one flat ink field, a printed cube, sparse large type. */
+.hero {
+  --hero-field: #962a18;
+  --hero-ink: #f3e6d2;
+  --hero-accent: #f2a93b;
+
+  /* Re-point the homepage tokens so the download block prints in ink. */
+  --h-bg: var(--hero-field);
+  --h-text: var(--hero-ink);
+  --h-text-strong: rgba(243, 230, 210, 0.9);
+  --h-text-mid: rgba(243, 230, 210, 0.74);
+  --h-text-dim: rgba(243, 230, 210, 0.56);
+  --h-border: rgba(243, 230, 210, 0.3);
+  --h-border-faint: rgba(243, 230, 210, 0.18);
+
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: calc(100svh - 56px);
+  background-color: var(--hero-field);
+  color: var(--hero-ink);
+  font-family: "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+:global([data-theme="dark"]) .hero,
+:global(.dark) .hero {
+  --hero-field: #7a1f12;
+}
+
+/* Paper grain over the field, like the print in the reference stills. */
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: var(--h-dirty-texture);
+  background-size: 180px 180px;
+  mix-blend-mode: soft-light;
+  opacity: 0.55;
+}
+
+.art {
+  position: absolute;
+  z-index: 0;
+  top: -6%;
+  bottom: -6%;
+  left: 27%;
+  right: 6%;
+}
+
+.art canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.inner {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "kicker ."
+    "lede   display"
+    "brand  .";
+  max-width: 1200px;
+  min-height: calc(100svh - 56px);
+  margin: 0 auto;
+  padding: 2.5rem 3rem 2.75rem;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.inner > * {
+  pointer-events: auto;
+}
+
+.kicker {
+  grid-area: kicker;
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin: 3rem 0 0 5rem;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.62rem;
+  line-height: 1.35;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.kickerMark {
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: 0.1rem;
+  background: var(--hero-accent);
+  flex-shrink: 0;
+}
+
+.kickerSub {
+  display: block;
+  color: var(--hero-accent);
+}
+
+.lede {
+  grid-area: lede;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 1.6rem;
+  max-width: 360px;
+}
+
+.ledeText {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--h-text-strong);
+}
+
+.display {
+  grid-area: display;
+  align-self: center;
+  justify-self: end;
+  max-width: 5.6em;
+  margin-right: -1.5rem;
+  font-size: clamp(3rem, 5.4vw, 5.25rem);
+  font-weight: 300;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-align: left;
+  text-wrap: balance;
+  color: var(--hero-ink);
+}
+
+:global(html[lang^="zh"]) .display {
+  max-width: 6.4em;
+  letter-spacing: 0;
+  line-height: 1.12;
+}
+
+.brand {
+  grid-area: brand;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 0;
+  font-size: clamp(2.5rem, 4.2vw, 3.75rem);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--h-text-mid);
+}
+
+.brandMark {
+  width: 0.55em;
+  height: 0.55em;
+  background: var(--hero-accent);
+  flex-shrink: 0;
+}
+
+/* The shared download block is styled for the cream page; quiet it here. */
+.lede :global(select) {
+  color-scheme: dark;
+}
+
+@media (max-width: 996px) {
+  .art {
+    left: 22%;
+  }
+  .inner {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 2rem 1.5rem 2rem;
+  }
+  .kicker {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .hero {
+    min-height: 0;
+  }
+  .art {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: min(52svh, 420px);
+    margin-top: 3.5rem;
+  }
+  .inner {
+    position: static;
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    grid-template-areas:
+      "display"
+      "lede"
+      "brand";
+    gap: 1.75rem;
+    min-height: 0;
+    padding: 0 1.5rem 2.5rem;
+  }
+  .kicker {
+    position: absolute;
+    top: 1.25rem;
+    left: 1.5rem;
+    margin: 0;
+  }
+  .display {
+    justify-self: start;
+    margin-top: -1rem;
+    font-size: clamp(2.75rem, 13vw, 4rem);
+  }
+  .lede {
+    max-width: none;
+  }
+}

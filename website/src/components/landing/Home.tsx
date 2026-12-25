@@ -4,11 +4,11 @@ import clsx from "clsx";
 import Link from "next/link";
 import { useLocale, useTranslator, localePath } from "../locale";
 import { SiteNav } from "../site-nav";
-import { HeroArt } from "./HeroArt";
-import { DotCube, type DotFieldPointer } from "./DotSphere";
+import { HalftoneCube } from "./HalftoneCube";
 import { ProductPreview } from "./ProductPreview";
 import { FeatureShowcase } from "./FeatureShowcase";
 import styles from "./index.module.css";
+import heroStyles from "./Hero.module.css";
 import { GOOGLE_PLAY_URL, MS_STORE_URL, useDownloadSource } from "../../lib/download-source";
 import { detectDownloadPlatform, type DownloadPlatform } from "../../lib/download-platform";
 
@@ -130,68 +130,6 @@ function CopyButton({ text }: { text: string }): ReactNode {
           ? translate({ id: "homepage.copy.sealed", message: "SEALED" })
           : translate({ id: "homepage.copy.copy", message: "COPY" })}
     </button>
-  );
-}
-
-function ScrambleTitle({ text }: { text: string }): ReactNode {
-  const [displayText, setDisplayText] = useState(text);
-  const intervalRef = useRef<number | null>(null);
-  const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ◈⊕⊗◆▲✦—+*";
-
-  useEffect(
-    () => () => {
-      if (intervalRef.current) window.clearInterval(intervalRef.current);
-    },
-    [],
-  );
-
-  const handleMouseEnter = (): void => {
-    let frame = 0;
-    const resolved = new Set<number>();
-    if (intervalRef.current) window.clearInterval(intervalRef.current);
-
-    intervalRef.current = window.setInterval(() => {
-      if (frame > 10 && frame % 3 === 0) {
-        const pool = text
-          .split("")
-          .map((_, i) => i)
-          .filter((i) => !resolved.has(i));
-        if (pool.length)
-          resolved.add(pool[Math.floor(Math.random() * pool.length)]);
-      }
-      if (resolved.size >= text.length) {
-        setDisplayText(text);
-        window.clearInterval(intervalRef.current!);
-      } else {
-        setDisplayText(
-          text
-            .split("")
-            .map((_, i) =>
-              resolved.has(i)
-                ? text[i]
-                : CHARS[Math.floor(Math.random() * CHARS.length)],
-            )
-            .join(""),
-        );
-      }
-      frame++;
-    }, 30);
-  };
-
-  return (
-    <span
-      className={styles.heroTitleInner}
-      data-text={text}
-      aria-label={text}
-      onMouseEnter={handleMouseEnter}
-    >
-      {text.split("").map((character, index) => (
-        <span className={styles.titleCell} key={index} aria-hidden="true">
-          <span className={styles.titleMeasure}>{character}</span>
-          <span className={styles.titleGlyph}>{displayText[index]}</span>
-        </span>
-      ))}
-    </span>
   );
 }
 
@@ -450,82 +388,46 @@ function InstallerDownloads(): ReactNode {
 // ─── Hero ─────────────────────────────────────────────────────────────────────
 
 function HomepageHeader(): ReactNode {
-  const locale = useLocale();
   const translate = useTranslator();
-  const [orbPointer, setOrbPointer] = useState<DotFieldPointer>({
-    x: 0,
-    y: 0,
-    active: false,
-  });
-  const heroOrbRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function updateOrbPointer(
-      clientX: number,
-      clientY: number,
-      active: boolean,
-    ) {
-      if (!heroOrbRef.current) return;
-
-      const rect = heroOrbRef.current.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const maxDistance = Math.max(rect.width, rect.height) * 0.95;
-      const x = (clientX - centerX) / maxDistance;
-      const y = (clientY - centerY) / maxDistance;
-
-      setOrbPointer({
-        x: Math.max(-1, Math.min(1, x)),
-        y: Math.max(-1, Math.min(1, y)),
-        active,
-      });
-    }
-
-    function handlePointerMove(event: PointerEvent) {
-      updateOrbPointer(event.clientX, event.clientY, true);
-    }
-
-    function handlePointerLeave(event: PointerEvent) {
-      updateOrbPointer(event.clientX, event.clientY, false);
-    }
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerleave", handlePointerLeave);
-
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerleave", handlePointerLeave);
-    };
-  }, []);
 
   return (
-    <header className={styles.heroBanner}>
-      <div className={styles.heroInner}>
-        <div className={styles.heroCopy}>
-          <div className={styles.heroTitleArea}>
-            <h1 className={styles.heroTitleBox}>
-              <ScrambleTitle text={"SUZENT"} />
-            </h1>
-            <p className={styles.heroSubtitle}>
-              {translate({
-                id: "homepage.hero.kicker",
-                message: "THE SOVEREIGN AI AGENT",
-              })}
-            </p>
-          </div>
-
-          <p className={styles.heroTagline}>
+    <header className={heroStyles.hero}>
+      <HalftoneCube />
+      <div className={heroStyles.inner}>
+        <p className={heroStyles.kicker}>
+          <span className={heroStyles.kickerMark} aria-hidden="true" />
+          <span>
             {translate({
-              id: "homepage.hero.description",
-              message: "Your agent. Beyond any model.",
+              id: "homepage.hero.kicker",
+              message: "THE SOVEREIGN AI AGENT",
+            })}
+            <span className={heroStyles.kickerSub}>
+              {translate({
+                id: "homepage.hero.kickerSub",
+                message: "Yours, on your machine",
+              })}
+            </span>
+          </span>
+        </p>
+        <div className={heroStyles.lede}>
+          <p className={heroStyles.ledeText}>
+            {translate({
+              id: "homepage.hero.subtitle",
+              message: "Models can be swapped. Your agent stays.",
             })}
           </p>
           <InstallerDownloads />
         </div>
-        <div className={styles.heroOrb} ref={heroOrbRef}>
-          <DotCube pointer={orbPointer} />
-          <HeroArt pointer={orbPointer} />
-        </div>
+        <p className={heroStyles.display}>
+          {translate({
+            id: "homepage.hero.description",
+            message: "Your agent. Beyond any model.",
+          })}
+        </p>
+        <h1 className={heroStyles.brand}>
+          <span className={heroStyles.brandMark} aria-hidden="true" />
+          SUZENT
+        </h1>
       </div>
     </header>
   );
