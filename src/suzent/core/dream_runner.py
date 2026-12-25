@@ -12,9 +12,13 @@ docs/03-features/memory/README.md for the user-facing behaviour.
 
 import asyncio
 import re
+import shutil
 import threading
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date as Date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Awaitable, List, Optional
 
 from suzent.config import CONFIG
@@ -46,8 +50,10 @@ DREAM_MERGE_CHAT_ID = "system-dream-merge"
 MERGE_TIMEOUT_S = 600
 # A day the dream gave up on is retried after 1, 2, 4... days, never further apart.
 MAX_DEFERRED_WAIT_DAYS = 30
-# Conversations listed in one brief; the rest are reachable from the log headings.
+# Conversations listed in one brief; the rest are found by searching the folder.
 SOURCE_CHATS_SHOWN = 30
+# Under /shared, which the file tools reach in host and sandbox mode alike.
+SOURCE_CHATS_DIR = "dream-conversations"
 _MERGE_TOOLS = ["ReadFileTool", "WriteFileTool", "EditFileTool", "GlobTool", "GrepTool"]
 # Two worker threads must not merge the same conflict copies at once.
 _CONFLICTS_LOCK = threading.Lock()
@@ -547,16 +553,34 @@ class DreamRunner(BaseBrain):
             return set()
 
     @staticmethod
-    def _source_chats(after: str, through: str) -> list[str]:
-        """The conversations behind the logs of a run, one line each for the brief."""
+    @asynccontextmanager
+    async def _source_files(after: str, through: str) -> AsyncIterator[list[str]]:
+        """Export the conversations behind the logs of a run while the block runs.
+
+        Yields one line per conversation for the brief, with the path of its file.
+        """
         from suzent.memory.source_chats import SourceChats
 
+        folder = Path(CONFIG.sandbox_data_path) / "shared" / SOURCE_CHATS_DIR
+
+        def _export() -> list[str]:
+            source = SourceChats()
+            chats = source.in_days(after, through)
+            names = source.export(chats, folder)
+            return [
+                f"/shared/{SOURCE_CHATS_DIR}/{names[chat.chat_id]}: {chat.render()}"
+                for chat in chats[:SOURCE_CHATS_SHOWN]
+            ]
+
         try:
-            chats = SourceChats().in_days(after, through)
-        except Exception as e:
-            logger.warning(f"[dream] could not list the source conversations: {e}")
-            return []
-        return [chat.render() for chat in chats[:SOURCE_CHATS_SHOWN]]
+            try:
+                lines = await asyncio.to_thread(_export)
+            except Exception as e:
+                logger.warning(f"[dream] could not export the conversations: {e}")
+                lines = []
+            yield lines
+        finally:
+            await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
 
     # ----- days given up on -----
 
@@ -1223,25 +1247,30 @@ class DreamRunner(BaseBrain):
         # Reads every page in the vault; see `_tick` for why it runs off the loop.
         revisits = await asyncio.to_thread(self._due_revisits, mgr)
         git_env = self._git_shell_env()
-        return await self._run_forked_agent(
-            DREAM_CHAT_ID,
-            memory_context.build_dream_system_prompt(roots, git_shell=bool(git_env)),
-            memory_context.build_dream_instructions(
-                roots,
-                start=start,
-                end=end,
-                confirmations=memory_context.format_confirmations_block(confirmations),
-                revisits=memory_context.format_revisits_block(revisits),
-                rejected=memory_context.format_lines_block(store.read_rejected()),
-                questions=memory_context.format_lines_block(store.read_review_queue()),
-                findings=await self._lint_findings_block(mgr),
-                conflicts=memory_context.format_lines_block(conflicts),
-                conversations=memory_context.format_lines_block(
-                    await asyncio.to_thread(self._source_chats, start, end)
+        async with self._source_files(start, end) as conversations:
+            return await self._run_forked_agent(
+                DREAM_CHAT_ID,
+                memory_context.build_dream_system_prompt(
+                    roots, git_shell=bool(git_env)
                 ),
-            ),
-            git_env=git_env,
-        )
+                memory_context.build_dream_instructions(
+                    roots,
+                    start=start,
+                    end=end,
+                    confirmations=memory_context.format_confirmations_block(
+                        confirmations
+                    ),
+                    revisits=memory_context.format_revisits_block(revisits),
+                    rejected=memory_context.format_lines_block(store.read_rejected()),
+                    questions=memory_context.format_lines_block(
+                        store.read_review_queue()
+                    ),
+                    findings=await self._lint_findings_block(mgr),
+                    conflicts=memory_context.format_lines_block(conflicts),
+                    conversations=memory_context.format_lines_block(conversations),
+                ),
+                git_env=git_env,
+            )
 
     async def _run_lint_agent(self, mgr) -> str:
         """Lint phase: editorial audit/repair of the existing vault. Returns the summary."""
@@ -1351,13 +1380,13 @@ class DreamRunner(BaseBrain):
     @staticmethod
     def _dream_tools(git_shell: bool, base: Optional[list[str]] = None) -> list[str]:
         """The configured tools, plus a way to use the vault history."""
-        tools = [*CONFIG.memory_dream_tools, "SourceChatTool"] if base is None else base
+        tools = list(CONFIG.memory_dream_tools if base is None else base)
         extra = (
             ["RunCommandTool", "CheckCommandTool", "StopCommandTool"]
             if git_shell
             else ["VaultHistoryTool"]
         )
-        return list(dict.fromkeys([*tools, *extra]))
+        return tools + [name for name in extra if name not in tools]
 
     async def _run_forked_agent(
         self,

@@ -282,9 +282,11 @@ already failed waits out the hours rather than retrying on volume.
 ### Back to the source conversations
 
 A fact line is one sentence, so what capture missed cannot be recovered from the log. The
-dream therefore gets `source_chat` (`tools/recall/source_chat_tool.py`), which reads the
-turns behind a log, and its brief lists the conversations of the days it covers, those
-where something went wrong first (`experience.has_signal`). It reads the marked ones to
+runner therefore exports the conversations of the days a run covers as text files, one per
+conversation (`memory/source_chats.py`), to `/shared/dream-conversations/`, and deletes them
+when the run ends. The dream opens and searches them with `read_file` and `grep_search`, so
+this needs no extra tool and works without a shell. Its brief lists the paths, those where
+something went wrong first (`experience.has_signal`). It reads the marked ones to
 find lessons whose failure and fix are far apart, and any conversation needed to settle an
 `ungrounded` or contradictory candidate. Lessons and facts found there pass the same rules
 as candidates. A day with such a conversation is pending even if capture logged nothing.
@@ -294,7 +296,7 @@ span of log positions in `.memory_spans.json`, next to the cursors, with its UTC
 whether it held a failure; `skip_pending` records nothing, so turns said with memory off
 are never shown. Spans are kept for 90 days, and conversations extracted before spans
 existed have none. A deleted chat has no log to read. `session_search` has none of these
-limits, which is why the dream does not get it.
+limits, and the raw chat logs hold memory-off turns too, so the dream gets neither.
 
 Provenance goes in the vault history, not on the page: a commit that files or changes a
 claim ends with a `Sources:` list of conversation ids, turns and dates.

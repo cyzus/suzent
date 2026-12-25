@@ -4,12 +4,13 @@ import json
 
 import pytest
 
+from suzent.config import CONFIG
 from suzent.memory import experience, memory_context, processed_spans
 from suzent.memory.extraction_queue import ExtractionQueue, format_batch, to_entry
 from suzent.memory.extraction_queue import _turns as turns_of
 from suzent.memory.processed_spans import RETENTION_DAYS, SPANS_FILE, ProcessedSpans
 from suzent.memory.source_chats import SourceChats
-from suzent.tools.recall.source_chat_tool import SourceChatTool
+from suzent.core.dream_runner import SOURCE_CHATS_DIR, DreamRunner
 from .test_extraction_queue import _Log, _RecordingMemory
 
 DAY = "2026-12-20"
@@ -109,12 +110,12 @@ async def test_extracted_turns_can_be_read_back(log, queue):
     await queue.flush("c1", "u1")
 
     (chat,) = SourceChats(queue).in_days("2026-12-19", DAY)
-    page = SourceChats(queue).read("c1")
+    turns = SourceChats(queue).turns("c1")
 
     assert (chat.chat_id, chat.first_turn, chat.last_turn) == ("c1", 1, 2)
     assert chat.signal
-    assert "### Turn 1" in page.text and "Port 9090 worked." in page.text
-    assert (page.total_turns, page.next_turn) == (2, None)
+    assert list(turns) == [1, 2]
+    assert turns[1].startswith("### Turn 1") and "Port 9090 worked." in turns[2]
 
 
 async def test_turns_said_with_memory_off_stay_unreadable(log, queue):
@@ -125,11 +126,10 @@ async def test_turns_said_with_memory_off_stay_unreadable(log, queue):
     log.say("c1", "memory is on again")
     await queue.flush("c1", "u1")
 
-    page = SourceChats(queue).read("c1")
+    turns = SourceChats(queue).turns("c1")
 
-    assert "remember tea" in page.text and "memory is on again" in page.text
-    assert "secret" not in page.text
-    assert page.total_turns == 2
+    assert len(turns) == 2
+    assert "remember tea" in turns[1] and "memory is on again" in turns[2]
 
 
 async def test_chats_never_extracted_and_deleted_chats_are_unreadable(log, queue):
@@ -140,8 +140,8 @@ async def test_chats_never_extracted_and_deleted_chats_are_unreadable(log, queue
 
     chats = SourceChats(queue)
 
-    assert chats.read("new") is None
-    assert chats.read("gone") is None
+    assert chats.turns("new") == {}
+    assert chats.turns("gone") == {}
     assert chats.in_days("2026-12-19", DAY) == []
 
 
@@ -159,21 +159,6 @@ async def test_only_the_requested_days_are_listed(log, queue, monkeypatch):
     assert chats.days_gone_wrong() == {"2026-12-21"}
 
 
-async def test_a_long_conversation_is_read_in_pages(log, queue):
-    for i in range(12):
-        log.say("c1", f"question {i} " + "q" * 3500, "answer " + "a" * 3500)
-    await queue.flush("c1", "u1")
-    chats = SourceChats(queue)
-
-    seen, start = [], 1
-    while start:
-        page = chats.read("c1", start)
-        seen += [i for i in range(12) if f"question {i} " in page.text]
-        start = page.next_turn
-
-    assert seen == list(range(12))
-
-
 async def test_a_scheduled_prompt_is_labelled_as_one(log, queue):
     log.event(
         "c1", "message.append", {"role": "system_triggered", "content": "Daily digest"}
@@ -181,27 +166,60 @@ async def test_a_scheduled_prompt_is_labelled_as_one(log, queue):
     log.reply("c1", "sent")
     await queue.flush("c1", "u1")
 
-    text = SourceChats(queue).read("c1").text
+    text = SourceChats(queue).turns("c1")[1]
 
     assert "SCHEDULED TASK: Daily digest" in text
     assert "USER:" not in text
 
 
-async def test_the_tool_reads_a_page_or_says_why_not(log, queue, monkeypatch):
+async def test_the_dream_gets_files_that_are_gone_after_the_run(
+    log, queue, tmp_path, monkeypatch
+):
     monkeypatch.setattr(
         "suzent.memory.source_chats.get_extraction_queue", lambda: queue
     )
-    log.say("c1", "hello there")
+    monkeypatch.setattr(CONFIG, "sandbox_data_path", str(tmp_path / "sandbox"))
+    folder = tmp_path / "sandbox" / "shared" / SOURCE_CHATS_DIR
+    folder.mkdir(parents=True)
+    (folder / "left-by-a-killed-run.md").write_text("old")
+    log.say("c1", "hello there", "Hi.")
     await queue.flush("c1", "u1")
-    tool = SourceChatTool()
+    log.say("c1", "the secret plan")
+    await queue.skip_pending("c1")
 
-    found = await tool.forward(None, "c1")
-    past_the_end = await tool.forward(None, "c1", from_turn=5)
-    missing = await tool.forward(None, "nope")
+    async with DreamRunner._source_files("2026-12-19", DAY) as lines:
+        (file,) = folder.iterdir()
+        text = file.read_text()
+        assert lines[0].startswith(f"/shared/{SOURCE_CHATS_DIR}/{file.name}: c1 ")
 
-    assert found.success and "USER: hello there" in found.message
-    assert not past_the_end.success and "1 readable turn" in past_the_end.message
-    assert not missing.success
+    assert "USER: hello there" in text and "secret" not in text
+    assert not folder.exists()
+
+
+async def test_the_dream_runs_without_the_files_if_they_cannot_be_written(
+    log, queue, tmp_path, monkeypatch
+):
+    (tmp_path / "taken").write_text("a file, not a folder")
+    monkeypatch.setattr(CONFIG, "sandbox_data_path", str(tmp_path / "taken"))
+
+    async with DreamRunner._source_files("2026-12-19", DAY) as lines:
+        assert lines == []
+
+
+@pytest.mark.parametrize("sandbox_enabled", [False, True])
+def test_the_file_tools_can_open_the_exported_path(
+    tmp_path, monkeypatch, sandbox_enabled
+):
+    from suzent.tools.filesystem.path_resolver import PathResolver
+
+    monkeypatch.setattr(CONFIG, "sandbox_data_path", str(tmp_path))
+    resolver = PathResolver(
+        chat_id="system-dream", sandbox_enabled=sandbox_enabled, custom_volumes=[]
+    )
+
+    path = resolver.resolve(f"/shared/{SOURCE_CHATS_DIR}/001-c1.md")
+
+    assert path == (tmp_path / "shared" / SOURCE_CHATS_DIR / "001-c1.md").resolve()
 
 
 def test_old_spans_are_forgotten(tmp_path, monkeypatch):
@@ -234,4 +252,4 @@ def test_the_brief_lists_the_conversations_and_asks_for_sources():
     system = memory_context.build_dream_system_prompt(roots)
 
     assert "   - c1 (turns 1-2)" in brief
-    assert "`Sources:`" in system and "source_chat" in system
+    assert "`Sources:`" in system and "read_file" in system

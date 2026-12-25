@@ -2,10 +2,15 @@
 
 A daily log holds one sentence per fact. When that is not enough to judge a fact, or
 when a stretch went wrong and capture took no lesson from it, the dream reads the turns
-themselves here. Only turns extraction has read are shown (see `processed_spans`).
+themselves, exported as text files it opens with its ordinary file tools. Only turns
+extraction has read are shown (see `processed_spans`), so the chat logs, which also hold
+what was said with memory off, are never handed over as they are.
 """
 
+import re
+import shutil
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from suzent.memory.extraction_queue import (
@@ -17,7 +22,6 @@ from suzent.memory.extraction_queue import (
 )
 from suzent.memory.processed_spans import Span
 
-PAGE_CHARS = 30000
 TURN_CHARS = 15000
 ARGS_CHARS = 600
 OUTPUT_CHARS = 1500
@@ -35,15 +39,6 @@ class SourceChat:
     def render(self) -> str:
         flag = " [something went wrong]" if self.signal else ""
         return f"{self.chat_id} (turns {self.first_turn}-{self.last_turn}){flag}"
-
-
-@dataclass
-class SourcePage:
-    """Some turns of one conversation, and where the next page starts."""
-
-    text: str
-    total_turns: int
-    next_turn: Optional[int]
 
 
 class SourceChats:
@@ -89,29 +84,33 @@ class SourceChats:
             if span.signal
         }
 
-    def read(self, chat_id: str, from_turn: int = 1) -> Optional[SourcePage]:
-        """A page of *chat_id* starting at turn *from_turn*, or None if not readable."""
+    def turns(self, chat_id: str) -> dict[int, str]:
+        """The readable turns of *chat_id* as text, by number."""
         spans = self._queue.spans.read().get(chat_id)
-        turns = self._readable_turns(chat_id, spans) if spans else []
-        if not turns:
-            return None
-        parts: list[str] = []
-        size = 0
-        next_turn: Optional[int] = None
-        for number, turn in enumerate(turns, 1):
-            if number < from_turn:
-                continue
-            text = format_turn(
+        if not spans:
+            return {}
+        return {
+            number: format_turn(
                 turn,
                 limit=TURN_CHARS,
                 args_chars=ARGS_CHARS,
                 output_chars=OUTPUT_CHARS,
                 scheduled_label="SCHEDULED TASK",
-            )
-            text = text.replace("### Turn", f"### Turn {number}", 1)
-            if parts and size + len(text) > PAGE_CHARS:
-                next_turn = number
-                break
-            parts.append(text)
-            size += len(text)
-        return SourcePage("\n\n".join(parts), len(turns), next_turn)
+            ).replace("### Turn", f"### Turn {number}", 1)
+            for number, turn in enumerate(self._readable_turns(chat_id, spans), 1)
+        }
+
+    def export(self, chats: list[SourceChat], folder: Path) -> dict[str, str]:
+        """Write *chats* to *folder*, one file each, replacing what is there.
+
+        Returns the file name of each chat id.
+        """
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        names: dict[str, str] = {}
+        for number, chat in enumerate(chats, 1):
+            stem = re.sub(r"[^\w-]+", "-", chat.chat_id)[:80]
+            name = names[chat.chat_id] = f"{number:03}-{stem}.md"
+            text = "\n\n".join(self.turns(chat.chat_id).values())
+            (folder / name).write_text(text + "\n", encoding="utf-8")
+        return names
