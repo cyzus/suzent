@@ -1,17 +1,8 @@
-/* Halftone hero: one flat ink field, a printed cube, sparse large type. */
+/* Halftone hero: one flat paper field, a printed cube, sparse large type. */
 .hero {
-  --hero-field: #962a18;
-  --hero-ink: #f3e6d2;
-  --hero-accent: #f2a93b;
-
-  /* Re-point the homepage tokens so the download block prints in ink. */
-  --h-bg: var(--hero-field);
-  --h-text: var(--hero-ink);
-  --h-text-strong: rgba(243, 230, 210, 0.9);
-  --h-text-mid: rgba(243, 230, 210, 0.74);
-  --h-text-dim: rgba(243, 230, 210, 0.56);
-  --h-border: rgba(243, 230, 210, 0.3);
-  --h-border-faint: rgba(243, 230, 210, 0.18);
+  --hero-field: var(--h-bg);
+  --hero-ink: var(--h-text);
+  --hero-accent: var(--h-text);
 
   position: relative;
   overflow: hidden;
@@ -20,11 +11,6 @@
   background-color: var(--hero-field);
   color: var(--hero-ink);
   font-family: "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
-}
-
-:global([data-theme="dark"]) .hero,
-:global(.dark) .hero {
-  --hero-field: #7a1f12;
 }
 
 /* Paper grain over the field, like the print in the reference stills. */
@@ -36,8 +22,7 @@
   pointer-events: none;
   background-image: var(--h-dirty-texture);
   background-size: 180px 180px;
-  mix-blend-mode: soft-light;
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
 .art {
@@ -100,7 +85,7 @@
 
 .kickerSub {
   display: block;
-  color: var(--hero-accent);
+  color: var(--h-text-dim);
 }
 
 .lede {
@@ -132,6 +117,9 @@
   text-align: left;
   text-wrap: balance;
   color: var(--hero-ink);
+  text-shadow:
+    0 0 0.12em var(--hero-field),
+    0 0 0.3em var(--hero-field);
 }
 
 :global(html[lang^="zh"]) .display {
@@ -158,11 +146,6 @@
   height: 0.55em;
   background: var(--hero-accent);
   flex-shrink: 0;
-}
-
-/* The shared download block is styled for the cream page; quiet it here. */
-.lede :global(select) {
-  color-scheme: dark;
 }
 
 @media (max-width: 996px) {

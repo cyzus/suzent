@@ -9,7 +9,6 @@ const EYE = (5 / 24) * CUBE;
 const EYE_Y = CUBE / 2 - ((8 + 2.5) / 24) * CUBE;
 const EYE_X = [(5 + 2.5) / 24, (14 + 2.5) / 24].map((u) => u * CUBE - CUBE / 2);
 
-const INK = new THREE.Color("#f3e6d2");
 const CELL_CSS_PX = 6;
 
 const vertexShader = /* glsl */ `
@@ -28,6 +27,7 @@ const fragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uReveal;
   uniform vec3 uInk;
+  uniform float uInvert;
 
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -50,7 +50,15 @@ const fragmentShader = /* glsl */ `
     vec2 local = fract(frag / uCell) - 0.5;
     vec2 uv = (cell + 0.5) * uCell / uResolution;
 
-    float lum = texture2D(tScene, uv).r;
+    // Scene channels: R = cube shading, G - R = orbits and stars, B - R = eyes,
+    // A = anything drawn. Dark ink on paper prints the cube's shadows;
+    // light ink on black prints its lights.
+    vec4 scene = texture2D(tScene, uv);
+    float line = clamp(scene.g - scene.r, 0.0, 1.0);
+    float eye = clamp(scene.b - scene.r, 0.0, 1.0);
+    float shade = scene.r / max(scene.a, 0.001);
+    float body = mix(scene.r, scene.a * (0.08 + 0.72 * (1.0 - shade)) * (1.0 - eye), uInvert);
+    float lum = max(body * step(line, 0.05), line);
     float grain = hash(cell);
     float flicker = hash(cell + floor(uTime * 10.0));
     lum *= 0.72 + 0.5 * grain + 0.08 * (flicker - 0.5);
@@ -117,7 +125,6 @@ export function HalftoneCube(): ReactNode {
     ).matches;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x000000);
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
     camera.position.set(0, 0.15, 9);
 
@@ -136,7 +143,7 @@ export function HalftoneCube(): ReactNode {
     );
     rig.add(cube);
 
-    const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0x0000ff });
     const eyes = EYE_X.map((x) => {
       const eye = new THREE.Mesh(
         new RoundedBoxGeometry(EYE, EYE, 0.04, 4, EYE * 0.3),
@@ -149,7 +156,7 @@ export function HalftoneCube(): ReactNode {
 
     // Lines stay one render-target pixel wide at any size, so the orbits
     // always print as a single dotted track.
-    const orbitMaterial = new THREE.LineBasicMaterial({ color: 0xffffff });
+    const orbitMaterial = new THREE.LineBasicMaterial({ color: 0x00ff00 });
     const orbits = [
       { radius: 2.15, tilt: [1.25, 0.2] },
       { radius: 2.6, tilt: [1.45, -0.55] },
@@ -193,7 +200,7 @@ export function HalftoneCube(): ReactNode {
     const stars = new THREE.Points(
       starGeometry,
       new THREE.PointsMaterial({
-        color: 0xb0b0b0,
+        color: 0x00b400,
         size: 1,
         sizeAttenuation: false,
       }),
@@ -222,12 +229,32 @@ export function HalftoneCube(): ReactNode {
         uCell: { value: CELL_CSS_PX },
         uTime: { value: 0 },
         uReveal: { value: reduceMotion ? 1 : 0 },
-        uInk: { value: INK },
+        uInk: { value: new THREE.Color() },
+        uInvert: { value: 0 },
       },
     });
     const screen = new THREE.Scene();
     const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     screen.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), halftone));
+
+    // Print in the page's text colour so the cube follows the light/dark theme.
+    function syncInk(): void {
+      halftone.uniforms.uInk.value.setStyle(
+        getComputedStyle(host!).color,
+        THREE.LinearSRGBColorSpace,
+      );
+      const ink = halftone.uniforms.uInk.value as THREE.Color;
+      halftone.uniforms.uInvert.value = ink.r + ink.g + ink.b < 1.5 ? 1 : 0;
+    }
+    syncInk();
+    const themeObserver = new MutationObserver(() => {
+      syncInk();
+      if (reduceMotion) frame();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme", "style"],
+    });
 
     function resize(): void {
       const width = Math.max(1, host!.clientWidth);
@@ -334,6 +361,7 @@ export function HalftoneCube(): ReactNode {
       cancelAnimationFrame(raf);
       visible = false;
       resizeObserver.disconnect();
+      themeObserver.disconnect();
       intersection.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
       document.documentElement.removeEventListener(
