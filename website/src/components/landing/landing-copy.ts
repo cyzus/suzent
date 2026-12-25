@@ -101,12 +101,12 @@ const PREVIEW_EN: ProductPreviewCopy = {
       index: "02",
       title: "Canvas",
       description:
-        "Some answers are better as a page. Suzent draws charts, tables, and forms while it replies, and you answer by clicking.",
+        "Some answers are better as a page. Suzent puts pictures, charts, and forms right in its reply, and you answer by clicking.",
       href: "/docs/features/tools/interaction",
       linkLabel: "Canvas docs",
       kind: "recording",
       imageAlt:
-        "Three travel plans compared in the chat as cards, a cost chart, and a form to pick one",
+        "Three travel plans in the chat as picture cards, each with a price and a button to choose it",
     },
     {
       id: "regent",
@@ -220,11 +220,11 @@ const PREVIEW_ZH: ProductPreviewCopy = {
       index: "02",
       title: "画布",
       description:
-        "有些回答更适合做成页面。Suzent 一边回复，一边画出图表、表格和表单，你点一下就能作答。",
+        "有些回答更适合做成页面。Suzent 把图片、图表和表单直接放进回复里，你点一下就能作答。",
       href: "/docs/features/tools/interaction",
       linkLabel: "查看画布文档",
       kind: "recording",
-      imageAlt: "对话里用卡片、费用图表和选项表单对比三个旅行方案",
+      imageAlt: "对话里用三张配图卡片对比旅行方案，每张都有价格和选择按钮",
     },
     {
       id: "regent",
