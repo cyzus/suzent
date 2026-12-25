@@ -28,6 +28,7 @@ async def get_skills(request):
             "source": skill.source,
             "sourceId": skill.source_id,
             "enabled": manager.is_skill_enabled(skill.id),
+            "draft": skill.metadata.draft,
             "unavailable": skill.unavailable.model_dump()
             if skill.unavailable
             else None,

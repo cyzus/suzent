@@ -7,6 +7,8 @@ import suzent.skills.manager as manager_module
 import suzent.skills.models as models_module
 from suzent.skills.loader import SkillLoader
 from suzent.skills.manager import SkillManager
+from suzent.tools.recall import skill_draft_tool
+from suzent.tools.recall.skill_draft_tool import SkillDraftTool
 
 
 def _write_skill(root: Path, name: str, extra: str = "", body: str = "body") -> Path:
@@ -170,3 +172,77 @@ def test_skill_kept_local_keeps_its_earlier_on_choice(
     assert manager.is_skill_enabled("linked")
     manager.disable_skill("linked")
     assert not manager.is_skill_enabled("linked")
+
+
+@pytest.fixture
+def draft(default_sources, monkeypatch):
+    """Write a draft the way the tidy-up does, against the test's skill folders."""
+    monkeypatch.setattr(
+        skill_draft_tool, "vault_skills_dir", lambda: default_sources["vault"]
+    )
+    manager = SkillManager()
+    monkeypatch.setattr(skill_draft_tool, "get_skill_manager", lambda: manager)
+
+    async def _draft(name="gh-releases", **overrides):
+        values = {
+            "description": "Publish a release with gh. Use when releasing: any repo.",
+            "body": "1. Run `gh release create`.",
+            "source_page": "2_Wiki/Experience/gh.md",
+        } | overrides
+        return await SkillDraftTool().forward(None, name, **values)
+
+    _draft.manager = manager
+    return _draft
+
+
+async def test_a_draft_is_a_vault_skill_that_stays_off_until_turned_on(
+    draft, default_sources
+):
+    result = await draft()
+
+    skill = draft.manager.loader.get_skill("gh-releases")
+    assert result.success
+    assert skill.path.parent.parent == default_sources["vault"]
+    assert skill.metadata.draft
+    assert "any repo" in skill.metadata.description
+    assert "2_Wiki/Experience/gh.md" in skill.body
+    assert not draft.manager.is_skill_enabled("gh-releases")
+    assert not SkillManager().is_skill_enabled("gh-releases")
+
+    draft.manager.enable_skill("gh-releases")
+
+    assert SkillManager().is_skill_enabled("gh-releases")
+
+
+@pytest.mark.parametrize("source", ["official", "local", "vault"])
+async def test_a_draft_never_replaces_a_skill(draft, default_sources, source):
+    skill_dir = _write_skill(default_sources[source], "gh-releases", body="mine")
+
+    result = await draft()
+
+    assert not result.success
+    assert "mine" in (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    assert (default_sources["vault"] / "gh-releases").exists() is (source == "vault")
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"name": "../escape"},
+        {"name": "Has Spaces"},
+        {"description": " "},
+        {"body": "---\nname: other\n---\nhi"},
+    ],
+)
+async def test_a_malformed_draft_writes_nothing(draft, default_sources, overrides):
+    result = await draft(**overrides)
+
+    assert not result.success
+    assert list(default_sources["vault"].iterdir()) == []
+
+
+async def test_a_description_cannot_add_header_fields(draft):
+    await draft(description="Release things\nname: notebook")
+
+    assert draft.manager.loader.get_skill("gh-releases") is not None
+    assert draft.manager.loader.get_skill("notebook") is None

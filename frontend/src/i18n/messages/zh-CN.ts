@@ -4176,6 +4176,7 @@ export const zhCN = {
     sandboxPath: '沙箱路径',
     emptyTitle: '未找到技能',
     emptyDesc: "把自己的技能放进 '~/.suzent/skills'，它们会移到记忆库里，跟着记忆库同步。",
+    draft: '根据经验生成的草稿，启用后生效',
     unavailableOs: '仅适用于 {systems}',
     unavailableBins: '这台电脑缺少 {bins}',
     osNames: {

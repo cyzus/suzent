@@ -372,9 +372,8 @@ def resolve_dream_roots(sandbox_enabled: bool, path_resolver: Any = None) -> Dre
 _REGENT_SEND_RULE = """\
 - Regent is the agent that keeps track of the user's work and decides what reaches the user.
   `regent_send` sends it one message. Use it when something you saw deserves attention now:
-  - A skill proposal: three or more lessons under one scope on an experience page, about one
-    tool or workflow, that together would make a reusable skill. Name the page and the lessons,
-    and set `skill_proposed: YYYY-MM-DD` in the page's frontmatter so it is proposed only once.
+  - A skill draft you wrote this run: its name, what it does and the page it came from, so the
+    user can be asked to read it and turn it on.
   - A pattern: the same kind of failure recurring, or a project page still marked active with
     nothing new in weeks.
   - Something the user should know that the review queue cannot hold: it matters beyond the
@@ -383,6 +382,19 @@ _REGENT_SEND_RULE = """\
   Most runs send nothing. Send at most one message per run, with everything in it, written for
   Regent: what you noticed, the page paths, and what you suggest. Never send a run summary, or
   anything already in the review queue."""
+
+
+_SKILL_RULE = """\
+Skills: a lesson is read when someone looks for it, a skill is offered to the agent on every task.
+`skill_draft` writes a new skill that stays switched off until the user turns it on.
+- Draft one when three or more lessons under one scope on an experience page, about one tool or
+  workflow, together make a procedure the agent would follow again. At most one per run.
+- Write steps for a future task, in the order they are done, each with the reason when it is not
+  obvious. Use only what the lessons show worked. No history of what went wrong, no names, paths
+  or values from one case, no secrets.
+- Set `skill_proposed: YYYY-MM-DD` in the page's frontmatter once you have drafted from it. A page
+  that has it is never drafted from again, even if the user deleted the draft. The lessons stay.
+- `skill_draft` is the only way you touch skills. Never edit a skill file, a draft included."""
 
 
 _SOURCES_RULE = """\
@@ -439,7 +451,7 @@ def _tools_line(git_shell: bool) -> str:
     history = "run_command (for git)" if git_shell else "vault_history"
     return (
         "Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, "
-        f"{history}, regent_send."
+        f"skill_draft, {history}, regent_send."
     )
 
 
@@ -489,6 +501,7 @@ Rules:
 - Every page you create, retire, rename or re-scope gets its MEMORY.md line fixed in the same step.
 - {roots.superseded_path} is append-only and write-only for you: read it if you must, never clear it.
 {_SOURCES_RULE}
+{_SKILL_RULE}
 {_history_rule(git_shell)}
 {_REGENT_SEND_RULE}
 
@@ -624,6 +637,8 @@ def build_dream_instructions(
 {conversations}
 12. Add `## Related` links using the schema's link style, update index.md as a map, and fix the
    MEMORY.md line of every page you created, retired or re-scoped.
+13. If an experience page you touched now has enough lessons for a skill and no `skill_proposed`,
+   draft it with `skill_draft`. Most runs draft nothing.
 
 Return a one-paragraph summary of what you created, updated, retired, skipped, or queued.
 """
@@ -693,6 +708,7 @@ Rules:
   language in {roots.review_queue_path}, not a callout.
 - Claims in different languages can contradict or repeat each other: compare by meaning. Keep
   each page in one language, and change it only when you condense or split the whole page.
+{_SKILL_RULE}
 {_history_rule(git_shell)}
 {_REGENT_SEND_RULE}
 

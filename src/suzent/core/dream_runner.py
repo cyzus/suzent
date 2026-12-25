@@ -1421,13 +1421,14 @@ class DreamRunner(BaseBrain):
     @staticmethod
     def _dream_tools(git_shell: bool, base: Optional[list[str]] = None) -> list[str]:
         """The configured tools, plus a way to use the vault history."""
-        tools = list(CONFIG.memory_dream_tools if base is None else base)
+        if base is None:
+            base = [*CONFIG.memory_dream_tools, "SkillDraftTool"]
         extra = (
             ["RunCommandTool", "CheckCommandTool", "StopCommandTool"]
             if git_shell
             else ["VaultHistoryTool"]
         )
-        return tools + [name for name in extra if name not in tools]
+        return list(dict.fromkeys([*base, *extra]))
 
     async def _run_forked_agent(
         self,

@@ -4374,6 +4374,7 @@ export const en = {
     emptyTitle: 'No skills found',
     emptyDesc:
       "Add your own skills to '~/.suzent/skills'. They move into your memory vault and sync with it.",
+    draft: 'Draft from your lessons, turn on to use',
     unavailableOs: 'Only for {systems}',
     unavailableBins: 'This computer is missing {bins}',
     osNames: {

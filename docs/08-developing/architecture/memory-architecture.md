@@ -324,6 +324,16 @@ capture logged nothing.
 The dream judges the findings like `kind:experience` candidates. They are not written to the
 daily log first.
 
+### Skill drafts
+
+Three or more lessons under one scope that make a repeatable procedure can become a skill. The
+dream writes it with `skill_draft` (`tools/recall/skill_draft_tool.py`), its only way to touch
+skills. The tool creates `sovereign-brain/skills/<name>/SKILL.md` with `draft: true` in the
+header and records the skill as disabled. It refuses any name already in use, whatever its
+source, so it can neither replace a skill nor put an unreviewed one in front of the agent. The
+page gets `skill_proposed`, which keeps a deleted draft from coming back. The Plugins page
+labels a draft until it is turned on.
+
 ### Days the dream cannot consolidate
 
 After `memory_consolidation_max_retries` (3) failed runs the watermark moves past a batch so

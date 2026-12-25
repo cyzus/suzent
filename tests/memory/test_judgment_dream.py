@@ -97,6 +97,7 @@ def test_the_dream_gets_git_in_a_shell_or_the_history_tool(git_shell, added):
     tools = DreamRunner._dream_tools(git_shell)
 
     assert added in tools
+    assert "SkillDraftTool" in tools
     assert ("VaultHistoryTool" in tools) is not git_shell
 
 
