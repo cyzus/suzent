@@ -11,6 +11,7 @@ import {
   type McpToolInfo,
 } from '../../lib/api';
 import { CapabilityToolPicker } from '../tools/CapabilityToolPicker';
+import { PluginLogo } from '../plugins/PluginLogo';
 import { useI18n } from '../../i18n';
 
 /** A service a plugin connected, such as Notion, keyed like the agent keys it. */
@@ -392,14 +393,7 @@ function ToggleRow({
             </svg>
           )}
         </div>
-        {icon && (
-          <img
-            src={icon}
-            alt=""
-            aria-hidden="true"
-            className="h-3.5 w-3.5 shrink-0 bg-white object-contain"
-          />
-        )}
+        {icon && <PluginLogo src={icon} className="h-3.5 w-3.5" />}
         <span
           className={`flex-1 truncate ${monoLabel ? 'font-mono text-[11px]' : 'font-sans text-xs'} ${on ? 'font-semibold' : 'font-medium'}`}
         >
