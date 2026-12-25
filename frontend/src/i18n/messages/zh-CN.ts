@@ -3049,6 +3049,7 @@ export const zhCN = {
     dragDropDesc: '支持图片、PDF、文档等',
     scrollToBottom: '滚动到底部',
     minimapLabel: '对话小地图',
+    minimapPosition: '第 {current} 轮，共 {total} 轮',
     jumpToMessage: '跳转到第 {count} 条消息',
     minimapPreview: {
       user: '你',
