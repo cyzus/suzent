@@ -73,7 +73,11 @@ import { NewChatView } from './NewChatView';
 import { FocalBriefing } from './chat/FocalBriefing';
 import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
 import { FocalRequestMessage } from './chat/FocalRequestMessage';
-import { ChatInputPanel, type FileMentionSelection } from './ChatInputPanel';
+import {
+  ChatInputPanel,
+  type ComposerFocusHandle,
+  type FileMentionSelection,
+} from './ChatInputPanel';
 import { COMPOSER_EDITOR_MIN_HEIGHT_PX, composerEditorMaxHeightPx } from '../lib/composerHeight';
 import { ChatImageGallery } from './ChatImageGallery';
 import { ImageViewer } from './ImageViewer';
@@ -97,6 +101,7 @@ import { PageLoading } from './PageLoading';
 import { parseCanvasActionMessage } from '../lib/canvasAction';
 import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
+import { ChatChecklistStrip } from './chat/ChatChecklistStrip';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
 import { moveQueuedItem } from './chat/moveQueuedItem';
 import { formatQuestionAnswer, isQuestionSurface } from '../lib/questionAnswer';
@@ -1252,6 +1257,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   );
   const notify = useNativeNotification();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerFocusRef = useRef<ComposerFocusHandle | null>(null);
+  const [taskProgressInSidebar, setTaskProgressInSidebar] = useState(false);
   const stopInFlightRef = useRef(false);
   // Set while a stop has been accepted by the backend and we are waiting for the
   // turn's own STREAM_END to arrive, and the timer that gives up on it.
@@ -4910,6 +4917,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             {t('backgroundTasks.memoryProcessing')}
                           </div>
                         )}
+                        {goalChatId === currentChatId && !taskProgressInSidebar && (
+                          <ChatChecklistStrip
+                            key={currentChatId}
+                            tasks={tasks}
+                            running={subAgentLive || streamingForCurrentChat}
+                            onAnswer={() => composerFocusRef.current?.focus()}
+                          />
+                        )}
                         {currentQueue && currentQueue.length > 0 && (
                           <QueuedMessages
                             items={currentQueue}
@@ -4937,6 +4952,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           backendConfig={safeBackendConfig}
                           fileInputRef={fileInputRef}
                           textareaRef={textareaRef}
+                          focusRef={composerFocusRef}
                           configReady={configReady}
                           streamingForCurrentChat={subAgentLive || streamingForCurrentChat}
                           stopStreaming={
@@ -5024,6 +5040,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   headerSlot={rightSidebarHeaderSlot}
                   onClose={() => onRightSidebarToggle(false)}
                   onOpen={() => onRightSidebarToggle(true)}
+                  onTaskProgressShown={setTaskProgressInSidebar}
                   onWidthChange={onRightSidebarWidthChange}
                   maxWidthPx={rightSidebarMaxWidthPx}
                   wideContentDefaultWidthPx={rightSidebarWideDefaultWidthPx}

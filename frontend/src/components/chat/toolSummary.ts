@@ -291,7 +291,7 @@ interface Built {
   titleDetail?: string | null;
 }
 
-type Builder = (args: Args, t: TranslateFn) => Built;
+type Builder = (args: Args, t: TranslateFn, output?: string) => Built;
 
 /** Longest a model-written description may be before it stops being a headline. */
 const VERB_MAX = 44;
@@ -471,7 +471,13 @@ const BUILDERS: Record<string, Builder> = {
     return { verb: label, detail: first ? compact(first) : null };
   },
 
-  update_task: (args, t) => {
+  update_task: (args, t, output) => {
+    // The result names each item it changed; the call itself only has ids.
+    const named = [...(output ?? '').matchAll(/^\[#\d+\] (.+) — ([a-z_]+)/gm)];
+    if (named.length > 0) {
+      const detail = named.map(([, title, status]) => `${title} → ${status}`).join(', ');
+      return { verb: verb(t, 'updateTask'), detail: compact(detail) };
+    }
     // Chats saved before batch updates carry one task's fields at the top level.
     const updates = Array.isArray(args.updates) ? args.updates : [args];
     const detail = updates
@@ -622,7 +628,8 @@ export function getToolSummary(
   toolName: string,
   parsedArgs: Record<string, unknown> | null | undefined,
   t: TranslateFn,
-  tense: ToolTense = 'imperative'
+  tense: ToolTense = 'imperative',
+  output?: string
 ): ToolSummary {
   const args =
     parsedArgs && typeof parsedArgs === 'object' && !Array.isArray(parsedArgs) ? parsedArgs : {};
@@ -639,7 +646,7 @@ export function getToolSummary(
   const built = tense === 'failed' ? 'imperative' : tense;
 
   if (builder) {
-    const summary = builder(args, withTense(t, built));
+    const summary = builder(args, withTense(t, built), output);
     headline = summary.verb;
     rawDetail = summary.detail ? compact(summary.detail) : null;
     tooltipDetail = summary.titleDetail ? compact(summary.titleDetail) : null;

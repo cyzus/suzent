@@ -1,5 +1,5 @@
 import { SidebarExpansionContext } from '../sidebar/SidebarExpansionContext';
-import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n';
 import { FOCAL_CHAT_ID, readFocalBoardOpen } from '../../lib/focalAgent';
@@ -345,6 +345,8 @@ interface RightSidebarProps {
   isOpen: boolean;
   onClose: () => void;
   onOpen: () => void;
+  /** Whether this chat's task progress is on screen here, so the composer need not repeat it. */
+  onTaskProgressShown?: (shown: boolean) => void;
   onWidthChange?: (width: number | null) => void;
   maxWidthPx?: number;
   wideContentDefaultWidthPx?: number;
@@ -410,6 +412,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   isOpen,
   onClose,
   onOpen,
+  onTaskProgressShown,
   onWidthChange,
   maxWidthPx,
   wideContentDefaultWidthPx,
@@ -613,6 +616,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
   // ── Tab definitions ─────────────────────────────────────────────────
   const isFocal = currentChatId === FOCAL_CHAT_ID;
+  const taskProgressShown =
+    isOpen && !isFocal && hasChatTasks && (activeTab === 'overview' || activeTab === 'plan');
+  useLayoutEffect(() => {
+    onTaskProgressShown?.(taskProgressShown);
+  }, [onTaskProgressShown, taskProgressShown]);
   const contextStats = useContextUsageStats(currentChatId);
   const memorySection = useMemorySection(isFocal ? null : currentChatId);
   const loadedContext = useLoadedContext(isFocal ? null : currentChatId);

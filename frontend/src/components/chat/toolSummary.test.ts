@@ -116,6 +116,16 @@ describe('getToolSummary', () => {
     ).toBe('Update task #3 → completed, #4 → in_progress');
   });
 
+  it('names the steps an update changed once its result is in', () => {
+    const args = { updates: [{ task_id: 3 }, { task_id: 4 }] };
+    const output = 'Updated:\n[#3] Write report.py — completed\n[#4] Add tests — in_progress';
+    const summary = getToolSummary('update_task', args, t, 'past', output);
+    expect(summary.detail).toBe('Write report.py → completed, Add tests → in_progress');
+    expect(getToolSummary('update_task', args, t, 'failed', 'Task [#3] not found.').detail).toBe(
+      '#3, #4'
+    );
+  });
+
   it('gives the tooltip more of a long detail than the pill, but not all of it', () => {
     const query = 'a'.repeat(400);
     const summary = summarize('web_search', { query });
