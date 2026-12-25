@@ -361,8 +361,5 @@
   },
   "homepage.download.all": {
     "message": "所有下载与安装方式"
-  },
-  "homepage.hero.kickerSub": {
-    "message": "属于你，运行在你的机器上"
   }
 }

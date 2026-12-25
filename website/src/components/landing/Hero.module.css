@@ -1,8 +1,7 @@
-/* Halftone hero: one flat paper field, a printed cube, sparse large type. */
+/* ASCII hero: a heavy title on the left, the cube drawn in characters behind. */
 .hero {
   --hero-field: var(--h-bg);
   --hero-ink: var(--h-text);
-  --hero-accent: var(--h-text);
 
   position: relative;
   overflow: hidden;
@@ -10,10 +9,9 @@
   min-height: calc(100svh - 56px);
   background-color: var(--hero-field);
   color: var(--hero-ink);
-  font-family: "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
-/* Paper grain over the field, like the print in the reference stills. */
+/* Paper grain over the field. */
 .hero::after {
   content: "";
   position: absolute;
@@ -30,8 +28,8 @@
   z-index: 0;
   top: -6%;
   bottom: -6%;
-  left: 27%;
-  right: 6%;
+  left: 34%;
+  right: 0;
 }
 
 .art canvas {
@@ -43,121 +41,65 @@
 .inner {
   position: relative;
   z-index: 2;
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  grid-template-rows: auto 1fr auto;
-  grid-template-areas:
-    "kicker ."
-    "lede   display"
-    "brand  .";
+  display: flex;
+  align-items: center;
   max-width: 1200px;
   min-height: calc(100svh - 56px);
   margin: 0 auto;
-  padding: 2.5rem 3rem 2.75rem;
+  padding: 3rem;
   box-sizing: border-box;
   pointer-events: none;
 }
 
-.inner > * {
+.copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.4rem;
+  max-width: 560px;
   pointer-events: auto;
 }
 
-.kicker {
-  grid-area: kicker;
-  display: flex;
-  gap: 0.6rem;
-  align-items: flex-start;
-  margin: 3rem 0 0 5rem;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: 0.62rem;
-  line-height: 1.35;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.kickerMark {
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-top: 0.1rem;
-  background: var(--hero-accent);
-  flex-shrink: 0;
-}
-
-.kickerSub {
-  display: block;
-  color: var(--h-text-dim);
-}
-
-.lede {
-  grid-area: lede;
-  align-self: center;
+.titleArea {
   display: flex;
   flex-direction: column;
-  gap: 1.6rem;
-  max-width: 360px;
+  align-items: flex-start;
 }
 
-.ledeText {
+.title {
   margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.45;
-  color: var(--h-text-strong);
 }
 
-.display {
-  grid-area: display;
-  align-self: center;
-  justify-self: end;
-  max-width: 5.6em;
-  margin-right: -1.5rem;
-  font-size: clamp(3rem, 5.4vw, 5.25rem);
-  font-weight: 300;
-  line-height: 0.98;
-  letter-spacing: -0.045em;
-  text-align: left;
-  text-wrap: balance;
-  color: var(--hero-ink);
-  text-shadow:
-    0 0 0.12em var(--hero-field),
-    0 0 0.3em var(--hero-field);
+/* Beats the shared title sizes so the word fills the left column. */
+.title > span {
+  font-size: clamp(4rem, 9.6vw, 9rem);
 }
 
-:global(html[lang^="zh"]) .display {
-  max-width: 6.4em;
-  letter-spacing: 0;
-  line-height: 1.12;
-}
-
-.brand {
-  grid-area: brand;
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  margin: 0;
-  font-size: clamp(2.5rem, 4.2vw, 3.75rem);
-  font-weight: 300;
-  line-height: 1;
-  letter-spacing: -0.02em;
+.kicker {
+  margin: 0.9rem 0 0 0.3rem;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
   color: var(--h-text-mid);
 }
 
-.brandMark {
-  width: 0.55em;
-  height: 0.55em;
-  background: var(--hero-accent);
-  flex-shrink: 0;
+.tagline {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.65;
+  color: var(--hero-ink);
+  text-shadow:
+    0 0 0.4em var(--hero-field),
+    0 0 0.8em var(--hero-field);
 }
 
 @media (max-width: 996px) {
   .art {
-    left: 22%;
+    left: 30%;
   }
   .inner {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    padding: 2rem 1.5rem 2rem;
-  }
-  .kicker {
-    margin-left: 0;
+    padding: 2rem 1.5rem;
   }
 }
 
@@ -169,33 +111,25 @@
     position: relative;
     inset: auto;
     width: 100%;
-    height: min(52svh, 420px);
-    margin-top: 3.5rem;
+    height: min(46svh, 380px);
   }
   .inner {
-    position: static;
-    grid-template-columns: 1fr;
-    grid-template-rows: none;
-    grid-template-areas:
-      "display"
-      "lede"
-      "brand";
-    gap: 1.75rem;
     min-height: 0;
     padding: 0 1.5rem 2.5rem;
   }
-  .kicker {
-    position: absolute;
-    top: 1.25rem;
-    left: 1.5rem;
-    margin: 0;
-  }
-  .display {
-    justify-self: start;
-    margin-top: -1rem;
-    font-size: clamp(2.75rem, 13vw, 4rem);
-  }
-  .lede {
+  .copy {
+    align-items: center;
     max-width: none;
+    width: 100%;
+    margin-top: -1.5rem;
+  }
+  .titleArea {
+    align-items: center;
+  }
+  .title > span {
+    font-size: clamp(3.5rem, 17vw, 6rem);
+  }
+  .tagline {
+    text-align: center;
   }
 }

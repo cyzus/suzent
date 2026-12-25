@@ -9,8 +9,6 @@ const EYE = (5 / 24) * CUBE;
 const EYE_Y = CUBE / 2 - ((8 + 2.5) / 24) * CUBE;
 const EYE_X = [(5 + 2.5) / 24, (14 + 2.5) / 24].map((u) => u * CUBE - CUBE / 2);
 
-const CELL_CSS_PX = 6;
-
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -22,8 +20,10 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   precision highp float;
   uniform sampler2D tScene;
+  uniform sampler2D tGlyphs;
+  uniform float uGlyphCount;
   uniform vec2 uResolution;
-  uniform float uCell;
+  uniform vec2 uCell;
   uniform float uTime;
   uniform float uReveal;
   uniform vec3 uInk;
@@ -35,55 +35,91 @@ const fragmentShader = /* glsl */ `
     return fract(p.x * p.y);
   }
 
-  float bayer4(vec2 p) {
-    vec2 q = mod(p, 4.0);
-    int i = int(q.x) + int(q.y) * 4;
-    float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0,
-                            3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    for (int k = 0; k < 16; k++) if (k == i) return (m[k] + 0.5) / 16.0;
-    return 0.5;
-  }
-
   void main() {
     vec2 frag = gl_FragCoord.xy;
     vec2 cell = floor(frag / uCell);
-    vec2 local = fract(frag / uCell) - 0.5;
+    vec2 local = fract(frag / uCell);
     vec2 uv = (cell + 0.5) * uCell / uResolution;
 
     // Scene channels: R = cube shading, G - R = orbits and stars, B - R = eyes,
-    // A = anything drawn. Dark ink on paper prints the cube's shadows;
-    // light ink on black prints its lights.
+    // A = anything drawn. Dark ink on paper draws the cube's shadows;
+    // light ink on black draws its lights.
     vec4 scene = texture2D(tScene, uv);
     float line = clamp(scene.g - scene.r, 0.0, 1.0);
     float eye = clamp(scene.b - scene.r, 0.0, 1.0);
     float shade = scene.r / max(scene.a, 0.001);
-    float body = mix(scene.r, scene.a * (0.08 + 0.72 * (1.0 - shade)) * (1.0 - eye), uInvert);
+    float body = mix(scene.r, scene.a * (0.08 + 0.8 * (1.0 - shade)) * (1.0 - eye), uInvert);
     float lum = max(body * step(line, 0.05), line);
     float grain = hash(cell);
-    float flicker = hash(cell + floor(uTime * 10.0));
-    lum *= 0.72 + 0.5 * grain + 0.08 * (flicker - 0.5);
+    lum = pow(clamp(lum, 0.0, 1.0), 0.65) * (0.85 + 0.3 * grain);
 
-    // Cells develop from the top-left, like a print coming through.
-    float sweep = (cell.x * 0.6 - cell.y) / (uResolution.x / uCell);
-    lum *= smoothstep(0.0, 0.25, uReveal * 2.4 - 0.6 - sweep + grain * 0.2);
+    // Characters type in from the top-left on load.
+    float sweep = (cell.x * 0.6 - cell.y) / (uResolution.x / uCell.x);
+    lum *= step(sweep + grain * 0.25, uReveal * 2.4 - 0.6);
     lum = clamp(lum, 0.0, 1.0);
 
-    // Coarse halftone: round in the shadows, squarer and merging in the lights.
-    float radius = sqrt(lum) * 0.62;
-    float circle = length(local);
-    float square = max(abs(local.x), abs(local.y));
-    float d = mix(circle, square, smoothstep(0.35, 0.9, lum));
-    float aa = 0.75 / uCell;
-    float halftoneDot = 1.0 - smoothstep(radius - aa, radius + aa, d);
+    float index = floor(lum * (uGlyphCount - 0.001));
+    // A few lit cells re-roll their character now and then, like a live terminal.
+    float tick = floor(uTime * 6.0 + grain * 40.0);
+    if (index > 0.0 && hash(cell + tick) > 0.985) {
+      index = 1.0 + floor(hash(cell - tick) * (uGlyphCount - 1.0));
+    }
 
-    // Fine ordered-dither speckle so midtones read like an engraving.
-    vec2 fine = floor(frag / max(1.0, uCell * 0.5));
-    float speck = step(bayer4(fine) + 0.35 * (hash(fine) - 0.5), lum * 0.7);
-    float a = max(halftoneDot, speck * step(0.08, lum) * 0.9);
-
+    vec2 glyphUv = vec2((index + local.x) / uGlyphCount, local.y);
+    float a = texture2D(tGlyphs, glyphUv).r;
     gl_FragColor = vec4(uInk * a, a);
   }
 `;
+
+// Ramp from empty to dense; index 0 is a blank cell.
+const GLYPHS = " .:-=+*#%@";
+const CELL_CSS = { width: 8, height: 13 };
+
+type Mood = "idle" | "glance" | "happy" | "squint" | "sleepy" | "wide";
+
+const MOOD_SHAPES: Record<
+  Mood,
+  { open: number; lidDrop: number; width: number }
+> = {
+  idle: { open: 1, lidDrop: 0, width: 1 },
+  glance: { open: 1, lidDrop: 0, width: 1 },
+  happy: { open: 1, lidDrop: 0, width: 1 },
+  squint: { open: 0.3, lidDrop: 0, width: 1.1 },
+  sleepy: { open: 0.45, lidDrop: 0.55, width: 1 },
+  wide: { open: 1.18, lidDrop: 0, width: 1.12 },
+};
+
+function pickMood(): Mood {
+  const moods: Mood[] = [
+    "glance",
+    "glance",
+    "happy",
+    "squint",
+    "sleepy",
+    "wide",
+  ];
+  return moods[Math.floor(Math.random() * moods.length)];
+}
+
+function glyphAtlas(): THREE.CanvasTexture {
+  const glyphWidth = 42;
+  const glyphHeight = 72;
+  const canvas = document.createElement("canvas");
+  canvas.width = glyphWidth * GLYPHS.length;
+  canvas.height = glyphHeight;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = `500 ${glyphHeight * 0.86}px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
+  [...GLYPHS].forEach((glyph, i) => {
+    context.fillText(glyph, (i + 0.5) * glyphWidth, glyphHeight * 0.54);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
 
 function stoneTexture(): THREE.DataTexture {
   const size = 24;
@@ -99,7 +135,7 @@ function stoneTexture(): THREE.DataTexture {
   return texture;
 }
 
-export function HalftoneCube(): ReactNode {
+export function AsciiCube(): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -132,6 +168,7 @@ export function HalftoneCube(): ReactNode {
     scene.add(rig);
 
     const stone = stoneTexture();
+    const glyphs = glyphAtlas();
     const cube = new THREE.Mesh(
       new RoundedBoxGeometry(CUBE, CUBE, CUBE, 6, 0.16),
       new THREE.MeshStandardMaterial({
@@ -144,18 +181,27 @@ export function HalftoneCube(): ReactNode {
     rig.add(cube);
 
     const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0x0000ff });
+    // Each eye is a rounded square, plus an arc shown for the happy ^ ^ face.
     const eyes = EYE_X.map((x) => {
-      const eye = new THREE.Mesh(
+      const square = new THREE.Mesh(
         new RoundedBoxGeometry(EYE, EYE, 0.04, 4, EYE * 0.3),
         eyeMaterial,
       );
+      const arc = new THREE.Mesh(
+        new THREE.TorusGeometry(EYE * 0.4, EYE * 0.2, 8, 24, Math.PI),
+        eyeMaterial,
+      );
+      arc.position.y = -EYE * 0.18;
+      arc.visible = false;
+      const eye = new THREE.Group();
+      eye.add(square, arc);
       eye.position.set(x, EYE_Y, CUBE / 2 + 0.005);
       rig.add(eye);
-      return eye;
+      return { x, eye, square, arc };
     });
 
     // Lines stay one render-target pixel wide at any size, so the orbits
-    // always print as a single dotted track.
+    // always draw as a single track of characters.
     const orbitMaterial = new THREE.LineBasicMaterial({ color: 0x00ff00 });
     const orbits = [
       { radius: 2.15, tilt: [1.25, 0.2] },
@@ -219,14 +265,16 @@ export function HalftoneCube(): ReactNode {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     });
-    const halftone = new THREE.ShaderMaterial({
+    const ascii = new THREE.ShaderMaterial({
       vertexShader,
       fragmentShader,
       transparent: true,
       uniforms: {
         tScene: { value: target.texture },
         uResolution: { value: new THREE.Vector2(1, 1) },
-        uCell: { value: CELL_CSS_PX },
+        tGlyphs: { value: glyphs },
+        uGlyphCount: { value: GLYPHS.length },
+        uCell: { value: new THREE.Vector2(1, 1) },
         uTime: { value: 0 },
         uReveal: { value: reduceMotion ? 1 : 0 },
         uInk: { value: new THREE.Color() },
@@ -235,16 +283,16 @@ export function HalftoneCube(): ReactNode {
     });
     const screen = new THREE.Scene();
     const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    screen.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), halftone));
+    screen.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ascii));
 
     // Print in the page's text colour so the cube follows the light/dark theme.
     function syncInk(): void {
-      halftone.uniforms.uInk.value.setStyle(
+      ascii.uniforms.uInk.value.setStyle(
         getComputedStyle(host!).color,
         THREE.LinearSRGBColorSpace,
       );
-      const ink = halftone.uniforms.uInk.value as THREE.Color;
-      halftone.uniforms.uInvert.value = ink.r + ink.g + ink.b < 1.5 ? 1 : 0;
+      const ink = ascii.uniforms.uInk.value as THREE.Color;
+      ascii.uniforms.uInvert.value = ink.r + ink.g + ink.b < 1.5 ? 1 : 0;
     }
     syncInk();
     const themeObserver = new MutationObserver(() => {
@@ -262,17 +310,20 @@ export function HalftoneCube(): ReactNode {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
       renderer.setSize(width, height, false);
-      const cell = CELL_CSS_PX * dpr;
-      halftone.uniforms.uCell.value = cell;
-      halftone.uniforms.uResolution.value.set(width * dpr, height * dpr);
+      // Smaller characters on phones so the cube still has enough of them.
+      const cellScale = width < 600 ? 0.68 : 1;
+      const cellWidth = CELL_CSS.width * cellScale * dpr;
+      const cellHeight = CELL_CSS.height * cellScale * dpr;
+      ascii.uniforms.uCell.value.set(cellWidth, cellHeight);
+      ascii.uniforms.uResolution.value.set(width * dpr, height * dpr);
       target.setSize(
-        Math.ceil((width * dpr) / cell) * 2,
-        Math.ceil((height * dpr) / cell) * 2,
+        Math.ceil((width * dpr) / cellWidth) * 2,
+        Math.ceil((height * dpr) / cellHeight) * 2,
       );
       camera.aspect = width / height;
       // Keep the cube the same size relative to the height on wide screens
       // and shrink it on narrow ones so the orbits stay inside.
-      camera.zoom = Math.min(1, camera.aspect / 0.9);
+      camera.zoom = Math.min(width < 600 ? 1.25 : 1, camera.aspect / 0.9);
       camera.updateProjectionMatrix();
     }
 
@@ -288,6 +339,17 @@ export function HalftoneCube(): ReactNode {
     }
 
     const pose = { rotX: 0, rotY: 0, blink: 0, nextBlink: 2.5 };
+    const face = {
+      mood: "idle" as Mood,
+      until: 3,
+      gazeX: 0,
+      gazeY: 0,
+      targetGazeX: 0,
+      targetGazeY: 0,
+      open: 1,
+      lidDrop: 0,
+      width: 1,
+    };
     const timer = new THREE.Timer();
     let raf = 0;
     let visible = true;
@@ -296,7 +358,7 @@ export function HalftoneCube(): ReactNode {
       timer.update();
       const dt = Math.min(timer.getDelta(), 0.05);
       const t = timer.getElapsed();
-      const uniforms = halftone.uniforms;
+      const uniforms = ascii.uniforms;
       uniforms.uTime.value = t;
       uniforms.uReveal.value = Math.min(1, uniforms.uReveal.value + dt * 0.45);
 
@@ -309,13 +371,55 @@ export function HalftoneCube(): ReactNode {
       rig.rotation.set(pose.rotX, pose.rotY, 0, "YXZ");
       rig.position.y = Math.sin(t * 0.8) * 0.05;
 
+      // Pointer over the cube makes it smile; elsewhere it follows the
+      // pointer; left alone it cycles through small moods on its own.
+      const nearCube = pointer.active && Math.hypot(px, py) < 0.32;
+      if (nearCube) {
+        face.mood = "happy";
+        face.until = t + 1.2;
+      } else if (t > face.until) {
+        face.mood = face.mood === "idle" ? pickMood() : "idle";
+        face.until =
+          t +
+          (face.mood === "idle"
+            ? 3 + Math.random() * 3
+            : 1.4 + Math.random() * 1.2);
+        if (face.mood === "glance") {
+          face.targetGazeX = Math.random() < 0.5 ? -1 : 1;
+          face.targetGazeY = (Math.random() - 0.5) * 1.2;
+        }
+      }
+      if (pointer.active && !nearCube) {
+        face.targetGazeX = px;
+        face.targetGazeY = -py;
+      } else if (face.mood !== "glance") {
+        face.targetGazeX = 0;
+        face.targetGazeY = 0;
+      }
+      const look = MOOD_SHAPES[face.mood];
+      const ease = Math.min(1, dt * 10);
+      face.gazeX += (face.targetGazeX - face.gazeX) * ease;
+      face.gazeY += (face.targetGazeY - face.gazeY) * ease;
+      face.open += (look.open - face.open) * ease;
+      face.lidDrop += (look.lidDrop - face.lidDrop) * ease;
+      face.width += (look.width - face.width) * ease;
+
       if (t > pose.nextBlink) {
         pose.blink = 0.18;
         pose.nextBlink = t + 2.5 + Math.random() * 4;
       }
       pose.blink = Math.max(0, pose.blink - dt);
-      const lid = pose.blink > 0 ? Math.abs(pose.blink / 0.18 - 0.5) * 2 : 1;
-      for (const eye of eyes) eye.scale.y = Math.max(0.08, lid);
+      const blink = pose.blink > 0 ? Math.abs(pose.blink / 0.18 - 0.5) * 2 : 1;
+      const happy = face.mood === "happy";
+      for (const { x, eye, square, arc } of eyes) {
+        square.visible = !happy;
+        arc.visible = happy;
+        const open = Math.max(0.08, face.open * blink);
+        square.scale.set(face.width, open, 1);
+        square.position.y = -face.lidDrop * EYE * 0.5;
+        eye.position.x = x + face.gazeX * EYE * 0.28;
+        eye.position.y = EYE_Y + face.gazeY * EYE * 0.22;
+      }
 
       orbits[0].rotation.z = t * 0.12;
       orbits[1].rotation.z = -t * 0.08;
@@ -379,8 +483,9 @@ export function HalftoneCube(): ReactNode {
         }
       });
       stone.dispose();
+      glyphs.dispose();
       target.dispose();
-      halftone.dispose();
+      ascii.dispose();
       timer.dispose();
       renderer.dispose();
       renderer.domElement.remove();

@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { useLocale, useTranslator, localePath } from "../locale";
 import { SiteNav } from "../site-nav";
-import { HalftoneCube } from "./HalftoneCube";
+import { AsciiCube } from "./AsciiCube";
 import { ProductPreview } from "./ProductPreview";
 import { FeatureShowcase } from "./FeatureShowcase";
 import styles from "./index.module.css";
@@ -130,6 +130,68 @@ function CopyButton({ text }: { text: string }): ReactNode {
           ? translate({ id: "homepage.copy.sealed", message: "SEALED" })
           : translate({ id: "homepage.copy.copy", message: "COPY" })}
     </button>
+  );
+}
+
+function ScrambleTitle({ text }: { text: string }): ReactNode {
+  const [displayText, setDisplayText] = useState(text);
+  const intervalRef = useRef<number | null>(null);
+  const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ◈⊕⊗◆▲✦—+*";
+
+  useEffect(
+    () => () => {
+      if (intervalRef.current) window.clearInterval(intervalRef.current);
+    },
+    [],
+  );
+
+  const handleMouseEnter = (): void => {
+    let frame = 0;
+    const resolved = new Set<number>();
+    if (intervalRef.current) window.clearInterval(intervalRef.current);
+
+    intervalRef.current = window.setInterval(() => {
+      if (frame > 10 && frame % 3 === 0) {
+        const pool = text
+          .split("")
+          .map((_, i) => i)
+          .filter((i) => !resolved.has(i));
+        if (pool.length)
+          resolved.add(pool[Math.floor(Math.random() * pool.length)]);
+      }
+      if (resolved.size >= text.length) {
+        setDisplayText(text);
+        window.clearInterval(intervalRef.current!);
+      } else {
+        setDisplayText(
+          text
+            .split("")
+            .map((_, i) =>
+              resolved.has(i)
+                ? text[i]
+                : CHARS[Math.floor(Math.random() * CHARS.length)],
+            )
+            .join(""),
+        );
+      }
+      frame++;
+    }, 30);
+  };
+
+  return (
+    <span
+      className={styles.heroTitleInner}
+      data-text={text}
+      aria-label={text}
+      onMouseEnter={handleMouseEnter}
+    >
+      {text.split("").map((character, index) => (
+        <span className={styles.titleCell} key={index} aria-hidden="true">
+          <span className={styles.titleMeasure}>{character}</span>
+          <span className={styles.titleGlyph}>{displayText[index]}</span>
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -392,42 +454,28 @@ function HomepageHeader(): ReactNode {
 
   return (
     <header className={heroStyles.hero}>
-      <HalftoneCube />
+      <AsciiCube />
       <div className={heroStyles.inner}>
-        <p className={heroStyles.kicker}>
-          <span className={heroStyles.kickerMark} aria-hidden="true" />
-          <span>
-            {translate({
-              id: "homepage.hero.kicker",
-              message: "THE SOVEREIGN AI AGENT",
-            })}
-            <span className={heroStyles.kickerSub}>
+        <div className={heroStyles.copy}>
+          <div className={heroStyles.titleArea}>
+            <h1 className={clsx(styles.heroTitleBox, heroStyles.title)}>
+              <ScrambleTitle text={"SUZENT"} />
+            </h1>
+            <p className={heroStyles.kicker}>
               {translate({
-                id: "homepage.hero.kickerSub",
-                message: "Yours, on your machine",
+                id: "homepage.hero.kicker",
+                message: "THE SOVEREIGN AI AGENT",
               })}
-            </span>
-          </span>
-        </p>
-        <div className={heroStyles.lede}>
-          <p className={heroStyles.ledeText}>
+            </p>
+          </div>
+          <p className={heroStyles.tagline}>
             {translate({
-              id: "homepage.hero.subtitle",
-              message: "Models can be swapped. Your agent stays.",
+              id: "homepage.hero.description",
+              message: "Your agent. Beyond any model.",
             })}
           </p>
           <InstallerDownloads />
         </div>
-        <p className={heroStyles.display}>
-          {translate({
-            id: "homepage.hero.description",
-            message: "Your agent. Beyond any model.",
-          })}
-        </p>
-        <h1 className={heroStyles.brand}>
-          <span className={heroStyles.brandMark} aria-hidden="true" />
-          SUZENT
-        </h1>
       </div>
     </header>
   );
