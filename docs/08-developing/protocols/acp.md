@@ -142,7 +142,9 @@ its own namespace. Suzent reads `com.enoxian/origin`:
 The transcript then reads "Sent by butter via enoxian · suzent-vid" instead of
 naming only the client. Names that are not short printable strings are ignored.
 The origin may also carry `circle_id`, which keeps a renamed room in the same
-sidebar group, and `channel`, which titles the chat `<room> #<channel>`.
+sidebar group, and `agent` and `channel`, which title the chat
+`<agent> @ <channel>` (for example `suzent @ ops`) under the room's group.
+Without them the chat is titled with the room's name.
 
 ### Inbound authentication
 

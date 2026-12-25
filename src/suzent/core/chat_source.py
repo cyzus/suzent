@@ -47,14 +47,18 @@ def acp_source(
 
     A prompt relayed from a shared room names the room in its origin
     (enoxian sends the circle as ``via``); anything else is a program the
-    user drives directly, such as an editor.
+    user drives directly, such as an editor. The sidebar already groups a
+    room's chats under its name, so each one is titled after the agent and
+    the channel it answers in, as ``suzent @ ops``; an older enoxian that
+    names neither leaves the room's name.
     """
     origin = origin or {}
     room = display_name(origin.get("via"), "")
     if display_name(origin.get("author"), "") and room:
         circle_id = display_name(origin.get("circle_id"), "")
         channel = display_name(origin.get("channel"), "").lstrip("#")
-        title = f"{room} #{channel}" if channel else room
+        agent = display_name(origin.get("agent"), "")
+        title = " @ ".join(part for part in (agent, channel) if part) or room
         return ChatSource(kind="circle", group=room, group_id=circle_id), title
     folder = PurePath(cwd).name or cwd
     return ChatSource(kind="editor", group=client), folder
