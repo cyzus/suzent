@@ -3218,6 +3218,9 @@ export const zhCN = {
       repliesTo: '回应 {source}',
       from: '来自 {source}',
       wokenBy: '由 {source} 唤醒',
+      heartbeat: '心跳检查',
+      batch: '{count} 个后台任务已完成',
+      subagentReply: '子会话回复了 {source}',
       command: {
         completed: '已完成',
         completedAfter: '已完成，用时 {elapsed}',
@@ -3234,6 +3237,10 @@ export const zhCN = {
         goal: '目标模式继续推进',
         restart: 'Suzent 重启后接着完成这一轮',
         command: '后台命令',
+        heartbeat: '心跳检查',
+        subagent: '子会话的结果',
+        subagentReply: '来自子会话的回复',
+        batch: '后台任务结果',
         other: '后台事件',
       },
       state: {

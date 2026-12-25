@@ -3408,6 +3408,9 @@ export const en = {
       repliesTo: 'Replying to {source}',
       from: 'From {source}',
       wokenBy: 'Woken by {source}',
+      heartbeat: 'the regular check-in',
+      batch: '{count} background tasks finished',
+      subagentReply: 'Sub-chat replied to {source}',
       command: {
         completed: 'Finished',
         completedAfter: 'Finished in {elapsed}',
@@ -3424,6 +3427,10 @@ export const en = {
         goal: 'Goal mode continued the work',
         restart: 'Suzent restarted and picked this turn back up',
         command: 'Background command',
+        heartbeat: 'Regular check-in',
+        subagent: 'Sub-chat result',
+        subagentReply: 'Reply from a sub-chat',
+        batch: 'Background results',
         other: 'Background event',
       },
       state: {

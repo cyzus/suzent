@@ -211,7 +211,7 @@ const ForkOriginMarker: React.FC<{
       <button
         type="button"
         onClick={() => onOpen(origin.chatId)}
-        className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+        className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-neutral-700 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-zinc-200"
         title={accessibleLabel}
         aria-label={accessibleLabel}
       >

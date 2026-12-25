@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CompactionDivider } from './CompactionDivider';
 import { compactionNoticeDetails } from '../../lib/compactionNotices';
+import { NoteLine } from './NoteLine';
 import { DisclosureChevron } from '../DisclosureChevron';
 import { BrutalButton } from '../BrutalButton';
 import {
@@ -13,8 +14,10 @@ import {
   ClockIcon,
   CommandLineIcon,
   FlagIcon,
+  HeartIcon,
   InformationCircleIcon,
   PaperAirplaneIcon,
+  UserGroupIcon,
 } from '@heroicons/react/24/outline';
 import {
   parseTrigger,
@@ -23,6 +26,7 @@ import {
   type ParsedTrigger,
   type TriggerEntry,
   type TriggerKind,
+  type TriggerOutcome,
 } from '../../lib/triggerRows';
 import type { LinkedChat } from './chatToolLink';
 import { useOpenChat } from './openChatContext';
@@ -185,13 +189,23 @@ export const LoadingIndicator: React.FC = () => {
 const TRIGGER_ICONS: Record<TriggerKind, React.ComponentType<React.SVGProps<SVGSVGElement>>> = {
   agent: ChatBubbleLeftRightIcon,
   scheduled: ClockIcon,
+  heartbeat: HeartIcon,
   goal: FlagIcon,
   restart: ArrowPathIcon,
   command: CommandLineIcon,
+  subagent: UserGroupIcon,
+  subagentReply: UserGroupIcon,
+  batch: BoltIcon,
   other: BoltIcon,
 };
 
-function triggerSourceLabel(trigger: ParsedTrigger, t: (key: string) => string): string {
+function triggerSourceLabel(
+  trigger: ParsedTrigger,
+  t: (key: string, params?: Record<string, string | number>) => string
+): string {
+  if (trigger.kind === 'heartbeat') return t('chatMessage.trigger.heartbeat');
+  if (trigger.kind === 'batch')
+    return t('chatMessage.trigger.batch', { count: trigger.count ?? 0 });
   if (trigger.kind === 'goal') return t('chatMessage.trigger.goal');
   if (trigger.kind === 'restart') return t('chatMessage.trigger.restart');
   return trigger.source || t('chatMessage.trigger.other');
@@ -211,22 +225,22 @@ function hasTriggerDetails(entries: TriggerEntry[]): boolean {
   return entries.some((entry) => entry.trigger.body || entry.trigger.command);
 }
 
-function commandSummary(
-  command: CommandResult,
+function outcomeSummary(
+  outcome: TriggerOutcome,
   t: (key: string, params?: Record<string, string>) => string
 ): string {
-  const failed = command.status === 'failed';
-  if (failed && command.exitCode) {
-    return command.elapsed
+  const failed = outcome.status === 'failed';
+  if (failed && outcome.exitCode) {
+    return outcome.elapsed
       ? t('chatMessage.trigger.command.failedExitAfter', {
-          code: command.exitCode,
-          elapsed: command.elapsed,
+          code: outcome.exitCode,
+          elapsed: outcome.elapsed,
         })
-      : t('chatMessage.trigger.command.failedExit', { code: command.exitCode });
+      : t('chatMessage.trigger.command.failedExit', { code: outcome.exitCode });
   }
   const key = failed ? 'failed' : 'completed';
-  return command.elapsed
-    ? t(`chatMessage.trigger.command.${key}After`, { elapsed: command.elapsed })
+  return outcome.elapsed
+    ? t(`chatMessage.trigger.command.${key}After`, { elapsed: outcome.elapsed })
     : t(`chatMessage.trigger.command.${key}`);
 }
 
@@ -241,7 +255,7 @@ const CommandResultDetails: React.FC<{ command: CommandResult; showSummary: bool
         <div
           className={`text-[12px] ${command.status === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400'}`}
         >
-          {commandSummary(command, t)}
+          {outcomeSummary(command, t)}
         </div>
       )}
       {command.error && (
@@ -452,6 +466,9 @@ function triggerLabel(
   switch (trigger.kind) {
     case 'agent':
       return (source) => t(`chatMessage.trigger.${answered ? 'repliesTo' : 'from'}`, { source });
+    case 'subagentReply':
+      return (source) => t('chatMessage.trigger.subagentReply', { source });
+    case 'heartbeat':
     case 'scheduled':
       return (source) => t('chatMessage.trigger.wokenBy', { source });
     default:
@@ -489,10 +506,10 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[]; className?: string 
         subjectTitle={trigger.reference}
         kind={t(`chatMessage.trigger.kind.${trigger.kind}`)}
         preview={
-          (trigger.command ? commandSummary(trigger.command, t) : triggerPreview(trigger.body)) ||
+          (trigger.outcome ? outcomeSummary(trigger.outcome, t) : triggerPreview(trigger.body)) ||
           undefined
         }
-        failed={trigger.command?.status === 'failed'}
+        failed={trigger.outcome?.status === 'failed'}
         count={entries.length}
         timestamp={last.timestamp}
         onOpen={onOpen}
@@ -523,6 +540,8 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
         subject={triggerSourceLabel(trigger, t)}
         subjectTitle={trigger.reference}
         kind={t(`chatMessage.trigger.kind.${trigger.kind}`)}
+        preview={trigger.outcome && outcomeSummary(trigger.outcome, t)}
+        failed={trigger.outcome?.status === 'failed'}
         count={entries.length}
         onOpen={onOpen}
         details={hasTriggerDetails(entries) ? <TriggerDetails entries={entries} /> : undefined}
@@ -590,31 +609,28 @@ export const NoticeMessage: React.FC<{ message: Message; resolved?: boolean }> =
   if (compaction) {
     return <CompactionDivider message={message} details={compaction} resolved={resolved} />;
   }
+  const time = formatTriggerTime(message.timestamp, locale);
 
   return (
-    <div className="w-full max-w-3xl pl-2 md:pl-6">
-      <div className="flex items-start gap-2 border border-neutral-200 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800">
-        <InformationCircleIcon
-          className="mt-[3px] h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
-          aria-hidden="true"
-        />
-        <span className="sr-only">{t('chatMessage.notice')}</span>
-        <div className="min-w-0 flex-1 text-sm leading-snug text-neutral-800 dark:text-zinc-200 [&_.prose>:first-child]:mt-0! [&_.prose>:last-child]:mb-0!">
-          <MarkdownRenderer content={content} />
-        </div>
-        {message.timestamp && !Number.isNaN(Date.parse(message.timestamp)) && (
+    <NoteLine
+      icon={InformationCircleIcon}
+      className="max-w-3xl"
+      aside={
+        time && (
           <time
             dateTime={message.timestamp}
-            title={new Date(message.timestamp).toLocaleString(locale)}
-            className="mt-[3px] shrink-0 text-[11px] text-neutral-500 dark:text-zinc-400"
+            title={message.timestamp && new Date(message.timestamp).toLocaleString(locale)}
+            className="shrink-0 text-[11px] tabular-nums"
           >
-            {new Date(message.timestamp).toLocaleTimeString(locale, {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
+            {time}
           </time>
-        )}
+        )
+      }
+    >
+      <span className="sr-only">{t('chatMessage.notice')}</span>
+      <div className="[&_.prose]:text-[12px] [&_.prose]:leading-5 [&_.prose>:first-child]:mt-0! [&_.prose>:last-child]:mb-0!">
+        <MarkdownRenderer content={content} />
       </div>
-    </div>
+    </NoteLine>
   );
 };
