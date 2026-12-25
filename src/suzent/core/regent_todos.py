@@ -10,6 +10,7 @@ in the chat and has no to-do here.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -84,6 +85,10 @@ def _clip(value: Any, limit: int) -> str:
         return ""
     text = " ".join(str(value).split())
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _utc(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 # The last display-only surface each chat rendered in its current turn.
@@ -176,8 +181,22 @@ def attach_todos(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "outcome": item.outcome,
                 "options": item.options,
                 "body": item.body,
+                "createdAt": _utc(item.created_at).isoformat(),
             }
     return rows
+
+
+def reviews_left_since(before: datetime) -> list[int]:
+    """Finished work still on the panel that was left for the user before *before*."""
+    from suzent.core.chat_status import list_chat_states
+
+    rows = attach_todos(list_chat_states())
+    return [
+        row["todo"]["id"]
+        for row in rows
+        if row.get("todo", {}).get("kind") == "review"
+        and datetime.fromisoformat(row["todo"]["createdAt"]) <= before
+    ]
 
 
 def answer_message(item: TodoItemModel, option: str) -> str:

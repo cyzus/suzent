@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from suzent.tools.focal.conversation import FocalReactionTool as FocalReactionTool
     from suzent.tools.focal.dispatch import FocalDispatchTool as FocalDispatchTool
     from suzent.tools.focal.mailbox import FocalMailboxTool as FocalMailboxTool
+    from suzent.tools.focal.next_steps import FocalNextStepsTool as FocalNextStepsTool
     from suzent.tools.focal.notes import FocalNotesTool as FocalNotesTool
     from suzent.tools.focal.schedule import FocalScheduleTool as FocalScheduleTool
 
@@ -27,6 +28,7 @@ _EXPORTS = {
     "FocalReactionTool": "suzent.tools.focal.conversation",
     "FocalDispatchTool": "suzent.tools.focal.dispatch",
     "FocalMailboxTool": "suzent.tools.focal.mailbox",
+    "FocalNextStepsTool": "suzent.tools.focal.next_steps",
     "FocalNotesTool": "suzent.tools.focal.notes",
     "FocalScheduleTool": "suzent.tools.focal.schedule",
 }

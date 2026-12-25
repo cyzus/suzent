@@ -1127,9 +1127,14 @@ export const zhCN = {
     regentTodo: {
       answer: '等你回答',
       review: '做完等你看',
+      next: '建议下一步',
+      start: '开始',
+      notNow: '不用了',
+      startFailed: '没有交给 Regent，请稍后重试。',
       kind: {
         decide: '要你决定',
         review: '做完了',
+        next: '建议',
       },
       seen: '看过了',
       sendFailed: '没有送到，请重试，或打开会话回答。',
@@ -1440,6 +1445,10 @@ export const zhCN = {
         FocalMailboxTool: {
           name: '查看收件箱',
           description: '查看收件箱里收到的事件、读取某一条，或把某一条转给项目或通知你。',
+        },
+        FocalNextStepsTool: {
+          name: '建议下一步',
+          description: '在待办里放上最多三件值得开始的事，你点“开始”后才会动手。',
         },
         FocalNotesTool: {
           name: '记笔记',

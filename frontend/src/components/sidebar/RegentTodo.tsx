@@ -7,11 +7,14 @@ import {
   canResolve,
   chatStateRowMark,
   chatWaitReason,
+  dismissNextStep,
   dismissTodo,
   isBlockingChatWait,
   plainSummary,
+  startNextStep,
   type ChatStateRow,
   type ChatTodo,
+  type NextStep,
 } from '../../lib/chatStates';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import { openUrl } from '../../lib/desktop';
@@ -32,6 +35,7 @@ export function RegentTodo({ onOpenChat }: RegentTodoProps): React.ReactElement 
   return (
     <RegentTodoView
       rows={states.chats}
+      nextSteps={states.nextSteps}
       projectFilter={projectFilter}
       onClearProjectFilter={() => setRegentConsoleProjectFilter('')}
       onOpenChat={onOpenChat}
@@ -42,6 +46,7 @@ export function RegentTodo({ onOpenChat }: RegentTodoProps): React.ReactElement 
 
 interface RegentTodoViewProps extends RegentTodoProps {
   rows: ChatStateRow[];
+  nextSteps?: NextStep[];
   projectFilter?: string;
   onClearProjectFilter?: () => void;
   onResolve: (chatId: string) => void;
@@ -49,6 +54,7 @@ interface RegentTodoViewProps extends RegentTodoProps {
 
 export function RegentTodoView({
   rows,
+  nextSteps = [],
   projectFilter = '',
   onClearProjectFilter,
   onOpenChat,
@@ -69,12 +75,14 @@ export function RegentTodoView({
       shown.filter((row) => row.todo?.kind === 'review'),
     ];
   }, [rows, projectFilter]);
-  const items = [...waiting, ...review];
+  const steps = nextSteps.filter((step) => !projectFilter || step.projectId === projectFilter);
+  const keys = [...[...waiting, ...review].map((row) => row.chatId), ...steps.map(nextStepKey)];
   const projectName = projectFilter
     ? rows.find((row) => row.projectId === projectFilter)?.projectName
     : null;
   const expandedId =
-    openId === null || items.some((row) => row.chatId === openId) ? openId : items[0]?.chatId;
+    openId === null || (openId !== undefined && keys.includes(openId)) ? openId : keys[0];
+  const toggle = (key: string): void => setOpenId(key === expandedId ? null : key);
   const section = (label: string, group: ChatStateRow[]): React.ReactNode =>
     group.length > 0 && (
       <TodoSection label={label} count={group.length}>
@@ -83,7 +91,7 @@ export function RegentTodoView({
             key={row.chatId}
             row={row}
             expanded={row.chatId === expandedId}
-            onToggle={() => setOpenId(row.chatId === expandedId ? null : row.chatId)}
+            onToggle={() => toggle(row.chatId)}
             onOpenChat={onOpenChat}
             onResolve={onResolve}
           />
@@ -107,9 +115,21 @@ export function RegentTodoView({
           </BrutalIconButton>
         </div>
       )}
-      {items.length === 0 && <TodoEmpty />}
+      {keys.length === 0 && <TodoEmpty />}
       {section(t('sidebar.regentTodo.answer'), waiting)}
       {section(t('sidebar.regentTodo.review'), review)}
+      {steps.length > 0 && (
+        <TodoSection label={t('sidebar.regentTodo.next')} count={steps.length}>
+          {steps.map((step) => (
+            <NextStepItem
+              key={step.id}
+              step={step}
+              expanded={nextStepKey(step) === expandedId}
+              onToggle={() => toggle(nextStepKey(step))}
+            />
+          ))}
+        </TodoSection>
+      )}
     </div>
   );
 }
@@ -334,6 +354,72 @@ function TodoItem({
           )
         )}
       </div>
+    </TodoCard>
+  );
+}
+
+const nextStepKey = (step: NextStep): string => `next-step:${step.id}`;
+
+function NextStepItem({
+  step,
+  expanded,
+  onToggle,
+}: {
+  step: NextStep;
+  expanded: boolean;
+  onToggle: () => void;
+}): React.ReactElement {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const act = (action: (stepId: number) => Promise<void>): void => {
+    setBusy(true);
+    setFailed(false);
+    action(step.id)
+      .catch(() => {
+        setBusy(false);
+        setFailed(true);
+      })
+      .finally(() => void refreshChatStates());
+  };
+
+  return (
+    <TodoCard
+      mark={<ChatStatusMark status="idle" decorative />}
+      kind={t('sidebar.regentTodo.kind.next')}
+      projectName={step.projectName}
+      time={null}
+      title={step.title}
+      hint={step.why}
+      expanded={expanded}
+      onToggle={onToggle}
+    >
+      <p className="text-xs leading-relaxed text-neutral-600 dark:text-zinc-300">{step.why}</p>
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+        <BrutalButton
+          size="sm"
+          variant="primary"
+          className="mr-1"
+          disabled={busy}
+          onClick={() => act(startNextStep)}
+        >
+          {t('sidebar.regentTodo.start')}
+        </BrutalButton>
+        <BrutalButton
+          size="sm"
+          variant="ghost"
+          className="text-neutral-500 dark:text-zinc-400"
+          disabled={busy}
+          onClick={() => act(dismissNextStep)}
+        >
+          {t('sidebar.regentTodo.notNow')}
+        </BrutalButton>
+      </div>
+      {failed && (
+        <p role="alert" className="text-[11.5px] text-brutal-red">
+          {t('sidebar.regentTodo.startFailed')}
+        </p>
+      )}
     </TodoCard>
   );
 }

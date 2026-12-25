@@ -1,0 +1,169 @@
+"""Next steps Regent suggests: making, starting and turning them down."""
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from suzent.core import chat_status, focal_agent, regent_next_steps, regent_todos
+from suzent.core.focal_agent import (
+    DEFAULT_FOCAL_HEARTBEAT,
+    FOCAL_CHAT_ID,
+    FOCAL_TOOL_NAMES,
+    build_focal_board,
+    get_or_create_focal_chat,
+    record_focal_heartbeat_done,
+    should_run_focal_heartbeat,
+)
+from suzent.core.regent_next_steps import open_next_steps
+from suzent.database import ChatDatabase
+from suzent.database.models import NextStepModel, TodoItemModel
+from suzent.routes import chat_routes
+from suzent.tools.base import ToolErrorCode
+from suzent.tools.focal import FocalNextStepsTool
+from suzent.tools.focal.next_steps import NextStep
+
+
+@pytest.fixture
+def db(
+    temp_db: ChatDatabase, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> ChatDatabase:
+    from suzent.config import CONFIG
+
+    monkeypatch.setattr(CONFIG, "sandbox_data_path", str(tmp_path))
+    for module in (
+        chat_status,
+        focal_agent,
+        regent_next_steps,
+        regent_todos,
+        chat_routes,
+    ):
+        monkeypatch.setattr(module, "get_database", lambda: temp_db)
+    monkeypatch.setattr("suzent.database.get_database", lambda: temp_db)
+    monkeypatch.setattr(focal_agent, "running_chat_ids", lambda: set())
+    monkeypatch.setattr(chat_status, "_pending_question_chats", lambda: set())
+    get_or_create_focal_chat()
+    return temp_db
+
+
+def _suggest(*steps: NextStep, chat_id: str = FOCAL_CHAT_ID):
+    ctx = SimpleNamespace(deps=SimpleNamespace(chat_id=chat_id))
+    return FocalNextStepsTool().forward(ctx, steps=list(steps))
+
+
+IOS = NextStep(title="Run the iOS build", why="It was skipped", project="app")
+
+
+def test_each_call_replaces_what_is_on_the_panel(db) -> None:
+    db.create_project("App", "app")
+    assert "FocalNextStepsTool" in FOCAL_TOOL_NAMES
+    assert _suggest(IOS).success
+    assert _suggest(NextStep(title="Write the notes", why="Release is due")).success
+    assert [step["title"] for step in open_next_steps()] == ["Write the notes"]
+    assert _suggest().success
+    assert open_next_steps() == []
+
+
+def test_only_regent_suggests_and_only_for_projects_it_can_see(db) -> None:
+    assert _suggest(IOS, chat_id="other").error_code == ToolErrorCode.PERMISSION_DENIED
+    assert _suggest(IOS).error_code == ToolErrorCode.NOT_FOUND
+
+
+def test_old_suggestions_leave_the_panel(db) -> None:
+    old = datetime.now(timezone.utc) - timedelta(days=3)
+    db.replace_next_steps([NextStepModel(title="Old", why="Then", created_at=old)])
+    assert open_next_steps() == []
+
+
+def test_a_check_in_looks_for_next_steps_once_a_day(db) -> None:
+    assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is False
+    project = db.create_project("App", "app")
+    db.create_chat("Approvals", {}, project_id=project)
+    assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is True
+
+    # Nothing worth suggesting today either: not asked again.
+    record_focal_heartbeat_done(FOCAL_CHAT_ID)
+    assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is False
+
+    _suggest(IOS)
+    assert focal_agent._heartbeat_findings(datetime.now(timezone.utc)) == []
+
+
+def test_finished_work_nobody_looked_at_is_raised_after_a_while(db) -> None:
+    project = db.create_project("App", "app")
+    chat_id = db.create_chat("Approvals", {}, project_id=project)
+    _suggest(IOS)
+    item = db.replace_chat_todo(
+        TodoItemModel(chat_id=chat_id, kind="review", title="Open a PR?")
+    )
+    now = datetime.now(timezone.utc)
+    assert focal_agent._heartbeat_findings(now) == []
+    later = now + focal_agent.REMIND_REVIEW_AFTER + timedelta(minutes=1)
+    assert focal_agent._heartbeat_findings(later) == [f"review:{item.id}"]
+    assert "LEFT TO REVIEW: Open a PR?" in build_focal_board()
+
+
+@pytest.fixture
+def client(db, monkeypatch) -> TestClient:
+    from suzent.api import resources
+
+    monkeypatch.setattr(resources, "turn_config", lambda chat_id, model: ({}, True))
+    return TestClient(
+        Starlette(
+            routes=[
+                Route(
+                    "/focal/next-steps/{step_id:int}/start",
+                    chat_routes.start_next_step,
+                    methods=["POST"],
+                ),
+                Route(
+                    "/focal/next-steps/{step_id:int}/dismiss",
+                    chat_routes.dismiss_next_step,
+                    methods=["POST"],
+                ),
+            ]
+        )
+    )
+
+
+def test_starting_tells_regent_once_in_the_words_on_the_card(
+    db, client, monkeypatch
+) -> None:
+    db.create_project("App", "app")
+    _suggest(IOS)
+    step_id = open_next_steps()[0]["id"]
+    sent: list[dict] = []
+    status = 409
+
+    async def send(request):
+        sent.append(await request.json())
+        return JSONResponse({}, status_code=status)
+
+    monkeypatch.setattr(chat_routes, "chat_send", send)
+    url = f"/focal/next-steps/{step_id}/start"
+    assert client.post(url).status_code == 409
+    assert [step["id"] for step in open_next_steps()] == [step_id]
+
+    status = 202
+    assert client.post(url).status_code == 202
+    assert client.post(url).status_code == 409
+    assert len(sent) == 2
+    assert (sent[-1]["chat_id"], sent[-1]["message"]) == (
+        FOCAL_CHAT_ID,
+        "Run the iOS build\n\n> App: It was skipped",
+    )
+    assert open_next_steps() == []
+
+
+def test_a_next_step_turned_down_is_not_suggested_again(db, client) -> None:
+    db.create_project("App", "app")
+    _suggest(IOS)
+    step_id = open_next_steps()[0]["id"]
+    assert client.post(f"/focal/next-steps/{step_id}/dismiss").status_code == 200
+    assert _suggest(IOS).error_code == ToolErrorCode.INVALID_ARGUMENT
+    assert "Turned down: Run the iOS build" in build_focal_board()
+    assert client.post("/focal/next-steps/999/dismiss").status_code == 404

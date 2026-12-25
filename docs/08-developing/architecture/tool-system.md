@@ -167,6 +167,7 @@ See [Canvas (A2UI)](./canvas.md) for full documentation.
 | RegentSendTool | `regent_send` | chat_id | Send a message to the Focal Agent (`deferrable = False`) |
 | FocalDispatchTool | `agent_dispatch` | chat_id | Focal-only (`deferrable = False`). Dispatch work to or message an agent session |
 | FocalScheduleTool | `schedule_wakeup` | chat_id | Focal-only (`deferrable = False`). Schedule Focal wake-ups and reminders |
+| FocalNextStepsTool | `suggest_next_steps` | chat_id | Focal-only (`deferrable = False`). Suggest work the user could start next |
 | FocalNotesTool | `update_notes` | chat_id | Focal-only (`deferrable = False`). Update Focal working notes |
 | FocalMailboxTool | `mailbox` | chat_id | Focal-only (`deferrable = False`). Manage Focal mailbox items |
 | FocalMessageTool | `send_message` | chat_id | Focal-only (`deferrable = False`). Post a message into the Focal conversation |

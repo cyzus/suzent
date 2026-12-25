@@ -1197,9 +1197,14 @@ export const en = {
     regentTodo: {
       answer: 'Needs your answer',
       review: 'Ready for you to look at',
+      next: 'Suggested next',
+      start: 'Start',
+      notNow: 'Not this one',
+      startFailed: 'Regent didn’t get that. Try again in a moment.',
       kind: {
         decide: 'Your decision',
         review: 'Finished',
+        next: 'Suggestion',
       },
       seen: 'Seen it',
       sendFailed: 'That didn’t go through. Try again, or open the chat.',

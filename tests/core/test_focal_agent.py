@@ -487,6 +487,10 @@ def test_quiet_heartbeat_skips_the_model_until_something_changes(
     project_id = db.create_project("Ops", "ops")
     chat_id = db.create_chat("Deploy", {}, project_id=project_id)
     db.create_task(project_id, "Ship release", "", chat_id=chat_id)
+    # The daily look for next steps has its own tests.
+    monkeypatch.setattr(
+        "suzent.core.regent_next_steps.suggestions_due", lambda now: False
+    )
 
     assert focal_agent.should_run_focal_heartbeat(default) is False
 
@@ -1386,7 +1390,7 @@ async def test_suzent_messages_a_paired_suzent_without_waiting(
     ]
 
 
-@pytest.mark.parametrize("index", [0, 1, 2])
+@pytest.mark.parametrize("index", [0, 1, 2, 3])
 def test_every_old_built_in_checklist_is_upgraded(db, sandbox, index) -> None:
     get_or_create_focal_chat()
     path = db.get_project_dir(FOCAL_CHAT_ID) / "heartbeat.md"

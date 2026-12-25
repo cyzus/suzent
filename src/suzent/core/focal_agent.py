@@ -41,6 +41,7 @@ FOCAL_TOOL_NAMES = (
     "FocalBoardTool",
     "FocalScheduleTool",
     "FocalNotesTool",
+    "FocalNextStepsTool",
     "FocalMailboxTool",
     "FocalMessageTool",
     "FocalReactionTool",
@@ -52,15 +53,25 @@ FOCAL_HEARTBEAT_INTERVAL_MINUTES = 30
 STALL_AFTER = timedelta(minutes=30)
 # A blocker the user was already told about is raised again only after this.
 REMIND_BLOCKED_AFTER = timedelta(hours=2)
+# Finished work the user has not looked at is brought up after this long.
+REMIND_REVIEW_AFTER = timedelta(hours=3)
 _FOCAL_HEARTBEAT_V1 = """# Regent check-in
 - Sessions idle with open tasks: nudge them with agent_dispatch if the next step is clear, otherwise tell the user what is stuck.
 - Tasks that have waited on the user for a long time: remind the user once, in one line.
 """
-DEFAULT_FOCAL_HEARTBEAT = (
+_FOCAL_HEARTBEAT_V2 = (
     _FOCAL_HEARTBEAT_V1
     + "- Unread Mailbox notifications piling up (see Mailbox in your context): "
     "tell the user in one message only what matters to them, and sum the rest "
     "up in one line by kind.\n"
+)
+DEFAULT_FOCAL_HEARTBEAT = _FOCAL_HEARTBEAT_V2 + (
+    "- Finished work the user has not looked at (LEFT TO REVIEW on the board): "
+    "bring up what still matters once, in one line. Skip what is no longer "
+    "relevant.\n"
+    "- No next steps suggested today: if the board or the user's own words point "
+    "to work worth starting, put it on their panel with suggest_next_steps, "
+    "without a message about it.\n"
 )
 # New unread Mailbox notifications that make a check-in worth a summary.
 UNREAD_SUMMARY_AT = 5
@@ -86,6 +97,7 @@ _PREVIOUS_FOCAL_HEARTBEATS = (
     _FOCAL_HEARTBEAT_V1,
     _SUZENT_HEARTBEAT,
     _SUZENT_HEARTBEAT.replace("agent_dispatch", "agent_send"),
+    _FOCAL_HEARTBEAT_V2,
 )
 _PREVIOUS_FOCAL_NOTES = (
     _FOCAL_NOTES_V1,
@@ -388,6 +400,7 @@ def focal_rules() -> str:
 def build_focal_board() -> str:
     """Render the projects, live sessions, the user's words in them and open tasks."""
     from suzent.core.chat_status import list_chat_states
+    from suzent.core.regent_todos import attach_todos
 
     db = get_database()
     running = running_chat_ids()
@@ -406,7 +419,7 @@ def build_focal_board() -> str:
     ]
     # Chats the user works in directly show too, whether or not they keep tasks.
     try:
-        states = {row["chatId"]: row for row in list_chat_states()}
+        states = {row["chatId"]: row for row in attach_todos(list_chat_states())}
     except Exception as exc:
         logger.warning("Could not read chat states for Regent: {}", exc)
         states = {}
@@ -473,6 +486,9 @@ def build_focal_board() -> str:
                 f"{_session_state(chat_id, row, running)}{runtime}"
                 + (f" — {summary}" if summary else "")
             )
+            todo = (row or {}).get("todo")
+            if todo and todo["kind"] == "review":
+                lines.append(f"    - LEFT TO REVIEW: {todo['title']}")
             status = statuses.get(chat_id)
             if status is not None and status.user_words:
                 lines.append(
@@ -489,6 +505,7 @@ def build_focal_board() -> str:
         if unbound:
             lines.append("  - Unassigned tasks:")
             lines.extend(f"    - {_format_task(task)}" for task in unbound)
+    lines.extend(_next_steps_section())
     lines.extend(_mailbox_section())
     return "\n".join(lines)
 
@@ -546,6 +563,15 @@ def forget_focal_board(chat_id: str) -> None:
     """Re-pin the board after Regent's history was rewritten, as by compaction."""
     if is_focal_chat_id(chat_id):
         focal_board_pins.forget(chat_id)
+
+
+def _next_steps_section() -> list[str]:
+    """What Regent has suggested, and what the user turned down."""
+    from suzent.core.regent_next_steps import dismissed_titles, open_next_steps
+
+    lines = [f"- On the panel: {step['title']}" for step in open_next_steps()]
+    lines += [f"- Turned down: {title}" for title in dismissed_titles()[:10]]
+    return ["", "## Suggested next steps", *lines] if lines else []
 
 
 def _mailbox_section() -> list[str]:
@@ -704,10 +730,19 @@ def _as_utc(moment: Optional[datetime]) -> Optional[datetime]:
 
 
 def _heartbeat_findings(now: datetime) -> list[str]:
-    """What a check-in would be about: stalled sessions and long-unanswered blockers."""
+    """What a check-in would be about: anything stuck, unanswered, unseen or worth starting."""
+    from suzent.core.chat_status import list_chat_states
+    from suzent.core.regent_next_steps import suggestions_due
+    from suzent.core.regent_todos import reviews_left_since
+
     db = get_database()
     running = running_chat_ids()
-    findings: list[str] = []
+    findings = [
+        f"review:{todo_id}" for todo_id in reviews_left_since(now - REMIND_REVIEW_AFTER)
+    ]
+    # Keyed by day, so a day on which Regent found nothing to suggest is not retried.
+    if list_chat_states() and suggestions_due(now):
+        findings.append(f"next-steps:{now.date().isoformat()}")
     for project in db.list_projects(include_archived=False):
         by_chat: dict[str, list[Any]] = {}
         for task in db.list_tasks(project_id=project.id):
