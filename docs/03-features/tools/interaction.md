@@ -34,7 +34,7 @@ ticked under **Interaction**, and it can't be switched off.
 When you write from the [phone app](../mobile.md#share-your-location), the agent
 can ask you to share your location once with **Phone location**. You decide on a
 card each time. The agent turns the tool on by itself when it needs it; to rule
-it out in a chat, [deny it](./README.md#denying-a-tool).
+it out in a chat, [deny it](./README.md).
 
 ## The canvas: tables, forms, cards, and buttons
 
