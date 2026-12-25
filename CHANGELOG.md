@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run Suzent on Linux servers and in containers from one download, and save what a run did with `suzent run --atif`
 - Use less context in long chats by not repeating unchanged goals, tasks and memories
 - Show the turn number, such as 31/48, in the chat minimap preview
+- Make GitHub and Notion icons visible in dark mode, and remove duplicate back arrows
 
 ## [v0.34.3] - 2026-12-24
 
