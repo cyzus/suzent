@@ -2273,6 +2273,26 @@ class CuaDesktopDriver:
         include_minimized: bool = True,
         exclude_suzent: bool = False,
     ) -> WindowSummary | None:
+        if include_minimized and (window_id is not None or (query and query.strip())):
+            # Listing every window, on any Space or minimized, is slow, and the one
+            # wanted is nearly always on screen.
+            on_screen = await self.list_windows(exclude_suzent=exclude_suzent)
+            if window_id is not None:
+                hit = next((w for w in on_screen if w.window_id == window_id), None)
+            else:
+                key = _norm_key(_strip_app_ext((query or "").strip()))
+                hit = next(
+                    (
+                        w
+                        for w in on_screen
+                        if key
+                        and key == _norm_key(_strip_app_ext(w.app_name))
+                        and not _is_suzent_webui_window_title(w.title)
+                    ),
+                    None,
+                )
+            if hit is not None:
+                return hit
         windows = await self.list_windows(
             include_minimized=include_minimized, exclude_suzent=exclude_suzent
         )
