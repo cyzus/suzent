@@ -1,8 +1,9 @@
 import { SidebarExpansionContext } from '../sidebar/SidebarExpansionContext';
-import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n';
 import { FOCAL_CHAT_ID, readFocalBoardOpen } from '../../lib/focalAgent';
+import { readStatusSidebarOpen, writeStatusSidebarOpen } from '../../lib/statusSidebar';
 import { markOpenedFromRegent, unmarkOpenedFromRegent } from '../../lib/regentReturn';
 import { TaskPanel } from '../sidebar/TaskPanel';
 import { SandboxFiles } from '../sidebar/SandboxFiles';
@@ -151,7 +152,14 @@ export function evaluateSidebarAutoOpen(
   const canvasRose = prev.canvasResolved && flags.canvasResolved && !prev.canvas && flags.canvas;
   const canvasRequested =
     !!flags.canvasRequestNonce && prev.canvasRequestNonce !== flags.canvasRequestNonce;
-  const goalRose = prev.goalResolved && flags.goalResolved && !prev.goal && flags.goal;
+  // Only Regent's board opens for new tasks. Other chats show theirs above the
+  // composer, so the sidebar stays as the user left it.
+  const goalRose =
+    flags.chatId === FOCAL_CHAT_ID &&
+    prev.goalResolved &&
+    flags.goalResolved &&
+    !prev.goal &&
+    flags.goal;
 
   let nextTab: TabId | null = null;
   if (fileTriggered) {
@@ -345,6 +353,8 @@ interface RightSidebarProps {
   isOpen: boolean;
   onClose: () => void;
   onOpen: () => void;
+  /** Whether this chat's task progress is on screen here, so the composer need not repeat it. */
+  onTaskProgressShown?: (shown: boolean) => void;
   onWidthChange?: (width: number | null) => void;
   maxWidthPx?: number;
   wideContentDefaultWidthPx?: number;
@@ -410,6 +420,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   isOpen,
   onClose,
   onOpen,
+  onTaskProgressShown,
   onWidthChange,
   maxWidthPx,
   wideContentDefaultWidthPx,
@@ -461,7 +472,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   //   - overlayMode (normal agent chats only): ONLY activated when a workspace drawer
   //     is ALREADY open and the user clicks Status (☰) or Context (11%). Closing the
   //     workspace drawer while the overlay is open docks Status back into the sidebar.
-  const [statusBaseOpen, setStatusBaseOpen] = useState(true);
+  const [statusBaseOpen, setStatusBaseOpen] = useState(readStatusSidebarOpen);
   const [overlayMode, setOverlayMode] = useState<'overview' | 'context' | null>(null);
   const autoOpenedChatRef = useRef<string | null>(null);
   const agentInspectorRef = useRef<HTMLDivElement>(null);
@@ -496,8 +507,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       selectedTabByChat.current.set(currentChatId, activeTab);
     }
   }, [activeTab, currentChatId]);
-  // Default-open the docked Status Bar on desktop when arriving at a normal agent chat
-  // while the Status base plate is enabled.
+  // Default-open the docked Status Bar on desktop when arriving at a normal agent chat,
+  // unless the user closed it in one. Read back rather than kept, as Regent's panel
+  // shares statusBaseOpen and closing that one says nothing about other chats.
   useEffect(() => {
     if (!currentChatId || currentChatId === FOCAL_CHAT_ID) {
       autoOpenedChatRef.current = null;
@@ -505,12 +517,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     }
     if (autoOpenedChatRef.current === currentChatId) return;
     autoOpenedChatRef.current = currentChatId;
+    const openByDefault = readStatusSidebarOpen();
+    setStatusBaseOpen(openByDefault);
     const width = viewportWidthPx ?? (typeof window !== 'undefined' ? window.innerWidth : 0);
-    if (width >= DESKTOP_BREAKPOINT_PX && !isOpen && statusBaseOpen) {
+    if (width >= DESKTOP_BREAKPOINT_PX && !isOpen && openByDefault) {
       setActiveTab('overview');
       onOpen();
     }
-  }, [currentChatId, isOpen, onOpen, statusBaseOpen, viewportWidthPx]);
+  }, [currentChatId, isOpen, onOpen, viewportWidthPx]);
   // If the sidebar closes completely from outside (e.g. drag-to-collapse), dismiss overlay.
   useEffect(() => {
     if (!isOpen) {
@@ -613,6 +627,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
   // ── Tab definitions ─────────────────────────────────────────────────
   const isFocal = currentChatId === FOCAL_CHAT_ID;
+  const taskProgressShown =
+    isOpen && !isFocal && hasChatTasks && (activeTab === 'overview' || activeTab === 'plan');
+  useLayoutEffect(() => {
+    onTaskProgressShown?.(taskProgressShown);
+  }, [onTaskProgressShown, taskProgressShown]);
   const contextStats = useContextUsageStats(currentChatId);
   const memorySection = useMemorySection(isFocal ? null : currentChatId);
   const loadedContext = useLoadedContext(isFocal ? null : currentChatId);
@@ -820,11 +839,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     } else if (nextTab) {
       externalFileReturn.current = null;
     }
-    // Regent's board needs the full panel; any other plan is status, so it unfolds in place.
-    if (nextTab === 'plan' && currentChatId !== FOCAL_CHAT_ID) {
-      setActiveTab('overview');
-      setExpandedSections((current) => new Set(current).add('plan'));
-    } else if (nextTab) {
+    if (nextTab) {
       setActiveTab(nextTab);
     }
     if (!isOpen && shouldOpen) {
@@ -860,6 +875,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   // yet, so they can't be selected (avoids opening an empty/collapsed panel).
   const isTabLocked = useCallback((tabId: TabId) => isNewChat && tabId !== 'tools', [isNewChat]);
 
+  // Where the sidebar covers the chat, closing it is only how to get back to the chat.
+  const remembersStatus = !isFocal && !isNewChat && !isOverlayMode;
+
   const applyStatusDrawerAction = useCallback(
     (action: StatusDrawerAction) => {
       const outcome = resolveStatusDrawerAction(
@@ -876,6 +894,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         action
       );
       setStatusBaseOpen(outcome.statusBaseOpen);
+      if (remembersStatus) writeStatusSidebarOpen(outcome.statusBaseOpen);
       setOverlayMode(outcome.overlayMode);
       if (outcome.expandContext) {
         setExpandedSections((current) => new Set(current).add('context'));
@@ -886,7 +905,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       if (outcome.isOpen && !isOpen) onOpen();
       else if (!outcome.isOpen && isOpen) onClose();
     },
-    [isFocal, isNewChat, isOpen, activeTab, statusBaseOpen, overlayMode, onOpen, onClose]
+    [
+      isFocal,
+      isNewChat,
+      isOpen,
+      activeTab,
+      statusBaseOpen,
+      overlayMode,
+      remembersStatus,
+      onOpen,
+      onClose,
+    ]
   );
 
   // ── Header tab click: toggle panel or switch tab ───────────────────
@@ -1235,6 +1264,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const collapseSidebar = (): void => {
     setCoveringChat(false);
     setCoverWidth(null);
+    if (remembersStatus) {
+      setStatusBaseOpen(false);
+      writeStatusSidebarOpen(false);
+    }
     onClose();
   };
   // Match the 1px hairline shell divider used by the app header and left sidebar across every tab.

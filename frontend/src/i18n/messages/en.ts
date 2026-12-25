@@ -3596,6 +3596,8 @@ export const en = {
   taskFlow: {
     checklist: 'Checklist',
     checklistProgress: '{completed} / {total} done',
+    completedSteps: '{count} done',
+    waitingOnYou: '{count} waiting on you',
     scope: 'Task scope',
     entireProject: 'project',
     expand: 'Expand',

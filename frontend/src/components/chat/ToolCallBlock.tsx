@@ -462,9 +462,10 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
 
   // Headline for the collapsed pill: an action verb plus the tool's own
   // arguments ("READ ToolCallBlock.tsx") instead of just the tool name.
+  const toolResultMessage = typeof parsedOutput?.message === 'string' ? parsedOutput.message : null;
   const summary = React.useMemo(
-    () => getToolSummary(toolName, parsedToolArgs, t, tense),
-    [toolName, parsedToolArgs, t, tense]
+    () => getToolSummary(toolName, parsedToolArgs, t, tense, toolResultMessage ?? output),
+    [toolName, parsedToolArgs, t, tense, toolResultMessage, output]
   );
 
   // The file name in the header opens the file preview for file tools, so
@@ -512,7 +513,6 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
     return countChangedLines(original, modified) ?? none;
   }, [toolName, parsedToolArgs, rendererMetadata]);
 
-  const toolResultMessage = typeof parsedOutput?.message === 'string' ? parsedOutput.message : null;
   const displayToolArgs = React.useMemo(() => formatToolArgsForDisplay(toolArgs), [toolArgs]);
 
   const descriptionText = (() => {
