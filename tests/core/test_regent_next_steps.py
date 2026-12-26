@@ -19,7 +19,6 @@ from suzent.core import (
 from suzent.core.focal_agent import (
     DEFAULT_FOCAL_HEARTBEAT,
     FOCAL_CHAT_ID,
-    FOCAL_TOOL_NAMES,
     build_focal_board,
     focal_check_in_guidance,
     get_or_create_focal_chat,
@@ -32,8 +31,8 @@ from suzent.database import ChatDatabase
 from suzent.database.models import NextStepModel, TodoItemModel
 from suzent.routes import chat_routes
 from suzent.tools.base import ToolErrorCode
-from suzent.tools.focal import FocalNextStepsTool
-from suzent.tools.focal.next_steps import NextStep
+from suzent.tools.focal import board
+from suzent.tools.focal.board import FocalBoardTool, NextStep
 
 
 @pytest.fixture
@@ -46,6 +45,7 @@ def db(
     for module in (
         chat_status,
         focal_agent,
+        board,
         heartbeat,
         regent_next_steps,
         regent_todos,
@@ -61,7 +61,9 @@ def db(
 
 def _suggest(*steps: NextStep, chat_id: str = FOCAL_CHAT_ID):
     ctx = SimpleNamespace(deps=SimpleNamespace(chat_id=chat_id))
-    return FocalNextStepsTool().forward(ctx, steps=list(steps))
+    return FocalBoardTool().forward(
+        ctx, action="suggest_next_steps", next_steps=list(steps)
+    )
 
 
 IOS = NextStep(title="Run the iOS build", why="It was skipped", project="app")
@@ -69,7 +71,6 @@ IOS = NextStep(title="Run the iOS build", why="It was skipped", project="app")
 
 def test_each_call_replaces_what_is_on_the_panel(db) -> None:
     db.create_project("App", "app")
-    assert "FocalNextStepsTool" in FOCAL_TOOL_NAMES
     assert _suggest(IOS).success
     assert _suggest(NextStep(title="Write the notes", why="Release is due")).success
     assert [step["title"] for step in open_next_steps()] == ["Write the notes"]

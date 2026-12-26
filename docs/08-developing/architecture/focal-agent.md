@@ -35,7 +35,7 @@ and overrides whatever the request asked for:
   `FocalDispatchTool`, web search and fetch, memory search and update
   (`MemorySearchTool`, `MemoryUpdateTool`), session search,
   ask-question, skills, read-only file tools, `FocalScheduleTool`, and
-  `FocalNotesTool`, `FocalNextStepsTool`, `FocalMailboxTool`, `FocalMessageTool`, and
+  `FocalNotesTool`, `FocalMailboxTool`, `FocalMessageTool`, and
   `FocalReactionTool`. The plain
   `AgentSendTool` is not in the set.
 - Every other registered tool goes into `denied_tools`. Unequipped tools would
@@ -49,7 +49,7 @@ Focal-only behavior lives in Focal-only tools, so other agents' schemas never
 carry it. They sit together in `suzent.tools.focal`: `FocalDispatchTool`
 (`agent_dispatch`, a subclass of `AgentSendTool`), `FocalScheduleTool`
 (`schedule_wakeup`, a subclass of `ScheduleTool`), `FocalNotesTool`
-(`update_notes`), `FocalNextStepsTool` (`suggest_next_steps`) and
+(`update_notes`) and
 `FocalMailboxTool` (`mailbox`). The two subclasses call their parents' internals, so a change
 to `AgentSendTool._deliver` or `ScheduleTool`'s helpers needs a look there too.
 `mailbox` lists and reads `mailbox_items`, wrapping contents as outside data,
@@ -297,7 +297,7 @@ checklist asks Regent to tell the user only what matters and sum the rest up
 in one line by kind. Items read in the Mailbox drop out of the count.
 
 Next steps (`core/regent_next_steps.py`, table `regent_next_steps`) come from
-`suggest_next_steps` (`FocalNextStepsTool`), which replaces the open ones, takes
+`manage_board` with `action="suggest_next_steps"`, which replaces the open ones, takes
 at most three, and refuses a title the user dismissed in the last 14 days. They
 show for two days, in `nextSteps` of `GET /focal/chats` and under
 `## Suggested next steps` on Regent's own board. Starting one posts its title and
