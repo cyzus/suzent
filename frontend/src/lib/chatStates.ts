@@ -144,3 +144,23 @@ export function chatProjects(rows: ChatStateRow[]): { id: string; label: string 
     .map(([id, label]) => ({ id, label }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/** What a waiting chat needs, in one line: its own reason, else what kind of wait it is. */
+export function chatWaitReason(
+  row: Pick<ChatStateRow, 'waitingKind' | 'waitingReason' | 'summary'>,
+  t: (key: string) => string
+): string {
+  const fallback = t(`chatBoard.reason.${row.waitingKind ?? 'reply'}`);
+  // An ordinary reply wait says little by itself, so its summary comes first.
+  const said = row.waitingReason ?? ((row.waitingKind ?? 'reply') === 'reply' ? row.summary : null);
+  return said ? plainSummary(said) || fallback : fallback;
+}
+
+/** Model-written one-liners without their Markdown marks. */
+export function plainSummary(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}

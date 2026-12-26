@@ -654,7 +654,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       id: 'overview',
       icon: ListBulletIcon,
       labelKey: isFocal ? 'sidebar.tabs.regentActivity' : 'sidebar.tabs.overview',
-      fallbackLabel: isFocal ? 'Activity & Assets' : 'Overview',
+      fallbackLabel: isFocal ? 'To do' : 'Overview',
       hasContent: Boolean(currentChatId),
       hasActivity: hasBackgroundActivity,
       activityClass: 'bg-brutal-blue animate-pulse',
@@ -1195,7 +1195,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         activeTab={activeTab === 'context' ? 'context' : 'overview'}
         onSelectTab={setActiveTab}
         onOpenChat={(chatId) => void openChatFromBoard(chatId)}
-        onOpenFile={onOpenFile}
       />
     </div>
   ) : (
