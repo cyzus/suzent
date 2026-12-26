@@ -13,6 +13,9 @@ export interface SurfaceEntry {
 export class SurfaceWorkspace {
   private entries: SurfaceEntry[] = [];
   private slots = new Map<string, Partial<Record<SurfaceSlot, HTMLElement>>>();
+  // While a finished reply replaces its streaming copy, both offer the same slot
+  // for a moment. Whichever of them stays has to end up with the surface.
+  private offers = new Map<string, Set<HTMLElement>>();
   private listeners = new Set<() => void>();
   private parking: HTMLElement | null = null;
   private scroll = new Map<string, number>();
@@ -78,11 +81,19 @@ export class SurfaceWorkspace {
     const slots = this.slots.get(id) ?? {};
     slots[slot] = node;
     this.slots.set(id, slots);
+    const key = `${id}\n${slot}`;
+    const offers = this.offers.get(key) ?? new Set<HTMLElement>();
+    offers.add(node);
+    this.offers.set(key, offers);
     const entry = this.entries.find((item) => item.surface.id === id);
     if (entry) this.move(entry);
     return () => {
+      offers.delete(node);
+      if (offers.size === 0) this.offers.delete(key);
       if (slots[slot] !== node) return;
-      delete slots[slot];
+      const next = [...offers].at(-1);
+      if (next) slots[slot] = next;
+      else delete slots[slot];
       const current = this.entries.find((item) => item.surface.id === id);
       if (current) this.move(current);
     };
