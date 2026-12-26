@@ -1,11 +1,10 @@
 /**
  * What the background tidy-up learned lately: each lesson with the conversation it
  * came from, and the skills it drafted, waiting to be turned on. Hidden when there is
- * nothing, so the page never opens on an empty box.
+ * nothing, so the tab never opens on an empty box.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { useDreamStatus } from '../../hooks/useDreamStatus';
 import { useI18n } from '../../i18n';
 import { isFromLastNight } from '../../lib/lessons';
 import { memoryApi } from '../../lib/memoryApi';
@@ -92,13 +91,17 @@ const DraftRow: React.FC<DraftRowProps> = ({ draft, onDone }) => {
   );
 };
 
-export const LearnedCard: React.FC<{ onOpenNote: (target: string) => void }> = ({ onOpenNote }) => {
+interface LearnedCardProps {
+  onOpenNote: (target: string) => void;
+  /** When the last tidy-up finished; a new one brings new lessons. */
+  lastRun?: string | null;
+}
+
+export const LearnedCard: React.FC<LearnedCardProps> = ({ onOpenNote, lastRun }) => {
   const { t } = useI18n();
-  const { status } = useDreamStatus();
   const [lessons, setLessons] = useState<LearnedLesson[]>([]);
   const [drafts, setDrafts] = useState<Skill[]>([]);
   const [showAll, setShowAll] = useState(false);
-  const lastRun = status?.last_ingest_finished_at;
 
   useEffect(() => {
     let cancelled = false;

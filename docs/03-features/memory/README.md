@@ -58,8 +58,9 @@ it stays searchable and is tried again later on its own.
 
 ### See what it learned
 
-When the organizer has learned something in the last week, the Memory page opens
-with a **Learned last night** (or **Learned lately**) card. Each line is one
+When the organizer has learned something in the last week, the **Organize** tab on
+the Memory page opens with a **Learned last night** (or **Learned lately**) card.
+The count of new lessons on the **Memory** tab takes you there. Each line is one
 lesson, with a link to the conversation it came from. If a lesson is wrong,
 choose **Withdraw**: it leaves your notebook, and Suzent won't learn it again.
 [Skill drafts](../skills.md#drafts-from-your-lessons) wait on the same card,

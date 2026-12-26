@@ -11,6 +11,7 @@ import { useDreamStatus } from '../../hooks/useDreamStatus';
 import { useI18n } from '../../i18n';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { BrutalButton } from '../BrutalButton';
+import { LearnedCard } from './LearnedCard';
 import type { DreamRunResult } from '../../types/memory';
 
 /** The agent's own summary when it wrote one, otherwise a plain stand-in. */
@@ -38,7 +39,11 @@ function DetailRow({ label, value }: { label: string; value: string }): React.Re
   );
 }
 
-export function OrganizePanel(): React.ReactElement {
+export function OrganizePanel({
+  onOpenNote,
+}: {
+  onOpenNote: (target: string) => void;
+}): React.ReactElement {
   const { t } = useI18n();
   const resultText = useResultText();
   const { status, loading, runningIngest, runningLint, error, runIngest, runLint } =
@@ -77,6 +82,8 @@ export function OrganizePanel(): React.ReactElement {
 
   return (
     <div className="space-y-4">
+      <LearnedCard onOpenNote={onOpenNote} lastRun={status?.last_ingest_finished_at} />
+
       <div className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
