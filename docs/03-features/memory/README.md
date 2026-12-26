@@ -32,21 +32,56 @@ and so is anything that only matters today.
 Facts are saved in the language you write in, so if you chat in Chinese, your
 memory is in Chinese too.
 
-Lessons come from a separate check. When something goes wrong (a command fails,
-or you tell the agent it got something wrong) and the same exchanges then show
-what fixed it, the agent saves what to do next time and where it applies, such
-as a repository or a tool. A failure that was never fixed, or that will not
-happen again, like an expired login, teaches nothing and is not saved. This
-check also covers scheduled tasks. When a lesson already in your notebook comes
-up again, it is counted rather than saved twice; once a lesson about a
-repository has come up three times, the organizer asks whether to add it to that
-repository's agent instructions.
-
 **Overnight.** A background pass, the **organizer**, reads the new logs and
 folds them into tidy pages: one page per topic, duplicates merged,
 contradictions resolved. Saving stays fast during the day, and the tidying
-happens later. The **Organize** tab on the Memory page shows how far it has
-got and what it did last time, and has an **Organize now** button.
+happens later. The **Organize** tab on the Memory page shows how far it has got
+and what it did last time, and has an **Organize now** button.
+
+The organizer is also where lessons come from. It goes back to the conversations
+in which something went wrong (a command failed, or you told the agent it got
+something wrong), scheduled tasks included, and reads them, handing some to
+helpers that read at the same time when there are many. When it finds what fixed the problem, even hours later or in
+another chat, it saves what to do next time and where that applies, such as a
+repository or a tool. A failure that was never fixed, or that will not happen
+again, like an expired login, is not a lesson. When a lesson already in your
+notebook comes up again, it is counted rather than saved twice; once a lesson
+about a repository has come up three times, the organizer asks whether to add it
+to that repository's agent instructions. If you turn the organizer off, a simpler
+check during the day saves lessons instead, from a few messages at a time.
+
+The organizer can only read what Suzent already looked at for memory in the last
+90 days: chats you deleted, and anything said while memory was off, stay out of
+reach. Each change it makes is recorded in the notebook's history with the
+conversation it came from. If a day's log cannot be tidied after several tries,
+it stays searchable and is tried again later on its own.
+
+### See what it learned
+
+When the organizer has learned something in the last week, the **Organize** tab on
+the Memory page opens with a **Learned last night** (or **Learned lately**) card.
+The count of new lessons on the **Memory** tab takes you there. Each line is one
+lesson, with a link to the conversation it came from. Open a line to see what
+was tried. If a lesson is wrong, choose **Withdraw** there: it leaves your
+notebook, and Suzent won't learn it again.
+[Skill drafts](../skills.md#drafts-from-your-lessons) wait in a list below,
+where you can read them, turn them on or delete them.
+
+### Memories behind a reply
+
+A line under the latest reply in a chat tells you which memories Suzent was
+given for it, such as **Related memories: 4** or **Drew on a lesson learned on
+December 25 · 3 more related**. Open it to see them all, one line each, then open a line for
+its full text and what you can do with it:
+
+- **A fact** can be corrected with the pencil or deleted with the bin, and links
+  to the conversation it came from. A deleted fact is not saved again.
+- **A note** opens its page in the vault, where you can edit it.
+- **A lesson** shows what was tried and where, and can be withdrawn.
+
+**Drawn on** marks a memory when the reply runs a command it names or closely
+follows its wording. That is a sign, not proof: a memory that helped in a less
+direct way is listed without the mark.
 
 There are two kinds of memory:
 
@@ -234,14 +269,15 @@ been saved across four tabs:
   inspecting or deleting individual entries directly.
 
 To see what memory did in the chat you are in, open the overview in the right
-sidebar and expand **Memory**. It lists the memories the last reply drew on,
-the latest facts saved from this chat (corrections are marked **Updated**), and
-whether organizing is caught up. **Open memory** takes you to the full panel.
+sidebar and expand **Memory**. It lists the latest facts saved from this chat
+(corrections are marked **Updated**). What the last reply was given is listed
+[under the reply](#memories-behind-a-reply).
 
 - **To forget something,** delete it in the panel. It disappears from search
   for good, even after a rebuild. The original daily log keeps the line as
   history.
-- **To correct something,** just say the corrected version in a conversation.
+- **To correct something,** edit it under the reply that used it, or just say the
+  corrected version in a conversation.
   The organizer replaces the old fact, and keeps the old value under a
   **History** heading if it was true once.
 - **When something is wrong,** say so ("that's not right, I never lived in
@@ -284,7 +320,7 @@ looking for contradictions, broken links, orphaned pages, and stale knowledge.
 
 **It tells Regent what deserves attention.** When a run turns up something worth
 knowing now, the organizer sends [Regent](../../02-using/regent.md) one short
-message: several lessons about one tool that could become a skill, the same
+message: a [skill draft](../skills.md#drafts-from-your-lessons) it wrote, the same
 failure coming back, a project that has gone quiet, or something notable it saw.
 It can't message anyone else, and most runs send nothing. Regent decides whether
 to tell you, and if you agree, it can start a session to act on it.

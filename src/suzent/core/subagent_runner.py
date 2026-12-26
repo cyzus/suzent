@@ -52,6 +52,11 @@ _ALWAYS_DENIED: frozenset[str] = frozenset(
     }
 )
 
+# How much of a sub-agent's answer its parent is handed. A reader's report is quotes
+# its parent has to judge, so it gets more room.
+REPORT_CHARS = 1000
+EXACT_REPORT_CHARS = 12000
+
 # ─── In-memory task registry ─────────────────────────────────────────────────
 
 
@@ -100,6 +105,8 @@ class SubAgentTask:
     # it ends by and its total length.
     run_deadline: Optional[float] = None
     run_budget_total: Optional[float] = None
+    # Only the tools listed: no built-in floor and no searching for others.
+    exact_tools: bool = False
     # A blocking call hands its child over to the background once the child's
     # model stalls; from then on the child wakes the parent like any background run.
     backgrounded: bool = False
@@ -365,6 +372,7 @@ async def spawn_subagent(
     tool_call_id: Optional[str] = None,
     run_deadline: Optional[float] = None,
     run_budget_total: Optional[float] = None,
+    exact_tools: bool = False,
 ) -> SubAgentTask:
     """
     Create a SubAgentTask and launch it.
@@ -407,6 +415,7 @@ async def spawn_subagent(
         tool_call_id=tool_call_id,
         run_deadline=run_deadline,
         run_budget_total=run_budget_total,
+        exact_tools=exact_tools,
     )
 
     _record_spawn_for_tool_call(tool_call_id, task_id)
@@ -862,6 +871,8 @@ async def _run_subagent(
             base_config["model"] = task.model_override
         if task.tools_allowed:
             base_config["tools"] = list(task.tools_allowed)
+        if task.exact_tools:
+            base_config["exact_tools"] = True
         # A tool denied to the parent stays denied to its workers, or spawning a
         # sub-agent would be a way around the restriction.
         if parent_denied := parent_config.get("denied_tools"):
@@ -987,7 +998,9 @@ async def _run_subagent(
                         f"Sub-agent {task.task_id} model stalled "
                         f"({stalls}/{SUBAGENT_STALL_RETRIES}), resuming: {exc}"
                     )
-                    _move_to_background(task)
+                    # Its parent has to wait: nothing may wake that chat later.
+                    if not task.exact_tools:
+                        _move_to_background(task)
                     await asyncio.sleep(_STALL_RETRY_DELAY_SECONDS * stalls)
                     # The last stream ended with its sentinel; a fresh queue
                     # lets anyone watching the child see the resumed turn.
@@ -998,7 +1011,10 @@ async def _run_subagent(
 
         task.status = "completed"
         task.result_summary, task.citation_sources = summarize_agent_output(
-            result_text, child_citation_sources, task.task_id
+            result_text,
+            child_citation_sources,
+            task.task_id,
+            limit=EXACT_REPORT_CHARS if task.exact_tools else REPORT_CHARS,
         )
         task.finished_at = datetime.now()
         _broadcast_task_update(task)
@@ -1230,12 +1246,15 @@ async def _teardown_worktree(task: SubAgentTask) -> None:
 
 
 def summarize_agent_output(
-    text: Optional[str], sources: list[dict], namespace: str
+    text: Optional[str],
+    sources: list[dict],
+    namespace: str,
+    limit: int = REPORT_CHARS,
 ) -> tuple[str, list[dict]]:
     """Condense a sub-agent's answer for its parent, renaming its sources."""
     namespaced, source_id_map = namespace_sources(sources, namespace)
     summary = truncate_citation_text(
-        rewrite_citation_ids(text or "", source_id_map), 1000
+        rewrite_citation_ids(text or "", source_id_map), limit
     )
     if not summary:
         return "(no output)", namespaced

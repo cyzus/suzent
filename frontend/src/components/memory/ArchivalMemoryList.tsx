@@ -82,11 +82,14 @@ interface ArchivalMemoryListProps {
   /** `curated` is the typed memory page; `raw` lists the early, untyped records. */
   mode?: 'curated' | 'raw';
   onOpenNote?: (target: string) => void;
+  /** Opens the list of lessons behind this week's count. */
+  onOpenLearned?: () => void;
 }
 
 export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
   mode = 'curated',
   onOpenNote,
+  onOpenLearned,
 }) => {
   const { t } = useI18n();
   const {
@@ -299,7 +302,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
 
   return (
     <div className="space-y-4">
-      {!isRaw && <RecentChanges />}
+      {!isRaw && <RecentChanges onOpenLearned={onOpenLearned} />}
 
       {/* Search and Filters Header */}
       <div className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800 p-4">

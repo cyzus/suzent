@@ -57,7 +57,7 @@ def test_skill_listing_exposes_host_and_sandbox_paths(tmp_path, monkeypatch) -> 
     host_path = tmp_path / ".codex" / "skills" / "example" / "SKILL.md"
     skill = SimpleNamespace(
         id="home:test:.codex:example",
-        metadata=SimpleNamespace(name="example", description="Example"),
+        metadata=SimpleNamespace(name="example", description="Example", draft=False),
         body="body",
         path=host_path,
         virtual_path="/mnt/skills/home/example/SKILL.md",

@@ -80,6 +80,7 @@ def _wire(runner, monkeypatch, mgr, *, page_states, agent):
     monkeypatch.setattr(
         runner, "_pending_dates", lambda m, wm: ["2026-06-02", "2026-06-03"]
     )
+    monkeypatch.setattr(runner, "_count_fact_lines", lambda m, days: 1)
     monkeypatch.setattr(runner, "_reset_dream_chat", _anoop)
     monkeypatch.setattr(runner, "_pause_watcher", lambda: None)
     monkeypatch.setattr(runner, "_resume_watcher", lambda: None)

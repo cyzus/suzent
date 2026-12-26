@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 /**
- * The overview's memory section: what the latest turn recalled, what this chat
- * saved, and a light hint of the background organizing that spans every chat.
+ * The overview's memory section: what this chat saved, and a light hint of the
+ * background organizing that spans every chat.
  */
 
 import { useEffect, useState } from 'react';
@@ -15,32 +15,6 @@ import { OverviewList } from '../chat/SidebarOverview';
 
 const KIND_ORDER: MemoryKind[] = ['user', 'experience', 'world'];
 const RECENT_SAVED = 3;
-
-export function MemoryCount({ section }: { section: MemorySection }): JSX.Element | null {
-  const { t } = useI18n();
-  if (!section.enabled) return <>{t('sidebar.memory.off')}</>;
-  const used = section.activity?.recalled?.items.length ?? 0;
-  return used > 0 ? <>{t('sidebar.memory.used', { count: String(used) })}</> : null;
-}
-
-/** The collapsed preview: the memories the latest turn drew on. */
-export function MemoryPreview({ section }: { section: MemorySection }): JSX.Element | null {
-  const items = section.enabled ? (section.activity?.recalled?.items ?? []) : [];
-  if (items.length === 0) return null;
-  return (
-    <ul className="mt-1.5 space-y-0.5">
-      {items.slice(0, 2).map((item) => (
-        <li
-          key={item.id}
-          className="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400"
-        >
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-300 dark:bg-zinc-600" />
-          <span className="truncate">{item.content}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function Group({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
   return (
@@ -132,26 +106,10 @@ function OrganizeHint(): JSX.Element {
 export function MemoryDetails({ section }: { section: MemorySection }): JSX.Element | null {
   const { t } = useI18n();
   if (!section.enabled) return null;
-  const recalled = section.activity?.recalled?.items ?? [];
   const saved = section.activity?.saved ?? [];
 
   return (
     <div>
-      {recalled.length > 0 ? (
-        <Group title={t('sidebar.memory.thisTurn')}>
-          <OverviewList
-            items={recalled}
-            empty=""
-            getKey={(item) => item.id}
-            renderMarker={() => <Dot />}
-            renderLabel={(item) => <span title={item.content}>{item.content}</span>}
-          />
-        </Group>
-      ) : (
-        <p className="mb-2 text-xs text-neutral-400 dark:text-neutral-500">
-          {t('sidebar.memory.noneUsed')}
-        </p>
-      )}
       <Group title={t('sidebar.memory.savedHere')}>
         {section.extracting && (
           <p className="py-0.5 text-xs text-neutral-500 dark:text-neutral-400">

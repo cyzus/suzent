@@ -70,6 +70,8 @@ class SkillMetadata(BaseModel):
     name: str
     description: str
     requires: SkillRequirements | None = None
+    # Written by the memory tidy-up and not yet reviewed by the user.
+    draft: bool = False
 
 
 class Skill(BaseModel):

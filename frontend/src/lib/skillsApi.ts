@@ -45,3 +45,13 @@ export async function toggleSkill(
   // No return value expected for void promise, but consume body if any
   await res.text();
 }
+
+/** Delete a skill the memory tidy-up drafted and nobody turned on. */
+export async function deleteSkillDraft(skillId: string): Promise<void> {
+  const res = await fetch(`${getApiBase()}/skills/draft?id=${encodeURIComponent(skillId)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to delete skill draft: ${res.statusText}`);
+  }
+}

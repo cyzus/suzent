@@ -453,6 +453,55 @@ class VaultHistory:
         async with self._lock:
             return await asyncio.to_thread(self._diff, since, path)
 
+    def _markdown_changes(
+        self, since: str | None, marker: str
+    ) -> tuple[str | None, list[tuple[Commit, bool, list[tuple[str, str, str]]]]]:
+        self._open()
+        repo = self._repo
+        if repo.head_is_unborn:
+            return None, []
+        order = pygit2.enums.SortMode.TOPOLOGICAL | pygit2.enums.SortMode.TIME
+        walker = repo.walk(repo.head.target, order | pygit2.enums.SortMode.REVERSE)
+        if since and since in repo:
+            walker.hide(pygit2.Oid(hex=since))
+
+        def text(side: pygit2.DiffFile) -> str:
+            blob = repo.get(side.id)
+            return (
+                blob.data.decode("utf-8", errors="replace")
+                if isinstance(blob, pygit2.Blob)
+                else ""
+            )
+
+        changes = []
+        for commit in walker:
+            if commit.parents:
+                diff = repo.diff(commit.parents[0], commit)
+            else:
+                diff = commit.tree.diff_to_tree(swap=True)
+            pages = []
+            for delta in diff.deltas:
+                path = delta.new_file.path
+                if not path.endswith(".md"):
+                    continue
+                before, after = text(delta.old_file), text(delta.new_file)
+                if marker in before or marker in after:
+                    pages.append((path, before, after))
+            if pages:
+                changes.append((self._as_commit(commit), not commit.parents, pages))
+        return str(repo.head.target), changes
+
+    async def markdown_changes(
+        self, since: str | None, marker: str
+    ) -> tuple[str | None, list[tuple[Commit, bool, list[tuple[str, str, str]]]]]:
+        """The newest commit, and what each commit after *since* did, oldest first.
+
+        Each entry is the commit, whether it is the first of the history, and the
+        `(path, before, after)` of every page it changed that contains *marker*.
+        """
+        async with self._lock:
+            return await asyncio.to_thread(self._markdown_changes, since, marker)
+
     def _blob_at(self, rev: str, path: str) -> bytes | None:
         self._open()
         commit = self._resolve(rev)

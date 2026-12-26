@@ -118,6 +118,9 @@ class AgentDeps:
     # prefix still matches, and is held to its own tools only when it calls
     # one. None means no call-time restriction.
     call_allowed_tools: Optional[frozenset[str]] = None
+    # When set, this run's sub-agents get exactly these tools, whatever it asks for,
+    # and it waits for each of them.
+    subagent_tools: Optional[frozenset[str]] = None
     # The chat whose prompt-cache routing key this run reuses; a fork shares
     # its parent's so both land where the parent's prefix is cached.
     prompt_cache_chat_id: str = ""

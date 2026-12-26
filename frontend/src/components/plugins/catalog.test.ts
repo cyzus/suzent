@@ -65,6 +65,13 @@ describe('skillItem', () => {
     expect(item.toggleable).toBe(false);
     expect(item.meta).toContain('skills.unavailableOs:{"systems":"mac"}');
   });
+
+  it('marks a draft until it is turned on', () => {
+    const draft = { id: 'd', name: 'gh-releases', path: '/d', draft: true };
+
+    expect(skillItem({ ...draft, enabled: false }, t).meta).toContain('skills.draft');
+    expect(skillItem({ ...draft, enabled: true }, t).meta).not.toContain('skills.draft');
+  });
 });
 
 describe('connectionItem', () => {

@@ -6,6 +6,7 @@ import pytest
 
 from suzent.config import CONFIG
 from suzent.core import dream_runner as dr_mod
+from suzent.core.context_injection import build_agent_deps
 from suzent.core.dream_runner import DreamRunner
 from suzent.memory import memory_context
 from suzent.memory.indexer import CoreMemoryFileIndexer
@@ -97,7 +98,29 @@ def test_the_dream_gets_git_in_a_shell_or_the_history_tool(git_shell, added):
     tools = DreamRunner._dream_tools(git_shell)
 
     assert added in tools
+    assert {"SkillDraftTool", "AgentTool"} <= set(tools)
     assert ("VaultHistoryTool" in tools) is not git_shell
+
+
+async def test_the_dreams_sub_agents_can_only_read(monkeypatch):
+    configs = []
+
+    class _Processor:
+        async def process_turn_text(self, *, config_override, **_):
+            configs.append(config_override)
+            return "done"
+
+    monkeypatch.setattr("suzent.core.chat_processor.ChatProcessor", _Processor)
+    monkeypatch.setattr(DreamRunner, "_vault_dir", staticmethod(lambda: None))
+
+    await DreamRunner()._run_forked_agent("system-dream", "system", "brief")
+
+    (config,) = configs
+    assert set(config["subagent_tools"]) == {"ReadFileTool", "GlobTool", "GrepTool"}
+    assert "AgentSendTool" in config["denied_tools"]
+    assert build_agent_deps("system-dream", config=config).subagent_tools == frozenset(
+        config["subagent_tools"]
+    )
 
 
 def test_the_lint_brief_carries_findings():
@@ -188,6 +211,8 @@ def _runner(monkeypatch, mgr, *, last_attempt_hours_ago: float, failures=None):
     monkeypatch.setattr(r, "_pending_dates", lambda m, wm: ["2026-10-21", "2026-10-22"])
     monkeypatch.setattr(r, "_count_fact_lines", lambda m, d: m.markdown_store.facts)
     monkeypatch.setattr(r, "_queues_due", lambda m: False)
+    monkeypatch.setattr(r, "_days_gone_wrong", lambda: set())
+    monkeypatch.setattr(r, "_deferred_days", lambda m: {})
     monkeypatch.setattr(r, "_lint_due", lambda m: False)
     calls = {"dream": 0, "advanced": []}
 

@@ -5,6 +5,9 @@ wrong and then find what works. That is where lessons come from, and it happens 
 scheduled and background turns as much as in chats. A batch reaches the model here only
 when a cheap check finds a failure or a correction in it, and a lesson survives the gate
 only when the batch shows both the failure and the fix.
+
+This runs only when the dream is off. While it is on, the dream finds the lessons, from
+whole conversations rather than a few turns at a time.
 """
 
 import re
@@ -36,9 +39,14 @@ _GENERIC_SCOPES = frozenset(
 )
 
 
+def is_failure(text: str) -> bool:
+    """Whether *text* reports a failure."""
+    return bool(_FAILURE.search(text))
+
+
 def has_signal(batch: str) -> bool:
     """Whether the new turns show a failure, or the user correcting the agent."""
-    if any(_FAILURE.search(m) for m in capture.messages(batch, "ASSISTANT: |ACTION: ")):
+    if any(is_failure(m) for m in capture.messages(batch, "ASSISTANT: |ACTION: ")):
         return True
     return any(_CORRECTION.search(m) for m in capture.messages(batch))
 

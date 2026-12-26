@@ -95,8 +95,17 @@ def test_recall_items_keep_what_the_sidebar_shows():
             "content": "Prefers neutral grey themes",
             "category": "preference",
             "kind": "user",
+            "source_type": None,
+            "source_file": None,
         },
-        {"id": "m2", "content": "No metadata", "category": None, "kind": None},
+        {
+            "id": "m2",
+            "content": "No metadata",
+            "category": None,
+            "kind": None,
+            "source_type": None,
+            "source_file": None,
+        },
     ]
 
 
@@ -206,7 +215,9 @@ async def test_rag_hook_records_an_empty_turn(monkeypatch):
 
 
 async def test_activity_route_returns_recall_and_saved_facts(tmp_path, monkeypatch):
-    chat = SimpleNamespace(id=CHAT, created_at=datetime(2026, 10, 20, 8, 0))
+    chat = SimpleNamespace(
+        id=CHAT, created_at=datetime(2026, 10, 20, 8, 0), messages=[]
+    )
     recall = SimpleNamespace(
         items=[{"id": "m1", "content": "Likes rain"}],
         updated_at=datetime(2026, 10, 20, 9, 0, tzinfo=timezone.utc),
@@ -226,7 +237,18 @@ async def test_activity_route_returns_recall_and_saved_facts(tmp_path, monkeypat
     body = json.loads(response.body)
 
     assert body["recalled"] == {
-        "items": [{"id": "m1", "content": "Likes rain"}],
+        "items": [
+            {
+                "id": "m1",
+                "content": "Likes rain",
+                "category": None,
+                "kind": None,
+                "page": None,
+                "editable": False,
+                "used": False,
+                "lesson": None,
+            }
+        ],
         "updated_at": "2026-10-20T09:00:00+00:00",
     }
     # The 2026-10-19 fact predates the chat, so the prefix match is not trusted there.
@@ -236,7 +258,9 @@ async def test_activity_route_returns_recall_and_saved_facts(tmp_path, monkeypat
 async def test_activity_route_skips_legacy_prefixes_another_chat_shares(
     tmp_path, monkeypatch
 ):
-    chat = SimpleNamespace(id=CHAT, created_at=datetime(2026, 10, 20, 8, 0))
+    chat = SimpleNamespace(
+        id=CHAT, created_at=datetime(2026, 10, 20, 8, 0), messages=[]
+    )
     db = SimpleNamespace(
         get_chat=lambda chat_id: chat,
         get_memory_recall=lambda chat_id: None,
@@ -254,7 +278,9 @@ async def test_activity_route_skips_legacy_prefixes_another_chat_shares(
 
 
 async def test_activity_route_without_memory_or_recall(monkeypatch):
-    chat = SimpleNamespace(id=CHAT, created_at=datetime(2026, 10, 20, 8, 0))
+    chat = SimpleNamespace(
+        id=CHAT, created_at=datetime(2026, 10, 20, 8, 0), messages=[]
+    )
     db = SimpleNamespace(
         get_chat=lambda chat_id: chat, get_memory_recall=lambda c: None
     )
@@ -277,3 +303,82 @@ async def test_activity_route_404s_for_an_unknown_chat(monkeypatch):
     )
 
     assert response.status_code == 404
+
+
+class _Recalls:
+    """The chat's stored recall, and the one manager call a change makes."""
+
+    def __init__(self, **item):
+        self.items = [
+            {
+                "id": "m1",
+                "content": "Likes rain",
+                "category": "preference",
+                "kind": "user",
+                "source_type": "archive_log",
+            }
+            | item,
+            {"id": "m2", "content": "Other"},
+        ]
+        self.updates = []
+
+    def get_memory_recall(self, chat_id):
+        return SimpleNamespace(items=self.items)
+
+    def set_memory_recall(self, chat_id, items):
+        self.items = items
+
+    async def apply_memory_update(self, **kwargs):
+        self.updates.append(kwargs)
+
+
+async def _change(monkeypatch, recalls, method, body=None, memory_id="m1"):
+    monkeypatch.setattr(memory_routes, "get_database", lambda: recalls)
+    monkeypatch.setattr(memory_routes, "get_memory_manager", lambda: recalls)
+
+    async def _json():
+        return body
+
+    response = await memory_routes.change_recalled_memory(
+        SimpleNamespace(
+            path_params={"chat_id": CHAT, "memory_id": memory_id},
+            method=method,
+            json=_json,
+        )
+    )
+    return response.status_code
+
+
+async def test_a_recalled_fact_can_be_corrected_under_the_reply(monkeypatch):
+    recalls = _Recalls()
+
+    assert await _change(monkeypatch, recalls, "PUT", {"content": "Likes  snow"}) == 200
+
+    [update] = recalls.updates
+    assert (update["retract"], update["fact"]) == ("Likes rain", "Likes snow")
+    # A rejected claim would also block the wording that corrects it.
+    assert update["retract_as"] == "outdated"
+    assert (update["kind"], update["category"]) == ("user", "preference")
+    assert [x["content"] for x in recalls.items] == ["Likes snow", "Other"]
+
+
+async def test_a_recalled_fact_can_be_forgotten_under_the_reply(monkeypatch):
+    recalls = _Recalls()
+
+    assert await _change(monkeypatch, recalls, "DELETE") == 200
+
+    [update] = recalls.updates
+    assert update["fact"] is None
+    # Deleted for good: the tidy-up must not file it from the day's log either.
+    assert update["retract_as"] == "wrong"
+    assert update["exact"] is True
+    assert [x["id"] for x in recalls.items] == ["m2"]
+
+
+async def test_only_a_known_logged_fact_can_be_changed_there(monkeypatch):
+    page = _Recalls(source_type="notebook")
+    assert await _change(monkeypatch, page, "DELETE") == 409
+    recalls = _Recalls()
+    assert await _change(monkeypatch, recalls, "DELETE", memory_id="gone") == 404
+    assert await _change(monkeypatch, recalls, "PUT", {"content": " "}) == 400
+    assert page.updates == recalls.updates == []

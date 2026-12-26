@@ -16,6 +16,7 @@ async def test_agent_tool_acp_dispatch():
     ctx = MagicMock(spec=RunContext)
     ctx.deps = MagicMock(spec=AgentDeps)
     ctx.deps.chat_id = "test-chat"
+    ctx.deps.subagent_tools = None
 
     with patch(
         "suzent.core.subagent_runner.spawn_subagent", new_callable=AsyncMock
