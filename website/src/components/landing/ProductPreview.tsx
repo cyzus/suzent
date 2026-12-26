@@ -21,9 +21,11 @@ const RECORDINGS = "https://dl.suzent.com/site/preview/2026-12";
 
 const stillOf = (id: string, theme: Theme): string =>
   `/img/landing/preview-${id}-${theme}.webp`;
+const recordingOf = (id: string, theme: Theme): string =>
+  `${RECORDINGS}/${id}-${theme}.mp4`;
 /** Phones get their own crop: the wide recordings zoom and pan, which a cropped window would cut off. */
-const recordingOf = (id: string, theme: Theme, phone: boolean): string =>
-  `${RECORDINGS}/${id}-${theme}${phone ? "-phone" : ""}.mp4`;
+const phoneCropOf = (id: string, theme: Theme): string =>
+  `${RECORDINGS}/${id}-${theme}-phone.mp4`;
 
 function useResolvedDark(): boolean | null {
   const [isDark, setIsDark] = useState<boolean | null>(null);
@@ -60,22 +62,14 @@ function useMediaQuery(query: string): boolean | null {
 }
 
 /** Plays over the still. If it cannot load, the still simply stays. */
-function Recording({
-  id,
-  theme,
-  phone,
-}: {
-  id: string;
-  theme: Theme;
-  phone: boolean;
-}): ReactNode {
+function Recording({ src }: { src: string }): ReactNode {
   const [playing, setPlaying] = useState(false);
 
   return (
     <video
       className={styles.recording}
       data-playing={playing}
-      src={recordingOf(id, theme, phone)}
+      src={src}
       autoPlay
       muted
       loop
@@ -108,12 +102,21 @@ function useSeen(ref: RefObject<HTMLElement | null>): boolean {
   return seen;
 }
 
-function MobileSyncStage({ copy }: { copy: MobileBridgeCopy }): ReactNode {
+/** Every phone recording opens on the home screen, so that still leads into all of them. */
+function MobileSyncStage({
+  copy,
+  recordingTheme,
+}: {
+  copy: MobileBridgeCopy;
+  /** Null when only the stills should show. */
+  recordingTheme: Theme | null;
+}): ReactNode {
   const [phoneTabId, setPhoneTabId] = useState<"home" | "chat" | "regent">(
     copy.phoneTabs[0].id,
   );
   const currentPhone =
     copy.phoneTabs.find((tab) => tab.id === phoneTabId) ?? copy.phoneTabs[0];
+  const still = recordingTheme ? copy.phoneTabs[0] : currentPhone;
 
   return (
     <div className={styles.bridgeStage}>
@@ -152,19 +155,25 @@ function MobileSyncStage({ copy }: { copy: MobileBridgeCopy }): ReactNode {
         <div className={styles.bridgePhoneBezel}>
           <div className={styles.bridgePhoneScreen}>
             <img
-              src={currentPhone.srcLight}
+              src={still.srcLight}
               alt={currentPhone.alt}
               width={810}
               height={1800}
               className={styles.bridgePhoneLight}
             />
             <img
-              src={currentPhone.srcDark}
+              src={still.srcDark}
               alt={currentPhone.alt}
               width={810}
               height={1800}
               className={styles.bridgePhoneDark}
             />
+            {recordingTheme && (
+              <Recording
+                key={`${currentPhone.id}-${recordingTheme}`}
+                src={recordingOf(`mobile-${currentPhone.id}`, recordingTheme)}
+              />
+            )}
           </div>
         </div>
         <div
@@ -200,6 +209,13 @@ export function ProductPreview(): ReactNode {
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const seen = useSeen(viewportRef);
+
+  const recordingTheme: Theme | null =
+    !seen || reducedMotion || isDark === null
+      ? null
+      : isDark
+        ? "dark"
+        : "light";
 
   const activeScreen =
     copy.screens.find((screen) => screen.id === activeId) ?? copy.screens[0];
@@ -257,7 +273,10 @@ export function ProductPreview(): ReactNode {
                   >
                     {screen.kind === "mobile-bridge" ? (
                       active ? (
-                        <MobileSyncStage copy={copy.mobileBridge} />
+                        <MobileSyncStage
+                          copy={copy.mobileBridge}
+                          recordingTheme={recordingTheme}
+                        />
                       ) : null
                     ) : (
                       <>
@@ -279,18 +298,15 @@ export function ProductPreview(): ReactNode {
                           decoding={active ? "sync" : "async"}
                           className={styles.imgDark}
                         />
-                        {active &&
-                          seen &&
-                          !reducedMotion &&
-                          isDark !== null &&
-                          isPhone !== null && (
-                            <Recording
-                              key={`${isDark ? "dark" : "light"}-${isPhone}`}
-                              id={screen.id}
-                              theme={isDark ? "dark" : "light"}
-                              phone={isPhone}
-                            />
-                          )}
+                        {active && recordingTheme && isPhone !== null && (
+                          <Recording
+                            key={`${recordingTheme}-${isPhone}`}
+                            src={(isPhone ? phoneCropOf : recordingOf)(
+                              screen.id,
+                              recordingTheme,
+                            )}
+                          />
+                        )}
                       </>
                     )}
                   </div>
