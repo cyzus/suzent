@@ -94,7 +94,7 @@ export const A2UITimelineComponent: React.FC<Props> = ({ component }) => {
                 )}
               </div>
               {item.description && (
-                <p className="mt-0.5 text-xs leading-relaxed text-neutral-600 dark:text-zinc-400">
+                <p className="mb-0! mt-0.5! text-xs leading-relaxed text-neutral-600 dark:text-zinc-400">
                   {item.description}
                 </p>
               )}

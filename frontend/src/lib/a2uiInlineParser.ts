@@ -157,11 +157,11 @@ function closeOpenJson(src: string): string | null {
   return out;
 }
 
-function sanitizeChildren(raw: unknown): A2UIComponent[] {
+function sanitizeChildren(raw: unknown, streaming: boolean): A2UIComponent[] {
   if (!Array.isArray(raw)) return [];
   const result: A2UIComponent[] = [];
   for (const item of raw) {
-    const clean = sanitizeComponent(item);
+    const clean = sanitizeComponent(item, streaming);
     if (clean) result.push(clean);
   }
   return result;
@@ -171,7 +171,7 @@ function sanitizeChildren(raw: unknown): A2UIComponent[] {
  * Lossy validation of one A2UI component node so partially streamed trees render
  * every already-valid sibling without crashing on half-typed trailing leaves.
  */
-export function sanitizeComponent(raw: unknown): A2UIComponent | null {
+export function sanitizeComponent(raw: unknown, streaming = false): A2UIComponent | null {
   if (!isPlainObject(raw)) return null;
   const type = typeof raw.type === 'string' ? raw.type : '';
   if (!KNOWN_TYPES.has(type)) return null;
@@ -381,21 +381,22 @@ export function sanitizeComponent(raw: unknown): A2UIComponent | null {
       return {
         type: 'card',
         title: typeof raw.title === 'string' ? raw.title : undefined,
-        children: sanitizeChildren(raw.children),
+        children: sanitizeChildren(raw.children, streaming),
       };
     case 'columns': {
-      const children = sanitizeChildren(raw.children);
+      const children = sanitizeChildren(raw.children, streaming);
       if (children.length === 0) return null;
-      return {
-        type: 'columns',
-        children,
-        ratios: Array.isArray(raw.ratios)
-          ? raw.ratios.filter((r): r is number => typeof r === 'number' && Number.isFinite(r))
-          : undefined,
-      };
+      const ratios = Array.isArray(raw.ratios)
+        ? raw.ratios.filter((r): r is number => typeof r === 'number' && Number.isFinite(r))
+        : undefined;
+      // Hold the place of columns still to come, so the first ones don't start wide and shrink.
+      while (streaming && children.length < (ratios?.length ?? 0)) {
+        children.push({ type: 'stack', children: [] });
+      }
+      return { type: 'columns', children, ratios };
     }
     case 'stack': {
-      const children = sanitizeChildren(raw.children);
+      const children = sanitizeChildren(raw.children, streaming);
       if (children.length === 0) return null;
       return {
         type: 'stack',
@@ -412,7 +413,7 @@ export function sanitizeComponent(raw: unknown): A2UIComponent | null {
         .map((t) => ({
           id: typeof t.id === 'string' ? t.id : undefined,
           label: t.label as string,
-          children: sanitizeChildren(t.children),
+          children: sanitizeChildren(t.children, streaming),
         }));
       if (tabs.length === 0) return null;
       return {
@@ -428,7 +429,7 @@ export function sanitizeComponent(raw: unknown): A2UIComponent | null {
         title: raw.title,
         summary: typeof raw.summary === 'string' ? raw.summary : undefined,
         default_open: typeof raw.default_open === 'boolean' ? raw.default_open : undefined,
-        children: sanitizeChildren(raw.children),
+        children: sanitizeChildren(raw.children, streaming),
       };
     default:
       return null;
@@ -475,7 +476,8 @@ export function parseInlineA2UI(raw: string, isStreaming: boolean): ParsedInline
     parsed = JSON.parse(trimmed);
   } catch {
     if (!isStreaming) return null;
-    parsed = repairPartialJson(trimmed);
+    // Half an address would load the wrong picture, so an image waits for its whole `src`.
+    parsed = repairPartialJson(trimmed.replace(/"src"\s*:\s*"[^"]*$/, '"src":""'));
     partial = true;
   }
 
@@ -496,7 +498,7 @@ export function parseInlineA2UI(raw: string, isStreaming: boolean): ParsedInline
     title = typeof parsed.title === 'string' ? parsed.title : undefined;
   }
 
-  const component = sanitizeComponent(rawComponent);
+  const component = sanitizeComponent(rawComponent, partial);
   if (!component) return null;
 
   const surfaceId = id?.trim() || stableSlug(trimmed);

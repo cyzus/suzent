@@ -6,6 +6,7 @@ Formats the action as a lightweight user message and delegates to ChatProcessor,
 returning a standard SSE stream identical to /chat.
 """
 
+import asyncio
 import json
 
 from starlette.requests import Request
@@ -150,6 +151,7 @@ async def a2ui_save(request: Request) -> JSONResponse:
     from suzent.a2ui.models import A2UISurface
     from suzent.config import CONFIG
     from suzent.database import get_database
+    from suzent.routes.sandbox_routes import _get_resolver_for_request
 
     chat_id = request.path_params.get("chat_id")
     try:
@@ -164,7 +166,10 @@ async def a2ui_save(request: Request) -> JSONResponse:
     project_dir = (
         Path(CONFIG.sandbox_data_path) / "projects" / db.get_chat_project_slug(chat_id)
     )
-    path = save_surface(surface, chat_id, project_dir)
+    resolver = _get_resolver_for_request(chat_id)
+    path = await asyncio.to_thread(
+        save_surface, surface, chat_id, project_dir, resolver.resolve
+    )
     logger.info("Saved canvas {} to {}", surface.id, path)
     return JSONResponse(
         {

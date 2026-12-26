@@ -98,6 +98,44 @@ Form fields are objects: `name`, `label`, optional `type` (`text`, `number`, `se
 }
 ```
 
+### Options with pictures
+
+`src` takes a file path from this conversation (`/workspace/kyoto.jpg`, or an absolute
+path), an `https://` URL, or a `data:image/` URI. The first `image` in a `card` fills the
+card's full width, above its title; its `aspect` defaults to `video` there. Give cards in
+one `columns` the same aspect so they line up, and write `ratios` before `children`: columns
+then keep their width while the reply is still arriving.
+
+```json
+{
+  "surface_id": "trip-options",
+  "component": {
+    "type": "columns",
+    "ratios": [1, 1],
+    "children": [
+      {
+        "type": "card",
+        "title": "Kyoto",
+        "children": [
+          {"type": "image", "src": "/workspace/kyoto.jpg", "alt": "A red gate at sunset"},
+          {"type": "text", "content": "Six slow days among temples and gardens."},
+          {"type": "button", "label": "Choose", "action": "choose_trip", "context": {"id": "kyoto"}}
+        ]
+      },
+      {
+        "type": "card",
+        "title": "Osaka",
+        "children": [
+          {"type": "image", "src": "/workspace/osaka.jpg", "alt": "The castle at night"},
+          {"type": "text", "content": "Street food, neon, and late nights."},
+          {"type": "button", "label": "Choose", "action": "choose_trip", "context": {"id": "osaka"}}
+        ]
+      }
+    ]
+  }
+}
+```
+
 ### Table with a caption
 
 ```json
