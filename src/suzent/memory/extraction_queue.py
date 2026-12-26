@@ -213,7 +213,8 @@ def _actions(message: dict[str, Any]) -> list[dict[str, Any]]:
                 args = json.loads(args)
             except json.JSONDecodeError:
                 pass
-        output = part.get("output")
+        # Where the user was is shared for one request, not to be remembered.
+        output = None if "location.get" in str(args) else part.get("output")
         actions.append(
             {
                 "tool": part.get("toolName"),

@@ -1550,14 +1550,16 @@ struct ContentView: View {
                     }.background(Color.suzentBackground)
                         .navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
                 } label: { Text("Permissions") }.disabled(model.device == nil)
-                Toggle(isOn: Binding(get: { model.nodeEnabled }, set: { model.toggleNode($0) })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Enable foreground Node")
-                        if model.nodeEnabled {
-                            Text(model.nodeStatus).font(.caption).foregroundStyle(Color.suzentMuted)
+                if !model.nodeAutomatic {
+                    Toggle(isOn: Binding(get: { model.nodeEnabled }, set: { model.toggleNode($0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Enable foreground Node")
+                            if model.nodeEnabled {
+                                Text(model.nodeStatus).font(.caption).foregroundStyle(Color.suzentMuted)
+                            }
                         }
-                    }
-                }.tint(Color.suzentYellow)
+                    }.tint(Color.suzentYellow)
+                }
                 if model.pushAlertsSupported {
                     Toggle(isOn: Binding(get: { model.alertsEnabled }, set: { enabled in Task { await model.setAlerts(enabled) } })) {
                         VStack(alignment: .leading, spacing: 2) {

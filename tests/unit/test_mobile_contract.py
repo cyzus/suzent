@@ -33,4 +33,4 @@ def test_native_node_fixtures(key: str, model: type) -> None:
     parsed = model.model_validate(fixture)
     assert parsed.type == key
     for field, value in fixture.items():
-        assert parsed.model_dump()[field] == value
+        assert parsed.model_dump(exclude_unset=True)[field] == value

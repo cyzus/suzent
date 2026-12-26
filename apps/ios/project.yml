@@ -34,6 +34,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSCameraUsageDescription: Scan a pairing invitation from your Suzent desktop, and take photos to send to Suzent.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Talk with Suzent using your microphone.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Share your location with Suzent when you choose to, one request at a time.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect to your paired Suzent desktop backend.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save images and videos Suzent made to your photo library.
         INFOPLIST_FILE: Config/Release.plist

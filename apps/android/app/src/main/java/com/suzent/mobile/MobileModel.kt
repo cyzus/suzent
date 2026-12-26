@@ -214,8 +214,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var demoIdentity by mutableStateOf<DemoIdentity?>(null)
         private set
     var connected by mutableStateOf(false)
+    /** Only a desktop that cannot use this phone's own credential needs the switch and a second approval. */
+    var nodeAutomatic by mutableStateOf(false)
+        private set
     var nodeEnabled by mutableStateOf(false)
     var nodeStatus by mutableStateOf(text(R.string.node_off))
+    /** The agent's question that is on screen now. */
+    var locationRequest by mutableStateOf<LocationRequest?>(null)
+        private set
     private val pushAlerts = PushAlerts.get(application)
     /** The connected desktop can send alerts and this build has Firebase options. */
     var pushAlertsSupported by mutableStateOf(false)
@@ -1033,6 +1039,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             selected = initialChat
             restoreModel(initialChat)
             connected = true
+            nodeAutomatic = candidate.supportsPhoneNode
+            if (nodeAutomatic && foreground) startNode()
             syncIdentity(candidate, id, session.id)
             prefetchRecentChats(candidate, id)
             if (viaRelay) startDirectUpgrade(id, saved, candidate)
@@ -1438,6 +1446,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val session = api.session()
         val scopeChanged = device?.permissions?.allChats != session.permissions.allChats || device?.permissions?.chatIds != session.permissions.chatIds
         if (current != generation) return
+        nodeAutomatic = (api as? BackendClient)?.supportsPhoneNode == true
+        resumeNode()
         if (scopeChanged) { mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++; mailboxPayloads.clear() }
         mailboxSupported = api.supportsMailbox
         mailboxUnreadSupported = api.supportsMailboxUnread
@@ -2192,7 +2202,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 refreshNow(quiet = true)
                 selected?.takeIf { it.running }?.let { chat -> observe(chat.id) }
-                if (nodeEnabled && foreground) startNode()
+                resumeNode()
             }
         }
     }
@@ -2261,8 +2271,18 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private fun disconnectNode() {
         socket?.let { (client as? BackendClient)?.cancelNode(it) }
         socket = null
+        locationRequest = null
         nodeStatus = text(if (nodeEnabled) R.string.node_offline else R.string.node_off)
     }
+
+    /** Reconnects a Node that dropped; refreshes call this while the app is open. */
+    private fun resumeNode() {
+        if ((nodeAutomatic || nodeEnabled) && foreground && socket == null) startNode()
+    }
+
+    fun replyLocation(answer: JSONObject) { socket?.send(answer.toString()) }
+
+    fun closeLocation() { locationRequest = null }
 
     private fun startNode() {
         if (isDemo) return
@@ -2275,7 +2295,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 viewModelScope.launch {
                     if (socket !== webSocket || !foreground) { api.cancelNode(webSocket); return@launch }
-                    webSocket.send(NodeProtocol.connect("Suzent Android", "android", saved.nodeToken).toString())
+                    webSocket.send(NodeProtocol.connect("Suzent Android", "android", if (nodeAutomatic) saved.hostToken else saved.nodeToken).toString())
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -2293,7 +2313,16 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                                 nodeStatus = text(R.string.node_online)
                             }
                             "error" -> { disconnectNode(); nodeStatus = text(R.string.node_error) }
-                            else -> NodeProtocol.reply(message, "android")?.let { webSocket.send(it.toString()) }
+                            else -> {
+                                val request = LocationRequest.parse(message)
+                                val reply = when {
+                                    request == null -> NodeProtocol.reply(message, "android")
+                                    request.reason.isEmpty() -> request.refused(LocationRefusal.NO_REASON)
+                                    locationRequest != null -> request.refused(LocationRefusal.BUSY)
+                                    else -> { locationRequest = request; null }
+                                }
+                                reply?.let { webSocket.send(it.toString()) }
+                            }
                         }
                     } catch (_: Exception) { disconnectNode(); nodeStatus = text(R.string.node_error) }
                 }
@@ -2438,6 +2467,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); discardAttachments(); discardQueues(); attachmentsSupported = false
         pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++
         generation++
+        nodeAutomatic = false
         nodeEnabled = false
         disconnectNode()
         pushAlertsSupported = false; pushAlertsOn = false; pushCategoriesSupported = false; pushCategoriesEditable = false

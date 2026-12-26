@@ -28,6 +28,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from suzent.config import CONFIG
+from suzent.core.message_origin import MessageOrigin, message_origin
 from suzent.core.focal_agent import (
     FOCAL_CHAT_ID,
     cancel_focal_wakeup,
@@ -385,7 +386,7 @@ async def chat(request: Request) -> StreamingResponse:
                 is_heartbeat=is_heartbeat,
                 prompt_context=prompt_context or None,
                 # The terminal and editors send here; the phone app does not.
-                message_origin=None if is_heartbeat else "other",
+                message_origin=None if is_heartbeat else MessageOrigin(),
             )
 
         if stream:
@@ -474,7 +475,6 @@ async def chat_send(request: Request) -> JSONResponse:
         encode_permission_resolutions,
     )
     from suzent.agent_manager import build_agent_config
-    from suzent.core.message_origin import message_origin
     from suzent.streaming import remove_pending_approvals
 
     processor = ChatProcessor()
@@ -614,7 +614,6 @@ async def steer_chat_send(request: Request) -> JSONResponse:
 
     from suzent.core.chat_processor import ChatProcessor
     from suzent.agent_manager import build_agent_config
-    from suzent.core.message_origin import message_origin
 
     processor = ChatProcessor()
     config_override = build_agent_config(

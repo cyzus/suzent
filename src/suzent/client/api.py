@@ -25,7 +25,10 @@ class NodesAPI:
         body: dict = {"command": command, "params": params or {}}
         if timeout is not None:
             body["timeout"] = timeout
-        return await self.client.post(f"/nodes/{node_id}/invoke", json=body)
+        # The server bounds the wait; a person may have to answer on the device.
+        return await self.client.post(
+            f"/nodes/{node_id}/invoke", json=body, timeout=None
+        )
 
     async def pending(self) -> dict:
         return await self.client.get("/nodes/pending")
@@ -87,7 +90,9 @@ class NodesAPI:
         body: dict = {"command": command, "params": params or {}}
         if timeout is not None:
             body["timeout"] = timeout
-        return await self.client.post(f"/nodes/peers/{peer_id}/invoke", json=body)
+        return await self.client.post(
+            f"/nodes/peers/{peer_id}/invoke", json=body, timeout=None
+        )
 
     async def trigger(
         self,

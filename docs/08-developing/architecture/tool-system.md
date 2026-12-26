@@ -390,6 +390,9 @@ Tool names use the class-name registry key (e.g. `"WebSearchTool"`) for backward
 
 ## Creating Custom Tools
 
+First check that a tool is really needed: see
+[Before adding an agent tool](../contributing/development-guide.md#before-adding-an-agent-tool).
+
 To add a new built-in tool:
 
 1. **Subclass `Tool`** (`src/suzent/tools/base.py`) in an appropriate module under `src/suzent/tools/` and implement `forward()`:

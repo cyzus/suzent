@@ -41,6 +41,7 @@ from suzent.permissions.auto.precedents import record_approval_precedents
 
 from suzent.core.context_injection import build_agent_deps
 from suzent.core.heartbeat import is_quiet_reply
+from suzent.core.message_origin import MessageOrigin
 from suzent.core.prompt_cache import record_turn_config
 from suzent.core.agent_serializer import deserialize_state, dump_state
 from suzent.streaming import (
@@ -737,7 +738,7 @@ class ChatProcessor:
         prompt_context: list[str] | None = None,
         approvals_already_resolved: bool = False,
         model_images: list[BinaryContent] | None = None,
-        message_origin: str | None = None,
+        message_origin: MessageOrigin | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Process a user message turn:
@@ -2269,7 +2270,7 @@ class ChatProcessor:
         is_social: bool,
         resume_approvals: Optional[List[Dict]],
         is_heartbeat: bool,
-        message_origin: str | None = None,
+        message_origin: MessageOrigin | None = None,
     ) -> Optional[AsyncGenerator[str, None]]:
         """Detect /retry or /retry-edit and return a replay stream, else None.
 
@@ -2359,7 +2360,7 @@ class ChatProcessor:
         config_override: Dict = None,
         files: List[Any] = None,
         file_mentions: List[Any] = None,
-        message_origin: str | None = None,
+        message_origin: MessageOrigin | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Interrupt the current run and redirect the agent.

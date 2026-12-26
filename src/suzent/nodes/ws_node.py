@@ -7,6 +7,7 @@ Commands are dispatched as JSON-RPC-style messages and responses are awaited.
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -44,9 +45,12 @@ class WebSocketNode(NodeBase):
         display_name: str,
         platform: str,
         capabilities: list[NodeCapability] | None = None,
+        still_paired: Callable[[], bool] | None = None,
     ):
         super().__init__(node_id, display_name, platform, capabilities)
         self._ws = websocket
+        # Revoking a phone must also end the connection it opened before.
+        self._still_paired = still_paired
         self._pending: dict[str, asyncio.Future] = {}
 
     async def invoke(
@@ -62,7 +66,8 @@ class WebSocketNode(NodeBase):
             command: The command name to invoke.
             params: Optional parameters.
             timeout: Optional override (seconds) for how long to wait on the
-                node's response. Defaults to DEFAULT_INVOKE_TIMEOUT.
+                node's response. Defaults to what the capability declares, then
+                DEFAULT_INVOKE_TIMEOUT.
 
         Returns:
             Dict with {"success": bool, "result": Any}.
@@ -71,7 +76,12 @@ class WebSocketNode(NodeBase):
             TimeoutError: If the node doesn't respond within the timeout.
             ConnectionError: If the WebSocket is disconnected.
         """
-        wait_timeout = timeout if timeout and timeout > 0 else DEFAULT_INVOKE_TIMEOUT
+        if self._still_paired and not self._still_paired():
+            await self.close()
+            raise ConnectionError(f"Node '{self.display_name}' is no longer paired")
+        capability = self.get_capability(command)
+        default = (capability and capability.timeout) or DEFAULT_INVOKE_TIMEOUT
+        wait_timeout = timeout if timeout and timeout > 0 else default
         request_id = str(uuid.uuid4())
         future: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
@@ -148,13 +158,19 @@ class WebSocketNode(NodeBase):
                 f"Unknown message type '{msg_type}' from node '{self.display_name}'"
             )
 
+    def fail_pending(self) -> None:
+        """Stop waiting for answers a disconnected node can no longer send."""
+        self.status = "disconnected"
+        for future in self._pending.values():
+            if not future.done():
+                future.set_exception(
+                    ConnectionError(f"Node '{self.display_name}' disconnected")
+                )
+        self._pending.clear()
+
     async def close(self) -> None:
         """Close the WebSocket connection to this node."""
-        self.status = "disconnected"
-        for request_id, future in self._pending.items():
-            if not future.done():
-                future.set_exception(ConnectionError("Node connection closing"))
-        self._pending.clear()
+        self.fail_pending()
 
         try:
             await self._ws.close()

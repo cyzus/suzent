@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "使用麦克风与 Suzent 进行语音对话。";
 "NSPhotoLibraryAddUsageDescription" = "将 Suzent 生成的图片和视频保存到你的相册。";
+"NSLocationWhenInUseUsageDescription" = "仅在你选择分享时，将位置提供给 Suzent，每次请求都会询问。";
