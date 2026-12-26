@@ -73,11 +73,16 @@ _CHECK_IN_GUIDANCE = {
         "relevant."
     ),
     "next-steps": (
-        "- No next steps suggested today: if the board or the user's own words "
-        "point to work worth starting, put it on their panel with manage_board "
+        "- No next steps on the user's panel, and work has moved on since you last "
+        "looked: if the board or the user's own words point to work worth starting, put it on their panel with manage_board "
         "(action='suggest_next_steps'), without a message about it."
     ),
 }
+_NEXT_STEPS_FINDING = "next-steps"
+_NEXT_STEPS_LOOKED_KEY = "focal_next_steps_looked_at"
+# When the check-in now running was asked for next steps, if it was. Work that
+# moves on while it runs must still count as new afterwards.
+_next_steps_asked_at: Optional[datetime] = None
 # New unread Mailbox notifications that make a check-in worth a summary.
 UNREAD_SUMMARY_AT = 5
 _MAX_UNREAD_LISTED = 20
@@ -744,9 +749,12 @@ def _heartbeat_findings(now: datetime) -> list[str]:
     findings = [
         f"review:{todo_id}" for todo_id in reviews_left_since(now - REMIND_REVIEW_AFTER)
     ]
-    # Keyed by day, so a day on which Regent found nothing to suggest is not retried.
-    if list_chat_states() and suggestions_due(now):
-        findings.append(f"next-steps:{now.date().isoformat()}")
+    chat = db.get_chat(FOCAL_CHAT_ID)
+    looked = (chat.config or {}).get(_NEXT_STEPS_LOOKED_KEY) if chat else None
+    if suggestions_due(
+        now, list_chat_states(), datetime.fromisoformat(looked) if looked else None
+    ):
+        findings.append(_NEXT_STEPS_FINDING)
     for project in db.list_projects(include_archived=False):
         by_chat: dict[str, list[Any]] = {}
         for task in db.list_tasks(project_id=project.id):
@@ -831,11 +839,15 @@ def focal_check_in_guidance() -> str:
     Only findings no earlier check-in was given: an edited checklist runs every
     time, and would otherwise be asked the same thing at each one.
     """
+    global _next_steps_asked_at
+    now = datetime.now(timezone.utc)
+    findings = _heartbeat_findings(now)
+    _next_steps_asked_at = now if _NEXT_STEPS_FINDING in findings else None
     chat = get_database().get_chat(FOCAL_CHAT_ID)
     raised = (chat.config or {}).get("focal_heartbeat_raised") or [] if chat else []
     kinds = {
         finding.split(":", 1)[0]
-        for finding in _guided_findings(_heartbeat_findings(datetime.now(timezone.utc)))
+        for finding in _guided_findings(findings)
         if finding not in raised
     }
     lines = [text for kind, text in _CHECK_IN_GUIDANCE.items() if kind in kinds]
@@ -859,11 +871,19 @@ def record_focal_heartbeat_done(chat_id: str) -> None:
     """
     if not is_focal_chat_id(chat_id):
         return
-    findings = _heartbeat_findings(datetime.now(timezone.utc))
+    # The recorded time answers for next steps. Left in the signature, their
+    # absence next time would read as something new to raise.
+    findings = [
+        finding
+        for finding in _heartbeat_findings(datetime.now(timezone.utc))
+        if finding != _NEXT_STEPS_FINDING
+    ]
     update: dict[str, Any] = {
         "focal_heartbeat_signature": _findings_signature(findings),
         "focal_heartbeat_raised": _guided_findings(findings),
     }
+    if _next_steps_asked_at:
+        update[_NEXT_STEPS_LOOKED_KEY] = _next_steps_asked_at.isoformat()
     summarized = [f for f in findings if f.startswith("mailbox:")]
     if summarized:
         update["focal_mailbox_summarized_id"] = int(summarized[0].split(":", 1)[1])
