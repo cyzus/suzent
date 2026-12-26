@@ -169,6 +169,9 @@ but you aren't notified.
 To change what it looks for, edit `heartbeat.md`, change the interval, or turn
 heartbeat off from the heartbeat indicator popover in the top header (you can
 also toggle it in the **Environment** side panel). Turning it off sticks.
+Regent looks for finished work and suggestions whatever your `heartbeat.md` says.
+If you don't want that, write it there, for example "don't suggest next steps":
+your list wins.
 
 During its heartbeat, Regent also automatically summarizes unread
 [Mailbox](../03-features/mailbox.md) notifications once 5 or more pile up.

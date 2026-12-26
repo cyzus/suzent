@@ -282,6 +282,14 @@ check-in turn succeeds, so a failed or preempted check-in raises the same
 findings next time. It also stores the newest summarized Mailbox id in
 `focal_mailbox_summarized_id`.
 
+What Suzent itself wants from a check-in stays out of `heartbeat.md`, so it
+reaches users who edited theirs. `build_heartbeat_reminder()` adds
+`focal_check_in_guidance()` before the checklist: one instruction for finished
+work left to review and one for suggesting next steps, each only when
+`_heartbeat_findings()` has it. The prompt says the user's checklist wins where
+they differ. `focal_heartbeat_raised` keeps the findings already asked about, so
+an edited checklist, which runs every time, is not asked again.
+
 Unread Mailbox notifications since the last summary are listed in a
 `## Mailbox` section at the end of the board (at most 20, marked as outside
 data), so they reach Regent with the next board update. The default
