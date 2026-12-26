@@ -329,7 +329,7 @@ Main responsibilities:
 - Run the notebook ingest instructions over daily logs.
 - Advance the watermark only after a clean agent run with content-page changes or commits.
 - Set aside the days of a batch that keeps failing, and retry them one at a time.
-- Read the conversations of the days covered where something went wrong, in parallel (`memory/source_readers.py`), and list the rest (`memory/source_chats.py`).
+- Export the conversations of the days covered as files for the run (`memory/source_chats.py`).
 - Schedule reindexing after durable consolidation.
 - Run notebook lint when ingestion is caught up and lint is due.
 

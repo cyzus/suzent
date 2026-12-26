@@ -159,23 +159,6 @@ async def test_only_the_requested_days_are_listed(log, queue, monkeypatch):
     assert chats.days_gone_wrong() == {"2026-12-21"}
 
 
-async def test_a_long_conversation_is_read_in_pages(log, queue):
-    for i in range(12):
-        log.say("c1", f"question {i} " + "q" * 3500, "answer " + "a" * 3500)
-    await queue.flush("c1", "u1")
-    chats = SourceChats(queue)
-
-    seen, pages, start = [], 0, 1
-    while start:
-        page = chats.read("c1", start, 11)
-        seen += page.turns
-        pages += 1
-        start = page.next_turn
-
-    assert seen == list(range(1, 12))
-    assert pages > 1
-
-
 async def test_a_scheduled_prompt_is_labelled_as_one(log, queue):
     log.event(
         "c1", "message.append", {"role": "system_triggered", "content": "Daily digest"}
@@ -204,10 +187,10 @@ async def test_the_dream_gets_files_that_are_gone_after_the_run(
     log.say("c1", "the secret plan")
     await queue.skip_pending("c1")
 
-    async with DreamRunner._source_files("2026-12-19", DAY) as files:
+    async with DreamRunner._source_files("2026-12-19", DAY) as lines:
         (file,) = folder.iterdir()
         text = file.read_text()
-        assert files[f"/shared/{SOURCE_CHATS_DIR}/{file.name}"].chat_id == "c1"
+        assert lines[0].startswith(f"/shared/{SOURCE_CHATS_DIR}/{file.name}: c1 ")
 
     assert "USER: hello there" in text and "secret" not in text
     assert not folder.exists()
@@ -219,8 +202,8 @@ async def test_the_dream_runs_without_the_files_if_they_cannot_be_written(
     (tmp_path / "taken").write_text("a file, not a folder")
     monkeypatch.setattr(CONFIG, "sandbox_data_path", str(tmp_path / "taken"))
 
-    async with DreamRunner._source_files("2026-12-19", DAY) as files:
-        assert files == {}
+    async with DreamRunner._source_files("2026-12-19", DAY) as lines:
+        assert lines == []
 
 
 @pytest.mark.parametrize("sandbox_enabled", [False, True])
@@ -264,11 +247,11 @@ def test_the_brief_lists_the_conversations_and_asks_for_sources():
         end="b",
         confirmations="",
         revisits="",
-        reports=memory_context.format_lines_block(["lesson (c1): use -X utf8"]),
         conversations=memory_context.format_lines_block(["c1 (turns 1-2)"]),
+        minutes=45,
     )
     system = memory_context.build_dream_system_prompt(roots)
 
     assert "   - c1 (turns 1-2)" in brief
-    assert "   - lesson (c1): use -X utf8" in brief
+    assert "45 minutes" in brief
     assert "`Sources:`" in system and "read_file" in system

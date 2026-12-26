@@ -9,7 +9,7 @@ what was said with memory off, are never handed over as they are.
 
 import re
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -22,7 +22,6 @@ from suzent.memory.extraction_queue import (
 )
 from suzent.memory.processed_spans import Span
 
-PAGE_CHARS = 30000
 TURN_CHARS = 15000
 ARGS_CHARS = 600
 OUTPUT_CHARS = 1500
@@ -42,19 +41,6 @@ class SourceChat:
     def render(self) -> str:
         flag = " [something went wrong]" if self.signal else ""
         return f"{self.chat_id} (turns {self.first_turn}-{self.last_turn}, {self.date}){flag}"
-
-
-@dataclass
-class SourcePage:
-    """Some turns of one conversation, and where the next page starts."""
-
-    next_turn: Optional[int] = None
-    # The rendered turns by number.
-    turns: dict[int, str] = field(default_factory=dict)
-
-    @property
-    def text(self) -> str:
-        return "\n\n".join(self.turns.values())
 
 
 class SourceChats:
@@ -119,22 +105,6 @@ class SourceChats:
             ).replace("### Turn", f"### Turn {number}", 1)
             for number, turn in enumerate(self._readable_turns(chat_id, spans), 1)
         }
-
-    def read(
-        self, chat_id: str, from_turn: int = 1, through_turn: Optional[int] = None
-    ) -> SourcePage:
-        """A page of *chat_id* from turn *from_turn*, holding at least one turn."""
-        page = SourcePage()
-        size = 0
-        for number, text in self.turns(chat_id).items():
-            if number < from_turn or (through_turn and number > through_turn):
-                continue
-            if page.turns and size + len(text) > PAGE_CHARS:
-                page.next_turn = number
-                break
-            page.turns[number] = text
-            size += len(text)
-        return page
 
     def export(self, chats: list[SourceChat], folder: Path) -> dict[str, str]:
         """Write *chats* to *folder*, one file each, replacing what is there.

@@ -40,8 +40,8 @@ and what it did last time, and has an **Organize now** button.
 
 The organizer is also where lessons come from. It goes back to the conversations
 in which something went wrong (a command failed, or you told the agent it got
-something wrong), scheduled tasks included, and reads them from start to finish,
-several at a time. When it finds what fixed the problem, even hours later or in
+something wrong), scheduled tasks included, and reads them, handing some to
+helpers that read at the same time when there are many. When it finds what fixed the problem, even hours later or in
 another chat, it saves what to do next time and where that applies, such as a
 repository or a tool. A failure that was never fixed, or that will not happen
 again, like an expired login, is not a lesson. When a lesson already in your
@@ -301,7 +301,7 @@ to tell you, and if you agree, it can start a session to act on it.
 
 Choose where your memory vault lives in **Settings → Memory System**. Its models are set in
 **Settings → Model Roles**: the organizer uses the **Memory organizer** role, picking out facts
-and rereading conversations use **Memory Extraction**, and memory search uses **Embedding** (see
+uses **Memory Extraction**, and memory search uses **Embedding** (see
 [Model roles](../../04-models/model-roles.md)).
 
 **Vector search** in **Settings → Memory System** is off by default. Off, memory works as

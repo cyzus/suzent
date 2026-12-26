@@ -6,9 +6,8 @@ scheduled and background turns as much as in chats. A batch reaches the model he
 when a cheap check finds a failure or a correction in it, and a lesson survives the gate
 only when the batch shows both the failure and the fix.
 
-While the dream is on, its readers do this over whole conversations instead (see
-`source_readers`), sharing the `Lesson` model and the evidence check; the capture step
-here runs only when it is off.
+This runs only when the dream is off. While it is on, the dream finds the lessons, from
+whole conversations rather than a few turns at a time.
 """
 
 import re
@@ -34,14 +33,10 @@ _CORRECTION = re.compile(
     r"|that's not|doesn't work|still broken)\b",
     re.I,
 )
-ANY_LINE = "USER: |ASSISTANT: |ACTION: "
+_ANY_LINE = "USER: |ASSISTANT: |ACTION: "
 _GENERIC_SCOPES = frozenset(
     {"", "general", "any", "all", "everywhere", "global", "none", "n/a", "unknown"}
 )
-
-
-def scope_tag(scope: str) -> str:
-    return "scope:" + re.sub(r"\s+", "-", scope.strip().lower())
 
 
 def is_failure(text: str) -> bool:
@@ -79,7 +74,7 @@ class Lesson(BaseModel):
 
     @property
     def scope_tag(self) -> str:
-        return scope_tag(self.scope)
+        return "scope:" + re.sub(r"\s+", "-", self.scope.strip().lower())
 
     @property
     def evidence(self) -> str:
@@ -170,7 +165,7 @@ class LessonGateResult:
     dropped: list[tuple[str, Lesson]] = field(default_factory=list)
 
 
-def is_shown(evidence: str, lines: list[str]) -> bool:
+def _shown(evidence: str, lines: list[str]) -> bool:
     """Whether one message holds the evidence. Command output runs over several lines,
     so a quote may skip some of them; each quoted line must still be in that message."""
     pieces = [p for p in evidence.splitlines() if capture.normalize(p)]
@@ -179,11 +174,13 @@ def is_shown(evidence: str, lines: list[str]) -> bool:
     )
 
 
-def drop_reason(lesson: Lesson, lines: list[str], rejected: list[str]) -> Optional[str]:
+def _drop_reason(
+    lesson: Lesson, lines: list[str], rejected: list[str]
+) -> Optional[str]:
     fail = capture.normalize(lesson.evidence_fail)
     if (
-        not is_shown(lesson.evidence_fail, lines)
-        or not is_shown(lesson.evidence_fix, lines)
+        not _shown(lesson.evidence_fail, lines)
+        or not _shown(lesson.evidence_fix, lines)
         or fail == capture.normalize(lesson.evidence_fix)
     ):
         return "no_outcome"
@@ -206,11 +203,11 @@ def gate(
     cap: int = MAX_LESSONS,
 ) -> LessonGateResult:
     """Keep the lessons the batch shows failing and then working; mark repeats."""
-    lines = [capture.normalize(m) for m in capture.messages(batch, ANY_LINE)]
+    lines = [capture.normalize(m) for m in capture.messages(batch, _ANY_LINE)]
     result = LessonGateResult()
     fresh: list[Lesson] = []
     for lesson in lessons:
-        reason = drop_reason(lesson, lines, rejected or [])
+        reason = _drop_reason(lesson, lines, rejected or [])
         if reason:
             result.dropped.append((reason, lesson))
             continue
