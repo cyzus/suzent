@@ -3173,10 +3173,10 @@ export const zhCN = {
   },
   chatMessage: {
     memories: {
+      countOne: '{count} 条记忆',
+      count: '{count} 条记忆',
       usedLesson: '参考了 {date}学到的经验',
-      used: '参考了 {count} 条记忆',
-      others: '另有 {count} 条相关记忆',
-      related: '相关记忆 {count} 条',
+      used: '参考了 {count} 条',
       usedMark: '有参考',
       note: '笔记',
       openNote: '打开「{title}」',
