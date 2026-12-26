@@ -386,6 +386,8 @@
     <string name="surface_question_progress">第 %1$d 题，共 %2$d 题</string>
     <string name="surface_back">上一题</string>
     <string name="surface_skip">跳过</string>
+    <string name="surface_skipped">（跳过）</string>
+    <string name="surface_answered">已回答</string>
     <string name="surface_next">下一题</string>
     <string name="surface_something_else">其他…</string>
     <string name="surface_own_answer">其他答案</string>

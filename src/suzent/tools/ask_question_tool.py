@@ -7,6 +7,7 @@ of typing free-text replies. Prefer this over plain-text clarification questions
 
 import json
 import re
+import secrets
 import time
 from contextlib import nullcontext
 from typing import Any, Annotated
@@ -23,6 +24,16 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower())[:32].strip("_")
 
 
+def _unique_name(base: str, taken: set[str]) -> str:
+    """Two fields sharing a name would overwrite each other's answer."""
+    name, count = base, 1
+    while name in taken:
+        count += 1
+        name = f"{base}_{count}"
+    taken.add(name)
+    return name
+
+
 class QuestionItem(BaseModel):
     question: str = Field(description="The question text to display.")
     options: list[str] | None = Field(
@@ -37,7 +48,7 @@ class QuestionItem(BaseModel):
     )
     field_name: str = Field(
         default="",
-        description="Key used in the response dict. Auto-slugged from question if omitted.",
+        description="Key used in the response dict. Derived from the question if omitted.",
     )
     required: bool = Field(default=False)
 
@@ -85,7 +96,9 @@ class AskQuestionTool(Tool):
                 "'questions' list is empty.",
             )
 
-        sid = surface_id or f"question_{_slug(questions[0].question)}"
+        # Never derived from the wording: a slug drops non-Latin text, so every
+        # Chinese question would share one id and pass for the same form.
+        sid = surface_id or f"question_{secrets.token_hex(6)}"
 
         from suzent.core.focal_agent import is_focal_chat_id
 
@@ -111,7 +124,6 @@ class AskQuestionTool(Tool):
                     {
                         "event": "a2ui.render",
                         "id": sid,
-                        "title": sid,
                         "component": component,
                         "target": "inline",
                         "deferred": True,
@@ -163,7 +175,6 @@ class AskQuestionTool(Tool):
             {
                 "event": "a2ui.render",
                 "id": sid,
-                "title": sid,
                 "component": _build_component(questions, name_by_question=True),
                 "target": "inline",
                 "rev": time.time_ns() // 1_000_000,
@@ -193,8 +204,14 @@ def _build_component(
     # Always a form, even for one question: it is what carries the free-text
     # "other" choice and the number-key shortcuts.
     fields: list[dict[str, Any]] = []
+    taken: set[str] = set()
     for q in questions:
-        name = q.question if name_by_question else q.field_name or _slug(q.question)
+        base = (
+            q.question
+            if name_by_question
+            else q.field_name or _slug(q.question) or q.question
+        )
+        name = _unique_name(base, taken)
         options = q.options or []
 
         if options and q.multi_select:

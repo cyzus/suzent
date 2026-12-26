@@ -88,7 +88,8 @@ import java.util.Locale
 
 /** How surfaces in the transcript act; provided once by the conversation so every reply shares it. */
 /** [act] reports through its last argument whether the action was delivered. */
-class SurfaceHandler(val interactive: (A2UISurface) -> Boolean, val act: (A2UISurface, String, Map<String, Any?>, (Boolean) -> Unit) -> Unit)
+class SurfaceHandler(val interactive: (A2UISurface) -> Boolean, val answered: (A2UISurface) -> Boolean,
+                     val act: (A2UISurface, String, Map<String, Any?>, (Boolean) -> Unit) -> Unit)
 
 val LocalSurfaceHandler = compositionLocalOf<SurfaceHandler?> { null }
 
@@ -110,13 +111,41 @@ fun SurfaceBlock(surface: A2UISurface) {
     val interactive = handler?.interactive?.invoke(surface) ?: false
     val act: SurfaceAct = { action, context, done -> handler?.act?.invoke(surface, action, context, done) ?: done(false) }
     val frame = RoundedCornerShape(MobileRadius.media)
-    val titled = !surface.title.isNullOrBlank()
+    val title = surface.displayTitle
+    val form = surface.component as? A2UIComponent.Form
+    if (form != null && handler?.answered?.invoke(surface) == true) return AnsweredQuestion(title, form)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, frame).border(1.dp, suzentLine, frame).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        surface.title?.takeIf { it.isNotBlank() }?.let {
+        title?.let {
             Text(it, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        SurfaceComponent(surface.component, interactive, act, root = true, titled = titled)
+        SurfaceComponent(surface.component, interactive, act, root = true, titled = title != null)
+    }
+}
+
+/** A question form the user has replied to: one line saying so, opening to what it asked. The reply itself follows in the chat. */
+@Composable
+private fun AnsweredQuestion(title: String?, form: A2UIComponent.Form) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val frame = RoundedCornerShape(MobileRadius.media)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().clip(frame).background(MaterialTheme.colorScheme.surface).border(1.dp, suzentLine, frame)) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title ?: form.fields.firstOrNull()?.label.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.surface_answered), fontSize = PresentationTokens.typeLabel.sp, color = muted)
+            Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = muted,
+                modifier = Modifier.size(14.dp).rotate(if (open) 180f else 0f))
+        }
+        if (open) Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            form.fields.forEach { field ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(field.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    field.options.forEach { Text("• $it", fontSize = PresentationTokens.typeLabel.sp, color = muted) }
+                }
+            }
+        }
     }
 }
 

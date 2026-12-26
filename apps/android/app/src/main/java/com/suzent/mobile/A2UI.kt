@@ -8,6 +8,12 @@ data class A2UISurface(
     val id: String, val title: String?, val component: A2UIComponent, val target: String?,
     val rev: Double?, val deferred: Boolean,
 ) {
+    /** The title worth showing: older desktops sent a question form's internal id as its title. */
+    val displayTitle: String? get() = title?.takeIf { it.isNotBlank() && it != id }
+
+    /** One asking of a question form; the id alone repeats when the same form is asked again. */
+    val asking: Pair<String, Double?> get() = id to rev
+
     companion object {
         /** A malformed surface degrades to an empty one instead of failing the message that carries it. */
         fun parse(json: JSONObject): A2UISurface = A2UISurface(
@@ -276,11 +282,23 @@ fun canvasActionMessage(action: String, context: Map<String, Any?>, surfaceId: S
     }
 }
 
-/** A question form that did not hold the turn open is answered as the user's next message. */
-fun questionAnswerText(context: Map<String, Any?>): String {
+/** Askings of question forms the user has written since, which are not offered again (desktop `isAnsweredQuestion`). */
+fun answeredQuestions(messages: List<ChatMessage>): Set<Pair<String, Double?>> {
+    val lastUser = messages.indexOfLast { it.role == "user" }
+    if (lastUser < 0) return emptySet()
+    return messages.take(lastUser).flatMap { it.parts }.mapNotNull { part ->
+        part.surface?.takeIf { (it.component as? A2UIComponent.Form)?.action == "submit_question" }?.asking
+    }.toSet()
+}
+
+/**
+ * A question form that did not hold the turn open is answered as the user's next message. A question left
+ * blank says so with [skipped], so it cannot be mistaken for a lost answer.
+ */
+fun questionAnswerText(context: Map<String, Any?>, skipped: String): String {
     context["button_label"]?.let(::jsonDisplay)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     return context.filterKeys { it != "button_label" && it != "surface_id" }.toSortedMap()
-        .entries.joinToString("\n") { "${it.key}: ${jsonDisplay(it.value).trim()}" }
+        .entries.joinToString("\n") { "${it.key}: ${jsonDisplay(it.value).trim().ifEmpty { skipped }}" }
 }
 
 /** What a blocked ask_question receives: the form values, or the pressed button's label as `answer`. */

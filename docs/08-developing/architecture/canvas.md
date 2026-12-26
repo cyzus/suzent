@@ -357,12 +357,14 @@ Every call renders as a paged form, one question per page:
 | `question` | `str` | The question text |
 | `options` | `list[str] \| None` | Selectable choices |
 | `multi_select` | `bool` | Allow multiple selections (checkbox list) |
-| `field_name` | `str` | Response key (auto-slugged from question if omitted) |
+| `field_name` | `str` | Response key (derived from the question if omitted: a slug, or the question itself when it has no Latin letters or digits) |
 | `required` | `bool` | Mark the field required |
 
 ### Paged Form UX
 
 When rendered as a form, `ask_question` shows one question at a time with **Back**, **Skip**, and **Next/Submit** navigation. The user can skip optional questions; **Next** is only enabled once the current field has a value.
+
+Each call gets a random surface id unless `surface_id` is passed. Clients tell one asking of a form from the next by `id` and `rev` together, so a new form starts blank and is never taken for one already answered. Regent's forms are answered by the user's next message, where a question left blank reads "(skipped)".
 
 Every `select` and `multiselect` field ends with a "Type something else…" item, which expands a text input on the same page. Each question keeps its own free-text state, so moving to the next page starts empty.
 
