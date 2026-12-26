@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Start the day with a short brief from Regent, and read hand-offs and wake-ups at a glance
 - Learn lessons from whole conversations overnight, and draft skills from them for you to turn on
 - Share your location once when the agent asks
+- Regent suggests what to do next whenever work moves on, not once a day
 
 ## [v0.34.4] - 2026-12-25
 
