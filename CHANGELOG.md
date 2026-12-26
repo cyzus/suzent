@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show pictures in canvas cards, and keep finished canvases in the reply
 - See what to do next in Regent's side panel
 - Answer sessions from Regent's to-do panel, and see finished work
+- See what Regent suggests next, and start it with one click
 
 ## [v0.34.4] - 2026-12-25
 
