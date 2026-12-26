@@ -138,7 +138,7 @@ export const en = {
     filter: {
       all: 'All',
       notifications: 'Notifications',
-      inbound: 'Inbound',
+      external: 'Inbound',
       agent: 'Agents',
       unrouted: 'Unrouted',
     },
@@ -3587,6 +3587,8 @@ export const en = {
     copy: 'Copy',
     copied: 'Copied',
     total: 'Total',
+    imageUnavailable: 'Image unavailable',
+    openImage: 'Open image',
   },
   citations: {
     sourceCount: '{count} Source',

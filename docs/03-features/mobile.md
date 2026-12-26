@@ -51,6 +51,11 @@ to **Send**, and a running agent task shows **Stop**. A progress indicator
 replaces the action while a message is being processed. If voice needs setup or
 additional permissions, tapping its button explains what to change.
 
+The agent knows when you write from the phone app, so it can send files into the
+chat instead of pointing to paths on your computer. If you continue the same
+conversation on the computer, it is told that too. This doesn't apply to
+conversations run by an external coding agent.
+
 ### Redirect or queue while the agent works
 
 You don't have to wait for a reply to finish. Type while the agent is working and

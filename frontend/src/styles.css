@@ -544,9 +544,11 @@
     --scrollbar-thumb-hover: #333333;
     --scrollbar-edge: #000000;
     --brutal-yellow: var(--suzent-yellow);
+    --chart-ink: #18181b;
   }
 
   .dark {
+    --chart-ink: #e4e4e7;
     --scrollbar-track: #111111;
     --scrollbar-thumb: var(--brutal-yellow);
     --scrollbar-thumb-hover: var(--brutal-yellow);

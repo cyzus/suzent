@@ -55,6 +55,13 @@ visualization, or multi-step form; it has copyable JSON for each.
   answer cleanly even if the user never clicks a tab, expands a section, or filters a table.
 - Prefer local client-side interactivity (`table` with `sortable`/`searchable`, `tabs`,
   `collapsible`) over round-tripping to the agent for view switching or filtering.
+- Show pictures when the subject is something people look at: places, products, designs,
+  people, generated images. Start a `card` with an `image` and it becomes the card's cover;
+  put two or three such cards in `columns` to compare options side by side. Use only
+  pictures you found, generated, or were given: a file path from this conversation or a
+  URL you have seen work. Never guess an image URL.
+- Mix forms instead of repeating one: a cover, a short line of text, then a chart or
+  `kv`, reads better than a wall of `metric` tiles.
 - Do not render a choice UI merely because options exist. Use it when clicking is
   meaningfully easier or less error-prone than replying in text.
 - Treat HTML as untrusted, offline presentation code. A strict CSP blocks all external

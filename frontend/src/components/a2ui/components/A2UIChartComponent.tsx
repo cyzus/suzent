@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useLayoutEffect, useMemo, useState } from 'react';
 import type { A2UIChart, A2UIChartSeries } from '../../../types/a2ui';
 import { useI18n } from '../../../i18n';
 
@@ -8,8 +8,28 @@ interface Props {
 
 type SeriesColorKey = NonNullable<A2UIChartSeries['color']>;
 
+const DEFAULT_PLOT_WIDTH = 520;
+const MAX_LABELED_BARS = 8;
+
+/** Draws one SVG unit per pixel, so axis text keeps its size in narrow columns. */
+function usePlotWidth(): [(node: HTMLDivElement | null) => void, number] {
+  const [node, setNode] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(DEFAULT_PLOT_WIDTH);
+  useLayoutEffect(() => {
+    if (!node) return;
+    const measure = (): void => {
+      if (node.clientWidth > 0) setWidth(Math.max(200, node.clientWidth));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return [setNode, width];
+}
+
 const COLOR_MAP: Record<SeriesColorKey, string> = {
-  accent: '#18181b',
+  accent: 'var(--chart-ink, #18181b)',
   info: '#2563eb',
   success: '#10b981',
   warning: '#d97706',
@@ -38,11 +58,26 @@ function formatChartValue(value: number, unit?: string): string {
   return `${sign}${formatted} ${trimmed}`;
 }
 
+/** Round axis values (0, 500, 1000...) that enclose the data and always include zero. */
+export function niceAxisTicks(min: number, max: number): number[] {
+  const low = Math.min(0, min);
+  const high = Math.max(0, max) || (low < 0 ? 0 : 1);
+  const rough = (high - low || 1) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((s) => s >= rough * 0.999)!;
+  const first = Math.floor(low / step + 1e-9);
+  const last = Math.max(first + 1, Math.ceil(high / step - 1e-9));
+  return Array.from({ length: last - first + 1 }, (_, i) =>
+    Number(((first + i) * step).toPrecision(12))
+  );
+}
+
 function formatAxisTick(value: number): string {
   const sign = value < 0 ? '-' : '';
   const absVal = Math.abs(value);
-  if (absVal >= 1000) return `${sign}${(absVal / 1000).toFixed(1)}k`;
-  return `${sign}${Math.round(absVal)}`;
+  if (absVal >= 1_000_000) return `${sign}${Number((absVal / 1_000_000).toFixed(2))}M`;
+  if (absVal >= 1000) return `${sign}${Number((absVal / 1000).toFixed(2))}k`;
+  return `${sign}${Number(absVal.toPrecision(3))}`;
 }
 
 function visualCharLength(text: string): number {
@@ -82,6 +117,7 @@ export function pickVisibleAxisIndices(
 export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
   const chartId = useId();
   const { t } = useI18n();
+  const [plotRef, vbWidth] = usePlotWidth();
   const chartType = component.chart_type ?? 'bar';
   const labels = component.labels ?? [];
   const series = useMemo(() => component.series ?? [], [component.series]);
@@ -235,22 +271,22 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
     .filter((v) => typeof v === 'number' && Number.isFinite(v));
   const rawMin = allValues.length > 0 ? Math.min(...allValues) : 0;
   const rawMax = allValues.length > 0 ? Math.max(...allValues) : 0;
-  const domainMin = rawMin < 0 ? rawMin * 1.12 : 0;
-  const domainMax = rawMax > 0 ? rawMax * 1.12 : rawMin < 0 ? 0 : 1;
-  const domainSpan = domainMax - domainMin || 1;
-  const vbWidth = 520;
-  const vbHeight = Math.max(150, Math.min(340, component.height ?? 196));
+  const ticks = niceAxisTicks(rawMin, rawMax);
+  const domainMin = ticks[0];
+  const domainMax = ticks[ticks.length - 1];
+  const domainSpan = domainMax - domainMin;
+  const vbHeight = Math.max(150, Math.min(340, component.height ?? 220));
   const padLeft = 48;
   const padRight = 14;
-  const padTop = 14;
-  const padBottom = 26;
+  const padTop = 18;
+  const padBottom = 28;
   const plotW = vbWidth - padLeft - padRight;
   const plotH = vbHeight - padTop - padBottom;
   const count = labels.length;
 
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
-    y: padTop + plotH * (1 - ratio),
-    value: domainMin + domainSpan * ratio,
+  const yTicks = ticks.map((value) => ({
+    y: padTop + plotH * (1 - (value - domainMin) / domainSpan),
+    value,
   }));
 
   const xForIndex = (i: number): number => {
@@ -267,6 +303,8 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
   const hasSignedDomain = domainMin < 0 && domainMax > 0;
   const visibleXIndices = pickVisibleAxisIndices(labels, plotW);
   const denseSeries = count > 20;
+  const labelBars =
+    chartType === 'bar' && visibleSeries.length === 1 && count <= MAX_LABELED_BARS && rawMin >= 0;
 
   return (
     <div className="flex flex-col gap-2.5 border border-neutral-200 bg-white p-3.5 dark:border-zinc-700 dark:bg-zinc-900">
@@ -294,7 +332,7 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1.5">
-            {series.map((s, idx) => {
+            {(series.length > 1 || !component.title ? series : []).map((s, idx) => {
               const hidden = hiddenSeries.has(idx);
               const color = resolveColor(s, idx);
               return (
@@ -322,200 +360,208 @@ export const A2UIChartComponent: React.FC<Props> = ({ component }) => {
         )}
       </div>
 
-      <svg
-        viewBox={`0 0 ${vbWidth} ${vbHeight}`}
-        className="w-full overflow-visible select-none"
-        role="img"
-        aria-label={component.title ?? `${chartType} chart`}
-        onMouseLeave={() => setActiveIndex(null)}
-      >
-        <defs>
-          {visibleSeries.map(({ originalIndex, color }) => (
-            <linearGradient
-              key={originalIndex}
-              id={`${chartId}-grad-${originalIndex}`}
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="1"
-            >
-              <stop offset="0%" stopColor={color} stopOpacity="0.22" />
-              <stop offset="100%" stopColor={color} stopOpacity="0.01" />
-            </linearGradient>
-          ))}
-        </defs>
+      <div ref={plotRef} className="min-w-0">
+        <svg
+          viewBox={`0 0 ${vbWidth} ${vbHeight}`}
+          className="w-full overflow-visible select-none"
+          role="img"
+          aria-label={component.title ?? `${chartType} chart`}
+          onMouseLeave={() => setActiveIndex(null)}
+        >
+          <defs>
+            {visibleSeries.map(({ originalIndex, color }) => (
+              <linearGradient
+                key={originalIndex}
+                id={`${chartId}-grad-${originalIndex}`}
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="1"
+              >
+                <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+                <stop offset="100%" stopColor={color} stopOpacity="0.01" />
+              </linearGradient>
+            ))}
+          </defs>
 
-        {/* Horizontal gridlines + Y labels */}
-        {yTicks.map((tick, idx) => (
-          <g key={idx}>
+          {/* Horizontal gridlines + Y labels */}
+          {yTicks.map((tick, idx) => (
+            <g key={idx}>
+              <line
+                x1={padLeft}
+                y1={tick.y}
+                x2={vbWidth - padRight}
+                y2={tick.y}
+                stroke="currentColor"
+                strokeWidth="1"
+                className="text-neutral-100 dark:text-zinc-800"
+              />
+              <text
+                x={padLeft - 6}
+                y={tick.y + 3}
+                textAnchor="end"
+                fontSize="11"
+                className="fill-neutral-400 dark:fill-zinc-500 font-mono"
+              >
+                {formatAxisTick(tick.value)}
+              </text>
+            </g>
+          ))}
+
+          {/* Zero baseline for signed/negative domains */}
+          {hasSignedDomain && (
             <line
               x1={padLeft}
-              y1={tick.y}
+              y1={yZero}
               x2={vbWidth - padRight}
-              y2={tick.y}
+              y2={yZero}
               stroke="currentColor"
-              strokeWidth="1"
-              className="text-neutral-100 dark:text-zinc-800"
+              strokeWidth="1.2"
+              className="text-neutral-300 dark:text-zinc-600"
             />
-            <text
-              x={padLeft - 6}
-              y={tick.y + 3}
-              textAnchor="end"
-              fontSize="9.5"
-              className="fill-neutral-400 dark:fill-zinc-500 font-mono"
-            >
-              {formatAxisTick(tick.value)}
-            </text>
-          </g>
-        ))}
+          )}
 
-        {/* Zero baseline for signed/negative domains */}
-        {hasSignedDomain && (
-          <line
-            x1={padLeft}
-            y1={yZero}
-            x2={vbWidth - padRight}
-            y2={yZero}
-            stroke="currentColor"
-            strokeWidth="1.2"
-            className="text-neutral-300 dark:text-zinc-600"
-          />
-        )}
+          {/* Active hover column guide */}
+          {activeIndex !== null && (
+            <line
+              x1={xForIndex(activeIndex)}
+              y1={padTop}
+              x2={xForIndex(activeIndex)}
+              y2={padTop + plotH}
+              stroke="currentColor"
+              strokeDasharray="3 3"
+              strokeWidth="1"
+              className="text-neutral-300 dark:text-zinc-600"
+            />
+          )}
 
-        {/* Active hover column guide */}
-        {activeIndex !== null && (
-          <line
-            x1={xForIndex(activeIndex)}
-            y1={padTop}
-            x2={xForIndex(activeIndex)}
-            y2={padTop + plotH}
-            stroke="currentColor"
-            strokeDasharray="3 3"
-            strokeWidth="1"
-            className="text-neutral-300 dark:text-zinc-600"
-          />
-        )}
-
-        {/* Bar rendering */}
-        {chartType === 'bar' &&
-          labels.map((_, i) => {
-            const slot = plotW / count;
-            const groupW = Math.min(slot * 0.72, 64);
-            const gap = visibleSeries.length > 1 ? 3 : 0;
-            const barW = Math.max(
-              4,
-              (groupW - gap * (visibleSeries.length - 1)) / visibleSeries.length
-            );
-            const startX = padLeft + slot * i + (slot - groupW) / 2;
-            const dimmed = activeIndex !== null && activeIndex !== i;
-            return (
-              <g
-                key={i}
-                style={{ opacity: dimmed ? 0.5 : 1 }}
-                className="transition-opacity duration-150"
-              >
-                {visibleSeries.map(({ series: s, color }, sIdx) => {
-                  const val = Number(s.values[i] ?? 0);
-                  const yVal = yForValue(val);
-                  const y = Math.min(yVal, yZero);
-                  const h = Math.max(2, Math.abs(yVal - yZero));
-                  return (
-                    <rect
-                      key={s.name}
-                      x={startX + sIdx * (barW + gap)}
-                      y={y}
-                      width={barW}
-                      height={h}
-                      rx="1.5"
-                      fill={color}
-                    />
-                  );
-                })}
-              </g>
-            );
-          })}
-
-        {/* Line / Area rendering */}
-        {(chartType === 'line' || chartType === 'area') &&
-          visibleSeries.map(({ series: s, originalIndex, color }) => {
-            const pts = labels.map((_, i) => ({
-              x: xForIndex(i),
-              y: yForValue(Number(s.values[i] ?? 0)),
-            }));
-            const lineStr = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
-            const areaStr = `${pts[0].x.toFixed(1)},${yZero.toFixed(1)} ${lineStr} ${pts[pts.length - 1].x.toFixed(1)},${yZero.toFixed(1)}`;
-            return (
-              <g key={s.name}>
-                {chartType === 'area' && (
-                  <polygon points={areaStr} fill={`url(#${chartId}-grad-${originalIndex})`} />
-                )}
-                <polyline
-                  fill="none"
-                  stroke={color}
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={lineStr}
-                />
-                {pts.map((pt, i) => {
-                  if (denseSeries && activeIndex !== i) return null;
-                  return (
-                    <circle
-                      key={i}
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={activeIndex === i ? 4.2 : 2.5}
-                      fill={color}
-                      stroke="#ffffff"
-                      strokeWidth={activeIndex === i ? 1.5 : 0}
-                    />
-                  );
-                })}
-              </g>
-            );
-          })}
-
-        {/* X-axis labels (thinned automatically for dense series) + full-resolution hover hit zones */}
-        {labels.map((label, i) => {
-          const slot = plotW / count;
-          const hitX = chartType === 'bar' ? padLeft + slot * i : xForIndex(i) - slot / 2;
-          const showLabel = visibleXIndices.has(i);
-          const anchor =
-            chartType !== 'bar' && i === 0
-              ? 'start'
-              : chartType !== 'bar' && i === count - 1
-                ? 'end'
-                : 'middle';
-          return (
-            <g key={`${label}-${i}`}>
-              {showLabel && (
-                <text
-                  x={xForIndex(i)}
-                  y={vbHeight - 6}
-                  textAnchor={anchor}
-                  fontSize="10"
-                  className={
-                    activeIndex === i
-                      ? 'fill-neutral-900 dark:fill-white font-semibold'
-                      : 'fill-neutral-500 dark:fill-zinc-400'
-                  }
+          {/* Bar rendering */}
+          {chartType === 'bar' &&
+            labels.map((_, i) => {
+              const slot = plotW / count;
+              const groupW = Math.min(slot * 0.72, 64);
+              const gap = visibleSeries.length > 1 ? 3 : 0;
+              const barW = Math.max(
+                4,
+                (groupW - gap * (visibleSeries.length - 1)) / visibleSeries.length
+              );
+              const startX = padLeft + slot * i + (slot - groupW) / 2;
+              const dimmed = activeIndex !== null && activeIndex !== i;
+              return (
+                <g
+                  key={i}
+                  style={{ opacity: dimmed ? 0.5 : 1 }}
+                  className="transition-opacity duration-150"
                 >
-                  {label}
-                </text>
-              )}
-              <rect
-                x={Math.max(padLeft, hitX)}
-                y={padTop}
-                width={Math.max(slot, 6)}
-                height={plotH + padBottom}
-                fill="transparent"
-                className="cursor-pointer"
-                onMouseEnter={() => setActiveIndex(i)}
-              />
-            </g>
-          );
-        })}
-      </svg>
+                  {visibleSeries.map(({ series: s, color }, sIdx) => {
+                    const val = Number(s.values[i] ?? 0);
+                    const yVal = yForValue(val);
+                    const y = Math.min(yVal, yZero);
+                    const h = Math.max(2, Math.abs(yVal - yZero));
+                    const x = startX + sIdx * (barW + gap);
+                    return (
+                      <React.Fragment key={s.name}>
+                        <rect x={x} y={y} width={barW} height={h} rx="1.5" fill={color} />
+                        {labelBars && (
+                          <text
+                            x={x + barW / 2}
+                            y={y - 6}
+                            textAnchor="middle"
+                            fontSize="12"
+                            className="fill-neutral-700 font-semibold tabular-nums dark:fill-zinc-200"
+                          >
+                            {formatChartValue(val, unit)}
+                          </text>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </g>
+              );
+            })}
+
+          {/* Line / Area rendering */}
+          {(chartType === 'line' || chartType === 'area') &&
+            visibleSeries.map(({ series: s, originalIndex, color }) => {
+              const pts = labels.map((_, i) => ({
+                x: xForIndex(i),
+                y: yForValue(Number(s.values[i] ?? 0)),
+              }));
+              const lineStr = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
+              const areaStr = `${pts[0].x.toFixed(1)},${yZero.toFixed(1)} ${lineStr} ${pts[pts.length - 1].x.toFixed(1)},${yZero.toFixed(1)}`;
+              return (
+                <g key={s.name}>
+                  {chartType === 'area' && (
+                    <polygon points={areaStr} fill={`url(#${chartId}-grad-${originalIndex})`} />
+                  )}
+                  <polyline
+                    fill="none"
+                    stroke={color}
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points={lineStr}
+                  />
+                  {pts.map((pt, i) => {
+                    if (denseSeries && activeIndex !== i) return null;
+                    return (
+                      <circle
+                        key={i}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={activeIndex === i ? 4.2 : 2.5}
+                        fill={color}
+                        stroke="#ffffff"
+                        strokeWidth={activeIndex === i ? 1.5 : 0}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
+
+          {/* X-axis labels (thinned automatically for dense series) + full-resolution hover hit zones */}
+          {labels.map((label, i) => {
+            const slot = plotW / count;
+            const hitX = chartType === 'bar' ? padLeft + slot * i : xForIndex(i) - slot / 2;
+            const showLabel = visibleXIndices.has(i);
+            const anchor =
+              chartType !== 'bar' && i === 0
+                ? 'start'
+                : chartType !== 'bar' && i === count - 1
+                  ? 'end'
+                  : 'middle';
+            return (
+              <g key={`${label}-${i}`}>
+                {showLabel && (
+                  <text
+                    x={xForIndex(i)}
+                    y={vbHeight - 7}
+                    textAnchor={anchor}
+                    fontSize="12"
+                    className={
+                      activeIndex === i
+                        ? 'fill-neutral-900 dark:fill-white font-semibold'
+                        : 'fill-neutral-500 dark:fill-zinc-400'
+                    }
+                  >
+                    {label}
+                  </text>
+                )}
+                <rect
+                  x={Math.max(padLeft, hitX)}
+                  y={padTop}
+                  width={Math.max(slot, 6)}
+                  height={plotH + padBottom}
+                  fill="transparent"
+                  className="cursor-pointer"
+                  onMouseEnter={() => setActiveIndex(i)}
+                />
+              </g>
+            );
+          })}
+        </svg>
+      </div>
     </div>
   );
 };

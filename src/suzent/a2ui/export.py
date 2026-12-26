@@ -4,8 +4,11 @@ A saved canvas is a snapshot for reading, so buttons and forms, which only
 talk back to the chat that drew them, are left out.
 """
 
+import base64
 import hashlib
+import mimetypes
 import re
+from collections.abc import Callable
 from html import escape
 from pathlib import Path
 
@@ -32,8 +35,13 @@ from suzent.a2ui.models import (
     A2UIText,
     A2UITimeline,
 )
+from suzent.logger import get_logger
+
+logger = get_logger(__name__)
 
 CANVAS_DIRNAME = "canvas"
+
+type PathResolve = Callable[[str], Path]
 
 _STYLE = """
 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -74,7 +82,25 @@ figcaption { font-size: 13px; }
 _GAPS = {"sm": 8, "md": 16, "lg": 24}
 
 
-def _render(component: A2UIComponent) -> str:
+def _image_source(src: str, resolve: PathResolve | None) -> str | None:
+    """What a saved page can load for *src*; project files are embedded."""
+    if re.match(r"(https?://|data:image/|blob:)", src, re.I):
+        return src
+    # A single letter before the colon is a Windows drive, not a protocol.
+    if not src or src.startswith("//") or re.match(r"[a-z][a-z0-9+.-]+:", src, re.I):
+        return None
+    media_type = mimetypes.guess_type(src)[0] or ""
+    if resolve is None or not media_type.startswith("image/"):
+        return None
+    try:
+        content = resolve(src).read_bytes()
+    except (OSError, ValueError) as exc:
+        logger.warning("Left an image out of a saved canvas: {}", exc)
+        return None
+    return f"data:{media_type};base64,{base64.b64encode(content).decode()}"
+
+
+def _render(component: A2UIComponent, resolve: PathResolve | None = None) -> str:
     match component:
         case A2UIText(variant="heading"):
             return f"<h2>{escape(component.content)}</h2>"
@@ -179,8 +205,8 @@ def _render(component: A2UIComponent) -> str:
             )
             return f'<div class="kv">{entries}</div>'
         case A2UIImage():
-            src = component.src.strip()
-            if not re.match(r"^(https?://|data:image/|blob:|/)", src, re.I):
+            src = _image_source(component.src.strip(), resolve)
+            if src is None:
                 return ""
             cap_parts = []
             if component.caption:
@@ -200,24 +226,24 @@ def _render(component: A2UIComponent) -> str:
             )
         case A2UICard():
             title = f"<h2>{escape(component.title)}</h2>" if component.title else ""
-            inner = "".join(_render(child) for child in component.children)
+            inner = "".join(_render(child, resolve) for child in component.children)
             return f'<section class="card">{title}{inner}</section>'
         case A2UIColumns():
             ratios = (component.ratios or []) + [1.0] * len(component.children)
             cells = "".join(
-                f'<div style="flex:{ratio:g}">{_render(child)}</div>'
+                f'<div style="flex:{ratio:g}">{_render(child, resolve)}</div>'
                 for child, ratio in zip(component.children, ratios)
             )
             return f'<div class="columns">{cells}</div>'
         case A2UIStack():
-            inner = "".join(_render(child) for child in component.children)
+            inner = "".join(_render(child, resolve) for child in component.children)
             return (
                 f'<div class="stack" style="gap:{_GAPS[component.gap]}px">{inner}</div>'
             )
         case A2UITabs():
             panels = "".join(
                 f'<section class="tab-panel"><h3>{escape(tab.label)}</h3>'
-                + "".join(_render(child) for child in tab.children)
+                + "".join(_render(child, resolve) for child in tab.children)
                 + "</section>"
                 for tab in component.tabs
             )
@@ -229,7 +255,7 @@ def _render(component: A2UIComponent) -> str:
                 if component.summary
                 else ""
             )
-            inner = "".join(_render(child) for child in component.children)
+            inner = "".join(_render(child, resolve) for child in component.children)
             return (
                 f"<details{open_attr}><summary>{escape(component.title)}{summary_note}</summary>"
                 f'<div class="stack" style="gap:12px;margin-top:12px">{inner}</div></details>'
@@ -237,7 +263,7 @@ def _render(component: A2UIComponent) -> str:
     return ""
 
 
-def surface_to_html(surface: A2UISurface) -> str:
+def surface_to_html(surface: A2UISurface, resolve: PathResolve | None = None) -> str:
     """A self-contained page showing *surface* as it read when saved."""
     title = surface.title or surface.id
     if isinstance(surface.component, A2UIHtml):
@@ -251,7 +277,7 @@ def surface_to_html(surface: A2UISurface) -> str:
         '<!DOCTYPE html>\n<html><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(title)}</title><style>{_STYLE}</style></head>"
-        f"<body><main><h1>{escape(title)}</h1>{_render(surface.component)}</main></body></html>\n"
+        f"<body><main><h1>{escape(title)}</h1>{_render(surface.component, resolve)}</main></body></html>\n"
     )
 
 
@@ -264,7 +290,12 @@ def canvas_file_name(surface: A2UISurface, chat_id: str) -> str:
     return f"{stem[:80] or 'canvas'}-{tag}.html"
 
 
-def save_surface(surface: A2UISurface, chat_id: str, project_dir: Path) -> Path:
+def save_surface(
+    surface: A2UISurface,
+    chat_id: str,
+    project_dir: Path,
+    resolve: PathResolve | None = None,
+) -> Path:
     """Write *surface* under the project library's ``artifacts/canvas/``."""
     target = (
         project_dir
@@ -273,5 +304,5 @@ def save_surface(surface: A2UISurface, chat_id: str, project_dir: Path) -> Path:
         / canvas_file_name(surface, chat_id)
     )
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(surface_to_html(surface), encoding="utf-8")
+    target.write_text(surface_to_html(surface, resolve), encoding="utf-8")
     return target

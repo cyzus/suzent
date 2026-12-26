@@ -3393,6 +3393,8 @@ export const zhCN = {
     copy: '复制',
     copied: '已复制',
     total: '总计',
+    imageUnavailable: '图片无法显示',
+    openImage: '打开图片',
   },
   citations: {
     sourceCount: '{count} 个来源',
