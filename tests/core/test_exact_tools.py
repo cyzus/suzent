@@ -65,3 +65,22 @@ def test_exact_tools_leaves_mcp_servers_out():
         assert am._build_mcp_servers({"exact_tools": True}) == []
 
     saved.assert_not_called()
+
+
+def test_regent_gets_exactly_the_tools_its_tools_tab_lists():
+    from suzent.core.focal_agent import (
+        FOCAL_CHAT_ID,
+        FOCAL_TOOL_NAMES,
+        apply_focal_tool_policy,
+        focal_tools,
+    )
+    from suzent.tools.registry import get_tool_class
+
+    config: dict = {"tools": ["GlobTool", "SkillTool"]}
+    apply_focal_tool_policy(config, FOCAL_CHAT_ID)
+    loaded, deferred = _tools(config)
+
+    assert loaded == {get_tool_class(name).tool_name for name in FOCAL_TOOL_NAMES}
+    assert not loaded & {"glob_search", "grep_search", "skill_execute"}
+    assert deferred == set()
+    assert len(focal_tools()) == len(loaded)
