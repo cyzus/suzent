@@ -4,6 +4,7 @@
 
 ### Release notes
 - Share your location once when the agent asks
+- Web page loading bar now runs along the bottom of the tool row
 
 ## [mobile-v0.16.2] - 2026-12-23
 
