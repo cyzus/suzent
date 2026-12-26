@@ -1291,6 +1291,8 @@ struct SuzentMarkdown: View {
 /// How surfaces in the transcript act; set once by the conversation so every reply shares it.
 struct SurfaceHandler {
     let interactive: (A2UISurface) -> Bool
+    /// The user has written since this question form was asked.
+    let answered: (A2UISurface) -> Bool
     /// Resolves to whether the action was delivered.
     let act: (A2UISurface, String, [String: JSONValue]) async -> Bool
 }
@@ -1402,7 +1404,8 @@ struct ActivityContent: View {
                 }
                 else if chunk.first?.type == "incoming-message" { IncomingMessageRow(text: chunk.first?.text ?? "", citationSources: citationSources) }
                 else if chunk.first?.type == "a2ui", let surface = chunk.first?.surface {
-                    SurfaceView(surface: surface, interactive: surfaceHandler?.interactive(surface) ?? false) { action, context in
+                    SurfaceView(surface: surface, interactive: surfaceHandler?.interactive(surface) ?? false,
+                                answered: surfaceHandler?.answered(surface) ?? false) { action, context in
                         await surfaceHandler?.act(surface, action, context) ?? false
                     }
                 }

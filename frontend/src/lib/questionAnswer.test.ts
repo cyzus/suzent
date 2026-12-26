@@ -1,20 +1,50 @@
 import { describe, expect, it } from 'vitest';
-import { formatQuestionAnswer, isAnsweredQuestion, isQuestionSurface } from './questionAnswer';
+import {
+  formatQuestionAnswer,
+  isAnsweredQuestion,
+  isQuestionSurface,
+  surfaceRendererKey,
+} from './questionAnswer';
 import type { A2UISurface } from '../types/a2ui';
 
 describe('formatQuestionAnswer', () => {
   it('reads as question and answer, one per line', () => {
     expect(
-      formatQuestionAnswer({
-        '用哪个配色？': '暖色',
-        'Which days?': ['Mon', 'Wed'],
-        surface_id: 'question_x',
-      })
+      formatQuestionAnswer(
+        {
+          '用哪个配色？': '暖色',
+          'Which days?': ['Mon', 'Wed'],
+          surface_id: 'question_x',
+        },
+        '(skipped)'
+      )
     ).toBe('用哪个配色？: 暖色\nWhich days?: Mon, Wed');
   });
 
   it('uses a clicked button label as the answer', () => {
-    expect(formatQuestionAnswer({ button_label: 'Approve', note: 'x' })).toBe('Approve');
+    expect(formatQuestionAnswer({ button_label: 'Approve', note: 'x' }, '(skipped)')).toBe(
+      'Approve'
+    );
+  });
+});
+
+describe('blank answers and repeated forms', () => {
+  it('marks a question left blank as skipped', () => {
+    expect(formatQuestionAnswer({ 'A?': '', 'B?': [] }, '（跳过）')).toBe(
+      'A?: （跳过）\nB?: （跳过）'
+    );
+  });
+
+  it('starts each asking of a form afresh but keeps other surfaces across updates', () => {
+    const at = (rev: number, action: string): A2UISurface => ({
+      id: 'question_'.slice(0, action === 'submit_question' ? undefined : 1),
+      rev,
+      component: { type: 'form', action, fields: [] },
+    });
+    expect(surfaceRendererKey(at(1, 'submit_question'))).not.toBe(
+      surfaceRendererKey(at(2, 'submit_question'))
+    );
+    expect(surfaceRendererKey(at(1, 'save'))).toBe(surfaceRendererKey(at(2, 'save')));
   });
 });
 

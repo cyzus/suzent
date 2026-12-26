@@ -644,6 +644,8 @@
 "Previous" = "上一题";
 "Back" = "返回";
 "Skip" = "跳过";
+"(skipped)" = "（跳过）";
+"Answered" = "已回答";
 "Next" = "下一题";
 "Something else" = "其他答案";
 "Something else…" = "其他…";

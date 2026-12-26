@@ -388,6 +388,8 @@
     <string name="surface_question_progress">Question %1$d of %2$d</string>
     <string name="surface_back">Back</string>
     <string name="surface_skip">Skip</string>
+    <string name="surface_skipped">(skipped)</string>
+    <string name="surface_answered">Answered</string>
     <string name="surface_next">Next</string>
     <string name="surface_something_else">Something else…</string>
     <string name="surface_own_answer">Something else</string>

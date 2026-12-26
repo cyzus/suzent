@@ -1645,22 +1645,14 @@ private fun SettingsFooter(text: String) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Question forms the user has replied to since, which are not offered again (desktop `isAnsweredQuestion`). */
-private fun answeredQuestions(chat: Chat): Set<String> {
-    val lastUser = chat.messages.indexOfLast { it.role == "user" }
-    if (lastUser < 0) return emptySet()
-    return chat.messages.take(lastUser).flatMap { it.parts }.mapNotNull { part ->
-        part.surface?.takeIf { (it.component as? A2UIComponent.Form)?.action == "submit_question" }?.id
-    }.toSet()
-}
-
 private fun surfaceHandler(model: MobileModel, chat: Chat): SurfaceHandler {
-    val answered = answeredQuestions(chat)
+    val answered = answeredQuestions(chat.messages)
     val idle = !model.busy && !model.streaming && !chat.running
     val canSend = model.device?.permissions?.send == true && chat.id.isNotEmpty()
     // A blocked question is answered while the run waits; anything else starts a new turn.
     return SurfaceHandler(
-        interactive = { surface -> canSend && if (surface.deferred) model.surfacesSupported else idle && surface.id !in answered },
+        interactive = { surface -> canSend && if (surface.deferred) model.surfacesSupported else idle && surface.asking !in answered },
+        answered = { surface -> surface.asking in answered },
         act = { surface, action, context, done -> model.act(surface, action, context, done) })
 }
 

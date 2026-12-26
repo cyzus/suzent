@@ -67,7 +67,7 @@ class SurfaceTest {
         val questions = fixtures.getJSONArray("question_answers")
         for (index in 0 until questions.length()) {
             val case = questions.getJSONObject(index)
-            assertEquals(case.getString("text"), questionAnswerText(jsonMap(case.getJSONObject("context"))))
+            assertEquals(case.getString("text"), questionAnswerText(jsonMap(case.getJSONObject("context")), "(skipped)"))
         }
         val deferred = fixtures.getJSONArray("deferred_answers")
         for (index in 0 until deferred.length()) {
@@ -79,6 +79,15 @@ class SurfaceTest {
             val case = messages.getJSONObject(index)
             assertEquals(case.opt("label") as? String, canvasActionLabel(case.getString("text")))
         }
+    }
+
+    @Test fun aQuestionAskedAgainUnderOneIdIsNotAlreadyAnswered() {
+        fun form(rev: Int) = A2UISurface.parse(JSONObject(
+            """{"id":"question_","title":"question_","rev":$rev,"component":{"type":"form","action":"submit_question","fields":[]}}"""))
+        fun reply(surface: A2UISurface) = ChatMessage("assistant", "", parts = listOf(MessagePart("a2ui", surface = surface)))
+        val messages = listOf(reply(form(1)), ChatMessage("user", "ok"), reply(form(2)))
+        assertEquals(setOf(form(1).asking), answeredQuestions(messages))
+        assertNull(form(1).displayTitle)
     }
 
     @Test fun liveSurfacesUpsertAndAnsweredQuestionsLeave() {
