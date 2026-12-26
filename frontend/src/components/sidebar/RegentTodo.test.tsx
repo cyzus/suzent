@@ -39,6 +39,23 @@ const render = (rows: ChatStateRow[], projectFilter = '', nextSteps: NextStep[] 
   );
 
 describe("Regent's to-do panel", () => {
+  it('keeps the daily brief folded at the bottom once it has left the chat', () => {
+    const moved = row('moved', { state: 'idle', lastActiveAt: new Date().toISOString() });
+    const panel = (briefSince: Date | null): string =>
+      renderToStaticMarkup(
+        <RegentTodoView
+          rows={[row('a'), moved]}
+          briefSince={briefSince}
+          onOpenChat={() => {}}
+          onResolve={() => {}}
+        />
+      );
+    expect(panel(null)).not.toContain('dailyBrief');
+    const html = panel(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000));
+    expect(html.indexOf('dailyBrief.since')).toBeGreaterThan(html.indexOf('Chat a'));
+    expect(html).not.toContain('Chat moved');
+  });
+
   it('lists only what waits on the user, blocking ones first and the first one open', () => {
     const html = render([
       row('a', { waitingReason: 'Which layout?' }),

@@ -3,20 +3,22 @@ import type { Message } from '../../types/api';
 import { useI18n } from '../../i18n';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { CompactionDivider } from './CompactionDivider';
+import { messageDayLabel } from '../../lib/chatUtils';
 import { compactionNoticeDetails } from '../../lib/compactionNotices';
+import { NoteLine } from './NoteLine';
 import { DisclosureChevron } from '../DisclosureChevron';
 import { BrutalButton } from '../BrutalButton';
 import {
   ArrowPathIcon,
-  ArrowTurnDownRightIcon,
-  ArrowUpRightIcon,
   BoltIcon,
   ChatBubbleLeftRightIcon,
   ClockIcon,
   CommandLineIcon,
   FlagIcon,
+  HeartIcon,
   InformationCircleIcon,
   PaperAirplaneIcon,
+  UserGroupIcon,
 } from '@heroicons/react/24/outline';
 import {
   parseTrigger,
@@ -25,6 +27,7 @@ import {
   type ParsedTrigger,
   type TriggerEntry,
   type TriggerKind,
+  type TriggerOutcome,
 } from '../../lib/triggerRows';
 import type { LinkedChat } from './chatToolLink';
 import { useOpenChat } from './openChatContext';
@@ -187,17 +190,30 @@ export const LoadingIndicator: React.FC = () => {
 const TRIGGER_ICONS: Record<TriggerKind, React.ComponentType<React.SVGProps<SVGSVGElement>>> = {
   agent: ChatBubbleLeftRightIcon,
   scheduled: ClockIcon,
+  heartbeat: HeartIcon,
   goal: FlagIcon,
   restart: ArrowPathIcon,
   command: CommandLineIcon,
+  subagent: UserGroupIcon,
+  subagentReply: UserGroupIcon,
+  batch: BoltIcon,
   other: BoltIcon,
 };
 
-function triggerSourceLabel(trigger: ParsedTrigger, t: (key: string) => string): string {
+function triggerSourceLabel(
+  trigger: ParsedTrigger,
+  t: (key: string, params?: Record<string, string | number>) => string
+): string {
+  if (trigger.kind === 'heartbeat') return t('chatMessage.trigger.heartbeat');
+  if (trigger.kind === 'batch')
+    return t('chatMessage.trigger.batch', { count: trigger.count ?? 0 });
   if (trigger.kind === 'goal') return t('chatMessage.trigger.goal');
   if (trigger.kind === 'restart') return t('chatMessage.trigger.restart');
   return trigger.source || t('chatMessage.trigger.other');
 }
+
+// More hand-offs than this fold into a count.
+const MAX_DISPATCH_LINES = 3;
 
 function linkedTriggerChatId(trigger: ParsedTrigger): string | null {
   if (trigger.kind !== 'agent') return null;
@@ -210,23 +226,40 @@ function hasTriggerDetails(entries: TriggerEntry[]): boolean {
   return entries.some((entry) => entry.trigger.body || entry.trigger.command);
 }
 
-function commandSummary(
-  command: CommandResult,
+function outcomeSummary(
+  outcome: TriggerOutcome,
   t: (key: string, params?: Record<string, string>) => string
 ): string {
-  const failed = command.status === 'failed';
-  if (failed && command.exitCode) {
-    return command.elapsed
+  const failed = outcome.status === 'failed';
+  if (failed && outcome.exitCode) {
+    return outcome.elapsed
       ? t('chatMessage.trigger.command.failedExitAfter', {
-          code: command.exitCode,
-          elapsed: command.elapsed,
+          code: outcome.exitCode,
+          elapsed: outcome.elapsed,
         })
-      : t('chatMessage.trigger.command.failedExit', { code: command.exitCode });
+      : t('chatMessage.trigger.command.failedExit', { code: outcome.exitCode });
   }
   const key = failed ? 'failed' : 'completed';
-  return command.elapsed
-    ? t(`chatMessage.trigger.command.${key}After`, { elapsed: command.elapsed })
+  return outcome.elapsed
+    ? t(`chatMessage.trigger.command.${key}After`, { elapsed: outcome.elapsed })
     : t(`chatMessage.trigger.command.${key}`);
+}
+
+/** What a line says after its name: how the work ended, or the first words of the message. */
+function triggerSummary(
+  trigger: ParsedTrigger,
+  t: (key: string, params?: Record<string, string>) => string
+): string | undefined {
+  if (trigger.outcome) return outcomeSummary(trigger.outcome, t);
+  if (trigger.notice) {
+    const status = t(`chatMessage.trigger.session.${trigger.notice.status}`);
+    return trigger.notice.detail ? `${status} · ${trigger.notice.detail}` : status;
+  }
+  return triggerPreview(trigger.body) || undefined;
+}
+
+function hasFailed(trigger: ParsedTrigger): boolean {
+  return trigger.outcome?.status === 'failed' || trigger.notice?.status === 'failed';
 }
 
 const CommandResultDetails: React.FC<{ command: CommandResult; showSummary: boolean }> = ({
@@ -240,7 +273,7 @@ const CommandResultDetails: React.FC<{ command: CommandResult; showSummary: bool
         <div
           className={`text-[12px] ${command.status === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400'}`}
         >
-          {commandSummary(command, t)}
+          {outcomeSummary(command, t)}
         </div>
       )}
       {command.error && (
@@ -269,7 +302,7 @@ const TriggerDetails: React.FC<{ entries: TriggerEntry[]; summaryShown?: boolean
   const { t, locale } = useI18n();
   const showState = entries.length > 1;
   return (
-    <div className="mt-1.5 max-h-80 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain border-l-2 border-neutral-200 pl-3 dark:border-zinc-700">
+    <div className="mt-1 max-h-80 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain border-l-2 border-neutral-200 pl-3 dark:border-zinc-700">
       {entries.map((entry) => {
         const time = formatTriggerTime(entry.timestamp, locale);
         return (
@@ -299,79 +332,266 @@ const TriggerDetails: React.FC<{ entries: TriggerEntry[]; summaryShown?: boolean
   );
 };
 
+/** Splits a one-placeholder label, so the name in it can stand out from the verb. */
+function labelParts(label: (subject: string) => string): [string, string] {
+  const [before, after = ''] = label('\u0000').split('\u0000');
+  return [before, after];
+}
+
+interface EventLineProps {
+  icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
+  /** The line's wording around its subject, such as "Sent to {name}". */
+  label: (subject: string) => string;
+  subject: string;
+  subjectTitle?: string;
+  /** Says what kind of event this is, for a pointer or a screen reader. */
+  kind?: string;
+  preview?: string;
+  failed?: boolean;
+  count?: number;
+  timestamp?: string;
+  /** Puts the time in a column at the right edge, for lines stacked in a list. */
+  stacked?: boolean;
+  /** Opens the chat the subject names. */
+  onOpen?: () => void;
+  /** Shown under the line once it is unfolded. */
+  details?: React.ReactNode;
+}
+
+const LINE_BUTTON_CLASS =
+  'rounded-xs text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue';
+
 /**
- * What started an agent turn without the user: another chat's message, a
- * scheduled task, goal mode or a background result. One quiet line, because
- * it is context for the reply rather than part of the conversation; repeats
- * that got no reply arrive here merged as one row.
+ * One line for anything that happened around a reply: work handed out, a
+ * message that came in, a wake-up, a background result. They share one size,
+ * icon slot and left edge, so a run of them reads as a quiet log. The name
+ * opens its chat; the rest of the line unfolds the details.
  */
-export const TriggerRow: React.FC<{ entries: TriggerEntry[]; className?: string }> = ({
-  entries,
-  className = 'pl-2 md:pl-4',
+const EventLine: React.FC<EventLineProps> = ({
+  icon: Icon,
+  label,
+  subject,
+  subjectTitle,
+  kind,
+  preview,
+  failed = false,
+  count = 1,
+  timestamp,
+  stacked = false,
+  onOpen,
+  details,
 }) => {
   const { t, locale } = useI18n();
-  const openChat = useOpenChat();
   const [expanded, setExpanded] = React.useState(false);
+  const [before, after] = labelParts(label);
+  const time = formatTriggerTime(timestamp, locale);
+  const day = messageDayLabel(timestamp, locale, {
+    today: '',
+    yesterday: t('chatMessage.yesterday'),
+  })?.label;
+  const toggle = (): void => setExpanded((value) => !value);
+
+  const name = (
+    <>
+      {before}
+      <span
+        title={subjectTitle}
+        className={`font-medium text-neutral-700 dark:text-zinc-200 ${onOpen ? 'group-hover/name:underline' : ''}`}
+      >
+        {subject}
+      </span>
+      {after}
+    </>
+  );
+  const rest = (
+    <>
+      {preview && (
+        <span
+          className={`min-w-0 shrink-[4] truncate ${failed ? 'text-red-600 dark:text-red-400' : ''}`}
+        >
+          {preview}
+        </span>
+      )}
+      {count > 1 && (
+        <span className="shrink-0 tabular-nums">{t('chatMessage.trigger.count', { count })}</span>
+      )}
+      {time && (
+        <time
+          dateTime={timestamp}
+          className={`shrink-0 text-[11px] tabular-nums ${stacked ? 'ml-auto pl-2' : ''}`}
+        >
+          {day ? `${day} ${time}` : time}
+        </time>
+      )}
+      {details && (
+        <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
+      )}
+    </>
+  );
+  const nameClass = 'min-w-0 truncate';
+  // A long preview gives way before the name does.
+  const restClass = `flex min-w-0 shrink-[4] items-center gap-2 ${stacked ? 'flex-1' : ''}`;
+
+  return (
+    <>
+      <div
+        title={kind}
+        className="flex min-h-6 max-w-full min-w-0 items-center gap-2 text-[12px] leading-5 text-neutral-500 dark:text-zinc-400"
+      >
+        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        {onOpen ? (
+          <>
+            <button
+              type="button"
+              className={`group/name ${LINE_BUTTON_CLASS} ${nameClass}`}
+              onClick={onOpen}
+              title={`${t('toolCallBlock.openChat')} · ${subject}`}
+            >
+              {name}
+            </button>
+            {details ? (
+              <button
+                type="button"
+                className={`${LINE_BUTTON_CLASS} ${restClass} min-h-6 pr-1 hover:text-neutral-800 dark:hover:text-zinc-100`}
+                onClick={toggle}
+                aria-expanded={expanded}
+                aria-label={kind}
+              >
+                {rest}
+              </button>
+            ) : (
+              <span className={restClass}>{rest}</span>
+            )}
+          </>
+        ) : details ? (
+          <button
+            type="button"
+            className={`${LINE_BUTTON_CLASS} flex min-w-0 items-center gap-2 pr-1 hover:text-neutral-800 dark:hover:text-zinc-100 ${stacked ? 'flex-1' : ''}`}
+            onClick={toggle}
+            aria-expanded={expanded}
+          >
+            <span className={nameClass}>{name}</span>
+            {rest}
+          </button>
+        ) : (
+          <>
+            <span className={nameClass}>{name}</span>
+            <span className={restClass}>{rest}</span>
+          </>
+        )}
+      </div>
+      {details && expanded && <div className="pb-1 pl-[22px]">{details}</div>}
+    </>
+  );
+};
+
+/** The wording for what woke the agent; a reply says which message it answers. */
+function triggerLabel(
+  trigger: ParsedTrigger,
+  answered: boolean,
+  t: (key: string, params?: Record<string, string>) => string
+): (subject: string) => string {
+  switch (trigger.kind) {
+    case 'agent':
+      return (source) => t(`chatMessage.trigger.${answered ? 'repliesTo' : 'from'}`, { source });
+    case 'subagentReply':
+      return (source) => t('chatMessage.trigger.subagentReply', { source });
+    case 'heartbeat':
+    case 'scheduled':
+      return (source) => t('chatMessage.trigger.wokenBy', { source });
+    default:
+      return (source) => source;
+  }
+}
+
+function useOpenTriggerChat(trigger: ParsedTrigger | undefined): (() => void) | undefined {
+  const openChat = useOpenChat();
+  const chatId = trigger && linkedTriggerChatId(trigger);
+  return openChat && chatId ? () => void openChat(chatId) : undefined;
+}
+
+/**
+ * What started an agent turn without the user: another chat's message, a
+ * scheduled task, goal mode or a background result. Repeats that got no reply
+ * arrive here merged as one row.
+ */
+export const TriggerRow: React.FC<{
+  entries: TriggerEntry[];
+  className?: string;
+  stacked?: boolean;
+}> = ({ entries, className = '', stacked }) => {
+  const { t } = useI18n();
   const last = entries[entries.length - 1];
+  const onOpen = useOpenTriggerChat(last?.trigger);
   if (!last) return null;
 
   const { trigger } = last;
-  const Icon = TRIGGER_ICONS[trigger.kind];
-  const preview = trigger.command
-    ? commandSummary(trigger.command, t)
-    : triggerPreview(trigger.body);
-  const failed = trigger.command?.status === 'failed';
-  const time = formatTriggerTime(last.timestamp, locale);
-  const hasDetails = hasTriggerDetails(entries);
-  const chatId = openChat ? linkedTriggerChatId(trigger) : null;
-
   return (
     <div className={`w-full max-w-3xl ${className}`}>
-      <div className="flex w-full min-w-0 items-center gap-1">
+      <EventLine
+        icon={TRIGGER_ICONS[trigger.kind]}
+        // In a list of messages the icon says it; "From" on every line is noise.
+        label={
+          stacked && trigger.kind === 'agent' ? (source) => source : triggerLabel(trigger, false, t)
+        }
+        subject={triggerSourceLabel(trigger, t)}
+        subjectTitle={trigger.reference}
+        kind={t(`chatMessage.trigger.kind.${trigger.kind}`)}
+        preview={triggerSummary(trigger, t)}
+        failed={hasFailed(trigger)}
+        count={entries.length}
+        timestamp={last.timestamp}
+        stacked={stacked}
+        onOpen={onOpen}
+        details={
+          hasTriggerDetails(entries) ? <TriggerDetails entries={entries} summaryShown /> : undefined
+        }
+      />
+    </div>
+  );
+};
+
+const FOLDED_BLOCK_LINES = 3;
+
+/**
+ * Events that came in one after another with nothing said between them. They
+ * read as one list; all but the latest few wait behind a count.
+ */
+export const TriggerBlock: React.FC<{
+  runs: TriggerEntry[][];
+  /** The `data-message-index` a run is jumped to by. */
+  rowIndex: (index: number) => number;
+}> = ({ runs, rowIndex }) => {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = React.useState(false);
+  // Folding a single line away would save nothing.
+  const folds = runs.length > FOLDED_BLOCK_LINES + 1;
+  const shown = folds && !expanded ? runs.slice(-FOLDED_BLOCK_LINES) : runs;
+  return (
+    <div className="w-full max-w-3xl space-y-1">
+      {folds && (
         <button
           type="button"
-          className="group/trigger flex flex-1 min-w-0 items-center gap-2 rounded-xs py-1 text-left text-[13px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100"
-          onClick={() => hasDetails && setExpanded((value) => !value)}
-          aria-expanded={hasDetails ? expanded : undefined}
-          title={t(`chatMessage.trigger.kind.${trigger.kind}`)}
+          className={`${LINE_BUTTON_CLASS} flex min-h-6 items-center gap-2 text-[12px] text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-100`}
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
         >
-          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span
-            className="shrink-0 truncate font-medium text-neutral-700 dark:text-neutral-200 max-w-[45%]"
-            title={trigger.reference}
-          >
-            {triggerSourceLabel(trigger, t)}
+          <span className="flex w-3.5 justify-center">
+            <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
           </span>
-          {preview && (
-            <span className={`min-w-0 truncate ${failed ? 'text-red-600 dark:text-red-400' : ''}`}>
-              {preview}
-            </span>
-          )}
-          <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-[11px] text-neutral-400 dark:text-neutral-500">
-            {entries.length > 1 && (
-              <span className="font-mono">
-                {t('chatMessage.trigger.count', { count: entries.length })}
-              </span>
-            )}
-            {time && <time dateTime={last.timestamp}>{time}</time>}
-            {hasDetails && (
-              <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
-            )}
-          </span>
+          {expanded
+            ? t('chatMessage.trigger.hideEarlier')
+            : t('chatMessage.trigger.earlier', { count: runs.length - shown.length })}
         </button>
-        {chatId && (
-          <button
-            type="button"
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-xs text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-current"
-            onClick={() => void openChat!(chatId)}
-            aria-label={`${t('toolCallBlock.openChat')} · ${triggerSourceLabel(trigger, t)}`}
-            title={`${t('toolCallBlock.openChat')} · ${triggerSourceLabel(trigger, t)}`}
-          >
-            <ArrowUpRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-      {expanded && <TriggerDetails entries={entries} summaryShown />}
+      )}
+      {shown.map((run) => {
+        const index = run[run.length - 1].index;
+        return (
+          <div key={index} data-message-index={rowIndex(index)}>
+            <TriggerRow entries={run} stacked={runs.length > 1} />
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -379,141 +599,58 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[]; className?: string 
 /** The trigger a reply answers, shown as one line at the top of that reply. */
 export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: string }> = ({
   entries,
-  className = 'pl-2 md:pl-4',
+  className = '',
 }) => {
   const { t } = useI18n();
-  const openChat = useOpenChat();
-  const [expanded, setExpanded] = React.useState(false);
   const last = entries[entries.length - 1];
+  const onOpen = useOpenTriggerChat(last?.trigger);
   if (!last) return null;
 
   const { trigger } = last;
-  const Icon = TRIGGER_ICONS[trigger.kind];
-  const hasDetails = hasTriggerDetails(entries);
-  const chatId = openChat ? linkedTriggerChatId(trigger) : null;
-
-  if (chatId) {
-    const sourceLabel = triggerSourceLabel(trigger, t);
-    return (
-      <div className={`chat-trigger-reference w-full max-w-3xl ${className}`}>
-        <div className="group/ref flex max-w-full min-w-0 items-center gap-1 py-0.5 text-[12px] text-neutral-400 dark:text-neutral-500">
-          <button
-            type="button"
-            className="flex min-w-0 items-center gap-1.5 text-left hover:text-neutral-700 hover:underline underline-offset-2 dark:hover:text-neutral-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-current"
-            onClick={() => void openChat!(chatId)}
-            title={`${t('toolCallBlock.openChat')} · ${sourceLabel}`}
-          >
-            <ArrowTurnDownRightIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 truncate" title={trigger.reference}>
-              {t('chatMessage.trigger.repliesTo', { source: sourceLabel })}
-            </span>
-          </button>
-          {entries.length > 1 && (
-            <span className="shrink-0 font-mono text-[11px]">
-              {t('chatMessage.trigger.count', { count: entries.length })}
-            </span>
-          )}
-          {hasDetails && (
-            <button
-              type="button"
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-xs text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-current"
-              onClick={() => setExpanded((value) => !value)}
-              aria-expanded={expanded}
-              aria-label={t(`chatMessage.trigger.kind.${trigger.kind}`)}
-              title={t(`chatMessage.trigger.kind.${trigger.kind}`)}
-            >
-              <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
-            </button>
-          )}
-        </div>
-        {expanded && <TriggerDetails entries={entries} />}
-      </div>
-    );
-  }
-
   return (
     <div className={`chat-trigger-reference w-full max-w-3xl ${className}`}>
-      <button
-        type="button"
-        className="group/ref flex max-w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-[12px] text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
-        onClick={() => hasDetails && setExpanded((value) => !value)}
-        aria-expanded={hasDetails ? expanded : undefined}
-        title={t(`chatMessage.trigger.kind.${trigger.kind}`)}
-      >
-        <ArrowTurnDownRightIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate" title={trigger.reference}>
-          {t('chatMessage.trigger.repliesTo', { source: triggerSourceLabel(trigger, t) })}
-        </span>
-        {entries.length > 1 && (
-          <span className="shrink-0 font-mono text-[11px]">
-            {t('chatMessage.trigger.count', { count: entries.length })}
-          </span>
-        )}
-        {hasDetails && (
-          <DisclosureChevron
-            expanded={expanded}
-            className={`h-3 w-3 transition-[transform,opacity] ${expanded ? '' : 'opacity-0 group-hover/ref:opacity-100 group-focus-visible/ref:opacity-100'}`}
-          />
-        )}
-      </button>
-      {expanded && <TriggerDetails entries={entries} />}
+      <EventLine
+        icon={TRIGGER_ICONS[trigger.kind]}
+        label={triggerLabel(trigger, true, t)}
+        subject={triggerSourceLabel(trigger, t)}
+        subjectTitle={trigger.reference}
+        kind={t(`chatMessage.trigger.kind.${trigger.kind}`)}
+        preview={trigger.outcome || trigger.notice ? triggerSummary(trigger, t) : undefined}
+        failed={hasFailed(trigger)}
+        count={entries.length}
+        onOpen={onOpen}
+        details={hasTriggerDetails(entries) ? <TriggerDetails entries={entries} /> : undefined}
+      />
     </div>
   );
 };
 
-/**
- * The sessions a Regent reply handed work to, under the bubble: the outgoing
- * counterpart of the TriggerReference above it. One target opens directly;
- * several fold into a count that lists them.
- */
+/** The sessions a Regent reply handed work to, one line each, under the bubble. */
 export const DispatchReference: React.FC<{ chats: LinkedChat[] }> = ({ chats }) => {
   const { t } = useI18n();
   const openChat = useOpenChat();
-  const [expanded, setExpanded] = React.useState(false);
   if (!openChat || chats.length === 0) return null;
 
-  const single = chats.length === 1 ? chats[0] : null;
-  const label = single
-    ? t('chatMessage.dispatch.sentTo', { target: single.title ?? single.id })
-    : t('chatMessage.dispatch.sentToMany', { count: chats.length });
-  const rowClass =
-    'group/ref flex max-w-full min-w-0 items-center gap-1.5 py-0.5 text-left text-[12px] text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200';
-
+  const line = (chat: LinkedChat): React.ReactElement => (
+    <EventLine
+      key={chat.id}
+      icon={PaperAirplaneIcon}
+      label={(target) => t('chatMessage.dispatch.sentTo', { target })}
+      subject={chat.title ?? chat.id}
+      onOpen={() => void openChat(chat.id)}
+    />
+  );
   return (
     <div className="chat-dispatch-reference w-full max-w-3xl">
-      <button
-        type="button"
-        className={rowClass}
-        onClick={() => (single ? void openChat(single.id) : setExpanded((value) => !value))}
-        aria-expanded={single ? undefined : expanded}
-        title={single ? `${t('toolCallBlock.openChat')} · ${single.title ?? single.id}` : label}
-      >
-        <PaperAirplaneIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate">{label}</span>
-        {!single && (
-          <DisclosureChevron
-            expanded={expanded}
-            className={`h-3 w-3 transition-[transform,opacity] ${expanded ? '' : 'opacity-0 group-hover/ref:opacity-100 group-focus-visible/ref:opacity-100'}`}
-          />
-        )}
-      </button>
-      {expanded && !single && (
-        <div className="mt-0.5 max-h-60 overflow-y-auto border-l-2 border-neutral-200 pl-3 dark:border-zinc-700">
-          {chats.map((chat) => (
-            <button
-              key={chat.id}
-              type="button"
-              className={rowClass}
-              onClick={() => void openChat(chat.id)}
-              title={`${t('toolCallBlock.openChat')} · ${chat.title ?? chat.id}`}
-            >
-              <ChatBubbleLeftRightIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 truncate">{chat.title ?? chat.id}</span>
-            </button>
-          ))}
-        </div>
+      {chats.length <= MAX_DISPATCH_LINES ? (
+        chats.map(line)
+      ) : (
+        <EventLine
+          icon={PaperAirplaneIcon}
+          label={() => t('chatMessage.dispatch.sentToMany', { count: chats.length })}
+          subject=""
+          details={<div className="max-h-60 overflow-y-auto">{chats.map(line)}</div>}
+        />
       )}
     </div>
   );
@@ -547,31 +684,28 @@ export const NoticeMessage: React.FC<{ message: Message; resolved?: boolean }> =
   if (compaction) {
     return <CompactionDivider message={message} details={compaction} resolved={resolved} />;
   }
+  const time = formatTriggerTime(message.timestamp, locale);
 
   return (
-    <div className="w-full max-w-3xl pl-2 md:pl-6">
-      <div className="flex items-start gap-2 border border-neutral-200 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-800">
-        <InformationCircleIcon
-          className="mt-[3px] h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
-          aria-hidden="true"
-        />
-        <span className="sr-only">{t('chatMessage.notice')}</span>
-        <div className="min-w-0 flex-1 text-sm leading-snug text-neutral-800 dark:text-zinc-200 [&_.prose>:first-child]:mt-0! [&_.prose>:last-child]:mb-0!">
-          <MarkdownRenderer content={content} />
-        </div>
-        {message.timestamp && !Number.isNaN(Date.parse(message.timestamp)) && (
+    <NoteLine
+      icon={InformationCircleIcon}
+      className="max-w-3xl"
+      aside={
+        time && (
           <time
             dateTime={message.timestamp}
-            title={new Date(message.timestamp).toLocaleString(locale)}
-            className="mt-[3px] shrink-0 text-[11px] text-neutral-500 dark:text-zinc-400"
+            title={message.timestamp && new Date(message.timestamp).toLocaleString(locale)}
+            className="shrink-0 text-[11px] tabular-nums"
           >
-            {new Date(message.timestamp).toLocaleTimeString(locale, {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
+            {time}
           </time>
-        )}
+        )
+      }
+    >
+      <span className="sr-only">{t('chatMessage.notice')}</span>
+      <div className="[&_.prose]:text-[12px] [&_.prose]:leading-5 [&_.prose>:first-child]:mt-0! [&_.prose>:last-child]:mb-0!">
+        <MarkdownRenderer content={content} />
       </div>
-    </div>
+    </NoteLine>
   );
 };
