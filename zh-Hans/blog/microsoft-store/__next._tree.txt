@@ -1,5 +1,5 @@
 :HL["/_next/static/chunks/3ticqzx-1m0b_.css","style"]
-:HL["/_next/static/chunks/2dek2v0a-8atm.css","style"]
+:HL["/_next/static/chunks/305szfm2owwun.css","style"]
 :HL["https://get.microsoft.com/images/en-us%20dark.svg","image"]
 :HL["/img/microsoft-store-overview.png","image"]
 :HL["/img/microsoft-store-regent.png","image"]
@@ -8,4 +8,4 @@
 3:[["children",{"s":{"n":"path","t":"oc","k":"blog/microsoft-store","s":[]},"h":65632,"c":"$Q4"}]]
 2:[["children",{"s":"zh-Hans","h":131168,"c":"$Q3"}]]
 1:[["children",{"s":"(zh)","h":131184,"c":"$Q2"}]]
-0:{"b":"clCd1XHhOBVAQUy3F0Tf0","t":{"t":{"s":"","h":131152,"c":"$Q1"}}}
+0:{"b":"Dgfoy14y9KtbnOxNya1gd","t":{"t":{"s":"","h":131152,"c":"$Q1"}}}
