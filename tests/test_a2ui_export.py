@@ -138,6 +138,27 @@ def test_rich_primitives_export_to_readable_snapshot() -> None:
     assert "javascript:alert" not in html
 
 
+def test_project_images_are_embedded(tmp_path) -> None:
+    (tmp_path / "a.png").write_bytes(b"png")
+    (tmp_path / "notes.txt").write_text("private")
+    surface = _surface(
+        {
+            "type": "card",
+            "children": [
+                {"type": "image", "src": "a.png", "alt": "Found"},
+                {"type": "image", "src": "gone.png", "alt": "Missing"},
+                {"type": "image", "src": "notes.txt", "alt": "Not an image"},
+                {"type": "image", "src": "//example.com/a.png", "alt": "No protocol"},
+            ],
+        }
+    )
+
+    html = surface_to_html(surface, lambda src: tmp_path / src)
+
+    assert '<img src="data:image/png;base64,cG5n" alt="Found">' in html
+    assert html.count("<img") == 1
+
+
 def test_html_surface_is_saved_as_its_own_document() -> None:
     surface = _surface({"type": "html", "html": "<svg></svg>"})
 
