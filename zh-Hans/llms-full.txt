@@ -1049,17 +1049,26 @@ Regent sits at the very top of the sidebar, above everything else, like a
 pinned contact; **New chat** and **Search** sit just above your projects. Open
 Regent and the left sidebar switches to Regent's console: a hero card with
 **Back** (or `Esc`) that shrinks as you scroll, and two tabs. **Threads** lists
-the chats in your projects in the same groups as [the board](#the-board), with
-search and a project filter; each row shows its task progress and any
-artifacts it made. **Projects** lists your projects. Clicking a session lets
-you peek it beside Regent or switch to it. The header shows Regent's name and a small tag for what
-needs you; with the sidebar collapsed, Regent's picture takes the logo's place
-in the header.
+the chats in your projects by last activity, with search and a project filter;
+each row is the chat's state, title, project and time, and where its pull
+request stands if it has one. **Projects** lists
+your projects. Clicking a session lets you peek it beside Regent or switch to
+it. The header shows Regent's name and a small tag for what needs you; with the
+sidebar collapsed, Regent's picture takes the logo's place in the header.
 
-Regent's side panel has two tabs. **Activity & Assets** shows what Regent is
-watching, stalled sessions, recent artifacts across your projects, unread
-Mailbox notifications, and scheduled wake-ups. **Runtime & Context** shows
-Regent's workspace, instructions, memory, and context window.
+The left side tells you where things are; Regent's side panel on the right tells
+you what to do next. It has two tabs:
+
+- **To do** lists what waits on you, one item per matter. The first one is open,
+  with where the work stands and a button to go and answer. Click another to
+  open that one instead. **Already handled** takes an item off the list. While
+  you peek a session, **Back to to-dos** at its top shows how many are left.
+  Filtering the left list to one project filters this list too.
+- **Runtime & Context** shows Regent's workspace, instructions, memory,
+  scheduled wake-ups, heartbeat, and context window.
+
+Artifacts and the Mailbox have their own pages, at the bottom of the left
+sidebar.
 
 ### The board
 
