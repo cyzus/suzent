@@ -40,11 +40,13 @@ private let fixtureURL = URL(fileURLWithPath: #filePath)
 @Test func locationRequestsAnswerWithNoMoreThanAsked() throws {
     let fixture = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as? [String: Any])
     for item in try #require(fixture["locations"] as? [[String: Any]]) {
-        let request = try #require(LocationRequest(try #require(item["invoke"] as? [String: Any])))
+        let invoke = try #require(item["invoke"] as? [String: Any])
+        let request = try #require(LocationRequest(invoke))
+        let expected = try #require(item["result"] as? [String: Any])
         #expect(request.reason == "To find cafes near you")
         let result = request.shared(latitude: try #require(item["latitude"] as? Double), longitude: try #require(item["longitude"] as? Double),
                                     accuracy: try #require(item["accuracy"] as? Double))
-        #expect(NSDictionary(dictionary: result).isEqual(to: try #require(item["result"] as? [String: Any])), "\(item["name"] ?? "")")
+        #expect(NSDictionary(dictionary: result).isEqual(to: expected))
         #expect(request.refused(.declined)["success"] as? Bool == false)
     }
     #expect(LocationRequest(["type": "invoke", "command": "device.status", "request_id": "one"]) == nil)
