@@ -1620,7 +1620,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               ? { right: `${Math.max(12, desktopWidth + 10)}px` }
               : undefined
           }
-          className="scrollbar-thin fixed right-3 top-[50px] z-30 flex max-h-[min(500px,calc(100vh-76px))] w-[292px] max-w-[calc(100vw-24px)] flex-col overflow-y-auto border border-neutral-300 bg-white p-2.5 shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
+          className="scrollbar-thin scrollbar-stable fixed right-3 top-[50px] z-30 flex max-h-[min(500px,calc(100vh-76px))] w-[292px] max-w-[calc(100vw-24px)] flex-col overflow-y-auto border border-neutral-300 bg-white py-2.5 pl-2.5 pr-0.5 shadow-lg pointer-coarse:pr-2.5 dark:border-zinc-600 dark:bg-zinc-900"
         >
           {/* Compact Environment & Session flat rows */}
           <div className="mb-1 px-1 text-[11px] font-semibold text-neutral-500 dark:text-zinc-400">

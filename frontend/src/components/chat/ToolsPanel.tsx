@@ -221,7 +221,7 @@ export function ToolsPanel(): React.ReactElement | null {
           {available.length}
         </span>
       </div>
-      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-thin">
+      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-thin scrollbar-stable">
         <CapabilityToolPicker
           backendConfig={backendConfig}
           selected={selected}
