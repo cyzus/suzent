@@ -1194,9 +1194,10 @@ that session's project and briefly highlights it, and the header reads
 Regent has a [heartbeat](https://suzent.com/docs/features/automation#heartbeat) that is on from
 the start and runs every 30 minutes. A check-in looks for sessions that have
 stalled, for questions you haven't answered in a while, and for finished work
-you haven't looked at after a few hours. About once a day it also looks for work
-worth starting and puts it under **Suggested next** on your to-do panel, without
-messaging you about it. When everything is fine, it stays quiet and nothing is
+you haven't looked at after a few hours. When your sessions have moved on and
+**Suggested next** on your to-do panel is empty, it also looks for work worth
+starting and puts it there, without messaging you about it. It does this at most
+every three hours. When everything is fine, it stays quiet and nothing is
 added to the chat. If it nudged a stalled
 session along the way, the check-in stays in the chat so Regent remembers it,
 but you aren't notified.
@@ -10500,9 +10501,11 @@ before any model call:
   user (`STALL_AFTER`), and blockers unanswered for 2 hours
   (`REMIND_BLOCKED_AFTER`), and `UNREAD_SUMMARY_AT` (5) or more unread
   Mailbox notifications newer than `focal_mailbox_summarized_id`. Two more are
-  a `review` to-do still open after 3 hours (`REMIND_REVIEW_AFTER`), and, once a
-  day while tracked chats are active, having no suggested next steps
-  (`suggestions_due()`). The last one costs at most about one model turn a day.
+  a `review` to-do still open after 3 hours (`REMIND_REVIEW_AFTER`), and having
+  no suggested next steps while work has moved on (`suggestions_due()`): a chat
+  that isn't running was active after Regent last looked, at least 3 hours ago
+  (`SUGGEST_GAP`). `focal_next_steps_looked_at` records a look that found
+  nothing, so a quiet stretch costs no model turn.
 - A skipped run is recorded as run (`record_skipped_heartbeat()`), so the
   schedule advances a full interval.
 
