@@ -5,7 +5,7 @@ description: How the Suzent mobile app for iPhone, iPad and Android handles your
 
 # Suzent Mobile Privacy Policy
 
-Last updated: December 25, 2026
+Last updated: December 26, 2026
 
 Publisher: Yizhou Chi  
 Privacy contact: [support@suzent.com](mailto:support@suzent.com)

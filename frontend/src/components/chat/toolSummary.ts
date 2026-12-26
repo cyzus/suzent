@@ -456,11 +456,6 @@ const BUILDERS: Record<string, Builder> = {
     return { verb: verb(t, 'ask'), detail: question ? compact(question) : null };
   },
 
-  get_location: (args, t) => {
-    const reason = str(args.reason);
-    return { verb: verb(t, 'askLocation'), detail: reason ? compact(reason) : null };
-  },
-
   manage_goal: (args, t) => {
     const action = str(args.action);
     const objective = str(args.objective) ?? str(args.subgoal_text);

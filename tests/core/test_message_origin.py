@@ -115,13 +115,11 @@ async def test_zone_is_named_only_when_the_clocks_differ(
         time.tzset()
 
 
-async def test_location_is_offered_only_where_the_tool_exists() -> None:
+async def test_location_is_offered_only_where_a_command_can_reach_the_phone() -> None:
     from suzent.core.focal_agent import FOCAL_CHAT_ID
 
-    able = MessageOrigin(platform="ios", can_share_location=True)
-    assert "get_location" in (await _Chat().turn(able) or "")
-    assert "get_location" not in (await _Chat().turn(IOS) or "")
-    assert "get_location" not in (await _Chat(FOCAL_CHAT_ID).turn(able) or "")
+    assert "suzent-devices" in (await _Chat().turn(IOS) or "")
+    assert "suzent-devices" not in (await _Chat(FOCAL_CHAT_ID).turn(IOS) or "")
 
 
 @pytest.mark.parametrize("resume", [None, [{"request_id": "a"}]])

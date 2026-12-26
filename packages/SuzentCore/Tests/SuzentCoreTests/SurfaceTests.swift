@@ -6,7 +6,6 @@ private struct SurfaceFixtures: Decodable {
     struct Action: Decodable { let name: String; let surface_id: String; let action: String; let context: [String: JSONValue]; let message: String }
     struct QuestionAnswer: Decodable { let context: [String: JSONValue]; let text: String }
     struct DeferredAnswer: Decodable { let context: [String: JSONValue]; let answer: [String: JSONValue] }
-    struct LocationCase: Decodable { let name: String; let precise: Bool; let latitude: Double; let longitude: Double; let accuracy: Double; let answer: [String: JSONValue] }
     struct CanvasMessage: Decodable { let text: String; let label: String? }
     struct Live: Decodable { let events: [StreamEvent]; let part_types: [String]; let surface_ids: [String]; let latest_text: String }
     struct Chunks: Decodable { let parts: [String]; let kinds: [[String]] }
@@ -16,7 +15,6 @@ private struct SurfaceFixtures: Decodable {
     let actions: [Action]
     let question_answers: [QuestionAnswer]
     let deferred_answers: [DeferredAnswer]
-    let location_answers: [LocationCase]
     let canvas_messages: [CanvasMessage]
     let live: Live
     let chunks: Chunks
@@ -58,15 +56,6 @@ private struct SurfaceFixtures: Decodable {
     #expect(calloutContent == "Smart casual" && tone == "info")
     #expect(timelineEvents.count == 1 && kvEntries.first?.value == "A4")
     #expect(imgSrc == "https://example.com/watch.png" && imgCaption == "40 mm" && imgAspect == "square")
-}
-
-@Test func locationRequestDecodesAndAnswersWithNoMoreThanAsked() throws {
-    let json = #"{"id":"location_1","deferred":true,"component":{"type":"location_request","reason":"To find cafes","precise":true}}"#
-    let surface = try JSONDecoder().decode(A2UISurface.self, from: Data(json.utf8))
-    #expect(surface.component == .locationRequest(reason: "To find cafes", precise: true) && surface.isDeferred)
-    for item in try SurfaceFixtures.load().location_answers {
-        #expect(locationAnswer(latitude: item.latitude, longitude: item.longitude, accuracy: item.accuracy, precise: item.precise) == item.answer, "\(item.name)")
-    }
 }
 
 @Test func surfaceActionsMatchTheDesktopMessages() throws {

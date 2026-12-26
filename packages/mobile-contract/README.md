@@ -16,8 +16,8 @@ fragment. Clients reject redirects to keep credentials bound to the selected hos
 | Scheduled tasks | GET /mobile/client/scheduled-tasks | `{tasks:[{id,name,chatId,active,isRunning,nextRunAt,lastRunAt,hasError}]}`; requires session capability `scheduled_tasks: 1` |
 | Chat overview | GET /mobile/client/chats/{id}/overview | `{goal:{objective,status,turnsElapsed,maxTurns}|null, tasks:[{id,title,activeForm,status}], context:{usedTokens,limit,percent,reserveTokens,categories:[{id,tokens}]}}`; Regent adds `workQueue:[{chatId,title,projectName,state,waitingKind,waitingReason,summary}]` for waiting/running chats (blocking questions and approvals first), with empty `goal`/`tasks` and its own `context`; absent `workQueue` means an older desktop, not an empty queue; scoped like the chat; task descriptions, results and paths stay on the desktop; requires session capability `chat_overview: 1` |
 | Tool media | GET /mobile/client/chats/{id}/media/{media_id} | the file's bytes, with Range support; `media_id` comes from a loaded transcript, where a finished media tool part (`generate_image`, `edit_image`, `check_video`, `speak`, `analyze_visual`, `send_file`) carries `media:[{id,kind:"image"\|"video"\|"audio"\|"file",name}]`; only `send_file` produces `file`; ids are opaque, so desktop paths never reach the phone; scoped like the chat; 404 once the file is gone; requires session capability `media: 1` |
-| Surface answer | POST /mobile/client/surface-answer | `{chat_id, surface_id, answer}` → `{ok:true}`; resolves a waiting `ask_question` or `get_location` (`{status:"shared",latitude,longitude,accuracy_m}` or `{status:"declined"}`); needs `send`; 404 when nothing waits; requires session capability `surfaces: 1`. Ordinary surface actions are sends; see `surface-fixtures.json` |
-| Send once | POST /mobile/client/send | `{chat_id,message}` → 202; with session capability `phone_context: 1`, sends, steers and message actions may add `time_zone` (IANA name) and `can_share_location` |
+| Surface answer | POST /mobile/client/surface-answer | `{chat_id, surface_id, answer}` → `{ok:true}`; resolves a waiting `ask_question`; needs `send`; 404 when nothing waits; requires session capability `surfaces: 1`. Ordinary surface actions are sends; see `surface-fixtures.json` |
+| Send once | POST /mobile/client/send | `{chat_id,message}` → 202; with session capability `time_zone: 1`, sends, steers and message actions may add `time_zone` (IANA name) |
 | Observe | POST /mobile/client/live | `{chat_id,wait_ms:1000,protocol:1}` → SSE or 204 |
 | Stop | POST /mobile/client/stop | `{chat_id}` |
 | Attach | POST /mobile/client/upload?chat_id= | multipart `files` (≤10, ≤200 MB, Content-Length required) → `{attachments:[{id,filename,mime_type,size}]}` |
@@ -34,9 +34,13 @@ lines. Consume TEXT_MESSAGE_CONTENT.delta; expose RUN_ERROR.message; ignore
 unknown event kinds. EOF without a terminal event does not prove task completion.
 Refresh stored chat state after observing. Do not retry mutation requests.
 
-Node uses `/ws/node` with a separate durable `device_token`, never the HTTP token.
-New devices wait for desktop approval. Advertise only `device.status`, return
-`{platform, foreground:true}` and reject every unknown command. Pending, connected,
+Node uses `/ws/node`. With session capability `phone_node: 1`, `device_token` is the
+phone's own HTTP token and needs no approval; revoking the phone ends the Node too.
+Never send that token to an older desktop: there Node has a separate durable
+`device_token`, and new devices wait for desktop approval. Advertise `device.status`
+(returns `{platform, foreground:true}`) and `location.get`, which asks the user before
+each request and returns `{latitude, longitude, accuracy_m}`; see `locations` in
+`fixtures.json`. Reject every unknown command. Pending, connected,
 ping, invoke, error are handled explicitly. Stop processing as soon as the app
 leaves the foreground. Pydantic models: `src/suzent/nodes/models.py`.
 

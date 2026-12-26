@@ -69,14 +69,6 @@
     {"context": {"button_label": "Yes"}, "answer": {"answer": "Yes"}},
     {"context": {"day": "Friday"}, "answer": {"day": "Friday"}}
   ],
-  "location_answers": [
-    { "name": "approximate is rounded before it leaves the phone", "precise": false, "latitude": 51.507351, "longitude": -0.127758, "accuracy": 18.4,
-      "answer": { "status": "shared", "latitude": 51.51, "longitude": -0.13, "accuracy_m": 1000 } },
-    { "name": "a coarser fix keeps its own accuracy", "precise": false, "latitude": 31.230416, "longitude": 121.473701, "accuracy": 2400,
-      "answer": { "status": "shared", "latitude": 31.23, "longitude": 121.47, "accuracy_m": 2400 } },
-    { "name": "precise", "precise": true, "latitude": 51.5073512, "longitude": -0.1277583, "accuracy": 18.4,
-      "answer": { "status": "shared", "latitude": 51.507351, "longitude": -0.127758, "accuracy_m": 18 } }
-  ],
   "canvas_messages": [
     {"text": "[canvas: book] \"Book 19:00\" {\"time\":\"19:00\"}", "label": "Book 19:00"},
     {"text": "[canvas: notes] {\"name\":\"Ana\"}", "label": "notes"},

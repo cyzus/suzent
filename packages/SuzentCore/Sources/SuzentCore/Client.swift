@@ -43,12 +43,12 @@ private actor NavigationCapability {
 private final class ResourceRouting: @unchecked Sendable {
     private let lock = NSLock()
     private var shared = false
-    private var context = false
+    private var zone = false
     var enabled: Bool { lock.withLock { shared } }
-    /// Sends may describe the phone; an older desktop rejects the fields.
-    var phoneContext: Bool { lock.withLock { context } }
-    func update(_ enabled: Bool, phoneContext: Bool = false) {
-        lock.withLock { shared = enabled; context = phoneContext }
+    /// Sends may name the phone's time zone; an older desktop rejects the field.
+    var timeZone: Bool { lock.withLock { zone } }
+    func update(_ enabled: Bool, timeZone: Bool = false) {
+        lock.withLock { shared = enabled; zone = timeZone }
     }
 }
 
@@ -69,8 +69,7 @@ let maxWebSocketMessageSize = 64 * 1024 * 1024
 public final class SuzentClient: Sendable {
     private let navigationCapability = NavigationCapability()
     private let resourceRouting = ResourceRouting()
-    private var timeZone: String? { resourceRouting.phoneContext ? String(TimeZone.current.identifier.prefix(64)) : nil }
-    private var canShareLocation: Bool? { resourceRouting.phoneContext ? true : nil }
+    private var timeZone: String? { resourceRouting.timeZone ? String(TimeZone.current.identifier.prefix(64)) : nil }
     public let backend: Backend
     private let token: String
     private let session: URLSession
@@ -220,7 +219,7 @@ public final class SuzentClient: Sendable {
         let result = try mobileDecode(ClientSession.self, await data(ResourceRequests.session()))
         try result.validate()
         await navigationCapability.update(result.chatPagination == 1, messagePagination: result.supportsMessagePagination)
-        resourceRouting.update(result.resourceApi == 1, phoneContext: result.phoneContext == 1)
+        resourceRouting.update(result.resourceApi == 1, timeZone: result.timeZone == 1)
         return result
     }
 
@@ -435,7 +434,7 @@ public final class SuzentClient: Sendable {
 
     public func messageAction(_ id: String, index: Int, action: String, text: String? = nil, model: String? = nil) async throws -> String {
         struct Result: Decodable { let chat_id: String }
-        return try JSONDecoder().decode(Result.self, from: await data(ResourceRequests.messageAction(body: .init(chatId: id, timeZone: timeZone, canShareLocation: canShareLocation, action: action, messageIndex: index, text: text, model: model)))).chat_id
+        return try JSONDecoder().decode(Result.self, from: await data(ResourceRequests.messageAction(body: .init(chatId: id, timeZone: timeZone, action: action, messageIndex: index, text: text, model: model)))).chat_id
     }
 
     public func projects() async throws -> [Project] {
@@ -636,7 +635,7 @@ public final class SuzentClient: Sendable {
     }
 
     public func send(_ text: String, chatID: String, model: String? = nil, attachments: [String] = []) async throws {
-        let call = try ResourceRequests.send(body: .init(chatId: chatID, timeZone: timeZone, canShareLocation: canShareLocation, message: text, model: model, clientMessageId: UUID().uuidString, attachments: attachments))
+        let call = try ResourceRequests.send(body: .init(chatId: chatID, timeZone: timeZone, message: text, model: model, clientMessageId: UUID().uuidString, attachments: attachments))
         do { _ = try await data(call) }
         catch let error as URLError {
             guard error.code != .cancelled else { throw error }
@@ -649,7 +648,7 @@ public final class SuzentClient: Sendable {
     }
 
     public func steer(_ text: String, chatID: String, model: String? = nil) async throws {
-        _ = try await data(ResourceRequests.steer(body: .init(chatId: chatID, timeZone: timeZone, canShareLocation: canShareLocation, message: text, model: model)))
+        _ = try await data(ResourceRequests.steer(body: .init(chatId: chatID, timeZone: timeZone, message: text, model: model)))
     }
 
     public func observe(_ chatID: String, onEvent: @Sendable (StreamEvent) async -> Void) async throws {

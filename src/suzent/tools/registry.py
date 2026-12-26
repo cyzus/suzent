@@ -254,7 +254,6 @@ def _all_tool_classes() -> tuple:
     from suzent.tools.recall import SessionSearchTool, VaultHistoryTool
     from suzent.tools.render_ui_tool import RenderUITool
     from suzent.tools.ask_question_tool import AskQuestionTool
-    from suzent.tools.location_tool import GetLocationTool
     from suzent.tools.send_file_tool import SendFileTool
     from suzent.tools.restart_tool import RestartSuzentTool
     from suzent.tools.agents import AgentTool
@@ -281,7 +280,6 @@ def _all_tool_classes() -> tuple:
         WebpageTool,
         WebSearchTool,
         AskQuestionTool,
-        GetLocationTool,
         SendFileTool,
         GoalTool,
         TaskCreateTool,
@@ -353,7 +351,6 @@ TOOL_DESCRIPTION_OVERRIDES = {
     "SkillTool": "Load a skill's instructions before starting work the skill covers.",
     "BrowsingTool": "Open and interact with browser pages, including navigation, clicks, forms, and screenshots.",
     "AskQuestionTool": "Pause execution to ask the user a focused question when their input is required.",
-    "GetLocationTool": "Ask you to share your phone's current location, once, when a request depends on it.",
     "GoalTool": "Create, inspect, and complete a durable goal that can continue across agent turns.",
     "TaskCreateTool": "List the steps of the current job, or create durable project tasks with dependencies and assignees.",
     "TaskUpdateTool": "Update the status, ownership, description, or dependencies of one or more steps or tasks.",

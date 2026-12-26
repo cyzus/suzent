@@ -150,6 +150,7 @@ private fun MobileScreen(model: MobileModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var repairScanner by remember { mutableStateOf(false) }
     if (repairScanner) PairingScanner(model) { repairScanner = false }
+    model.locationRequest?.let { LocationPrompt(it, model::replyLocation, model::closeLocation) }
     var showHome by rememberSaveable { mutableStateOf(true) }
     var returnToRegent by rememberSaveable { mutableStateOf(false) }
     var mailboxWide by rememberSaveable { mutableStateOf(false) }
@@ -1470,14 +1471,16 @@ private fun DesktopSettingsView(model: MobileModel, back: () -> Unit) {
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp, vertical = PresentationTokens.spaceSmall.dp)) { ClientPermissionsView(it, model.origin) }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListItem(headlineContent = { Text(stringResource(R.string.enable_node), fontWeight = FontWeight.SemiBold) },
-                supportingContent = if (model.nodeEnabled) { { Text(model.nodeStatus) } } else null,
-                trailingContent = { Switch(checked = model.nodeEnabled, onCheckedChange = null, colors = SwitchDefaults.colors(
-                    checkedTrackColor = suzentYellow(), checkedThumbColor = Color.Black, checkedBorderColor = Color.Transparent,
-                    uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    uncheckedBorderColor = Color.Transparent)) },
-                modifier = Modifier.toggleable(value = model.nodeEnabled, role = Role.Switch, onValueChange = model::toggleNode))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (!model.nodeAutomatic) {
+                ListItem(headlineContent = { Text(stringResource(R.string.enable_node), fontWeight = FontWeight.SemiBold) },
+                    supportingContent = if (model.nodeEnabled) { { Text(model.nodeStatus) } } else null,
+                    trailingContent = { Switch(checked = model.nodeEnabled, onCheckedChange = null, colors = SwitchDefaults.colors(
+                        checkedTrackColor = suzentYellow(), checkedThumbColor = Color.Black, checkedBorderColor = Color.Transparent,
+                        uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedBorderColor = Color.Transparent)) },
+                    modifier = Modifier.toggleable(value = model.nodeEnabled, role = Role.Switch, onValueChange = model::toggleNode))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             if (model.pushAlertsSupported) {
                 PushAlertsRow(model)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

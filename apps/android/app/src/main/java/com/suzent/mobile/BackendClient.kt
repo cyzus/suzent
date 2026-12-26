@@ -169,10 +169,13 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override var supportsSteer = false
         private set
 
-    /** Sends may say the phone's time zone and that it can share a location; an older desktop rejects the fields. */
-    private var phoneContext = false
-    private val timeZone: String? get() = if (phoneContext) TimeZone.getDefault().id.take(64) else null
-    private val canShareLocation: Boolean? get() = if (phoneContext) true else null
+    /** Sends may say the phone's time zone; an older desktop rejects the field. */
+    private var supportsTimeZone = false
+    private val timeZone: String? get() = if (supportsTimeZone) TimeZone.getDefault().id.take(64) else null
+
+    /** The Node connection accepts this phone's own credential, with no second approval. */
+    var supportsPhoneNode = false
+        private set
 
     override var supportsToolDetail = false
         private set
@@ -306,7 +309,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsChatStates = value.optInt("chat_states") == 1
         supportsSurfaces = value.optInt("surfaces") == 1
         supportsSteer = value.optInt("steer") == 1
-        phoneContext = value.optInt("phone_context") == 1
+        supportsTimeZone = value.optInt("time_zone") == 1
+        supportsPhoneNode = value.optInt("phone_node") == 1
         supportsToolDetail = value.optInt("tool_detail") == 1
         supportsArtifacts = value.optInt("artifacts") == 1
         supportsArtifactThumbs = value.optInt("artifact_thumbs") == 1
@@ -423,7 +427,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     }
 
     override suspend fun messageAction(id: String, index: Int, action: String, text: String?, model: String?): String {
-        val result = json(ResourceRequests.messageAction(WireMessageActionRequest(id, timeZone, canShareLocation, action, index, text, model)))
+        val result = json(ResourceRequests.messageAction(WireMessageActionRequest(id, timeZone, action, index, text, model)))
         return result.optString("chat_id", id)
     }
 
@@ -505,7 +509,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     }
 
     override suspend fun send(id: String, text: String, model: String?, attachments: List<String>) {
-        val call = ResourceRequests.send(WireSendRequest(id, timeZone, canShareLocation, text, model, UUID.randomUUID().toString(), attachments))
+        val call = ResourceRequests.send(WireSendRequest(id, timeZone, text, model, UUID.randomUUID().toString(), attachments))
         try { json(call) }
         catch (failure: Exception) {
             if (failure is HttpFailure || failure is CancellationException) throw failure
@@ -527,7 +531,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override suspend fun stop(id: String) { json(ResourceRequests.stop(WireChatRequest(id))) }
 
     override suspend fun steer(id: String, text: String, model: String?) {
-        json(ResourceRequests.steer(WireSteerRequest(id, timeZone, canShareLocation, text, model)))
+        json(ResourceRequests.steer(WireSteerRequest(id, timeZone, text, model)))
     }
 
     override suspend fun observe(id: String, event: suspend (JSONObject) -> Unit) = withContext(Dispatchers.IO) {

@@ -56,7 +56,6 @@ class PhoneMessage(ChatRequest):
     """What a phone app says about itself with each message the user sends."""
 
     time_zone: str | None = Field(default=None, min_length=1, max_length=64)
-    can_share_location: bool | None = None
 
 
 class SendRequest(PhoneMessage):

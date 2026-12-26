@@ -398,8 +398,14 @@ public struct SSEByteDecoder: Sendable {
 public enum NodeProtocol {
     public static func connect(name: String, platform: String, token: String) -> [String: Any] {
         ["type": "connect", "display_name": name, "platform": platform,
-         "device_token": token, "capabilities": [["name": "device.status",
-         "description": "Foreground device availability", "params_schema": [:]]]]
+         "device_token": token, "capabilities": [
+            ["name": "device.status", "description": "Foreground device availability", "params_schema": [:]],
+            ["name": "location.get",
+             "description": "Ask the user to share where this phone is, once. They see the reason and may decline.",
+             "params_schema": ["reason": "str, required: why, in the user's language",
+                               "precise": "bool: exact position; otherwise about 1 km"],
+             "timeout": LocationRequest.timeout],
+         ]]
     }
 
     public static func reply(to message: [String: Any], platform: String) -> [String: Any]? {

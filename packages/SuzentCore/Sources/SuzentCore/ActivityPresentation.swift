@@ -238,7 +238,7 @@ private let exactToolIcons: [String: String] = [
     "stop_command": "stop", "web_search": "globe-alt", "webpage_fetch": "arrow-down-on-square", "browser_action": "cursor-arrow-rays",
     "memory_search": "cpu-chip", "memory_update": "cpu-chip", "session_search": "chat-bubble-left-right", "manage_goal": "flag",
     "create_tasks": "clipboard-document-list", "update_task": "clipboard-document-check", "list_tasks": "clipboard-document-list", "schedule_cron": "calendar-days",
-    "skill_execute": "bolt", "search_tools": "magnifying-glass", "render_ui": "squares-2x2", "ask_question": "question-mark-circle", "get_location": "question-mark-circle",
+    "skill_execute": "bolt", "search_tools": "magnifying-glass", "render_ui": "squares-2x2", "ask_question": "question-mark-circle",
     "generate_image": "photo", "edit_image": "paint-brush", "analyze_image": "eye", "analyze_visual": "eye",
     "generate_video": "film", "check_video_status": "film", "speak": "speaker-wave", "social_message": "paper-airplane",
     "agent": "user-group", "agent_list": "user-group", "agent_read": "user-group", "agent_send": "user-group",
@@ -320,7 +320,7 @@ public func activityRunningSurface(_ toolName: String) -> String {
     case "webpage_fetch", "browser_action": return "browser"
     case "generate_image", "edit_image", "generate_video": return "image"
     case "speak": return "speech"
-    case "social_message", "ask_question", "get_location", "render_ui": return "message"
+    case "social_message", "ask_question", "render_ui": return "message"
     case "create_tasks", "update_task", "manage_goal": return "tasks"
     case "grep_search", "glob_search", "search_tools": return "grep"
     case "web_search": return "web"

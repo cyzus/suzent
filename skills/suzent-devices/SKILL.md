@@ -1,6 +1,6 @@
 ---
 name: suzent-devices
-description: Operate phones, laptops, headless servers, and peer agents connected to Suzent. Use for discovering devices, inspecting capabilities, invoking remote hardware commands, transferring returned files, or triggering a linked Suzent agent.
+description: Operate phones, laptops, headless servers, and peer agents connected to Suzent. Use for discovering devices, inspecting capabilities, invoking remote hardware commands, asking the user's phone for its location, transferring returned files, or triggering a linked Suzent agent.
 ---
 
 # Companion Devices
@@ -50,6 +50,23 @@ suzent nodes trigger <peer> <prompt>
 
 Read `references/protocol.md` when pairing devices, using REST, downloading peer files,
 or troubleshooting discovery and connection state.
+
+## The user's phone
+
+A phone paired with the Suzent app is connected only while the app is open on it, and
+advertises what it offers. When an answer depends on where the user is, ask once:
+
+```text
+suzent nodes list
+suzent nodes invoke "<phone name>" location.get reason="To find cafes near you"
+```
+
+- `reason` is required. The user reads it on the phone, so write it in their language.
+- The position is accurate to about 1 km. Add `precise=true` only for directions or a
+  pickup point.
+- The user has 90 seconds to answer. Give the shell command at least 100 seconds.
+- If they decline, or no phone offers `location.get`, ask which place they mean. Do not
+  ask the phone again.
 
 ## File results
 

@@ -20,6 +20,8 @@ class CapabilitySchema(BaseModel):
     name: str
     description: str = ""
     params_schema: dict[str, str] = Field(default_factory=dict)
+    # How long the command may take, e.g. when it asks the person first.
+    timeout: float | None = Field(default=None, gt=0, le=300)
 
 
 class ConnectMessage(BaseModel):
@@ -30,7 +32,8 @@ class ConnectMessage(BaseModel):
     platform: str = "unknown"
     capabilities: list[CapabilitySchema] = Field(default_factory=list)
     # Durable per-device token previously minted by this server. When present
-    # and valid, the node reconnects silently, skipping operator approval.
+    # and valid, the node reconnects silently, skipping operator approval. A
+    # paired phone app presents its client credential here instead.
     device_token: str = ""
 
 

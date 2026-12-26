@@ -2737,18 +2737,6 @@
             "default": null,
             "title": "Time Zone"
           },
-          "can_share_location": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Can Share Location"
-          },
           "action": {
             "enum": [
               "retry",
@@ -2823,18 +2811,6 @@
             ],
             "default": null,
             "title": "Time Zone"
-          },
-          "can_share_location": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Can Share Location"
           },
           "message": {
             "default": "",
@@ -2926,18 +2902,6 @@
             ],
             "default": null,
             "title": "Time Zone"
-          },
-          "can_share_location": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Can Share Location"
           },
           "message": {
             "maxLength": 100000,

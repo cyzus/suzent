@@ -36,6 +36,19 @@ import Testing
     #expect(NSDictionary(dictionary: connect).isEqual(to: try #require(fixture["connect"] as? [String: Any])))
 }
 
+@Test func locationRequestsAnswerWithNoMoreThanAsked() throws {
+    let fixture = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as? [String: Any])
+    for item in try #require(fixture["locations"] as? [[String: Any]]) {
+        let request = try #require(LocationRequest(try #require(item["invoke"] as? [String: Any])))
+        #expect(request.reason == "To find cafes near you")
+        let result = request.shared(latitude: try #require(item["latitude"] as? Double), longitude: try #require(item["longitude"] as? Double),
+                                    accuracy: try #require(item["accuracy"] as? Double))
+        #expect(NSDictionary(dictionary: result).isEqual(to: try #require(item["result"] as? [String: Any])), "\(item["name"] ?? "")")
+        #expect(request.refused(.declined)["success"] as? Bool == false)
+    }
+    #expect(LocationRequest(["type": "invoke", "command": "device.status", "request_id": "one"]) == nil)
+}
+
 @Test func rejectUnknownCapabilitiesAndHandleHeartbeat() {
     let result = NodeProtocol.reply(to: ["type": "invoke", "command": "camera.snap", "request_id": "one"], platform: "ios")
     #expect(result?["success"] as? Bool == false)

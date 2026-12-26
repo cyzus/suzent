@@ -144,7 +144,7 @@ private val exactToolIcons = mapOf(
     "stop_command" to "stop", "web_search" to "globe-alt", "webpage_fetch" to "arrow-down-on-square", "browser_action" to "cursor-arrow-rays",
     "memory_search" to "cpu-chip", "memory_update" to "cpu-chip", "session_search" to "chat-bubble-left-right", "manage_goal" to "flag",
     "create_tasks" to "clipboard-document-list", "update_task" to "clipboard-document-check", "list_tasks" to "clipboard-document-list", "schedule_cron" to "calendar-days",
-    "skill_execute" to "bolt", "search_tools" to "magnifying-glass", "render_ui" to "squares-2x2", "ask_question" to "question-mark-circle", "get_location" to "question-mark-circle",
+    "skill_execute" to "bolt", "search_tools" to "magnifying-glass", "render_ui" to "squares-2x2", "ask_question" to "question-mark-circle",
     "generate_image" to "photo", "edit_image" to "paint-brush", "analyze_image" to "eye", "analyze_visual" to "eye",
     "generate_video" to "film", "check_video_status" to "film", "speak" to "speaker-wave", "social_message" to "paper-airplane",
     "agent" to "user-group", "agent_list" to "user-group", "agent_read" to "user-group", "agent_send" to "user-group",
@@ -224,7 +224,7 @@ fun activityRunningSurface(toolName: String): String {
         "webpage_fetch", "browser_action" -> "browser"
         "generate_image", "edit_image", "generate_video" -> "image"
         "speak" -> "speech"
-        "social_message", "ask_question", "get_location", "render_ui" -> "message"
+        "social_message", "ask_question", "render_ui" -> "message"
         "create_tasks", "update_task", "manage_goal" -> "tasks"
         "grep_search", "glob_search", "search_tools" -> "grep"
         "web_search" -> "web"

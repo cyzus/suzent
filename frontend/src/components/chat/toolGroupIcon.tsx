@@ -123,7 +123,6 @@ const EXACT_TOOL_ICONS = {
   // Multimodal & Interaction
   render_ui: RectangleGroupIcon,
   ask_question: QuestionMarkCircleIcon,
-  get_location: QuestionMarkCircleIcon,
   generate_image: PhotoIcon,
   edit_image: PaintBrushIcon,
   analyze_image: EyeIcon,
@@ -290,7 +289,6 @@ const EXACT_RUNNING_SURFACES: Record<string, RunningSurfaceKind> = {
   speak: 'speech',
   social_message: 'message',
   ask_question: 'message',
-  get_location: 'message',
   render_ui: 'message',
   create_tasks: 'tasks',
   update_task: 'tasks',

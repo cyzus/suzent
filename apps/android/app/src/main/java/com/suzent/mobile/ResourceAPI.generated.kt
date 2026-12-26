@@ -515,11 +515,10 @@ data class WireManageRequest(val chatId: String, val action: String, val value: 
     ) }
 }
 
-data class WireMessageActionRequest(val chatId: String, val timeZone: String? = null, val canShareLocation: Boolean? = null, val action: String, val messageIndex: Int, val text: String? = null, val model: String? = null) {
+data class WireMessageActionRequest(val chatId: String, val timeZone: String? = null, val action: String, val messageIndex: Int, val text: String? = null, val model: String? = null) {
     fun json(): JSONObject = JSONObject().apply {
         put("chat_id", resourceEncodeValue(chatId))
         timeZone?.let { put("time_zone", resourceEncodeValue(it)) }
-        canShareLocation?.let { put("can_share_location", resourceEncodeValue(it)) }
         put("action", resourceEncodeValue(action))
         put("message_index", resourceEncodeValue(messageIndex))
         text?.let { put("text", resourceEncodeValue(it)) }
@@ -528,7 +527,6 @@ data class WireMessageActionRequest(val chatId: String, val timeZone: String? = 
     companion object { fun fromJson(value: JSONObject): WireMessageActionRequest = WireMessageActionRequest(
         chatId = (value.get("chat_id") as String),
         timeZone = if (value.has("time_zone") && !value.isNull("time_zone")) (value.get("time_zone") as String) else null,
-        canShareLocation = if (value.has("can_share_location") && !value.isNull("can_share_location")) (value.get("can_share_location") as Boolean) else null,
         action = (value.get("action") as String),
         messageIndex = (value.get("message_index") as Number).toInt(),
         text = if (value.has("text") && !value.isNull("text")) (value.get("text") as String) else null,
@@ -571,11 +569,10 @@ data class WireRegentWakeupCancelRequest(val jobId: Int) {
     ) }
 }
 
-data class WireSendRequest(val chatId: String, val timeZone: String? = null, val canShareLocation: Boolean? = null, val message: String? = "", val model: String? = null, val clientMessageId: String? = null, val attachments: List<String>? = null) {
+data class WireSendRequest(val chatId: String, val timeZone: String? = null, val message: String? = "", val model: String? = null, val clientMessageId: String? = null, val attachments: List<String>? = null) {
     fun json(): JSONObject = JSONObject().apply {
         put("chat_id", resourceEncodeValue(chatId))
         timeZone?.let { put("time_zone", resourceEncodeValue(it)) }
-        canShareLocation?.let { put("can_share_location", resourceEncodeValue(it)) }
         message?.let { put("message", resourceEncodeValue(it)) }
         model?.let { put("model", resourceEncodeValue(it)) }
         clientMessageId?.let { put("client_message_id", resourceEncodeValue(it)) }
@@ -584,7 +581,6 @@ data class WireSendRequest(val chatId: String, val timeZone: String? = null, val
     companion object { fun fromJson(value: JSONObject): WireSendRequest = WireSendRequest(
         chatId = (value.get("chat_id") as String),
         timeZone = if (value.has("time_zone") && !value.isNull("time_zone")) (value.get("time_zone") as String) else null,
-        canShareLocation = if (value.has("can_share_location") && !value.isNull("can_share_location")) (value.get("can_share_location") as Boolean) else null,
         message = if (value.has("message") && !value.isNull("message")) (value.get("message") as String) else "",
         model = if (value.has("model") && !value.isNull("model")) (value.get("model") as String) else null,
         clientMessageId = if (value.has("client_message_id") && !value.isNull("client_message_id")) (value.get("client_message_id") as String) else null,
@@ -603,18 +599,16 @@ data class WireStarModelRequest(val model: String, val starred: Boolean) {
     ) }
 }
 
-data class WireSteerRequest(val chatId: String, val timeZone: String? = null, val canShareLocation: Boolean? = null, val message: String, val model: String? = null) {
+data class WireSteerRequest(val chatId: String, val timeZone: String? = null, val message: String, val model: String? = null) {
     fun json(): JSONObject = JSONObject().apply {
         put("chat_id", resourceEncodeValue(chatId))
         timeZone?.let { put("time_zone", resourceEncodeValue(it)) }
-        canShareLocation?.let { put("can_share_location", resourceEncodeValue(it)) }
         put("message", resourceEncodeValue(message))
         model?.let { put("model", resourceEncodeValue(it)) }
     }
     companion object { fun fromJson(value: JSONObject): WireSteerRequest = WireSteerRequest(
         chatId = (value.get("chat_id") as String),
         timeZone = if (value.has("time_zone") && !value.isNull("time_zone")) (value.get("time_zone") as String) else null,
-        canShareLocation = if (value.has("can_share_location") && !value.isNull("can_share_location")) (value.get("can_share_location") as Boolean) else null,
         message = (value.get("message") as String),
         model = if (value.has("model") && !value.isNull("model")) (value.get("model") as String) else null,
     ) }

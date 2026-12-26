@@ -552,6 +552,8 @@ private actor DownloadGate {
     /// The demo's sample identity, so its star chart can be tried without a computer.
     private(set) var demoIdentity: DemoIdentity?
     var connected = false
+    /// Only a desktop that cannot use this phone's own credential needs the switch and a second approval.
+    var nodeAutomatic = false
     var nodeEnabled = false
     var nodeStatus = String(localized: "Off")
     var pushAlertsSupported = false
@@ -580,6 +582,7 @@ private actor DownloadGate {
     @ObservationIgnored private var olderMessagesTask: Task<Void, Never>?
     private var nodeTask: Task<Void, Never>?
     private var socket: (any MobileSocket)?
+    private let locationPrompt = LocationPrompt()
     /// None of the invitation's origins answered, so pairing goes through the desktop's relay.
     private var pairingViaRelay = false
     private var generation = UUID()
@@ -1073,6 +1076,8 @@ private actor DownloadGate {
             selected = initialChat
             restoreModel(initialChat)
             connected = true
+            nodeAutomatic = session.supportsPhoneNode
+            if nodeAutomatic { startNode() }
             self.identitySupported = identitySupported
             self.pqKeySupported = pqKeySupported
             pushAlertsSupported = capabilities.supportsPushAlerts
@@ -1378,6 +1383,8 @@ private actor DownloadGate {
         toolDetailSupported = session.supportsToolDetail
         artifactsSupported = session.supportsArtifacts
         artifactThumbsSupported = session.supportsArtifactThumbs
+        nodeAutomatic = session.supportsPhoneNode
+        resumeNode()
         scheduledTasks = taskList
         if !isDemo, let id = store.activeId {
             rememberDesktopKey(id, session)
@@ -2346,7 +2353,8 @@ private actor DownloadGate {
             streamTask?.cancel()
             streaming = false
             liveParts = []
-            disconnectNode()
+            // iOS asks for location access over the app, which is not a reason to hang up on the agent.
+            if !locationPrompt.active { disconnectNode() }
         } else {
             if let relayed = client as? SuzentClient, relayed.relay != nil,
                let id = store.activeId, let saved = connection {
@@ -2359,7 +2367,7 @@ private actor DownloadGate {
             if let chat = selected, chat.isRunning == true, let client {
                 observe(chat.id, client: client)
             }
-            if nodeEnabled { startNode() }
+            resumeNode()
         }
     }
 
@@ -2374,7 +2382,13 @@ private actor DownloadGate {
         nodeTask = nil
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
+        locationPrompt.dismiss()
         nodeStatus = nodeEnabled ? String(localized: "Offline") : String(localized: "Off")
+    }
+
+    /// Reconnects a Node that dropped; refreshes call this while the app is open.
+    private func resumeNode() {
+        if (nodeAutomatic || nodeEnabled) && socket == nil { startNode() }
     }
 
     private func startNode() {
@@ -2386,10 +2400,11 @@ private actor DownloadGate {
         ws.resume()
         nodeTask = Task {
             do {
-                try await sendNode(NodeProtocol.connect(name: "Suzent iPhone", platform: "ios", token: connection.nodeToken), to: ws)
+                try await sendNode(NodeProtocol.connect(name: "Suzent iPhone", platform: "ios",
+                                                        token: nodeAutomatic ? connection.hostToken : connection.nodeToken), to: ws)
                 while !Task.isCancelled {
                     let message = try await ws.receive()
-                    guard foreground, socket === ws else { return }
+                    guard foreground || locationPrompt.active, socket === ws else { return }
                     let data: Data
                     switch message {
                     case .string(let text): data = Data(text.utf8)
@@ -2404,15 +2419,24 @@ private actor DownloadGate {
                             saved.nodeToken = credential
                             try storeConnection(desktopID, saved)
                         }
-                        nodeStatus = String(localized: "Online · device.status")
+                        nodeStatus = String(localized: "Online")
                     case "error":
                         throw ClientError.invalidResponse
                     default:
-                        if let reply = NodeProtocol.reply(to: value, platform: "ios") { try await sendNode(reply, to: ws) }
+                        if let request = LocationRequest(value) {
+                            // Heartbeats must still be answered while the user decides.
+                            Task {
+                                guard let reply = await locationPrompt.answer(request), socket === ws else { return }
+                                try? await sendNode(reply, to: ws)
+                            }
+                        } else if let reply = NodeProtocol.reply(to: value, platform: "ios") { try await sendNode(reply, to: ws) }
                     }
                 }
             } catch {
-                if !Task.isCancelled, socket === ws { nodeStatus = String(localized: "Disconnected — toggle to reconnect") }
+                if !Task.isCancelled, socket === ws {
+                    nodeStatus = String(localized: "Disconnected — toggle to reconnect")
+                    if nodeAutomatic { socket = nil }
+                }
                 ws.cancel(with: .goingAway, reason: nil)
             }
         }
@@ -2614,6 +2638,7 @@ private actor DownloadGate {
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1
         generation = UUID()
+        nodeAutomatic = false
         nodeEnabled = false
         disconnectNode()
         openingRequest?.cancel(); openingRequest = nil; openingChatID = nil

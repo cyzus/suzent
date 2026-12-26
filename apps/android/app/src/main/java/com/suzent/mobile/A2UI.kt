@@ -75,8 +75,6 @@ sealed interface A2UIComponent {
     data class Stack(val children: List<A2UIComponent>, val gap: String?) : A2UIComponent { override val typeName = "stack" }
     data class Tabs(val tabs: List<A2UITabItem>, val defaultTab: String?) : A2UIComponent { override val typeName = "tabs" }
     data class Collapsible(val title: String, val summary: String?, val defaultOpen: Boolean, val children: List<A2UIComponent>) : A2UIComponent { override val typeName = "collapsible" }
-    /** The agent asks where the phone is; only a deferred surface may, since the answer goes to the waiting tool. */
-    data class LocationRequest(val reason: String, val precise: Boolean) : A2UIComponent { override val typeName = "location_request" }
     /** A component this app version does not know; it renders nothing rather than failing the whole surface. */
     data class Unknown(val type: String) : A2UIComponent { override val typeName = "unknown" }
 
@@ -215,7 +213,6 @@ sealed interface A2UIComponent {
                 json.optBoolean("default_open"),
                 children(json),
             )
-            "location_request" -> LocationRequest(json.optString("reason"), json.optBoolean("precise"))
             else -> Unknown(type)
         }
     }

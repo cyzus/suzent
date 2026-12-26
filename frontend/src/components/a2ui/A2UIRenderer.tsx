@@ -24,7 +24,6 @@ import { A2UIImageComponent } from './components/A2UIImageComponent';
 import { A2UIHtmlComponent } from './components/A2UIHtmlComponent';
 import { A2UITabsComponent } from './components/A2UITabsComponent';
 import { A2UICollapsibleComponent } from './components/A2UICollapsibleComponent';
-import { A2UILocationRequestComponent } from './components/A2UILocationRequestComponent';
 
 interface Props {
   component: A2UIComponent;
@@ -223,9 +222,6 @@ export const A2UIRenderer: React.FC<Props> = ({
         </div>
       );
     }
-
-    case 'location_request':
-      return <A2UILocationRequestComponent component={component} onAction={onAction} />;
 
     default:
       return (

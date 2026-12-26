@@ -25,8 +25,6 @@ class MessageOrigin(BaseModel):
     platform: Literal["ios", "android"] | None = None
     # The phone's IANA zone, from apps new enough to send it.
     time_zone: str | None = None
-    # The app can answer a ``get_location`` request.
-    can_share_location: bool = False
 
 
 def message_origin(sent_from: Any) -> MessageOrigin:
@@ -63,11 +61,11 @@ def _phone_note(origin: MessageOrigin, chat_id: str) -> str:
         "localhost links, so send files they need into the chat. Keep replies easy "
         "to read on a small screen."
     ) + _zone_note(origin.time_zone)
-    # Regent's tool set is closed and has no location tool.
-    if origin.can_share_location and not is_focal_chat_id(chat_id):
+    # Regent has no command tool to reach a device with.
+    if not is_focal_chat_id(chat_id):
         note += (
-            " When a request depends on where they are, get_location asks them to "
-            "share it."
+            " When a request depends on where they are, the suzent-devices skill can "
+            "ask the phone for its location."
         )
     return note
 

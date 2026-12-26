@@ -219,8 +219,10 @@ async def session(request: Request) -> JSONResponse:
         # /voice without chat_id creates the call's chat and drops it if unused.
         "voice_new_chat": 1,
         "steer": 1,
-        # Sends may carry the phone's time zone and whether it can share a location.
-        "phone_context": 1,
+        # Sends may carry the phone's time zone.
+        "time_zone": 1,
+        # /ws/node accepts this phone's own credential, with no second approval.
+        "phone_node": 1,
         "media": 1,
         "tool_detail": 1,
         "artifacts": 1,
@@ -1637,7 +1639,6 @@ def _sent_from(sender: Principal, body: PhoneMessage) -> dict[str, object] | Non
     return {
         "platform": sender.grant.platform,
         "time_zone": body.time_zone,
-        "can_share_location": bool(body.can_share_location),
     }
 
 
@@ -1651,7 +1652,7 @@ async def send(request: Request) -> JSONResponse:
     db = get_database()
     config, native = turn_config(body.chat_id, body.model)
     payload = body.model_dump(
-        exclude={"model", "attachments", "time_zone", "can_share_location"},
+        exclude={"model", "attachments", "time_zone"},
         exclude_none=True,
     )
     if body.attachments:

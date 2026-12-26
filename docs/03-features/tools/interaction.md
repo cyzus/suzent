@@ -29,13 +29,6 @@ in its reply instead, or carries on with an assumption it states. Asking a
 question needs no approval, and it is always on: the tool picker shows it
 ticked under **Interaction**, and it can't be switched off.
 
-## Your location
-
-When you write from the [phone app](../mobile.md#share-your-location), the agent
-can ask you to share your location once with **Phone location**. You decide on a
-card each time. The agent turns the tool on by itself when it needs it; to rule
-it out in a chat, [deny it](./README.md).
-
 ## The canvas: tables, forms, cards, and buttons
 
 The agent can build a small interface for you: a table of results, a form to

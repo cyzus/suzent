@@ -20,7 +20,7 @@ from suzent.mobile.media import media_id
 from suzent.mobile.pairing import ClientPermissions, PairingStore
 from suzent.routes.mobile_routes import mobile_routes
 
-FROM_PHONE = {"platform": "ios", "time_zone": None, "can_share_location": False}
+FROM_PHONE = {"platform": "ios", "time_zone": None}
 
 
 def grant(store, **permissions):
@@ -391,7 +391,7 @@ def test_send_cannot_override_permissions_or_run_commands(setup_client, monkeypa
         "sent_from": FROM_PHONE,
     }
 
-    context = {"time_zone": "Asia/Tokyo", "can_share_location": True}
+    context = {"time_zone": "Asia/Tokyo"}
     assert (
         client.post("/mobile/client/send", json={**base, **context}).status_code == 202
     )
@@ -400,7 +400,8 @@ def test_send_cannot_override_permissions_or_run_commands(setup_client, monkeypa
         "config": {"model": "test/model"},
         "sent_from": {"platform": "ios", **context},
     }
-    assert client.get("/mobile/client/session").json()["phone_context"] == 1
+    session = client.get("/mobile/client/session").json()
+    assert (session["time_zone"], session["phone_node"]) == (1, 1)
 
 
 def test_created_chat_added_to_only_its_device(setup_client, monkeypatch):

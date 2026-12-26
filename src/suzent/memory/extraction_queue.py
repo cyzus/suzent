@@ -141,7 +141,7 @@ def _actions(message: dict[str, Any]) -> list[dict[str, Any]]:
             except json.JSONDecodeError:
                 pass
         # Where the user was is shared for one request, not to be remembered.
-        output = None if part.get("toolName") == "get_location" else part.get("output")
+        output = None if "location.get" in str(args) else part.get("output")
         actions.append(
             {
                 "tool": part.get("toolName"),

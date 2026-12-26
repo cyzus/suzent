@@ -15,12 +15,8 @@ struct SurfaceView: View {
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if case let .locationRequest(reason, precise) = surface.component, surface.isDeferred {
-                LocationRequestView(reason: reason, precise: precise, interactive: interactive, act: act)
-            } else {
-                SurfaceComponentView(component: surface.component, interactive: interactive, root: true,
-                                     titled: surface.title?.isEmpty == false, act: act)
-            }
+            SurfaceComponentView(component: surface.component, interactive: interactive, root: true,
+                                 titled: surface.title?.isEmpty == false, act: act)
         }
         .padding(14)
         .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
@@ -118,7 +114,7 @@ struct SurfaceComponentView: View {
             SurfaceTabs(tabs: tabs, defaultTab: defaultTab, interactive: interactive, act: act)
         case let .collapsible(title, summary, defaultOpen, items):
             SurfaceCollapsible(title: title, summary: summary, defaultOpen: defaultOpen, items: items, interactive: interactive, act: act)
-        case .locationRequest, .unknown: EmptyView()
+        case .unknown: EmptyView()
         }
     }
 
@@ -849,7 +845,7 @@ private struct OptionMark: View {
 }
 
 /// One dark main action per card; other actions sit on a soft gray fill, and `quiet` ones are plain text.
-struct SurfaceButtonStyle: ButtonStyle {
+private struct SurfaceButtonStyle: ButtonStyle {
     var prominent = false
     var destructive = false
     var quiet = false

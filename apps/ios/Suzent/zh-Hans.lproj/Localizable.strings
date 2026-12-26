@@ -20,7 +20,6 @@
 "Offline" = "离线";
 "Connecting" = "正在连接";
 "Approve on desktop: %@" = "请在桌面端批准：%@";
-"Online · device.status" = "在线 · device.status";
 "Disconnected — toggle to reconnect" = "已断开，请重新开启以连接";
 "Could not access secure credentials." = "无法访问安全凭证存储。";
 "Task failed." = "任务失败。";
@@ -366,12 +365,10 @@
 "Share your location?" = "要分享你的位置吗？";
 "Approximate, within about 1 km" = "大致位置，误差约 1 公里";
 "Exact position" = "精确位置";
-"Shared once. It is added to this conversation and sent to your AI model." = "只分享这一次。位置会加入此对话，并发送给你使用的 AI 模型。";
+"Shared once. It is added to the conversation and sent to your AI model." = "只分享这一次。位置会加入对话，并发送给你使用的 AI 模型。";
 "Share once" = "分享一次";
 "Not now" = "暂不";
-"Finding your location…" = "正在获取位置…";
 "Allow location access in Settings to share it." = "请在设置中允许访问位置，才能分享。";
-"Your location isn’t available. Check that location is turned on, then try again." = "无法获取位置。请确认已打开定位服务，然后重试。";
 "Open Settings" = "打开设置";
 "The answer could not be delivered. The question may have expired." = "无法提交回答，问题可能已失效。";
 "Submit" = "提交";

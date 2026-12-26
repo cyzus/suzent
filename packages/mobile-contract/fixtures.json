@@ -1,9 +1,14 @@
 {
-  "connect": {"type":"connect","display_name":"Suzent Mobile","platform":"ios","capabilities":[{"name":"device.status","description":"Foreground device availability","params_schema":{}}],"device_token":""},
+  "connect": {"type":"connect","display_name":"Suzent Mobile","platform":"ios","capabilities":[{"name":"device.status","description":"Foreground device availability","params_schema":{}},{"name":"location.get","description":"Ask the user to share where this phone is, once. They see the reason and may decline.","params_schema":{"reason":"str, required: why, in the user's language","precise":"bool: exact position; otherwise about 1 km"},"timeout":90}],"device_token":""},
   "pending": {"type":"pending","pairing_code":"ABC123","message":"Awaiting operator approval"},
   "connected": {"type":"connected","node_id":"fixture-node","device_token":"fixture-only-token"},
   "invoke": {"type":"invoke","request_id":"fixture-request","command":"device.status","params":{}},
   "result": {"type":"result","request_id":"fixture-request","success":true,"result":{"platform":"ios","foreground":true}},
+  "locations": [
+    {"name": "approximate is rounded before it leaves the phone", "invoke": {"type": "invoke", "request_id": "l", "command": "location.get", "params": {"reason": "To find cafes near you", "precise": false}}, "latitude": 51.507351, "longitude": -0.127758, "accuracy": 18.4, "result": {"type": "result", "request_id": "l", "success": true, "result": {"latitude": 51.51, "longitude": -0.13, "accuracy_m": 1000}}},
+    {"name": "a coarser fix keeps its own accuracy", "invoke": {"type": "invoke", "request_id": "l", "command": "location.get", "params": {"reason": "To find cafes near you", "precise": false}}, "latitude": 31.230416, "longitude": 121.473701, "accuracy": 2400, "result": {"type": "result", "request_id": "l", "success": true, "result": {"latitude": 31.23, "longitude": 121.47, "accuracy_m": 2400}}},
+    {"name": "precise", "invoke": {"type": "invoke", "request_id": "l", "command": "location.get", "params": {"reason": "To find cafes near you", "precise": true}}, "latitude": 51.5073512, "longitude": -0.1277583, "accuracy": 18.4, "result": {"type": "result", "request_id": "l", "success": true, "result": {"latitude": 51.507351, "longitude": -0.127758, "accuracy_m": 18}}}
+  ],
   "sse": ": heartbeat\r\ndata: {\"type\":\"TEXT_MESSAGE_CONTENT\",\r\ndata: \"delta\":\"你好 🌱\"}\r\n\r\ndata: {\"type\":\"RUN_FINISHED\"}\n\n",
   "delta": "你好 🌱"
 }
