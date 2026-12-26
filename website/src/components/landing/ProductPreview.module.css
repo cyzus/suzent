@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   PRODUCT WORKSPACE SHOWCASE — THEME-NATIVE 16:9 WINDOW + 4-COLUMN RAIL
+   PRODUCT WORKSPACE SHOWCASE — THEME-NATIVE 16:9 WINDOW + TAB RAIL
    ───────────────────────────────────────────────────────────────────────── */
 
 .section {
@@ -8,6 +8,7 @@
   background: var(--h-bg);
   border-top: 1px solid var(--h-border);
   scroll-margin-top: 56px;
+  overflow-x: clip;
 }
 
 .container {
@@ -44,8 +45,14 @@
 .heading {
   margin: 0 !important;
   font-family:
-    "Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Microsoft YaHei", sans-serif;
+    "Helvetica Neue",
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
   font-size: clamp(2rem, 3.8vw, 3.1rem) !important;
   font-weight: 500 !important;
   line-height: 1.08 !important;
@@ -71,8 +78,27 @@
   white-space: nowrap;
 }
 
+/* A dithered moon rises behind the window, printed like the engravings. */
+.stage {
+  position: relative;
+}
+
+.stage::before {
+  content: "";
+  position: absolute;
+  top: -86px;
+  right: -84px;
+  width: 300px;
+  height: 300px;
+  background: var(--h-text);
+  mask: url("/img/landing/dither-moon.png") center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 /* Single crisp hairline frame — zero nested boxes */
 .windowFigure {
+  position: relative;
   margin: 0;
   border: 1px solid var(--h-border);
   border-radius: 3px;
@@ -110,8 +136,7 @@
 
 .imgLight,
 .imgDark,
-.videoLight,
-.videoDark {
+.recording {
   position: absolute;
   inset: 0;
   display: block;
@@ -120,22 +145,25 @@
   object-fit: cover;
 }
 
-.imgDark,
-.videoDark {
+.imgDark {
   display: none;
 }
 
+.recording {
+  opacity: 0;
+}
+
+.recording[data-playing="true"] {
+  opacity: 1;
+}
+
 :global([data-theme="dark"]) .imgLight,
-:global(.dark) .imgLight,
-:global([data-theme="dark"]) .videoLight,
-:global(.dark) .videoLight {
+:global(.dark) .imgLight {
   display: none;
 }
 
 :global([data-theme="dark"]) .imgDark,
-:global(.dark) .imgDark,
-:global([data-theme="dark"]) .videoDark,
-:global(.dark) .videoDark {
+:global(.dark) .imgDark {
   display: block;
 }
 
@@ -146,8 +174,13 @@
   width: 100%;
   height: 100%;
   padding: clamp(1.25rem, 3vw, 2.5rem) clamp(1.5rem, 3.6vw, 3rem);
+  box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(120px, 0.48fr) minmax(0, 0.62fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.38fr) minmax(120px, 0.48fr) minmax(
+      0,
+      0.62fr
+    );
   align-items: center;
   gap: 0;
   background-color: #ebe7df;
@@ -166,6 +199,8 @@
 }
 
 .bridgeDesktopCol {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
@@ -247,85 +282,25 @@
   }
 }
 
-.bridgeConduit {
+/* The plate reaches behind both frames, so the cube can come and go there. */
+.bridgeCourier {
   position: relative;
+  align-self: stretch;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  height: 120px;
-  margin-bottom: 1.5rem;
 }
 
-.bridgeSvg {
-  width: 100%;
-  height: 120px;
-  overflow: visible;
-}
-
-.bridgeTrack {
-  stroke: var(--h-border);
-  stroke-width: 1;
-  stroke-dasharray: 3 4;
-}
-
-.bridgePulseForward {
-  stroke: var(--h-text);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-dasharray: 18 162;
-  stroke-dashoffset: 180;
-  animation: bridgeFlowForward 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-.bridgePulseReverse {
-  stroke: var(--h-text-mid);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-dasharray: 14 166;
-  stroke-dashoffset: 0;
-  animation: bridgeFlowReverse 3.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-.bridgeAnchor {
-  fill: var(--h-text);
-}
-
-@keyframes bridgeFlowForward {
-  0% {
-    stroke-dashoffset: 180;
-    opacity: 0;
-  }
-  12% {
-    opacity: 1;
-  }
-  86% {
-    opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: 0;
-    opacity: 0;
-  }
-}
-
-@keyframes bridgeFlowReverse {
-  0% {
-    stroke-dashoffset: 0;
-    opacity: 0;
-  }
-  14% {
-    opacity: 0.9;
-  }
-  86% {
-    opacity: 0.9;
-  }
-  100% {
-    stroke-dashoffset: 180;
-    opacity: 0;
-  }
+.bridgePlate {
+  position: absolute;
+  inset: 0 -160px;
+  width: calc(100% + 320px);
+  height: 100%;
+  color: var(--h-text);
 }
 
 .bridgeBadge {
-  position: absolute;
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -367,6 +342,8 @@
 }
 
 .bridgePhoneCol {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -465,27 +442,30 @@
   color: var(--h-bg);
 }
 
-/* 5-column editorial selector rail directly beneath the window */
+/* Tabs beneath the window, then one caption for the open screen */
 .rail {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: clamp(1rem, 1.8vw, 1.55rem);
-  margin-top: clamp(1.85rem, 3vw, 2.5rem);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: clamp(1.6rem, 2.6vw, 2.2rem);
+  border-top: 1px solid var(--h-border);
 }
 
-.railItem {
+.railTab {
   position: relative;
   display: flex;
-  flex-direction: column;
-  padding-top: 1.1rem;
-  border-top: 1px solid var(--h-border);
+  align-items: baseline;
+  gap: 0.55rem;
+  padding: 0.95rem 0.5rem 0.95rem 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
   opacity: 0.62;
-  transition:
-    opacity 180ms ease,
-    border-color 180ms ease;
+  transition: opacity 180ms ease;
 }
 
-.railItem::before {
+.railTab::before {
   content: "";
   position: absolute;
   top: -1px;
@@ -498,50 +478,38 @@
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.railItem:hover,
-.railItem[data-active="true"] {
+.railTab:hover,
+.railTab[data-active="true"] {
   opacity: 1;
 }
 
-.railItem[data-active="true"]::before {
+.railTab[data-active="true"]::before {
   transform: scaleX(1);
 }
 
-.railTrigger {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  flex: 1 0 auto;
-  width: 100%;
-  padding: 0 0 0.85rem;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-}
-
-.railTrigger:focus-visible {
+.railTab:focus-visible {
   outline: 1px solid var(--h-text);
-  outline-offset: 6px;
+  outline-offset: -2px;
 }
 
 .railIndex {
-  display: block;
-  margin-bottom: 0.45rem;
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   color: var(--h-text-mid);
 }
 
 .railTitle {
-  display: block;
-  margin-bottom: 0.45rem;
   font-family:
-    "Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Microsoft YaHei", sans-serif;
+    "Helvetica Neue",
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
   font-size: 1.05rem;
   font-weight: 500;
   line-height: 1.25;
@@ -551,27 +519,42 @@
 
 :global(html[lang="zh-Hans"]) .railTitle {
   font-weight: 600;
-  font-feature-settings: "halt" 1;
+  letter-spacing: 0;
 }
 
-.railDesc {
-  display: block;
+.caption {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-top: 0.6rem;
+}
+
+.captionText {
+  max-width: 62ch;
+  min-height: 3.2em;
+  margin: 0;
   font-family:
-    "Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 0.85rem;
-  line-height: 1.58;
+    "Helvetica Neue",
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
   color: var(--h-text-strong);
-  opacity: 0.84;
   text-wrap: pretty;
 }
 
-.railLink {
-  margin-top: auto;
+.captionLink {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0.35rem;
-  width: fit-content;
+  padding: 0.3rem 0 0.14rem;
   font-family:
     "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
     "Microsoft YaHei", monospace;
@@ -579,29 +562,34 @@
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--h-text-mid) !important;
+  color: var(--h-text) !important;
   text-decoration: none !important;
-  border-bottom: 1px solid transparent;
-  padding-bottom: 0.14rem;
-  transition:
-    color 160ms ease,
-    border-color 160ms ease;
+  border-bottom: 1px solid var(--h-border);
+  transition: border-color 160ms ease;
 }
 
-.railItem[data-active="true"] .railLink {
-  color: var(--h-text) !important;
-  border-color: var(--h-border);
-}
-
-.railLink:hover {
-  color: var(--h-text) !important;
+.captionLink:hover {
   border-color: var(--h-text);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 860px) {
   .rail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 1.75rem;
+    grid-template-columns: repeat(7, max-content);
+    column-gap: 1.5rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .railTab::before {
+    top: 0;
+  }
+
+  .stage::before {
+    top: -72px;
+    right: -40px;
+    width: 200px;
+    height: 200px;
   }
 }
 
@@ -613,8 +601,18 @@
   }
 
   .bridgeDesktopCol,
-  .bridgeConduit {
+  .bridgeBadge {
     display: none;
+  }
+
+  .bridgeCourier {
+    position: absolute;
+    inset: 0;
+  }
+
+  .bridgePlate {
+    inset: 0;
+    width: 100%;
   }
 
   .bridgePhoneBezel {
@@ -623,6 +621,41 @@
 }
 
 @media (max-width: 620px) {
+  .stage::before {
+    top: -30px;
+    right: -18px;
+    width: 130px;
+    height: 130px;
+  }
+
+  /* Show the part of the window where things happen, large enough to read. */
+  .viewport {
+    aspect-ratio: 4 / 3;
+  }
+
+  .viewport[data-screen="mobile"] {
+    aspect-ratio: 4 / 5;
+  }
+
+  .imgLight,
+  .imgDark,
+  .recording {
+    object-position: right;
+  }
+
+  .viewport[data-screen="memory"] :is(.imgLight, .imgDark, .recording) {
+    object-position: left;
+  }
+
+  .bridgePhoneBezel {
+    padding: 4px;
+    border-radius: 22px;
+  }
+
+  .bridgePhoneScreen {
+    border-radius: 18px;
+  }
+
   .container {
     padding: 0 18px;
   }
@@ -633,24 +666,26 @@
     gap: 0.75rem;
   }
 
-  .rail {
-    grid-template-columns: 1fr;
-    row-gap: 1.35rem;
+  .caption {
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .captionText {
+    min-height: 6.4em;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .slideLayer,
-  .railItem,
-  .railItem::before,
-  .railLink,
+  .railTab,
+  .railTab::before,
+  .captionLink,
   .bridgePhoneTab {
     transition: none;
   }
 
-  .bridgeLiveDot,
-  .bridgePulseForward,
-  .bridgePulseReverse {
+  .bridgeLiveDot {
     animation: none;
   }
 }

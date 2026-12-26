@@ -35,7 +35,7 @@ class PlateStage {
   private readonly plates = new Set<Plate>();
   private readonly byCanvas = new Map<Element, Plate>();
   private readonly renderer = new THREE.WebGLRenderer({ alpha: true });
-  private readonly target = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });
+  private readonly target = new THREE.WebGLRenderTarget(1, 1, { samples: 8 });
   private readonly material = createEngraveMaterial(this.target.texture);
   private readonly screen = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
