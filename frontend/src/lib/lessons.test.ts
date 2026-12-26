@@ -22,7 +22,7 @@ describe('lesson dates', () => {
   });
 });
 
-describe('the line under a reply', () => {
+describe('the memory count beside the sources', () => {
   const memory = (used: boolean, learned?: string): RecalledMemory => ({
     id: 'm',
     content: 'x',
@@ -39,9 +39,11 @@ describe('the line under a reply', () => {
     turnMemoriesLabel(memories, 'en', (key, params) => tForLocale('en', key, params));
 
   it('claims use only where there is a sign of it', () => {
-    expect(label(memory(false), memory(false, at(20, 3)))).toBe('Related memories: 2');
-    expect(label(memory(true), memory(false))).toBe('Memories drawn on: 1 · 1 more related');
-    expect(label(memory(true), memory(true, at(20, 3)))).toBe('Memories drawn on: 2');
-    expect(label(memory(true, at(20, 3)))).toBe('Drew on a lesson learned on December 20');
+    expect(label(memory(false), memory(false, at(20, 3)))).toBe('2 Memories');
+    expect(label(memory(true), memory(false))).toBe('2 Memories · drew on 1');
+    expect(label(memory(true), memory(true, at(20, 3)))).toBe('2 Memories · drew on 2');
+    expect(label(memory(true, at(20, 3)))).toBe(
+      '1 Memory · drew on a lesson learned on December 20'
+    );
   });
 });

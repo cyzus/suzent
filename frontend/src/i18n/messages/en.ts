@@ -3389,10 +3389,10 @@ export const en = {
   },
   chatMessage: {
     memories: {
-      usedLesson: 'Drew on a lesson learned on {date}',
-      used: 'Memories drawn on: {count}',
-      others: '{count} more related',
-      related: 'Related memories: {count}',
+      countOne: '{count} Memory',
+      count: '{count} Memories',
+      usedLesson: 'drew on a lesson learned on {date}',
+      used: 'drew on {count}',
       usedMark: 'Drawn on',
       note: 'Note',
       openNote: 'Open “{title}”',

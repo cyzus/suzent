@@ -29,22 +29,20 @@ export function isFromLastNight(iso: string, now = new Date()): boolean {
   return new Date(iso).getTime() >= evening.getTime();
 }
 
-/** The line under a reply: which of its memories the work shows signs of, and how many more. */
+/** The count beside a reply's sources, with what its work shows signs of. */
 export function turnMemoriesLabel(
   memories: RecalledMemory[],
   locale: string,
   t: Translate
 ): string {
+  const count = t(`chatMessage.memories.${memories.length === 1 ? 'countOne' : 'count'}`, {
+    count: String(memories.length),
+  });
   const used = memories.filter((memory) => memory.used);
-  const others = memories.length - used.length;
-  if (used.length === 0) {
-    return t('chatMessage.memories.related', { count: String(others) });
-  }
+  if (used.length === 0) return count;
   const lesson = used.length === 1 ? used[0].lesson : null;
-  const lead = lesson
+  const drawnOn = lesson
     ? t('chatMessage.memories.usedLesson', { date: lessonDate(lesson.learned_at, locale) })
     : t('chatMessage.memories.used', { count: String(used.length) });
-  return others > 0
-    ? `${lead} · ${t('chatMessage.memories.others', { count: String(others) })}`
-    : lead;
+  return `${count} · ${drawnOn}`;
 }
