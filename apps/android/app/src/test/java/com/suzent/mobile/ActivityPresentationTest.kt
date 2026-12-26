@@ -43,6 +43,9 @@ class ActivityPresentationTest {
         assertTrue(runningSurfaceIsRowOverlay("generic"))
         assertTrue(runningSurfaceIsRowOverlay("browser"))
         assertFalse(runningSurfaceIsRowOverlay("edit"))
+        // The web page loading bar runs along the bottom edge of the row.
+        val bar = runningScene("browser", 1.0, 300.0, 46.0).single() as RunningMark.Rect
+        assertEquals(46.0, bar.y + bar.height, 1e-9)
         assertTrue(runningScene("edit", 1.8, RunningSurfaceLayout.MIN_SLOT_WIDTH - 1, 24.0, inSlot = true).isEmpty())
         val narrowEdit = runningScene("edit", 1.8, RunningSurfaceLayout.MIN_SLOT_WIDTH, 24.0, inSlot = true)
         assertTrue(narrowEdit.isNotEmpty())
