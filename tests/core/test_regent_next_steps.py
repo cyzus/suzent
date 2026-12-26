@@ -96,6 +96,7 @@ def test_a_check_in_looks_for_next_steps_when_there_is_work(db) -> None:
     assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is True
 
     # Nothing worth suggesting: not asked again while nothing moves.
+    assert "suggest_next_steps" in focal_check_in_guidance()
     record_focal_heartbeat_done(FOCAL_CHAT_ID)
     assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is False
 
@@ -132,8 +133,19 @@ def test_looking_for_next_steps_does_not_raise_other_findings_again(
     findings = focal_agent._heartbeat_findings(datetime.now(timezone.utc))
     assert findings == ["next-steps", f"stalled:{chat_id}"]
 
+    focal_check_in_guidance()
     record_focal_heartbeat_done(FOCAL_CHAT_ID)
     assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is False
+
+
+def test_work_that_moves_on_during_a_check_in_still_counts(db) -> None:
+    assert focal_check_in_guidance() == ""
+    project = db.create_project("App", "app")
+    db.create_chat("Approvals", {}, project_id=project)
+
+    # The check-in was not asked for next steps, so it has not looked for them.
+    record_focal_heartbeat_done(FOCAL_CHAT_ID)
+    assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is True
 
 
 def test_an_edited_checklist_is_asked_for_next_steps_too(db) -> None:

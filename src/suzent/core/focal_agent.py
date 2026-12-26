@@ -80,6 +80,9 @@ _CHECK_IN_GUIDANCE = {
 }
 _NEXT_STEPS_FINDING = "next-steps"
 _NEXT_STEPS_LOOKED_KEY = "focal_next_steps_looked_at"
+# When the check-in now running was asked for next steps, if it was. Work that
+# moves on while it runs must still count as new afterwards.
+_next_steps_asked_at: Optional[datetime] = None
 # New unread Mailbox notifications that make a check-in worth a summary.
 UNREAD_SUMMARY_AT = 5
 _MAX_UNREAD_LISTED = 20
@@ -836,11 +839,15 @@ def focal_check_in_guidance() -> str:
     Only findings no earlier check-in was given: an edited checklist runs every
     time, and would otherwise be asked the same thing at each one.
     """
+    global _next_steps_asked_at
+    now = datetime.now(timezone.utc)
+    findings = _heartbeat_findings(now)
+    _next_steps_asked_at = now if _NEXT_STEPS_FINDING in findings else None
     chat = get_database().get_chat(FOCAL_CHAT_ID)
     raised = (chat.config or {}).get("focal_heartbeat_raised") or [] if chat else []
     kinds = {
         finding.split(":", 1)[0]
-        for finding in _guided_findings(_heartbeat_findings(datetime.now(timezone.utc)))
+        for finding in _guided_findings(findings)
         if finding not in raised
     }
     lines = [text for kind, text in _CHECK_IN_GUIDANCE.items() if kind in kinds]
@@ -864,19 +871,19 @@ def record_focal_heartbeat_done(chat_id: str) -> None:
     """
     if not is_focal_chat_id(chat_id):
         return
-    now = datetime.now(timezone.utc)
-    findings = _heartbeat_findings(now)
-    looked = _NEXT_STEPS_FINDING in findings
-    if looked:
-        # The recorded time answers for this one. Left in the signature, its
-        # absence next time would read as something new to raise.
-        findings.remove(_NEXT_STEPS_FINDING)
+    # The recorded time answers for next steps. Left in the signature, their
+    # absence next time would read as something new to raise.
+    findings = [
+        finding
+        for finding in _heartbeat_findings(datetime.now(timezone.utc))
+        if finding != _NEXT_STEPS_FINDING
+    ]
     update: dict[str, Any] = {
         "focal_heartbeat_signature": _findings_signature(findings),
         "focal_heartbeat_raised": _guided_findings(findings),
     }
-    if looked:
-        update[_NEXT_STEPS_LOOKED_KEY] = now.isoformat()
+    if _next_steps_asked_at:
+        update[_NEXT_STEPS_LOOKED_KEY] = _next_steps_asked_at.isoformat()
     summarized = [f for f in findings if f.startswith("mailbox:")]
     if summarized:
         update["focal_mailbox_summarized_id"] = int(summarized[0].split(":", 1)[1])
