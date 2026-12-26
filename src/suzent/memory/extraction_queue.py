@@ -19,8 +19,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+from suzent.config import CONFIG
 from suzent.logger import get_logger
+from suzent.memory import experience
 from suzent.memory.memory_context import format_local_date
+from suzent.memory.processed_spans import SPANS_FILE, ProcessedSpans
 
 logger = get_logger(__name__)
 
@@ -85,25 +88,95 @@ def _clip(text: object, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-def _format_turn(turn: list[Entry]) -> str:
-    lines: list[str] = []
+def _clip_middle(text: object, limit: int) -> str:
+    """Shorten *text* from the middle: a reply usually ends with its conclusion."""
+    text = str(text)
+    if len(text) <= limit:
+        return text
+    head = limit // 3
+    return f"{text[:head]} ... {text[len(text) - (limit - head) :]}"
+
+
+def _clip_output(output: object, limit: int) -> str:
+    """Shorten tool output, keeping its end and the last failure it reports."""
+    text = str(output)
+    if len(text) <= limit:
+        return text
+    part = limit // 3
+    head, middle, tail = text[:part], text[part:-part], text[-part:]
+    failures = [line for line in middle.splitlines() if experience.is_failure(line)]
+    if failures and not experience.is_failure(tail):
+        return f"{head} ... {_clip(failures[-1].strip(), part)} ... {tail}"
+    return _clip_middle(text, limit)
+
+
+def _format_action(action: dict[str, Any], args_chars: int, output_chars: int) -> str:
+    args = _clip(action.get("args"), args_chars)
+    output = action.get("output")
+    result = f" -> {_clip_output(output, output_chars)}" if output else ""
+    # Indented, so a line of output that starts with "USER: " is not read as one.
+    return f"ACTION: {action.get('tool')}({args}){result}".replace("\n", "\n  ")
+
+
+def _pick_actions(lines: list[str], budget: int) -> list[str]:
+    """The action lines that fit *budget*: failures first, then the latest."""
+    if sum(len(line) + 1 for line in lines) <= budget:
+        return lines
+    order = sorted(
+        range(len(lines)), key=lambda i: (experience.is_failure(lines[i]), i)
+    )
+    kept: set[int] = set()
+    for i in reversed(order):
+        if len(lines[i]) + 1 <= budget:
+            kept.add(i)
+            budget -= len(lines[i]) + 1
+    return [line for i, line in enumerate(lines) if i in kept]
+
+
+def format_turn(
+    turn: list[Entry],
+    *,
+    limit: int = TURN_CHARS,
+    args_chars: int = ACTION_CHARS,
+    output_chars: int = ACTION_CHARS,
+    scheduled_label: str = "USER",
+) -> str:
+    """Render one turn in at most about *limit* characters.
+
+    What was said comes first; tool calls share the room that is left. Cutting the
+    rendered turn at the end instead would drop the final reply of a long task, which
+    is where the agent says what was wrong and what fixed it.
+    """
     try:
         stamp = format_local_date(datetime.fromisoformat(turn[0]["ts"]))
-        lines.append(f"### Turn on {stamp}")
+        header = f"### Turn on {stamp}"
     except (KeyError, TypeError, ValueError):
-        lines.append("### Turn")
+        header = "### Turn"
+    said_chars = min(MESSAGE_CHARS, max(limit * 3 // 4 // len(turn), 80))
+    said: list[tuple[str, list[str]]] = []
     for entry in turn:
-        content = _clip(entry.get("content", ""), MESSAGE_CHARS)
+        label = "ASSISTANT"
         if entry.get("role") == "user":
-            lines.append(f"USER: {content}")
-            continue
-        for action in entry.get("actions") or []:
-            args = _clip(action.get("args"), ACTION_CHARS)
-            output = action.get("output")
-            result = f" -> {_clip(output, ACTION_CHARS)}" if output else ""
-            lines.append(f"ACTION: {action.get('tool')}({args}){result}")
-        lines.append(f"ASSISTANT: {content}")
-    return _clip("\n".join(lines), TURN_CHARS)
+            label = scheduled_label if entry.get("scheduled") else "USER"
+        said.append(
+            (
+                f"{label}: {_clip_middle(entry.get('content', ''), said_chars)}",
+                [
+                    _format_action(action, args_chars, output_chars)
+                    for action in entry.get("actions") or []
+                ],
+            )
+        )
+    room = limit - len(header) - sum(len(text) + 1 for text, _ in said)
+    total = sum(len(line) + 1 for _, actions in said for line in actions)
+    lines = [header]
+    for text, actions in said:
+        share = room
+        if total > room:
+            size = sum(len(line) + 1 for line in actions)
+            share = max(room, 0) * size // total
+        lines += [*_pick_actions(actions, share), text]
+    return _clip("\n".join(lines), limit)
 
 
 def format_batch(context: list[list[Entry]], new: list[list[Entry]]) -> str:
@@ -111,9 +184,9 @@ def format_batch(context: list[list[Entry]], new: list[list[Entry]]) -> str:
     parts: list[str] = []
     if context:
         parts.append("## Earlier context (already processed; do not extract)")
-        parts.extend(_clip(_format_turn(t), CONTEXT_TURN_CHARS) for t in context)
+        parts.extend(format_turn(t, limit=CONTEXT_TURN_CHARS) for t in context)
     parts.append("## New turns")
-    parts.extend(_format_turn(t) for t in new)
+    parts.extend(format_turn(t) for t in new)
     return "\n\n".join(parts)
 
 
@@ -146,7 +219,7 @@ def _actions(message: dict[str, Any]) -> list[dict[str, Any]]:
             {
                 "tool": part.get("toolName"),
                 "args": args,
-                "output": str(output)[:200] if output else "",
+                "output": str(output) if output else "",
             }
         )
     return actions
@@ -182,8 +255,9 @@ def _message_key(message: Any) -> str:
     if not isinstance(message, dict):
         return repr(message)
     # A resumed tool approval fills in tool output without touching content.
+    actions = [{**a, "output": a["output"][:200]} for a in _actions(message)]
     return json.dumps(
-        [message.get("role"), message.get("content"), _actions(message)], default=str
+        [message.get("role"), message.get("content"), actions], default=str
     )
 
 
@@ -285,14 +359,15 @@ class ExtractionQueue:
 
     # --- reading ---
 
-    def _view_sync(self, chat_id: str) -> ChatLogView:
+    def view(self, chat_id: str) -> ChatLogView:
+        """Fold the chat's log; blocks, so call it off the event loop."""
         view = ChatLogView()
         for event in self.chat_log.events(chat_id):
             view.apply(event)
         return view
 
     async def _view(self, chat_id: str) -> ChatLogView:
-        return await asyncio.to_thread(self._view_sync, chat_id)
+        return await asyncio.to_thread(self.view, chat_id)
 
     # --- cursors ---
 
@@ -348,11 +423,31 @@ class ExtractionQueue:
         async with self._cursor_lock:
             return (await self._load_cursors()).get(chat_id, START)
 
+    @property
+    def spans(self) -> ProcessedSpans:
+        return ProcessedSpans(self._cursors_path().with_name(SPANS_FILE))
+
     async def _advance(self, chat_id: str, cursor: Position) -> None:
         async with self._cursor_lock:
             cursors = await self._load_cursors()
             cursors[chat_id] = cursor
             self._write_cursors(cursors)
+
+    async def _record_span(
+        self, chat_id: str, start: Position, end: Position, batch: list[list[Entry]]
+    ) -> None:
+        """Let the dream read these turns. Best-effort: extraction goes on without it."""
+        try:
+            async with self._cursor_lock:
+                await asyncio.to_thread(
+                    self.spans.add,
+                    chat_id,
+                    start,
+                    end,
+                    signal=experience.has_signal(format_batch([], batch)),
+                )
+        except OSError as e:
+            logger.warning(f"Could not record the turns read from {chat_id}: {e}")
 
     # --- triggers ---
 
@@ -449,12 +544,16 @@ class ExtractionQueue:
                             user_id=user_id,
                             recall_query=format_batch([], new),
                         )
-                    await memory_mgr.process_experience(
-                        format_batch(context, batch), chat_id=chat_id, user_id=user_id
-                    )
-                    await self._advance(
-                        chat_id, max(e["pos"] for turn in batch for e in turn)
-                    )
+                    # The dream finds lessons better: it reads whole conversations.
+                    if not CONFIG.memory_consolidation_enabled:
+                        await memory_mgr.process_experience(
+                            format_batch(context, batch),
+                            chat_id=chat_id,
+                            user_id=user_id,
+                        )
+                    reached = max(e["pos"] for turn in batch for e in turn)
+                    await self._record_span(chat_id, cursor, reached, batch)
+                    await self._advance(chat_id, reached)
                     done += len(batch)
         except Exception as e:
             logger.warning(f"Memory extraction for {chat_id} stopped early: {e}")
@@ -471,7 +570,7 @@ class ExtractionQueue:
         batches: list[list[list[Entry]]] = []
         size = 0
         for turn in turns:
-            chars = len(_format_turn(turn))
+            chars = len(format_turn(turn))
             if not batches or size + chars > budget:
                 batches.append([])
                 size = 0

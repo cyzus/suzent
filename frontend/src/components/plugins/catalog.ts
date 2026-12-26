@@ -78,6 +78,7 @@ export function skillItem(skill: Skill, t: Translate): CatalogItem {
     t('pluginsView.kinds.skill'),
     SKILL_SOURCES.has(source) ? t(`skills.sources.${source}`) : source,
   ];
+  if (skill.draft && !skill.enabled) meta.push(t('skills.draft'));
   if (skill.unavailable) meta.push(unavailableReason(skill.unavailable, t));
   return {
     kind: 'skill',

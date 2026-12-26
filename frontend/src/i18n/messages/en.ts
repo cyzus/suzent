@@ -1129,9 +1129,6 @@ export const en = {
     },
     memory: {
       off: 'Off',
-      used: '{count} used',
-      thisTurn: 'Used this turn',
-      noneUsed: 'None used this turn',
       savedHere: 'Saved recently',
       savedTotal: '{count} saved in this chat',
       new: 'New',
@@ -1145,7 +1142,6 @@ export const en = {
       projectSource: 'Project',
       skills: 'Skills',
       memoryActivity: 'Memory',
-      recalledCount: '{count} recalled',
       savedCount: '{count} saved',
     },
     tabs: {
@@ -1167,7 +1163,6 @@ export const en = {
       regentContext: 'Runtime & Context',
     },
     regentPanel: {
-      recalledCount: '{count} recalled',
       autoRunCount: 'AUTO-RUN · {count}',
       cancelWakeup: 'Cancel wake-up',
       noWakeups: 'No scheduled wake-ups',
@@ -2746,6 +2741,30 @@ export const en = {
       revisedLabel: 'Updated',
       confirmedLabel: 'Confirmed again',
     },
+    learned: {
+      lastNight: 'Learned last night',
+      recently: 'Learned lately',
+      intro: 'Lessons from your past conversations. Suzent uses them from now on.',
+      from: 'From “{title}”',
+      untitled: 'Untitled chat',
+      openPage: 'Open page',
+      detail: 'Details',
+      withdraw: 'Withdraw',
+      withdrawAsk: 'Take this back? Suzent will not learn it again.',
+      withdrawFailed: 'Could not take it back. Try again.',
+      keep: 'Keep',
+      showAll: 'Show all {count}',
+      drafts: 'Skill drafts',
+      draftsIntro:
+        'Steps put together from several lessons. The agent uses one only after you turn it on.',
+      turnedOn: '“{name}” is on. You can manage it under Plugins.',
+      deleted: '“{name}” was deleted.',
+      withdrawn: 'Withdrawn. Suzent will not learn it again.',
+      read: 'Read',
+      turnOn: 'Turn on',
+      deleteDraft: 'Delete',
+      draftFailed: 'That did not work. Try again.',
+    },
     organize: {
       intro: 'Suzent tidies new notes into the notebook in the background.',
       loading: 'Checking...',
@@ -2758,7 +2777,6 @@ export const en = {
       runningButton: 'Working...',
       lastTime: 'Last time',
       never: 'Never',
-      noRunsYet: 'Nothing has been organized yet.',
       result: {
         skipped: 'Skipped — nothing changed after several tries.',
         advanced: 'Organized up to {date}.',
@@ -3370,6 +3388,20 @@ export const en = {
     },
   },
   chatMessage: {
+    memories: {
+      usedLesson: 'Drew on a lesson learned on {date}',
+      used: 'Memories drawn on: {count}',
+      others: '{count} more related',
+      related: 'Related memories: {count}',
+      usedMark: 'Drawn on',
+      note: 'Note',
+      openNote: 'Open “{title}”',
+      edit: 'Edit',
+      delete: 'Delete',
+      deleteAsk: 'Delete this memory? It will not be saved again.',
+      deleted: 'Deleted.',
+      failed: 'That did not work. Try again.',
+    },
     notice: 'Notice',
     compactionResolved: 'Previous compaction failed · A later retry succeeded',
     compaction: {
@@ -4406,6 +4438,7 @@ export const en = {
     emptyTitle: 'No skills found',
     emptyDesc:
       "Add your own skills to '~/.suzent/skills'. They move into your memory vault and sync with it.",
+    draft: 'Draft from your lessons, turn on to use',
     unavailableOs: 'Only for {systems}',
     unavailableBins: 'This computer is missing {bins}',
     osNames: {

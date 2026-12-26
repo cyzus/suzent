@@ -23,9 +23,15 @@ from pydantic_ai.models.decision import (
 # config writes land in the real ~/.suzent (e.g. test volumes like C:/data showing
 # up in the desktop app). The marker keeps the dir non-empty so the legacy
 # repo-local .suzent migration does not copy into it.
+# xdist workers inherit the controller's environment, so each makes a dir of its own:
+# in a shared one, two workers opening the database first race to create it.
+_DATA_DIR_PREFIX = "suzent_test_data_"
 _session_data_dir: str | None = None
-if "SUZENT_DATA_DIR" not in os.environ:
-    _session_data_dir = tempfile.mkdtemp(prefix="suzent_test_data_")
+if "SUZENT_DATA_DIR" not in os.environ or (
+    "PYTEST_XDIST_WORKER" in os.environ
+    and Path(os.environ["SUZENT_DATA_DIR"]).name.startswith(_DATA_DIR_PREFIX)
+):
+    _session_data_dir = tempfile.mkdtemp(prefix=_DATA_DIR_PREFIX)
     open(os.path.join(_session_data_dir, ".pytest"), "w").close()
     os.environ["SUZENT_DATA_DIR"] = _session_data_dir
 

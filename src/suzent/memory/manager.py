@@ -782,6 +782,7 @@ class MemoryManager:
         fact: Optional[str] = None,
         retract: Optional[str] = None,
         retract_as: str = "wrong",
+        exact: bool = False,
         kind: str = "user",
         category: str = "context",
         horizon: str = "durable",
@@ -798,7 +799,8 @@ class MemoryManager:
         notebook page is left for the dream to remove, since its chunk holds other
         claims too. One marked *wrong* also goes on the rejected list, so capture,
         the dream and lint keep it from coming back. *outdated* only hides it: the claim
-        was true once and the dream may still keep it as history.
+        was true once and the dream may still keep it as history. *exact* spares facts
+        that are merely worded alike, for a claim the user picked rather than described.
 
         *via* names another agent (Claude Code, Codex, ...) writing through the memory
         MCP server. Its word is relayed, so a User fact from it is tagged
@@ -833,9 +835,11 @@ class MemoryManager:
                 # all. The dream removes the claim from the page instead.
                 if meta.get("source_type") in PAGE_SOURCE_TYPES:
                     continue
-                if not body or not (
-                    key in body or capture.similarity(key, body) >= RETRACT_MATCH
-                ):
+                alike = body == key or (
+                    not exact
+                    and (key in body or capture.similarity(key, body) >= RETRACT_MATCH)
+                )
+                if not body or not alike:
                     continue
                 await store.append_tombstone(content)
                 retracted.append(content)

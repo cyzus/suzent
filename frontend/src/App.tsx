@@ -339,7 +339,7 @@ function UpdateButton(): React.ReactElement | null {
 function AppInner(): React.ReactElement {
   const [mainView, setMainView] = useState<MainView>('chat');
   const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
-  const [memoryInitialTab, setMemoryInitialTab] = useState<MemoryTab | undefined>(undefined);
+  const [memoryEntry, setMemoryEntry] = useState<{ tab?: MemoryTab; note?: string }>({});
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsNavigationHost, setSettingsNavigationHost] = useState<HTMLDivElement | null>(null);
   const sidebarOpenBeforeSettings = React.useRef(false);
@@ -1087,7 +1087,7 @@ function AppInner(): React.ReactElement {
                       mainView === 'chat' && !isSettingsOpen && (!mobile || mobileNavigation.detail)
                     }
                     onOpenView={(view) => {
-                      setMemoryInitialTab(undefined);
+                      setMemoryEntry({});
                       setMainView(view);
                       handleSidebarNavigate();
                     }}
@@ -1237,7 +1237,7 @@ function AppInner(): React.ReactElement {
                 <StatusBar
                   inline
                   onOpenMemorySettings={() => {
-                    setMemoryInitialTab('organize');
+                    setMemoryEntry({ tab: 'organize' });
                     setMainView('memory');
                   }}
                 />
@@ -1267,6 +1267,10 @@ function AppInner(): React.ReactElement {
                 className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
               >
                 <ChatWindow
+                  onOpenNote={(note) => {
+                    setMemoryEntry({ note });
+                    setMainView('memory');
+                  }}
                   isRightSidebarOpen={isRightSidebarOpen}
                   rightSidebarHeaderSlot={rightSidebarHeaderSlot}
                   onRightSidebarToggle={handleRightSidebarToggle}
@@ -1301,7 +1305,7 @@ function AppInner(): React.ReactElement {
                 key="memory"
                 className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
               >
-                <MemoryView initialTab={memoryInitialTab} />
+                <MemoryView initialTab={memoryEntry.tab} initialNote={memoryEntry.note} />
               </div>
             )}
             {mainView === 'skills' && (
@@ -1364,7 +1368,7 @@ function AppInner(): React.ReactElement {
             handleSidebarNavigate();
           }}
           onOpenView={(view) => {
-            setMemoryInitialTab(undefined);
+            setMemoryEntry({});
             setMainView(view);
             handleSidebarNavigate();
           }}
