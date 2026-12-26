@@ -3387,6 +3387,7 @@ export const zhCN = {
     otherPlaceholder: '输入你的答案…',
     back: '← 上一步',
     skip: '跳过',
+    skipped: '（跳过）',
     next: '下一步 →',
     submit: '提交',
   },

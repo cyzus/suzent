@@ -63,9 +63,25 @@ private struct SurfaceFixtures: Decodable {
     for action in fixtures.actions {
         #expect(canvasActionMessage(action: action.action, context: action.context, surfaceID: action.surface_id) == action.message, "\(action.name)")
     }
-    for item in fixtures.question_answers { #expect(questionAnswerText(item.context) == item.text) }
+    for item in fixtures.question_answers { #expect(questionAnswerText(item.context, skipped: "(skipped)") == item.text) }
     for item in fixtures.deferred_answers { #expect(deferredAnswer(item.context) == item.answer) }
     for item in fixtures.canvas_messages { #expect(canvasActionLabel(item.text) == item.label) }
+}
+
+@Test func aQuestionAskedAgainUnderOneIdIsNotAlreadyAnswered() throws {
+    func form(_ rev: Int) throws -> A2UISurface {
+        try JSONDecoder().decode(A2UISurface.self, from: Data(#"""
+        {"id":"question_","title":"question_","rev":\#(rev),"component":{"type":"form","action":"submit_question","fields":[]}}
+        """#.utf8))
+    }
+    let first = try form(1), second = try form(2)
+    func reply(_ surface: A2UISurface) -> ChatMessage {
+        var part = MessagePart(type: "a2ui"); part.surface = surface
+        return ChatMessage(role: "assistant", content: "", parts: [part])
+    }
+    let answered = answeredQuestions([reply(first), ChatMessage(role: "user", content: "ok"), reply(second)])
+    #expect(answered == Set([first.asking].compactMap { $0 }))
+    #expect(first.displayTitle == nil)
 }
 
 @Test func liveSurfacesUpsertAndAnsweredQuestionsLeave() throws {

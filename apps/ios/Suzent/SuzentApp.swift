@@ -1925,25 +1925,16 @@ struct ContentView: View {
             .onDisappear { model.voice.stop() }
     }
 
-    /// Question forms the user has replied to since, which are not offered again (desktop `isAnsweredQuestion`).
-    private func answeredQuestions(_ chat: Chat) -> Set<String> {
-        let messages = chat.messages ?? []
-        guard let lastUser = messages.lastIndex(where: { $0.role == "user" }) else { return [] }
-        return Set(messages.prefix(lastUser).flatMap(\.parts).compactMap { part -> String? in
-            guard let surface = part.surface, case .form(_, _, "submit_question", _) = surface.component else { return nil }
-            return surface.id
-        })
-    }
-
     private func surfaceHandler(_ chat: Chat) -> SurfaceHandler {
-        let answered = answeredQuestions(chat)
+        let answered = answeredQuestions(chat.messages ?? [])
         let idle = !model.busy && !model.streaming && chat.isRunning != true
         let canSend = model.device?.permissions.send == true && !chat.id.isEmpty
         return SurfaceHandler(
             // A blocked question is answered while the run waits; anything else starts a new turn.
             interactive: { surface in
-                canSend && (surface.isDeferred ? model.surfacesSupported : idle && !answered.contains(surface.id))
+                canSend && (surface.isDeferred ? model.surfacesSupported : idle && !(surface.asking.map(answered.contains) ?? false))
             },
+            answered: { surface in surface.asking.map(answered.contains) ?? false },
             act: { surface, action, context in await model.act(on: surface, action: action, context: context) })
     }
 

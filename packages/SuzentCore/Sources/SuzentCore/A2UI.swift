@@ -12,6 +12,21 @@ public struct A2UISurface: Decodable, Sendable, Equatable, Identifiable {
 
     public var isDeferred: Bool { deferred == true }
 
+    /// The title worth showing: older desktops sent a question form's internal id as its title.
+    public var displayTitle: String? { title.flatMap { $0.isEmpty || $0 == id ? nil : $0 } }
+
+    /// One asking of a question form; the id alone repeats when the same form is asked again.
+    public struct Asking: Hashable, Sendable {
+        public let id: String
+        public let rev: Double?
+    }
+
+    /// Set for ask_question's forms only.
+    public var asking: Asking? {
+        guard case .form(_, _, "submit_question", _) = component else { return nil }
+        return Asking(id: id, rev: rev)
+    }
+
     private enum Keys: String, CodingKey { case id, title, component, target, rev, deferred }
 
     /// A malformed surface degrades to an empty one instead of failing the message that carries it.
@@ -295,12 +310,22 @@ public func canvasActionMessage(action: String, context: [String: JSONValue], su
     return message
 }
 
-/// A question form that did not hold the turn open is answered as the user's next message.
-public func questionAnswerText(_ context: [String: JSONValue]) -> String {
+/// Askings of question forms the user has written since, which are not offered again (desktop `isAnsweredQuestion`).
+public func answeredQuestions(_ messages: [ChatMessage]) -> Set<A2UISurface.Asking> {
+    guard let lastUser = messages.lastIndex(where: { $0.role == "user" }) else { return [] }
+    return Set(messages.prefix(lastUser).flatMap(\.parts).compactMap { $0.surface?.asking })
+}
+
+/// A question form that did not hold the turn open is answered as the user's next message. A question left
+/// blank says so with `skipped`, so it cannot be mistaken for a lost answer.
+public func questionAnswerText(_ context: [String: JSONValue], skipped: String) -> String {
     if let label = context["button_label"]?.displayText.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty { return label }
     return context.filter { $0.key != "button_label" && $0.key != "surface_id" }
         .sorted { $0.key < $1.key }
-        .map { "\($0.key): \($0.value.displayText.trimmingCharacters(in: .whitespacesAndNewlines))" }
+        .map { question, value in
+            let answer = value.displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+            return "\(question): \(answer.isEmpty ? skipped : answer)"
+        }
         .joined(separator: "\n")
 }
 

@@ -63,7 +63,8 @@
   ],
   "question_answers": [
     {"context": {"button_label": " Yes "}, "text": "Yes"},
-    {"context": {"Which day?": "Friday", "Who?": ["Ana", "Ben"], "surface_id": "q"}, "text": "Which day?: Friday\nWho?: Ana, Ben"}
+    {"context": {"Which day?": "Friday", "Who?": ["Ana", "Ben"], "surface_id": "q"}, "text": "Which day?: Friday\nWho?: Ana, Ben"},
+    {"context": {"Which day?": "Friday", "Who?": []}, "text": "Which day?: Friday\nWho?: (skipped)"}
   ],
   "deferred_answers": [
     {"context": {"button_label": "Yes"}, "answer": {"answer": "Yes"}},

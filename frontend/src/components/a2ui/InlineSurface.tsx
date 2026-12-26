@@ -15,7 +15,12 @@ import { ViewColumnsIcon } from '@heroicons/react/24/outline';
 import type { A2UISurface } from '../../types/a2ui';
 import { useI18n } from '../../i18n';
 import { A2UIRenderer } from './A2UIRenderer';
-import { isAnsweredQuestion, isQuestionSurface } from '../../lib/questionAnswer';
+import {
+  isAnsweredQuestion,
+  isQuestionSurface,
+  questionLabel,
+  surfaceRendererKey,
+} from '../../lib/questionAnswer';
 import { WorkspacePanel } from '../WorkspacePanel';
 import { SaveSurfaceButton } from './SaveSurfaceButton';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
@@ -97,6 +102,7 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
 
   const body = (
     <A2UIRenderer
+      key={surfaceRendererKey(surface)}
       component={surface.component}
       onAction={onAction}
       unboxRoot={interactive}
@@ -112,7 +118,9 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
     return (
       <div className="my-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={labelClass}>{title}</span>
+          <span className="truncate text-xs font-medium text-neutral-600 dark:text-neutral-300">
+            {hasExplicitTitle ? title : (questionLabel(surface) ?? title)}
+          </span>
           <span className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500 shrink-0">
             {t('a2uiSurface.answered')}
           </span>

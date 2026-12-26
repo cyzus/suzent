@@ -2102,7 +2102,7 @@ private actor DownloadGate {
                 return false
             }
         }
-        let text = action == "submit_question" ? questionAnswerText(context)
+        let text = action == "submit_question" ? questionAnswerText(context, skipped: String(localized: "(skipped)"))
             : canvasActionMessage(action: action, context: context, surfaceID: surface.id)
         guard !text.isEmpty else { return false }
         return await submit(text, outgoing: [], fromDraft: false)
