@@ -2715,12 +2715,12 @@
     }
   }
 
-  /* Browser: a loading bar along the top edge. */
+  /* Browser: a loading bar along the bottom edge. */
   .running-surface--browser::after {
     content: '';
     position: absolute;
-    top: 0;
     right: 0;
+    bottom: 0;
     left: 0;
     height: 3px;
     background: rgba(var(--rs-ink), 0.85);
