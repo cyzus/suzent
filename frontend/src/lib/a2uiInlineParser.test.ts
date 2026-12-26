@@ -94,3 +94,30 @@ describe('a2uiInlineParser', () => {
     expect(repairPartialJson('[1, 2, 3]')).toBeNull();
   });
 });
+
+describe('streaming images', () => {
+  it('waits for the whole address before showing a picture', () => {
+    const head =
+      '{"type":"card","children":[{"type":"text","content":"Hi"},{"type":"image","src":"';
+    const types = (raw: string): string[] => {
+      const component = parseInlineA2UI(raw, true)?.surface.component;
+      return component?.type === 'card' ? component.children.map((c) => c.type) : [];
+    };
+
+    expect(types(`${head}https://example.com/ky`)).toEqual(['text']);
+    expect(types(`${head}https://example.com/kyoto.jpg"`)).toEqual(['text', 'image']);
+  });
+});
+
+describe('streaming columns', () => {
+  it('holds a place for each column announced by ratios until the block is complete', () => {
+    const count = (raw: string): number => {
+      const component = parseInlineA2UI(raw, true)?.surface.component;
+      return component?.type === 'columns' ? component.children.length : 0;
+    };
+    const head = '{"type":"columns","ratios":[1,1,1],"children":[{"type":"text","content":"One"}';
+
+    expect(count(`${head},{"type":"text","content":"Tw`)).toBe(3);
+    expect(count(`${head}]}`)).toBe(1);
+  });
+});

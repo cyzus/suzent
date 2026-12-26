@@ -6,6 +6,7 @@ import {
   approach,
   progress,
   type Pointer,
+  withinCircle,
 } from "./cube-expression";
 import { orbitFragmentShader, orbitVertexShader } from "./cube-shaders";
 import { createEngraveMaterial } from "./engraving";
@@ -140,8 +141,7 @@ export function AsciiCube(): ReactNode {
       const rect = host!.getBoundingClientRect();
       const dx = (event.clientX - rect.left - layout.x) / layout.unit;
       const dy = (layout.y - (event.clientY - rect.top)) / layout.unit;
-      pointer.x = THREE.MathUtils.clamp(dx / 2.5, -1, 1);
-      pointer.y = THREE.MathUtils.clamp(dy / 2, -1, 1);
+      Object.assign(pointer, withinCircle(dx / 2.5, dy / 2));
       pointer.overCube = Math.hypot(dx, dy) < 1.25;
       pointer.active = true;
     }
@@ -161,13 +161,13 @@ export function AsciiCube(): ReactNode {
       const lookY = pointer.active ? pointer.y : 0;
       turn.y = approach(
         turn.y,
-        -0.55 + Math.sin(time * 0.4) * 0.1 + lookX * 0.3,
+        -0.55 + Math.sin(time * 0.4) * 0.1 + lookX * 0.16,
         3,
         dt,
       );
       turn.x = approach(
         turn.x,
-        0.42 + Math.cos(time * 0.3) * 0.05 - lookY * 0.2,
+        0.42 + Math.cos(time * 0.3) * 0.05 - lookY * 0.1,
         3,
         dt,
       );

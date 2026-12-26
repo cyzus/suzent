@@ -331,23 +331,10 @@ async def chat(request: Request) -> StreamingResponse:
                             db.commit_chat_changes(_s, [chat_id])
 
                 # Build prompt from file — frontend no longer needs to know the template.
-                from suzent.prompts import (
-                    HEARTBEAT_BASE_INSTRUCTIONS,
-                    HEARTBEAT_PROMPT_TEMPLATE,
-                )
-
-                hb_path = get_database().get_project_dir(chat_id) / "heartbeat.md"
-                custom = (
-                    hb_path.read_text(encoding="utf-8").strip()
-                    if hb_path.exists()
-                    else ""
-                )
-                combined = (
-                    (HEARTBEAT_BASE_INSTRUCTIONS + "\n\n" + custom)
-                    if custom
-                    else HEARTBEAT_BASE_INSTRUCTIONS
-                )
-                message = HEARTBEAT_PROMPT_TEMPLATE.format(instructions=combined)
+                if runner:
+                    message = runner.build_heartbeat_reminder(
+                        chat_id, runner.read_instructions(chat_id)
+                    )
             except Exception as _hb_err:
                 logger.warning(f"Heartbeat pre-processing failed: {_hb_err}")
 
@@ -1400,6 +1387,9 @@ def _build_earlier_outline(messages: list[Any]) -> list[dict[str, Any]]:
                 current = entry
             elif current["role"] in ("user", "trigger"):
                 current["reply"] = text
+                # Stored user messages are undated; their reply says when.
+                if "timestamp" in entry:
+                    current.setdefault("timestamp", entry["timestamp"])
     return outline
 
 
@@ -1913,6 +1903,7 @@ async def get_focal_panel(request: Request) -> JSONResponse:
 async def get_chat_states(request: Request) -> JSONResponse:
     """Chats by where they stand for the user, for Regent's board."""
     from suzent.core.chat_status import count_states, list_chat_states
+    from suzent.core.regent_todos import attach_todos
 
     try:
         # Polled, and refetched on every stream start and end: keep its
@@ -1922,12 +1913,16 @@ async def get_chat_states(request: Request) -> JSONResponse:
             request.query_params.get("project_id") or None,
             request.query_params.get("chat_id") or None,
         )
+        rows = await asyncio.to_thread(attach_todos, rows)
         payload = {"chats": rows, "counts": count_states(rows)}
         if not request.query_params.get("project_id") and not request.query_params.get(
             "chat_id"
         ):
             from suzent.a2ui.pending import chats_waiting
             from suzent.core.focal_agent import is_focal_chat_id
+            from suzent.core.regent_next_steps import open_next_steps
+
+            payload["nextSteps"] = await asyncio.to_thread(open_next_steps)
 
             def _question_and_approval_ids() -> tuple[list[str], list[str]]:
                 db = get_database()
@@ -1965,6 +1960,118 @@ async def set_chat_resolved(request: Request) -> JSONResponse:
         )
     if not set_resolved(request.path_params["chat_id"], body["resolved"]):
         return JSONResponse({"error": "Chat not found"}, status_code=404)
+    return JSONResponse({"ok": True})
+
+
+async def answer_todo(request: Request) -> JSONResponse:
+    """Answer a to-do in its chat. Body: ``{"option": int}``, an index on the card.
+
+    The to-do closes before the message goes out, so a second click cannot
+    answer twice, and opens again if the chat did not take the message.
+    """
+    from suzent.api.access import forwarded
+    from suzent.api.resources import turn_config
+    from suzent.core.regent_todos import answer_message
+
+    try:
+        option = (await request.json()).get("option")
+    except Exception:
+        option = None
+    todo_id = int(request.path_params["todo_id"])
+    db = get_database()
+    item = await asyncio.to_thread(db.get_todo, todo_id)
+    if item is None:
+        return JSONResponse({"error": "To-do not found"}, status_code=404)
+    if type(option) is not int or not 0 <= option < len(item.options):
+        return JSONResponse({"error": "Unknown option"}, status_code=400)
+    chosen = item.options[option]
+    config, _native = await asyncio.to_thread(turn_config, item.chat_id, None)
+    if not await asyncio.to_thread(db.close_todo, todo_id, "answered", chosen):
+        return JSONResponse({"error": "Already answered"}, status_code=409)
+    try:
+        response = await chat_send(
+            forwarded(
+                request,
+                {
+                    "chat_id": item.chat_id,
+                    "message": answer_message(item, chosen),
+                    "config": config,
+                },
+            )
+        )
+    except Exception:
+        await asyncio.to_thread(db.reopen_todo, todo_id)
+        raise
+    if response.status_code != 202:
+        await asyncio.to_thread(db.reopen_todo, todo_id)
+    return response
+
+
+async def dismiss_todo(request: Request) -> JSONResponse:
+    """Take a to-do off the panel without answering it."""
+    from suzent.core.chat_status import notify_chat_status_changed
+
+    todo_id = int(request.path_params["todo_id"])
+    db = get_database()
+    item = await asyncio.to_thread(db.get_todo, todo_id)
+    if item is None:
+        return JSONResponse({"error": "To-do not found"}, status_code=404)
+    await asyncio.to_thread(db.close_todo, todo_id, "dismissed")
+    notify_chat_status_changed(item.chat_id)
+    return JSONResponse({"ok": True})
+
+
+async def start_next_step(request: Request) -> JSONResponse:
+    """Have Regent take on a next step it suggested, as if the user had asked."""
+    from suzent.api.access import forwarded
+    from suzent.api.resources import turn_config
+    from suzent.core.focal_agent import FOCAL_CHAT_ID, get_or_create_focal_chat
+    from suzent.core.regent_next_steps import start_message
+
+    step_id = int(request.path_params["step_id"])
+    db = get_database()
+    step = await asyncio.to_thread(db.get_next_step, step_id)
+    if step is None:
+        return JSONResponse({"error": "Next step not found"}, status_code=404)
+    project = (
+        await asyncio.to_thread(db.get_project, step.project_id)
+        if step.project_id
+        else None
+    )
+    await asyncio.to_thread(get_or_create_focal_chat)
+    config, _native = await asyncio.to_thread(turn_config, FOCAL_CHAT_ID, None)
+    if not await asyncio.to_thread(db.close_next_step, step_id, "started"):
+        return JSONResponse({"error": "Already started"}, status_code=409)
+    try:
+        response = await chat_send(
+            forwarded(
+                request,
+                {
+                    "chat_id": FOCAL_CHAT_ID,
+                    "message": start_message(step, project.name if project else None),
+                    "config": config,
+                },
+            )
+        )
+    except Exception:
+        await asyncio.to_thread(db.reopen_next_step, step_id)
+        raise
+    if response.status_code != 202:
+        await asyncio.to_thread(db.reopen_next_step, step_id)
+    return response
+
+
+async def dismiss_next_step(request: Request) -> JSONResponse:
+    """Turn a suggested next step down; Regent will not bring it back soon."""
+    from suzent.core.chat_status import notify_chat_status_changed
+    from suzent.core.focal_agent import FOCAL_CHAT_ID
+
+    step_id = int(request.path_params["step_id"])
+    db = get_database()
+    if await asyncio.to_thread(db.get_next_step, step_id) is None:
+        return JSONResponse({"error": "Next step not found"}, status_code=404)
+    await asyncio.to_thread(db.close_next_step, step_id, "dismissed")
+    notify_chat_status_changed(FOCAL_CHAT_ID)
     return JSONResponse({"ok": True})
 
 

@@ -168,6 +168,43 @@ class ChatStatusModel(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class TodoItemModel(SQLModel, table=True):
+    """One matter for the user on Regent's to-do panel."""
+
+    __tablename__ = "todo_items"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    chat_id: str = Field(index=True)
+    # "decide": the chat is stopped until the user answers. "review": it
+    # finished something the user should look at.
+    kind: str
+    title: str
+    # What follows once the user picks the first option.
+    outcome: Optional[str] = None
+    # Replies the user can send with one click, in their own words.
+    options: list = Field(default_factory=list, sa_column=Column(JSON))
+    # A display-only A2UI component: what the user needs to see to decide.
+    body: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    status: str = Field(default="open", index=True)
+    answer: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    closed_at: Optional[datetime] = None
+
+
+class NextStepModel(SQLModel, table=True):
+    """Work Regent suggests the user start, on its to-do panel."""
+
+    __tablename__ = "regent_next_steps"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    why: str
+    project_id: Optional[str] = None
+    status: str = Field(default="open", index=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    closed_at: Optional[datetime] = None
+
+
 class MemoryRecallModel(SQLModel, table=True):
     """The memories retrieved for a chat's latest turn, kept for display only."""
 

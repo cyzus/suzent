@@ -5,7 +5,9 @@ Uploads immutable versioned installers and blockmaps first, then overwrites the
 mutable updater feeds (``latest*.yml``), ``SHA256SUMS``, and ``latest.json`` so
 clients never observe a feed pointing at an asset that is not yet uploaded.
 Finally prunes versioned installers beyond the latest ``--keep-versions`` tags
-so the bucket stays comfortably within R2's 10 GB free tier.
+so the bucket stays comfortably within R2's 10 GB free tier. Blockmaps are never
+pruned: they are tiny, and electron-updater needs the installed version's one to
+download only the changed parts of an update.
 """
 
 from __future__ import annotations
@@ -143,11 +145,13 @@ def select_keys_to_prune(
     keep_versions: int,
     pinned_tag: str | None = None,
 ) -> list[str]:
-    """Return object keys belonging to versions older than the newest ``keep_versions``."""
+    """Return installer keys of versions older than the newest ``keep_versions``."""
     if keep_versions <= 0:
         return []
     versions_to_keys: dict[tuple[int, int, int], list[str]] = {}
     for key in existing_keys:
+        if key.endswith(".blockmap"):
+            continue
         ver = extract_version_from_key(key, prefix)
         if ver is not None:
             versions_to_keys.setdefault(ver, []).append(key)
@@ -209,7 +213,7 @@ def sync_release_to_r2(
     prefix: str,
     assets_dir: Path,
     tag: str,
-    keep_versions: int = 3,
+    keep_versions: int = 2,
     force_latest: bool = False,
 ) -> dict[str, Any]:
     """Upload release assets and mutable feeds to R2 and prune old versions."""
@@ -334,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bucket", default=os.environ.get("R2_BUCKET", ""))
     parser.add_argument("--account-id", default=os.environ.get("R2_ACCOUNT_ID", ""))
     parser.add_argument("--prefix", default="desktop")
-    parser.add_argument("--keep-versions", type=int, default=3)
+    parser.add_argument("--keep-versions", type=int, default=2)
     parser.add_argument("--force-latest", action="store_true")
     args = parser.parse_args(argv)
 

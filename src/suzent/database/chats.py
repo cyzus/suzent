@@ -39,6 +39,7 @@ from .models import (
     ChatLogPositionModel,
     ChatModel,
     ChatStatusModel,
+    TodoItemModel,
     ChatSummaryModel,
     InputSuggestionModel,
     MemoryRecallModel,
@@ -1805,6 +1806,9 @@ class ChatOperationsMixin:
         )
         session.exec(
             delete(ChatStatusModel).where(col(ChatStatusModel.chat_id).in_(chat_ids))
+        )
+        session.exec(
+            delete(TodoItemModel).where(col(TodoItemModel.chat_id).in_(chat_ids))
         )
         session.exec(
             delete(MemoryRecallModel).where(

@@ -20,7 +20,6 @@ const labels: MinimapLabels = {
   triggerKind: (kind) => `kind:${kind}`,
   triggerGoal: 'Goal mode',
   triggerRestart: 'Resumed after restart',
-  triggerOther: 'Background event',
 };
 
 describe('previewMarkdown', () => {
@@ -133,7 +132,7 @@ describe('buildOutlineMarkers', () => {
     expect(markers.map((m) => [m.rawIndex, m.title, m.kind])).toEqual([
       [1, 'First', undefined],
       [5, 'Heartbeat', 'kind:scheduled'],
-      [7, 'Keep going', 'kind:goal'],
+      [7, labels.triggerGoal, 'kind:goal'],
     ]);
     expect(markers[1].snippet).toBe('Ping');
     expect(markers[2].snippet).toBe('Progress made');

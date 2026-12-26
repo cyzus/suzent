@@ -76,7 +76,7 @@ export const A2UIMetricComponent: React.FC<Props> = ({ component }) => {
             {component.value}
           </div>
           {component.caption && (
-            <p className="m-0 mt-1 text-xs leading-snug text-neutral-500 wrap-break-word dark:text-zinc-400">
+            <p className="mb-0! mt-1! text-xs leading-snug text-neutral-500 wrap-break-word dark:text-zinc-400">
               {component.caption}
             </p>
           )}

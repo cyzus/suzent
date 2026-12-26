@@ -67,6 +67,12 @@ that back.
 
 ## See what's going on
 
+The first time you look at Regent each day, a short brief under the conversation
+lists what finished or moved on since the last day you were here, with each
+session's pull request. Click an item to open its session. Once you
+write to Regent, the brief moves to the bottom of the to-do panel on the right,
+folded. Click it there to read it again.
+
 The Regent card in the sidebar shows, at a glance, how many chats are
 **waiting on you** and how many are **running**.
 
@@ -80,17 +86,42 @@ Regent sits at the very top of the sidebar, above everything else, like a
 pinned contact; **New chat** and **Search** sit just above your projects. Open
 Regent and the left sidebar switches to Regent's console: a hero card with
 **Back** (or `Esc`) that shrinks as you scroll, and two tabs. **Threads** lists
-the chats in your projects in the same groups as [the board](#the-board), with
-search and a project filter; each row shows its task progress and any
-artifacts it made. **Projects** lists your projects. Clicking a session lets
-you peek it beside Regent or switch to it. The header shows Regent's name and a small tag for what
-needs you; with the sidebar collapsed, Regent's picture takes the logo's place
-in the header.
+the chats in your projects by last activity, with search and a project filter;
+each row is the chat's state, title, project and time, and where its pull
+request stands if it has one. **Projects** lists
+your projects. Clicking a session lets you peek it beside Regent or switch to
+it. The header shows Regent's name and a small tag for what needs you; with the
+sidebar collapsed, Regent's picture takes the logo's place in the header.
 
-Regent's side panel has two tabs. **Activity & Assets** shows what Regent is
-watching, stalled sessions, recent artifacts across your projects, unread
-Mailbox notifications, and scheduled wake-ups. **Runtime & Context** shows
-Regent's workspace, instructions, memory, and context window.
+The left side tells you where things are; Regent's side panel on the right tells
+you what to do next. It has two tabs:
+
+- **To do** lists what is yours to deal with, one item per chat, in two groups:
+  **Needs your answer**, where work has stopped until you reply, and **Ready for
+  you to look at**, where the work is finished but you should see it or pick
+  what happens to it. The first item is open and shows the question, where the
+  work stands, and what you need to decide: a comparison, a chart, or a short
+  list of facts, taken from what the chat last showed you. Click another item to
+  open that one instead.
+
+  When the chat's question has clear answers, they are buttons, with the
+  suggested one first. Clicking one sends it to that chat as your reply and the
+  work goes on; replying in the chat yourself does the same. **Already handled**
+  and **Seen it** take an item off without a reply. In the session itself, the
+  same question waits right above the message box.
+
+  Below them, **Suggested next** holds up to three things Regent thinks are
+  worth starting, each with its reason. Nothing begins until you press
+  **Start**, which hands it to Regent as if you had asked for it. **Not this
+  one** removes it, and Regent won't suggest the same thing again for two weeks.
+
+  While you peek a session, **Back to to-dos** shows how many are left.
+  Filtering the left list to one project filters this list too.
+- **Runtime & Context** shows Regent's workspace, instructions, memory,
+  scheduled wake-ups, heartbeat, and context window.
+
+Artifacts and the Mailbox have their own pages, at the bottom of the left
+sidebar.
 
 ### The board
 
@@ -113,8 +144,8 @@ in the header. Resolving doesn't touch the chat's tasks. If the chat starts
 working again or needs you again, it leaves **Resolved** by itself.
 
 Suzent's **Decision** model (**Settings → Model Roles**) reads the end of each
-reply to tell whether the chat is waiting on you and to write the one-line
-note.
+reply to tell whether the chat is waiting on you, to write the one-line note,
+and to fill in the to-do item.
 
 Regent's picture tells you its state at a glance, here and on the sidebar card:
 
@@ -133,14 +164,20 @@ that session's project and briefly highlights it, and the header reads
 
 Regent has a [heartbeat](../03-features/automation.md#heartbeat) that is on from
 the start and runs every 30 minutes. A check-in looks for sessions that have
-stalled and for questions you haven't answered in a while. When everything is
-fine, it stays quiet and nothing is added to the chat. If it nudged a stalled
+stalled, for questions you haven't answered in a while, and for finished work
+you haven't looked at after a few hours. About once a day it also looks for work
+worth starting and puts it under **Suggested next** on your to-do panel, without
+messaging you about it. When everything is fine, it stays quiet and nothing is
+added to the chat. If it nudged a stalled
 session along the way, the check-in stays in the chat so Regent remembers it,
 but you aren't notified.
 
 To change what it looks for, edit `heartbeat.md`, change the interval, or turn
 heartbeat off from the heartbeat indicator popover in the top header (you can
 also toggle it in the **Environment** side panel). Turning it off sticks.
+Regent looks for finished work and suggestions whatever your `heartbeat.md` says.
+If you don't want that, write it there, for example "don't suggest next steps":
+your list wins.
 
 During its heartbeat, Regent also automatically summarizes unread
 [Mailbox](../03-features/mailbox.md) notifications once 5 or more pile up.
