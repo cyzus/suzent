@@ -78,7 +78,7 @@ export function AsciiCube(): ReactNode {
     orbitTilt.add(orbit);
     scene.add(orbitTilt);
 
-    const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });
+    const target = new THREE.WebGLRenderTarget(1, 1, { samples: 8 });
     const engraveMaterial = createEngraveMaterial(target.texture);
     const engrave = engraveMaterial.uniforms;
     const screen = new THREE.Mesh(

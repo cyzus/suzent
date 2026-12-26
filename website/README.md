@@ -26,6 +26,16 @@ Open http://127.0.0.1:3101. Set `PORT` to choose another port. The development c
 
 `npm run prepare:content` generates `.generated/content.json` and `public/`, including language-specific full-text search indexes, LLM indexes/corpora, feeds, and the sitemap. Do not edit those generated files. Markdown imports for the two existing Docusaurus tab components are adapted at build time; code examples are left intact. Tabs use native Fumadocs components with synchronized groups. No Docusaurus runtime or compatibility layer remains.
 
+## Homepage recordings
+
+The stills in `static/img/landing/preview-*.webp` are in git. The recordings that play over them are not: the page loads them from `https://dl.suzent.com/site/preview/<folder>/<screen>-<theme>.mp4`, and shows the still when one is missing. Screens up to 620px wide load `<screen>-<theme>-phone.mp4` instead, a steady 4:3 crop without the zoom.
+
+To replace them:
+
+1. On a branch you will not merge, add the files under `website/recordings/<folder>/`, with a new folder name such as `2027-03`. The directory is ignored, so use `git add -f`. Then push the branch.
+2. Run the **Upload site recordings** workflow with that branch as `ref`.
+3. Point `RECORDINGS` in `src/components/landing/ProductPreview.tsx` at the new folder, and delete the branch.
+
 ## Validation and build
 
 ```sh

@@ -15,7 +15,8 @@ export type PlateName =
   | "authority"
   | "vessel"
   | "continuity"
-  | "closing";
+  | "closing"
+  | "courier";
 
 export interface PlateScene {
   root: THREE.Group;
@@ -739,6 +740,66 @@ const closing: Builder = (hands) => {
   };
 };
 
+/**
+ * The way from the computer to the phone and back: the cube jumps out from one
+ * side, lands on the palm, and is tossed on to the other.
+ */
+const courier: Builder = (hands) => {
+  const HALF = 3.6;
+  const FAR = 2.35;
+  const root = new THREE.Group();
+  const hand = hands();
+  const cube = new Character(0.8);
+  const landing = vec(-0.12, 0);
+  const arc = (from: number): THREE.Vector3[] =>
+    [0, 0.25, 0.5, 0.75, 1].map((u) =>
+      vec(lerp(from, landing.x, u), Math.sin(u * Math.PI) * 0.75 + 0.1, 0),
+    );
+  root.add(hand.object, cube.object, path(arc(-FAR)), path(arc(FAR)));
+
+  return {
+    root,
+    view: [0.24, -0.2],
+    backdrop: { kind: "rings", disc: [0, 0.1, 2.1] },
+    floor: [0, -9, 1, 1],
+    still: 1.4,
+    update(time, dt, pointer) {
+      const t = time % HALF;
+      const way = Math.floor(time / HALF) % 2 === 0 ? 1 : -1;
+      const come = during(t, 0, 1);
+      const go = during(t, 2, 3);
+      const caught = pulse(t, 0.94, 1.06, 1.1, 1.6);
+      const windUp = pulse(t, 1.6, 1.9, 1.92, 2.06);
+      const palm = vec(
+        0.12,
+        -0.95 - (caught + windUp) * 0.12 + Math.sin(time * 1.3) * 0.02,
+      );
+      hand.place(palm, vec(-1, 0, 0.12), vec(0, 1, 0));
+      hand.pose({ ...POSES.flat, thumb: -0.28 });
+
+      const rest = palm.y + PALM + cube.side / 2;
+      const flight = t < 1.5 ? 1 - come : go;
+      const side = t < 1.5 ? -way : way;
+      const lift = Math.sin(flight * Math.PI) * 0.95 + flight * 0.35;
+      cube.object.position.set(
+        lerp(landing.x, side * FAR, flight),
+        rest + lift,
+        0,
+      );
+      cube.object.rotation.set(
+        0,
+        Math.sin(time * 0.9) * 0.12 + side * flight * 0.5,
+        -side * Math.sin(Math.min(1, flight * 1.4) * Math.PI) * 0.35,
+      );
+      cube.update(
+        time,
+        dt,
+        attend(pointer, t < 1.5 ? 0 : way, 0.2, caught > 0.3),
+      );
+    },
+  };
+};
+
 export const PLATE_SCENES: Record<PlateName, Builder> = {
   regent,
   memory,
@@ -751,4 +812,5 @@ export const PLATE_SCENES: Record<PlateName, Builder> = {
   vessel,
   continuity,
   closing,
+  courier,
 };
