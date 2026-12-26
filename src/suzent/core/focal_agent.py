@@ -38,6 +38,7 @@ FOCAL_TOOL_NAMES = (
     "MemoryUpdateTool",
     "AskQuestionTool",
     "ReadFileTool",
+    "SendFileTool",
     "FocalBoardTool",
     "FocalScheduleTool",
     "FocalNotesTool",
@@ -142,10 +143,9 @@ def is_focal_chat_id(chat_id: Optional[str]) -> bool:
 def apply_focal_tool_policy(config: dict[str, Any], chat_id: Optional[str]) -> None:
     """Pin a Focal Agent turn to its orchestration tools, overriding request config.
 
-    Unchecked tools stay discoverable through ToolSearch, so everything outside
-    the set is denied rather than merely left unequipped. MCP servers are off,
-    and no working directory or mounted folder is granted: project sessions
-    carry their own.
+    `exact_tools` keeps out the builtin tools every other chat gets, which
+    `denied_tools` can't remove. MCP servers are off, and no working directory
+    or mounted folder is granted: project sessions carry their own.
     """
     if not is_focal_chat_id(chat_id):
         return
@@ -154,6 +154,7 @@ def apply_focal_tool_policy(config: dict[str, Any], chat_id: Optional[str]) -> N
     # The fixed orchestration tool set runs without interactive approval.
     config["permission_mode"] = "full_access"
     config["tools"] = list(FOCAL_TOOL_NAMES)
+    config["exact_tools"] = True
     config["denied_tools"] = [
         name for name in list_available_tools() if name not in FOCAL_TOOL_NAMES
     ]

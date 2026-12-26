@@ -194,7 +194,7 @@ def run_command(
             f"{shlex.quote(f'{origin.scheme}://{origin.netloc}')} "
             f"> {LOGS_DIR}/usage-proxy.log 2>&1 & proxy=$!; "
         )
-        proxy_stop = "kill $proxy 2>/dev/null; "
+        proxy_stop = "kill $proxy 2>/dev/null; wait $proxy 2>/dev/null; "
     return (
         'mkdir -p "$HOME/.suzent/config" && '
         f"printf %s {shlex.quote(settings)} "
