@@ -1951,7 +1951,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        val text = if (action == "submit_question") questionAnswerText(context) else canvasActionMessage(action, context, surface.id)
+        val text = if (action == "submit_question") questionAnswerText(context, text(R.string.surface_skipped)) else canvasActionMessage(action, context, surface.id)
         if (text.isNotEmpty()) submit(text, emptyList(), fromDraft = false, done) else done(false)
     }
 

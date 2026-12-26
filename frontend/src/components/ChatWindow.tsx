@@ -2558,7 +2558,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       // A question form that did not hold its turn open (Regent's): nothing is
       // waiting on it, so the answer is sent as the user's next message.
       if (action === 'submit_question') {
-        const text = formatQuestionAnswer(context);
+        const text = formatQuestionAnswer(context, t('a2uiForm.skipped'));
         if (!text) return;
         removeInlineSurface(surfaceId);
         sendQuestionAnswerRef.current(text);
@@ -2593,7 +2593,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     },
-    [currentChatId, canvas.deferredIds, addMessage, setIsStreaming, sendAGUI, retireStopAttempt]
+    [currentChatId, canvas.deferredIds, addMessage, setIsStreaming, sendAGUI, retireStopAttempt, t]
   );
 
   const handleForceWebContext = useCallback(

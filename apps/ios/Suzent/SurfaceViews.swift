@@ -7,18 +7,71 @@ struct SurfaceView: View {
     let surface: A2UISurface
     /// Buttons and forms work; false while they cannot be acted on (no permission, a reply is running, answered).
     let interactive: Bool
+    var answered = false
     let act: (String, [String: JSONValue]) async -> Bool
 
     var body: some View {
+        if answered, case let .form(fields, _, _, _) = surface.component {
+            AnsweredQuestion(title: surface.displayTitle, fields: fields)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let title = surface.title, !title.isEmpty {
+            if let title = surface.displayTitle {
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             SurfaceComponentView(component: surface.component, interactive: interactive, root: true,
-                                 titled: surface.title?.isEmpty == false, act: act)
+                                 titled: surface.displayTitle != nil, act: act)
+                // Each asking of a question starts blank, even when it replaces another in place.
+                .id(surface.asking)
         }
         .padding(14)
+        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+    }
+}
+
+/// A question form the user has replied to: one line saying so, opening to what it asked. The reply itself
+/// follows in the chat.
+private struct AnsweredQuestion: View {
+    let title: String?
+    let fields: [A2UIFormField]
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 10) {
+                    Text(title ?? fields.first?.label ?? "").font(.subheadline).foregroundStyle(Color.suzentText)
+                        .lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Answered").font(.caption).foregroundStyle(Color.suzentMuted)
+                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                        .rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(fields, id: \.name) { field in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(field.label).font(.subheadline.weight(.medium))
+                            ForEach(field.options ?? [], id: \.self) { option in
+                                Text(verbatim: "• \(option)").font(.caption).foregroundStyle(Color.suzentMuted)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 14)
+            }
+        }
         .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
     }

@@ -992,7 +992,13 @@ async def test_focal_asks_with_a_form_but_does_not_wait(db, sandbox) -> None:
     assert not event.get("deferred")
     assert event["component"]["action"] == "submit_question"
     assert [field["name"] for field in event["component"]["fields"]] == ["用哪个配色？"]
+    assert "title" not in event
     assert pending_questions.resolve(FOCAL_CHAT_ID, event["id"], {}) is False
+
+    await AskQuestionTool().forward(
+        ctx, questions=[QuestionItem(question="什么时候上线？", options=["今天"])]
+    )
+    assert queue.get_nowait()["id"] != event["id"]
 
 
 @pytest.mark.asyncio

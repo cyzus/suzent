@@ -430,7 +430,8 @@ Actions follow the desktop dispatcher. An ordinary button or form is sent throug
 permission, chat scope, answers up to 100 KB), which resolves the waiting tool call and
 emits `a2ui.resolved`. Controls are enabled only with the send permission; ordinary
 surfaces also need an idle conversation, deferred ones need the capability, and a
-question form the user has since replied to stays disabled. User messages that came
+question form (told apart by `id` and `rev`) the user has since replied to folds to one
+"Answered" line. User messages that came
 from an action render as a "↳ label" line. Shared expectations live in
 `packages/mobile-contract/surface-fixtures.json`; the offline demo's trip conversation
 carries a sample surface.

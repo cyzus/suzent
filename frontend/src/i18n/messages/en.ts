@@ -3604,6 +3604,7 @@ export const en = {
     otherPlaceholder: 'Type your answer…',
     back: '← Back',
     skip: 'Skip',
+    skipped: '(skipped)',
     next: 'Next →',
     submit: 'Submit',
   },

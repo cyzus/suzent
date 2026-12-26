@@ -5,9 +5,10 @@ import type { A2UIComponent, A2UISurface } from '../types/a2ui';
  *
  * Regent's question forms outlive the turn that asked them, so their answer
  * arrives as an ordinary message. The form's fields are named by their
- * question, which lets the message read as "question: answer".
+ * question, which lets the message read as "question: answer". A question left
+ * blank says so with `skipped`, so it cannot be mistaken for a lost answer.
  */
-export function formatQuestionAnswer(context: Record<string, unknown>): string {
+export function formatQuestionAnswer(context: Record<string, unknown>, skipped: string): string {
   if (typeof context.button_label === 'string' && context.button_label.trim()) {
     return context.button_label.trim();
   }
@@ -15,7 +16,7 @@ export function formatQuestionAnswer(context: Record<string, unknown>): string {
     .filter(([key]) => key !== 'button_label' && key !== 'surface_id')
     .map(([question, value]) => {
       const answer = Array.isArray(value) ? value.join(', ') : String(value ?? '').trim();
-      return `${question}: ${answer}`;
+      return `${question}: ${answer || skipped}`;
     })
     .join('\n');
 }
@@ -45,6 +46,19 @@ export function isQuestionSurface(surface: A2UISurface | null | undefined): bool
   if (componentHasQuestionAction(surface.component)) return true;
   if (typeof surface.id === 'string' && surface.id.startsWith('question_')) return true;
   return false;
+}
+
+/** A question form is known by what it asks first; its id is internal. */
+export function questionLabel(surface: A2UISurface): string | undefined {
+  return surface.component.type === 'form' ? surface.component.fields?.[0]?.label : undefined;
+}
+
+/**
+ * React key for a surface's renderer. Each asking of a question form starts
+ * blank, even under a reused id; other surfaces keep their state across updates.
+ */
+export function surfaceRendererKey(surface: A2UISurface): string {
+  return isQuestionSurface(surface) ? `${surface.id}:${surface.rev ?? ''}` : surface.id;
 }
 
 /** A question form the user has since replied to, so it should not be offered again. */

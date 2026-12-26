@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom';
 import type { A2UISurface } from '../../types/a2ui';
 import { SurfaceWorkspace, type SurfaceEntry } from '../../lib/surfaceWorkspace';
 import { htmlContentHeight } from '../../lib/a2uiHtml';
+import { surfaceRendererKey } from '../../lib/questionAnswer';
 import { A2UIRenderer } from './A2UIRenderer';
 import { A2UIHtmlComponent } from './components/A2UIHtmlComponent';
 
@@ -125,6 +126,7 @@ function SharedSurfaceBody({
         <A2UIHtmlComponent component={surface.component} onAction={dispatch} framed={false} />
       ) : (
         <A2UIRenderer
+          key={surfaceRendererKey(surface)}
           component={surface.component}
           onAction={dispatch}
           unboxRoot
