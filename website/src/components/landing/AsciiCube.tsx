@@ -6,6 +6,7 @@ import {
   approach,
   progress,
   type Pointer,
+  withinCircle,
 } from "./cube-expression";
 import { orbitFragmentShader, orbitVertexShader } from "./cube-shaders";
 import { createEngraveMaterial } from "./engraving";
@@ -140,12 +141,7 @@ export function AsciiCube(): ReactNode {
       const rect = host!.getBoundingClientRect();
       const dx = (event.clientX - rect.left - layout.x) / layout.unit;
       const dy = (layout.y - (event.clientY - rect.top)) / layout.unit;
-      const x = dx / 2.5;
-      const y = dy / 2;
-      // Limited to a circle, so a corner turns the cube no further than a side.
-      const reach = Math.max(1, Math.hypot(x, y));
-      pointer.x = x / reach;
-      pointer.y = y / reach;
+      Object.assign(pointer, withinCircle(dx / 2.5, dy / 2));
       pointer.overCube = Math.hypot(dx, dy) < 1.25;
       pointer.active = true;
     }

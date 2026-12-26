@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { approach, type Pointer } from "./cube-expression";
+import { approach, type Pointer, withinCircle } from "./cube-expression";
 import { BACKDROPS, createEngraveMaterial } from "./engraving";
 import { loadHands, type HandFactory } from "./hand";
 import { PLATE_SCENES, type PlateName, type PlateScene } from "./plate-scenes";
@@ -170,7 +170,7 @@ class PlateStage {
     const x = ((this.mouse.x - rect.left) / rect.width) * 2 - 1;
     const y = 1 - ((this.mouse.y - rect.top) / rect.height) * 2;
     const active = Math.abs(x) <= 1 && Math.abs(y) <= 1;
-    return { x, y, active, overCube: false };
+    return { ...withinCircle(x, y), active, overCube: false };
   }
 
   private draw(plate: Plate, dt: number): void {
