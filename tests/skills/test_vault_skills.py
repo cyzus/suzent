@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -246,3 +247,44 @@ async def test_a_description_cannot_add_header_fields(draft):
 
     assert draft.manager.loader.get_skill("gh-releases") is not None
     assert draft.manager.loader.get_skill("notebook") is None
+
+
+@pytest.fixture
+def delete_draft(draft, default_sources, monkeypatch):
+    from suzent.routes import skill_routes
+
+    monkeypatch.setattr(skill_routes, "get_skill_manager", lambda: draft.manager)
+    monkeypatch.setattr(
+        skill_routes, "vault_skills_dir", lambda: default_sources["vault"]
+    )
+    monkeypatch.setattr(skill_routes, "get_history", lambda: None)
+
+    async def _delete(skill_id: str) -> int:
+        request = SimpleNamespace(query_params={"id": skill_id})
+        return (await skill_routes.delete_skill_draft(request)).status_code
+
+    return _delete
+
+
+async def test_a_waiting_draft_can_be_deleted(draft, delete_draft, default_sources):
+    await draft()
+
+    assert await delete_draft("user:gh-releases") == 200
+    assert not (default_sources["vault"] / "gh-releases").exists()
+    assert draft.manager.loader.get_skill("gh-releases") is None
+
+
+async def test_only_a_draft_that_is_off_can_be_deleted(
+    draft, delete_draft, default_sources
+):
+    await draft()
+    draft.manager.enable_skill("gh-releases")
+    _write_skill(default_sources["vault"], "mine")
+    _write_skill(default_sources["local"], "here", extra="draft: true\n")
+    draft.manager.reload()
+
+    assert await delete_draft("user:gh-releases") == 409
+    assert await delete_draft("user:mine") == 409
+    assert await delete_draft("user:local:here") == 404
+    assert await delete_draft("nope") == 404
+    assert (default_sources["vault"] / "gh-releases" / "SKILL.md").exists()

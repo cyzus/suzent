@@ -120,6 +120,7 @@ import type { SubAgentStatus } from './chat/SubAgentCallBlock';
 import type { CitationSourcesMap } from './chat/Citations';
 import { OpenFileContext } from './chat/openFileContext';
 import { OpenChatContext } from './chat/openChatContext';
+import { UsedLessons } from './chat/UsedLessons';
 import { ToolDetailContext } from './chat/toolDetailContext';
 import { ChatPeekPanel } from './chat/ChatPeekPanel';
 import { ChatPeekPopup, type PeekPopupContent } from './chat/ChatPeekPopup';
@@ -4862,6 +4863,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               fallbackModel={fallbackModelSignature}
                             />
                           )}
+                          {currentChatId &&
+                            !liveTurn &&
+                            safeMessages.at(-1)?.role === 'assistant' && (
+                              <UsedLessons chatId={currentChatId} turnKey={safeMessages.length} />
+                            )}
                         </>
                       )}
 

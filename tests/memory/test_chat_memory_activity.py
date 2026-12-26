@@ -95,8 +95,15 @@ def test_recall_items_keep_what_the_sidebar_shows():
             "content": "Prefers neutral grey themes",
             "category": "preference",
             "kind": "user",
+            "source_file": None,
         },
-        {"id": "m2", "content": "No metadata", "category": None, "kind": None},
+        {
+            "id": "m2",
+            "content": "No metadata",
+            "category": None,
+            "kind": None,
+            "source_file": None,
+        },
     ]
 
 
@@ -206,7 +213,9 @@ async def test_rag_hook_records_an_empty_turn(monkeypatch):
 
 
 async def test_activity_route_returns_recall_and_saved_facts(tmp_path, monkeypatch):
-    chat = SimpleNamespace(id=CHAT, created_at=datetime(2026, 10, 20, 8, 0))
+    chat = SimpleNamespace(
+        id=CHAT, created_at=datetime(2026, 10, 20, 8, 0), messages=[]
+    )
     recall = SimpleNamespace(
         items=[{"id": "m1", "content": "Likes rain"}],
         updated_at=datetime(2026, 10, 20, 9, 0, tzinfo=timezone.utc),
@@ -227,6 +236,7 @@ async def test_activity_route_returns_recall_and_saved_facts(tmp_path, monkeypat
 
     assert body["recalled"] == {
         "items": [{"id": "m1", "content": "Likes rain"}],
+        "lessons": [],
         "updated_at": "2026-10-20T09:00:00+00:00",
     }
     # The 2026-10-19 fact predates the chat, so the prefix match is not trusted there.
@@ -236,7 +246,9 @@ async def test_activity_route_returns_recall_and_saved_facts(tmp_path, monkeypat
 async def test_activity_route_skips_legacy_prefixes_another_chat_shares(
     tmp_path, monkeypatch
 ):
-    chat = SimpleNamespace(id=CHAT, created_at=datetime(2026, 10, 20, 8, 0))
+    chat = SimpleNamespace(
+        id=CHAT, created_at=datetime(2026, 10, 20, 8, 0), messages=[]
+    )
     db = SimpleNamespace(
         get_chat=lambda chat_id: chat,
         get_memory_recall=lambda chat_id: None,
@@ -254,7 +266,9 @@ async def test_activity_route_skips_legacy_prefixes_another_chat_shares(
 
 
 async def test_activity_route_without_memory_or_recall(monkeypatch):
-    chat = SimpleNamespace(id=CHAT, created_at=datetime(2026, 10, 20, 8, 0))
+    chat = SimpleNamespace(
+        id=CHAT, created_at=datetime(2026, 10, 20, 8, 0), messages=[]
+    )
     db = SimpleNamespace(
         get_chat=lambda chat_id: chat, get_memory_recall=lambda c: None
     )

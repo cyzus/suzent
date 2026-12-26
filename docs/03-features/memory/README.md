@@ -56,6 +56,21 @@ reach. Each change it makes is recorded in the notebook's history with the
 conversation it came from. If a day's log cannot be tidied after several tries,
 it stays searchable and is tried again later on its own.
 
+### See what it learned
+
+When the organizer has learned something in the last week, the Memory page opens
+with a **Learned last night** (or **Learned lately**) card. Each line is one
+lesson, with a link to the conversation it came from. If a lesson is wrong,
+choose **Withdraw**: it leaves your notebook, and Suzent won't learn it again.
+[Skill drafts](../skills.md#drafts-from-your-lessons) wait on the same card,
+where you can read them, turn them on or delete them.
+
+When a reply makes use of a lesson, a line under it says so, such as **Used a
+lesson learned on December 25**. Open it to see the lesson, or to withdraw it.
+Only the latest reply in a chat shows this line. It appears when the reply
+runs a command the lesson names or closely follows its wording, so a lesson
+that helped in a less direct way can go unmentioned.
+
 There are two kinds of memory:
 
 | | What it holds | Where |

@@ -191,7 +191,9 @@ from suzent.routes.memory_routes import (
     search_archival_memory,
     delete_archival_memory,
     get_archival_memory_origin,
+    get_learned_lessons,
     get_recent_memory_changes,
+    withdraw_lesson,
     get_chat_memory_activity,
     get_memory_stats,
     consolidate_memory,
@@ -226,7 +228,12 @@ from suzent.routes.plugin_routes import (
     plugin_websocket,
     remove_plugin,
 )
-from suzent.routes.skill_routes import get_skills, reload_skills, toggle_skill
+from suzent.routes.skill_routes import (
+    delete_skill_draft,
+    get_skills,
+    reload_skills,
+    toggle_skill,
+)
 from suzent.routes.registry_routes import (
     install_mcp_registry_server,
     search_mcp_registry,
@@ -1779,6 +1786,8 @@ app = Starlette(
             methods=["GET"],
         ),
         Route("/memory/recent", get_recent_memory_changes, methods=["GET"]),
+        Route("/memory/lessons", get_learned_lessons, methods=["GET"]),
+        Route("/memory/lessons/{lesson_id}", withdraw_lesson, methods=["DELETE"]),
         Route("/memory/chat/{chat_id}", get_chat_memory_activity, methods=["GET"]),
         Route("/memory/stats", get_memory_stats, methods=["GET"]),
         Route("/memory/notebook", get_notebook_status, methods=["GET"]),
@@ -1846,6 +1855,7 @@ app = Starlette(
         Route("/skills", get_skills, methods=["GET"]),
         Route("/skills/reload", reload_skills, methods=["POST"]),
         Route("/skills/toggle", toggle_skill, methods=["POST"]),
+        Route("/skills/draft", delete_skill_draft, methods=["DELETE"]),
         Route("/skills/{skill_name}/toggle", toggle_skill, methods=["POST"]),
         Route("/registry/mcp", search_mcp_registry, methods=["GET"]),
         Route("/registry/mcp/install", install_mcp_registry_server, methods=["POST"]),

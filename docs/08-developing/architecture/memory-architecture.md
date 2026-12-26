@@ -317,6 +317,22 @@ Whether a quote is real is checked by the dream, which searches the file for it 
 Its summary starts with how many conversations were read and which were not. Findings are judged
 like `kind:experience` candidates and are not written to the daily log first.
 
+### Showing what was learned
+
+`memory/lessons.py` stores nothing of its own. A lesson is a top-level bullet on a
+`type: experience` page. `LessonBook` walks the vault history once, then only new commits, to
+find the commit each bullet first appeared in: its date is when it was learned, and the
+`Sources:` list gives the conversations. A reworded bullet keeps its date. Bullets from a chat, the user
+or the first commit are not counted as learned. The indexer gives each lesson its own row, so
+retrieval returns one lesson and not its neighbours.
+
+- `GET /memory/lessons` feeds the card, and `/memory/recent` counts the same lessons.
+- `DELETE /memory/lessons/{id}` removes the bullet in a commit by "You", adds the lesson to the
+  rejected list and reindexes the page.
+- `/memory/chat/{id}` returns `recalled.lessons`. Being retrieved is not enough, since keyword
+  search returns anything that shares a word: `shows_in` also needs the turn to contain a command
+  the lesson names, or half its vocabulary. This is a heuristic, not proof of influence.
+
 ### Skill drafts
 
 Three or more lessons under one scope that make a repeatable procedure can become a skill. The

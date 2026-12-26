@@ -10,6 +10,7 @@ import { useMemory } from '../../hooks/useMemory';
 import { useChatStreamingStore } from '../../hooks/useChatStore';
 import { CoreMemoryBlock } from './CoreMemoryBlock';
 import { ArchivalMemoryList } from './ArchivalMemoryList';
+import { LearnedCard } from './LearnedCard';
 import { MemoryStatsComponent } from './MemoryStats';
 import { DailyLogsPanel } from './DailyLogsPanel';
 import { OrganizePanel } from './OrganizePanel';
@@ -115,6 +116,8 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
         {/* Tab content */}
         {activeTab === 'overview' && (
           <div className="space-y-6 animate-view-fade">
+            <LearnedCard onOpenNote={openNote} />
+
             {/* Stats Dashboard */}
             <section>
               <MemoryStatsComponent stats={stats} isLoading={statsLoading} />

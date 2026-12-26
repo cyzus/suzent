@@ -536,8 +536,11 @@ def build_dream_instructions(
    `- [category] content` with backtick tags, often followed by a `> "..."` evidence line. Route by
    tag to a page type, placed as the filing reference says:
    - `kind:user` -> a `type: personal` page, in the user's own terms. Never what the agent made or proposed.
-   - `kind:experience` -> a `type: experience` page: one entry per kind of situation with what was
-     tried, the outcome and the lesson, and the `scope:` tag as where it applies. Merge with a
+   - `kind:experience` -> a `type: experience` page, one top-level bullet per lesson, grouped
+     under a heading for the tool or `scope:` it applies to. The bullet's first line is what the
+     user reads and what search returns, so it stands on its own: one plain sentence saying what
+     to do and why (`- Run X before releasing: Y failed without it`), commands in backticks.
+     What was tried and the outcome go indented below it. Merge with a
      lesson about the same situation; a later contrary outcome is recorded against that
      lesson, not as a second one. Once a lesson scoped to a repository has been confirmed 3
      times or more, add a question to the review queue proposing it for that repository's

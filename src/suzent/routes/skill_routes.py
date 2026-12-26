@@ -2,9 +2,15 @@
 API routes for skill management.
 """
 
+import asyncio
+import shutil
+
 from starlette.responses import JSONResponse
+
+from suzent.memory.vault_history import get_history
 from suzent.skills import get_skill_manager
 from suzent.skills.manager import get_skill_manager_for_chat
+from suzent.skills.vault import vault_skills_dir
 from suzent.tools.filesystem.path_resolver import PathResolver
 
 
@@ -82,6 +88,34 @@ async def toggle_skill(request):
     return JSONResponse(
         {"id": skill.id, "name": skill.metadata.name, "enabled": new_state}
     )
+
+
+async def delete_skill_draft(request):
+    """Delete a skill the memory tidy-up drafted. Any other skill is refused.
+
+    The draft stays in the vault history, so it can still be brought back.
+    """
+    skill_id = request.query_params.get("id", "")
+    manager = get_skill_manager()
+    skill = manager.loader.get_skill(skill_id)
+    root = vault_skills_dir()
+    if not skill or not root or skill.dir.resolve().parent != root.resolve():
+        return JSONResponse({"error": "Skill not found"}, status_code=404)
+    if not skill.metadata.draft or manager.is_skill_enabled(skill.id):
+        return JSONResponse(
+            {"error": "Only a draft that is switched off can be deleted here"},
+            status_code=409,
+        )
+    history = get_history()
+    if history:
+        await history.record_outside_changes()
+    await asyncio.to_thread(shutil.rmtree, skill.dir)
+    if history:
+        await history.commit(
+            f"Delete the skill draft {skill.metadata.name}", by_user=True
+        )
+    manager.reload()
+    return JSONResponse({"success": True})
 
 
 async def reload_skills(request):

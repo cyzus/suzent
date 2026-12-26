@@ -11,6 +11,7 @@ import type {
   SessionStateResponse,
   MemoryOrigin,
   RecentMemoryChanges,
+  LearnedLesson,
   ChatMemoryActivity,
   DailyLogResponse,
   DailyLogListResponse,
@@ -263,6 +264,22 @@ export const memoryApi = {
       throw new Error(`Failed to load recent changes: ${response.statusText}`);
     }
     return await response.json();
+  },
+
+  /** What the background tidy-up learned in the last `days`, newest first. */
+  async getLearnedLessons(days: number = 7): Promise<LearnedLesson[]> {
+    const { lessons } = await getJson<{ lessons: LearnedLesson[] }>(
+      `${memoryEndpoint()}/lessons?days=${days}`
+    );
+    return lessons;
+  },
+
+  /** Take a wrong lesson off its page and keep it from being learned again. */
+  async withdrawLesson(id: string): Promise<void> {
+    const response = await fetch(`${memoryEndpoint()}/lessons/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!response.ok) throw new Error(await errorText(response));
   },
 
   /**
