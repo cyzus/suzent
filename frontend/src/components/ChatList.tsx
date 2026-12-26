@@ -29,6 +29,7 @@ import {
   FolderIcon,
   FolderOpenIcon,
   InboxStackIcon,
+  UserGroupIcon,
   PencilSquareIcon,
   PlusIcon,
   PuzzlePieceIcon,
@@ -51,6 +52,7 @@ import {
   useRegentConsoleNav,
 } from '../lib/regentReturn';
 import { useI18n } from '../i18n';
+import { useCirclesUnread } from './circles/CirclesProvider';
 import {
   getApiBase,
   markChatRead,
@@ -117,7 +119,7 @@ function SidebarRowSkeleton({ compact = false }: { compact?: boolean }): React.R
   );
 }
 
-export type SidebarView = 'chat' | 'mailbox' | 'memory' | 'skills' | 'artifacts';
+export type SidebarView = 'chat' | 'mailbox' | 'circles' | 'memory' | 'skills' | 'artifacts';
 
 interface ChatListProps {
   mobile?: boolean;
@@ -1033,6 +1035,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     [t, projects.length]
   );
   const mailboxUnread = useMailboxUnread();
+  const circlesUnread = useCirclesUnread();
 
   useEffect(() => {
     if (!organizationMenuOpen) return;
@@ -2600,6 +2603,21 @@ export const ChatList: React.FC<ChatListProps> = ({
               </button>
               <button
                 type="button"
+                aria-current={activeView === 'circles' ? 'page' : undefined}
+                onClick={() => onOpenView?.('circles')}
+                className={sidebarNavRowClass(activeView === 'circles')}
+              >
+                <UserGroupIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1 truncate">{t('nav.circles')}</span>
+                {circlesUnread > 0 ? (
+                  <CountBadge
+                    count={circlesUnread}
+                    aria-label={t('circles.unread', { count: String(circlesUnread) })}
+                  />
+                ) : null}
+              </button>
+              <button
+                type="button"
                 aria-current={activeView === 'memory' ? 'page' : undefined}
                 onClick={() => onOpenView?.('memory')}
                 className={sidebarNavRowClass(activeView === 'memory')}
@@ -3397,6 +3415,13 @@ export const ChatList: React.FC<ChatListProps> = ({
                 onClick: () => (onOpenView ? onOpenView('mailbox') : onOpenAutomation?.()),
                 selected: activeView === 'mailbox',
                 badge: mailboxUnread > 0 ? mailboxUnread : undefined,
+              },
+              {
+                label: t('nav.circles'),
+                Icon: UserGroupIcon,
+                onClick: () => onOpenView?.('circles'),
+                selected: activeView === 'circles',
+                badge: circlesUnread > 0 ? circlesUnread : undefined,
               },
               {
                 label: t('nav.artifacts'),

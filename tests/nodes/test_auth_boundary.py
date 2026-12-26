@@ -312,6 +312,9 @@ def test_query_token_only_for_stream_paths():
     assert extract_query_token("/config", b"token=abc") == ""
     assert extract_query_token("/chat", b"token=abc") == ""
     assert extract_query_token("/events/stream", b"") == ""
+    assert extract_query_token("/plugins/circles/api/stream", b"token=abc") == "abc"
+    assert extract_query_token("/plugins/circles/api/chat", b"token=abc") == ""
+    assert extract_query_token("/plugins/circles/api/stream/x", b"token=abc") == ""
     # The same streams shown from another computer through this one.
     assert extract_query_token("/computers/desk/events/stream", b"token=abc") == "abc"
     assert (
