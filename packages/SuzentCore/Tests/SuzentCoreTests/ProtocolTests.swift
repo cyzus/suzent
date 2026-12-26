@@ -2,6 +2,11 @@ import Foundation
 import Testing
 @testable import SuzentCore
 
+private let fixtureURL = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("mobile-contract/fixtures.json")
+
 @Test func addressesStayBoundToAnOrigin() throws {
     #expect(throws: ClientError.self) { try Backend("http://desktop:25314") }
     for value in ["https://user:secret@desktop", "https://desktop/api", "https://desktop?q=1",
@@ -15,10 +20,6 @@ import Testing
 }
 
 @Test func sharedWireFixtures() throws {
-    let fixtureURL = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("mobile-contract/fixtures.json")
     let fixture = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixtureURL)) as? [String: Any])
     var decoder = SSEDecoder()
     let payloads = try #require(fixture["sse"] as? String).components(separatedBy: "\n")
