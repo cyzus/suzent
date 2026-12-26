@@ -1131,8 +1131,14 @@ you what to do next. It has two tabs:
   suggested one first. Clicking one sends it to that chat as your reply and the
   work goes on; replying in the chat yourself does the same. **Already handled**
   and **Seen it** take an item off without a reply. In the session itself, the
-  same question waits right above the message box. While you peek a session,
-  **Back to to-dos** shows how many are left.
+  same question waits right above the message box.
+
+  Below them, **Suggested next** holds up to three things Regent thinks are
+  worth starting, each with its reason. Nothing begins until you press
+  **Start**, which hands it to Regent as if you had asked for it. **Not this
+  one** removes it, and Regent won't suggest the same thing again for two weeks.
+
+  While you peek a session, **Back to to-dos** shows how many are left.
   Filtering the left list to one project filters this list too.
 - **Runtime & Context** shows Regent's workspace, instructions, memory,
   scheduled wake-ups, heartbeat, and context window.
@@ -1181,14 +1187,20 @@ that session's project and briefly highlights it, and the header reads
 
 Regent has a [heartbeat](https://suzent.com/docs/features/automation#heartbeat) that is on from
 the start and runs every 30 minutes. A check-in looks for sessions that have
-stalled and for questions you haven't answered in a while. When everything is
-fine, it stays quiet and nothing is added to the chat. If it nudged a stalled
+stalled, for questions you haven't answered in a while, and for finished work
+you haven't looked at after a few hours. About once a day it also looks for work
+worth starting and puts it under **Suggested next** on your to-do panel, without
+messaging you about it. When everything is fine, it stays quiet and nothing is
+added to the chat. If it nudged a stalled
 session along the way, the check-in stays in the chat so Regent remembers it,
 but you aren't notified.
 
 To change what it looks for, edit `heartbeat.md`, change the interval, or turn
 heartbeat off from the heartbeat indicator popover in the top header (you can
 also toggle it in the **Environment** side panel). Turning it off sticks.
+Regent looks for finished work and suggestions whatever your `heartbeat.md` says.
+If you don't want that, write it there, for example "don't suggest next steps":
+your list wins.
 
 During its heartbeat, Regent also automatically summarizes unread
 [Mailbox](https://suzent.com/docs/features/mailbox) notifications once 5 or more pile up.
@@ -10187,7 +10199,8 @@ Focal-only behavior lives in Focal-only tools, so other agents' schemas never
 carry it. They sit together in `suzent.tools.focal`: `FocalDispatchTool`
 (`agent_dispatch`, a subclass of `AgentSendTool`), `FocalScheduleTool`
 (`schedule_wakeup`, a subclass of `ScheduleTool`), `FocalNotesTool`
-(`update_notes`) and `FocalMailboxTool` (`mailbox`). The two subclasses call their parents' internals, so a change
+(`update_notes`) and
+`FocalMailboxTool` (`mailbox`). The two subclasses call their parents' internals, so a change
 to `AgentSendTool._deliver` or `ScheduleTool`'s helpers needs a look there too.
 `mailbox` lists and reads `mailbox_items`, wrapping contents as outside data,
 and its `reroute` calls `route_or_override_mailbox_item(pin_rule=False,
@@ -10407,7 +10420,10 @@ before any model call:
   are sessions idle for 30 minutes with open tasks and nothing waiting on the
   user (`STALL_AFTER`), and blockers unanswered for 2 hours
   (`REMIND_BLOCKED_AFTER`), and `UNREAD_SUMMARY_AT` (5) or more unread
-  Mailbox notifications newer than `focal_mailbox_summarized_id`.
+  Mailbox notifications newer than `focal_mailbox_summarized_id`. Two more are
+  a `review` to-do still open after 3 hours (`REMIND_REVIEW_AFTER`), and, once a
+  day while tracked chats are active, having no suggested next steps
+  (`suggestions_due()`). The last one costs at most about one model turn a day.
 - A skipped run is recorded as run (`record_skipped_heartbeat()`), so the
   schedule advances a full interval.
 
@@ -10416,11 +10432,26 @@ check-in turn succeeds, so a failed or preempted check-in raises the same
 findings next time. It also stores the newest summarized Mailbox id in
 `focal_mailbox_summarized_id`.
 
+What Suzent itself wants from a check-in stays out of `heartbeat.md`, so it
+reaches users who edited theirs. `build_heartbeat_reminder()` adds
+`focal_check_in_guidance()` before the checklist: one instruction for finished
+work left to review and one for suggesting next steps, each only when
+`_heartbeat_findings()` has it. The prompt says the user's checklist wins where
+they differ. `focal_heartbeat_raised` keeps the findings already asked about, so
+an edited checklist, which runs every time, is not asked again.
+
 Unread Mailbox notifications since the last summary are listed in a
 `## Mailbox` section at the end of the board (at most 20, marked as outside
 data), so they reach Regent with the next board update. The default
 checklist asks Regent to tell the user only what matters and sum the rest up
 in one line by kind. Items read in the Mailbox drop out of the count.
+
+Next steps (`core/regent_next_steps.py`, table `regent_next_steps`) come from
+`manage_board` with `action="suggest_next_steps"`, which replaces the open ones, takes
+at most three, and refuses a title the user dismissed in the last 14 days. They
+show for two days, in `nextSteps` of `GET /focal/chats` and under
+`## Suggested next steps` on Regent's own board. Starting one posts its title and
+reason to Regent's chat as the user's message.
 
 A quiet check-in is rolled back only if it did nothing. `turn_acted()` looks
 for any tool call outside the look-up tools (`_OBSERVING_TOOL_NAMES`): a
@@ -10490,6 +10521,8 @@ from tasks or replies.
 | `GET /focal/chats` | `list_chat_states()` with per-state counts; `?project_id=` narrows it to one project, and `?chat_id=` returns that one chat however long it has been quiet |
 | `POST /focal/todos/{id}/answer` | Body `{"option": index}`: send that option to the to-do's chat as the user's reply; `409` when it is already closed or the chat is busy |
 | `POST /focal/todos/{id}/dismiss` | Take the to-do off the panel without a reply |
+| `POST /focal/next-steps/{id}/start` | Send a suggested next step to Regent as the user's message; `409` when it is already closed or Regent is busy |
+| `POST /focal/next-steps/{id}/dismiss` | Turn a suggested next step down |
 | `POST /chats/{id}/resolved` | Body `{"resolved": bool}`: resolve the chat for the user, or reopen it |
 | `GET /focal/panel` | The fixed tool list and scheduled wake-ups, for the Tools tab |
 | `DELETE /focal/wakeups/{job_id}` | Cancel one of Focal's own wake-ups; any other job id is refused |
@@ -17496,6 +17529,8 @@ that request.
 | GET | `/focal/chats` | List tracked chat states (`waiting`, `running`, `resolved`, `idle`) with optional `?project_id=` or `?chat_id=` filter |
 | POST | `/focal/todos/{todo_id}/answer` | Answer a to-do with one of its options (`{"option": index}`), sent to its chat as the user's reply |
 | POST | `/focal/todos/{todo_id}/dismiss` | Take a to-do off the panel without a reply |
+| POST | `/focal/next-steps/{step_id}/start` | Hand a suggested next step to Regent as the user's message |
+| POST | `/focal/next-steps/{step_id}/dismiss` | Turn a suggested next step down |
 | POST | `/chats/{chat_id}/resolved` | Mark a tracked chat resolved or reopen it (`{"resolved": bool}`) |
 | POST | `/presence` | Report which view the desktop user is currently looking at (`{"chatId": "<id>"}`, `"mailbox"`, or `null`) for notification gating |
 | GET | `/focal/panel` | Fixed tool list and scheduled wake-ups |
