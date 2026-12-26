@@ -1,3 +1,5 @@
+import type { RecalledMemory } from '../types/memory';
+
 type Translate = (key: string, params?: Record<string, unknown>) => string;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -25,4 +27,24 @@ export function lessonDay(iso: string, locale: string, t: Translate, now = new D
 export function isFromLastNight(iso: string, now = new Date()): boolean {
   const evening = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, EVENING_HOUR);
   return new Date(iso).getTime() >= evening.getTime();
+}
+
+/** The line under a reply: which of its memories the work shows signs of, and how many more. */
+export function turnMemoriesLabel(
+  memories: RecalledMemory[],
+  locale: string,
+  t: Translate
+): string {
+  const used = memories.filter((memory) => memory.used);
+  const others = memories.length - used.length;
+  if (used.length === 0) {
+    return t('chatMessage.memories.related', { count: String(others) });
+  }
+  const lesson = used.length === 1 ? used[0].lesson : null;
+  const lead = lesson
+    ? t('chatMessage.memories.usedLesson', { date: lessonDate(lesson.learned_at, locale) })
+    : t('chatMessage.memories.used', { count: String(used.length) });
+  return others > 0
+    ? `${lead} · ${t('chatMessage.memories.others', { count: String(others) })}`
+    : lead;
 }

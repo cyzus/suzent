@@ -165,16 +165,12 @@ def test_a_chat_is_found_by_the_names_a_commit_may_use():
     assert lessons.find_chat_id("social:telegram", ids) is None
 
 
-def _lesson(text: str) -> lessons.Lesson:
-    return lessons.Lesson("x", text, PAGE, "2026-12-25T03:00:00+00:00", True)
-
-
-def test_a_lesson_is_used_when_its_command_or_most_of_its_words_show_in_the_work():
-    uv = _lesson("Run `uv sync` before the tests: a module was missing without it")
+def test_a_memory_is_used_when_its_command_or_most_of_its_words_show_in_the_work():
+    uv = "Run `uv sync` before the tests: a module was missing without it"
     assert lessons.shows_in(uv, 'run_command {"command": "uv sync && pytest"}')
     assert not lessons.shows_in(uv, "Here is a poem about the tests of time")
 
-    release = _lesson("发布前先跑完整构建，因为上次构建失败后标签已经推送")
+    release = "发布前先跑完整构建，因为上次构建失败后标签已经推送"
     assert lessons.shows_in(release, "我会在发布前先跑完整构建，构建失败就不推送标签")
     assert not lessons.shows_in(release, "发布会的文案写好了")
 
@@ -187,6 +183,12 @@ def test_each_lesson_is_indexed_on_its_own():
         f"Release workflow\n{TAG}",
     ]
     assert "uv sync" not in rest and "[[tea]]" in rest
+
+
+def test_headings_left_without_their_lessons_are_not_indexed():
+    page = f"---\ntype: experience\n---\n# CI\n\n## Tests\n{UV}\n"
+    assert lessons.split_for_index(page)[0] == ""
+    assert "Ask first." in lessons.split_for_index(page + "\nAsk first.\n")[0]
 
 
 async def test_the_index_holds_one_row_per_lesson():
@@ -223,6 +225,7 @@ def _db(messages=()):
             {
                 "id": "m1",
                 "content": f"Release workflow\n{UV}",
+                "source_type": "notebook",
                 "source_file": PAGE,
             }
         ],
@@ -263,7 +266,7 @@ async def test_the_card_names_the_conversation_a_lesson_came_from(history, monke
     ("reply", "used"),
     [("I ran `uv sync` first; the tests pass.", True), ("Good morning!", False)],
 )
-async def test_a_chat_names_only_the_lessons_it_worked_by(
+async def test_a_chat_says_which_memories_it_worked_by(
     history, monkeypatch, reply, used
 ):
     await _learn(history, UV)
@@ -280,8 +283,17 @@ async def test_a_chat_names_only_the_lessons_it_worked_by(
         SimpleNamespace(path_params={"chat_id": CHAT})
     )
 
-    found = json.loads(response.body)["recalled"]["lessons"]
-    assert [x["content"] for x in found] == ([UV[2:]] if used else [])
+    [item] = json.loads(response.body)["recalled"]["items"]
+    assert item["used"] is used
+    assert item["page"] == PAGE
+    assert item["lesson"]["content"] == UV[2:]
+
+    # Once the page no longer says it, there is nothing left to show.
+    (history.vault / PAGE).write_text(_page(TAG), encoding="utf-8")
+    response = await memory_routes.get_chat_memory_activity(
+        SimpleNamespace(path_params={"chat_id": CHAT})
+    )
+    assert json.loads(response.body)["recalled"]["items"] == []
 
 
 class _Manager:

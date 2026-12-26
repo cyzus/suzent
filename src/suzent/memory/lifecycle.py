@@ -347,6 +347,7 @@ def recall_items(memories: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "content": memory.get("content", ""),
                 "category": meta.get("category"),
                 "kind": meta.get("kind"),
+                "source_type": meta.get("source_type"),
                 "source_file": meta.get("source_file"),
             }
         )

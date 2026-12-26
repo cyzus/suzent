@@ -120,7 +120,7 @@ import type { SubAgentStatus } from './chat/SubAgentCallBlock';
 import type { CitationSourcesMap } from './chat/Citations';
 import { OpenFileContext } from './chat/openFileContext';
 import { OpenChatContext } from './chat/openChatContext';
-import { UsedLessons } from './chat/UsedLessons';
+import { TurnMemories } from './chat/TurnMemories';
 import { ToolDetailContext } from './chat/toolDetailContext';
 import { ChatPeekPanel } from './chat/ChatPeekPanel';
 import { ChatPeekPopup, type PeekPopupContent } from './chat/ChatPeekPopup';
@@ -989,6 +989,8 @@ export function hasUnsentComposerWork(): boolean {
 }
 
 interface ChatWindowProps {
+  /** Opens a vault page in the Memory view. */
+  onOpenNote?: (target: string) => void;
   isRightSidebarOpen?: boolean;
   rightSidebarHeaderSlot?: HTMLElement | null;
   onRightSidebarToggle?: (isOpen: boolean) => void;
@@ -1037,6 +1039,7 @@ const isAbortError = (err: unknown) =>
   err instanceof DOMException ? err.name === 'AbortError' : false;
 
 export const ChatWindow: React.FC<ChatWindowProps> = ({
+  onOpenNote,
   isRightSidebarOpen = false,
   rightSidebarHeaderSlot,
   onRightSidebarToggle: requestRightSidebar = () => {},
@@ -4866,7 +4869,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           {currentChatId &&
                             !liveTurn &&
                             safeMessages.at(-1)?.role === 'assistant' && (
-                              <UsedLessons chatId={currentChatId} turnKey={safeMessages.length} />
+                              <TurnMemories
+                                chatId={currentChatId}
+                                turnKey={safeMessages.length}
+                                onOpenNote={onOpenNote}
+                              />
                             )}
                         </>
                       )}
@@ -5016,7 +5023,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       )}
                     >
                       <ScopedGoalTasks chatId={chatId}>
-                        <ChatWindow embedded onPeekChild={openChild} />
+                        <ChatWindow embedded onPeekChild={openChild} onOpenNote={onOpenNote} />
                       </ScopedGoalTasks>
                     </ChatScopeProvider>
                   )}

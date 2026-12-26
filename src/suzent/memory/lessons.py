@@ -18,7 +18,7 @@ from suzent.memory.vault_history import SUZENT_AUTHOR, Commit, VaultHistory
 
 # How alike two wordings must be for one to be an edit of the other.
 SAME_LESSON = 0.6
-# How much of a lesson's vocabulary a turn must share to count as having used it.
+# How much of a memory's vocabulary a turn must share to count as having used it.
 USED_SHARE = 0.5
 # A shorter command (`git`, `npm`) turns up in turns that owe the lesson nothing.
 MIN_COMMAND_CHARS = 6
@@ -38,6 +38,7 @@ _SOURCE = re.compile(
     r"(?:,?\s*(?P<date>\d{4}-\d{2}-\d{2}))?"
     r"\s*(?::\s*(?P<note>.*))?$"
 )
+_BARE = re.compile(r"\A---\s*\n[\s\S]*?\n---\s*(?:\n|\Z)|^#{1,6} .*$", re.MULTILINE)
 _WORD = re.compile(r"[a-z0-9][a-z0-9_./-]+[a-z0-9]")
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+")
 _CODE = re.compile(r"`([^`]+)`")
@@ -163,6 +164,9 @@ def split_for_index(text: str) -> tuple[str, list[str]]:
         chunks.append(f"{lesson.heading}\n{body}" if lesson.heading else body)
         taken.update(range(lesson.start, lesson.end))
     rest = "\n".join(line for i, line in enumerate(lines) if i not in taken)
+    if chunks and not _BARE.sub("", rest).strip():
+        # Headings whose lessons were taken out say nothing, yet would match a search.
+        rest = ""
     return rest, chunks
 
 
@@ -334,15 +338,15 @@ def _terms(text: str) -> set[str]:
     return words
 
 
-def shows_in(lesson: Lesson, work: str) -> bool:
-    """Whether *work*, what the agent said and ran in a turn, reflects the lesson.
+def shows_in(memory: str, work: str) -> bool:
+    """Whether *work*, what the agent said and ran in a turn, reflects a memory.
 
-    Search hands the agent lessons that merely share a word with the message, so being
-    handed one is not using it. A command the lesson names, or half its vocabulary, is.
+    Search hands the agent memories that merely share a word with the message, so being
+    handed one is not using it. A command it names, or half its vocabulary, is a sign.
     """
     lowered = work.lower()
-    commands = [c.strip().lower() for c in _CODE.findall(lesson.text)]
+    commands = [c.strip().lower() for c in _CODE.findall(memory)]
     if any(len(c) >= MIN_COMMAND_CHARS and c in lowered for c in commands):
         return True
-    terms = _terms(lesson.text)
+    terms = _terms(memory)
     return bool(terms) and len(terms & _terms(work)) / len(terms) >= USED_SHARE

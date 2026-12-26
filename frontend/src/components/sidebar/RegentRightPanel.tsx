@@ -970,8 +970,8 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       </span>
                       <span className="ml-auto truncate font-sans text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
                         {memorySection.enabled
-                          ? t('sidebar.regentPanel.recalledCount', {
-                              count: memorySection.activity?.recalled?.items.length ?? 0,
+                          ? t('sidebar.loadedContext.savedCount', {
+                              count: memorySection.activity?.saved.length ?? 0,
                             })
                           : t('sidebar.memory.off')}
                       </span>

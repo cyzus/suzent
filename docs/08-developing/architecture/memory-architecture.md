@@ -329,9 +329,15 @@ retrieval returns one lesson and not its neighbours.
 - `GET /memory/lessons` feeds the card, and `/memory/recent` counts the same lessons.
 - `DELETE /memory/lessons/{id}` removes the bullet in a commit by "You", adds the lesson to the
   rejected list and reindexes the page.
-- `/memory/chat/{id}` returns `recalled.lessons`. Being retrieved is not enough, since keyword
-  search returns anything that shares a word: `shows_in` also needs the turn to contain a command
-  the lesson names, or half its vocabulary. This is a heuristic, not proof of influence.
+- `/memory/chat/{id}` returns every memory the latest turn was handed, each with its page, its
+  lesson if it is one, and `used`. Being retrieved is not enough for `used`, since keyword search
+  returns anything that shares a word: `shows_in` also needs the turn to contain a command the
+  memory names, or half its vocabulary. This is a heuristic, not proof of influence.
+- `PUT` and `DELETE /memory/chat/{id}/recalled/{memory_id}` correct or delete a daily-log fact
+  through `apply_memory_update(exact=True)`, which leaves facts that are only worded alike. A
+  correction hides the old wording and logs the new one as a revision. A deletion also rejects
+  the claim, so the dream does not file it from the day's log. Page excerpts return 409: they are
+  edited on their page.
 
 ### Skill drafts
 

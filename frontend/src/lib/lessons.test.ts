@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isFromLastNight, lessonDate, lessonDay } from './lessons';
+import { tForLocale } from '../i18n';
+import type { RecalledMemory } from '../types/memory';
+import { isFromLastNight, lessonDate, lessonDay, turnMemoriesLabel } from './lessons';
 
 const now = new Date(2026, 11, 26, 9, 0);
 const at = (day: number, hour: number): string => new Date(2026, 11, day, hour).toISOString();
@@ -17,5 +19,29 @@ describe('lesson dates', () => {
     expect(isFromLastNight(at(26, 3), now)).toBe(true);
     expect(isFromLastNight(at(25, 20), now)).toBe(true);
     expect(isFromLastNight(at(25, 9), now)).toBe(false);
+  });
+});
+
+describe('the line under a reply', () => {
+  const memory = (used: boolean, learned?: string): RecalledMemory => ({
+    id: 'm',
+    content: 'x',
+    category: null,
+    kind: null,
+    page: null,
+    editable: true,
+    used,
+    lesson: learned
+      ? { id: 'l', content: 'x', detail: '', page: 'p.md', learned_at: learned, sources: [] }
+      : null,
+  });
+  const label = (...memories: RecalledMemory[]): string =>
+    turnMemoriesLabel(memories, 'en', (key, params) => tForLocale('en', key, params));
+
+  it('claims use only where there is a sign of it', () => {
+    expect(label(memory(false), memory(false, at(20, 3)))).toBe('Related memories: 2');
+    expect(label(memory(true), memory(false))).toBe('Memories drawn on: 1 · 1 more related');
+    expect(label(memory(true), memory(true, at(20, 3)))).toBe('Memories drawn on: 2');
+    expect(label(memory(true, at(20, 3)))).toBe('Drew on a lesson learned on December 20');
   });
 });

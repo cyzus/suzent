@@ -1059,9 +1059,6 @@ export const zhCN = {
     },
     memory: {
       off: '已关闭',
-      used: '用了 {count} 条',
-      thisTurn: '本轮用到',
-      noneUsed: '这一轮没有用到记忆',
       savedHere: '最近记下',
       savedTotal: '本聊天共记下 {count} 条',
       new: '新',
@@ -1075,7 +1072,6 @@ export const zhCN = {
       projectSource: '项目',
       skills: '技能',
       memoryActivity: '记忆',
-      recalledCount: '召回 {count} 条',
       savedCount: '新记 {count} 条',
     },
     tabs: {
@@ -1100,7 +1096,6 @@ export const zhCN = {
       watching: '全局态势',
       projectsCount: '{count} 个项目',
       openTasks: '{count} 个未完成',
-      recalledCount: '已召回 {count} 条',
       autoRunCount: '自动运行 · {count}',
       stalled: '停滞',
       stalledWarning: '{count} 个停滞',
@@ -3174,8 +3169,20 @@ export const zhCN = {
     },
   },
   chatMessage: {
-    usedLesson: '用了 {date}学到的经验',
-    usedLessons: '用了 {count} 条以前学到的经验',
+    memories: {
+      usedLesson: '参考了 {date}学到的经验',
+      used: '参考了 {count} 条记忆',
+      others: '另有 {count} 条相关记忆',
+      related: '相关记忆 {count} 条',
+      usedMark: '有参考',
+      note: '笔记',
+      openNote: '打开「{title}」',
+      edit: '修改',
+      delete: '删除',
+      deleteAsk: '删除这条记忆？以后也不会再记下。',
+      deleted: '已删除。',
+      failed: '没有成功，请再试一次。',
+    },
     notice: '通知',
     compactionResolved: '此前压缩失败 · 后续重试已成功',
     compaction: {

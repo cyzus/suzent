@@ -30,7 +30,13 @@ const TABS: { id: MemoryTab; labelKey: string }[] = [
   { id: 'raw', labelKey: 'memoryView.tabs.raw' },
 ];
 
-export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab }) => {
+interface MemoryViewProps {
+  initialTab?: MemoryTab;
+  /** A vault page to open on arrival, over `initialTab`. */
+  initialNote?: string;
+}
+
+export const MemoryView: React.FC<MemoryViewProps> = ({ initialTab, initialNote }) => {
   const { t } = useI18n();
   const {
     coreMemory,
@@ -49,8 +55,12 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
   const { isStreaming } = useChatStreamingStore();
   const prevStreamingRef = useRef(isStreaming);
 
-  const [activeTab, setActiveTab] = useState<MemoryTab>(initialTab ?? 'overview');
-  const [vaultTarget, setVaultTarget] = useState<{ target: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<MemoryTab>(
+    initialNote ? 'vault' : (initialTab ?? 'overview')
+  );
+  const [vaultTarget, setVaultTarget] = useState<{ target: string } | null>(
+    initialNote ? { target: initialNote } : null
+  );
   const openNote = (target: string): void => {
     setVaultTarget({ target });
     setActiveTab('vault');

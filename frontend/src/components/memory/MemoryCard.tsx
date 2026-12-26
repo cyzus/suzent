@@ -92,7 +92,10 @@ const KIND_ACCENTS: Record<string, string> = {
  * Opens the conversation a daily-log memory was captured in. The lookup runs on
  * click, not per card, since most cards are never traced back.
  */
-const OriginLink: React.FC<{ memoryId: string }> = ({ memoryId }) => {
+export const OriginLink: React.FC<{ memoryId: string; className?: string }> = ({
+  memoryId,
+  className = 'font-bold text-neutral-600 hover:text-brutal-black hover:underline dark:text-neutral-300 dark:hover:text-white',
+}) => {
   const { t } = useI18n();
   const { loadChat, switchToView } = useChatStore();
   const [state, setState] = useState<'idle' | 'loading' | 'missing'>('idle');
@@ -123,7 +126,7 @@ const OriginLink: React.FC<{ memoryId: string }> = ({ memoryId }) => {
     <button
       onClick={() => void open()}
       disabled={state === 'loading'}
-      className="font-bold text-neutral-600 hover:text-brutal-black hover:underline disabled:opacity-50 dark:text-neutral-300 dark:hover:text-white"
+      className={`disabled:opacity-50 ${className}`}
     >
       {t('memoryCard.origin.link')}
     </button>
@@ -142,7 +145,7 @@ function escapeRegExp(value: string): string {
  * is one truncated line: a heading or a code fence has nowhere to go there, so the
  * markers are dropped rather than rendered.
  */
-function noteTitle(path: string): string {
+export function noteTitle(path: string): string {
   return (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 }
 
@@ -150,7 +153,7 @@ function noteTitle(path: string): string {
  * A note chunk names its page above the text, so a chunk that opens with the
  * page's own `# Title` would show the title twice.
  */
-function withoutTitle(raw: string, title: string): string {
+export function withoutTitle(raw: string, title: string): string {
   const body = stripFrontmatter(raw);
   const heading = body.match(/^#\s+(.+)\n*/);
   if (heading && heading[1].trim().toLowerCase() === title.toLowerCase()) {

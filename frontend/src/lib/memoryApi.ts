@@ -47,6 +47,10 @@ async function getJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+function recalledMemoryUrl(chatId: string, memoryId: string): string {
+  return `${memoryEndpoint()}/chat/${encodeURIComponent(chatId)}/recalled/${encodeURIComponent(memoryId)}`;
+}
+
 export const memoryApi = {
   /**
    * Get all core memory blocks
@@ -317,6 +321,22 @@ export const memoryApi = {
       throw new Error(`Failed to load chat memory activity: ${response.statusText}`);
     }
     return await response.json();
+  },
+
+  /** Correct a fact the latest turn was handed; the old wording stops being recalled. */
+  async reviseRecalledMemory(chatId: string, memoryId: string, content: string): Promise<void> {
+    const response = await fetch(recalledMemoryUrl(chatId, memoryId), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+  },
+
+  /** Delete a fact the latest turn was handed and keep it from being saved again. */
+  async deleteRecalledMemory(chatId: string, memoryId: string): Promise<void> {
+    const response = await fetch(recalledMemoryUrl(chatId, memoryId), { method: 'DELETE' });
+    if (!response.ok) throw new Error(await errorText(response));
   },
 
   async listVaultFiles(): Promise<VaultFilesResponse> {

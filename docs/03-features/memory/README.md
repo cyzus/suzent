@@ -67,11 +67,20 @@ notebook, and Suzent won't learn it again.
 [Skill drafts](../skills.md#drafts-from-your-lessons) wait in a list below,
 where you can read them, turn them on or delete them.
 
-When a reply makes use of a lesson, a line under it says so, such as **Used a
-lesson learned on December 25**. Open it to see the lesson, or to withdraw it.
-Only the latest reply in a chat shows this line. It appears when the reply
-runs a command the lesson names or closely follows its wording, so a lesson
-that helped in a less direct way can go unmentioned.
+### Memories behind a reply
+
+A line under the latest reply in a chat tells you which memories Suzent was
+given for it, such as **Related memories: 4** or **Drew on a lesson learned on
+December 25 · 3 more related**. Open it to see them all:
+
+- **A fact** can be corrected with the pencil or deleted with the bin, and links
+  to the conversation it came from. A deleted fact is not saved again.
+- **A note** opens its page in the vault, where you can edit it.
+- **A lesson** shows what was tried and where, and can be withdrawn.
+
+**Drawn on** marks a memory when the reply runs a command it names or closely
+follows its wording. That is a sign, not proof: a memory that helped in a less
+direct way is listed without the mark.
 
 There are two kinds of memory:
 
@@ -259,14 +268,15 @@ been saved across four tabs:
   inspecting or deleting individual entries directly.
 
 To see what memory did in the chat you are in, open the overview in the right
-sidebar and expand **Memory**. It lists the memories the last reply drew on,
-the latest facts saved from this chat (corrections are marked **Updated**), and
-whether organizing is caught up. **Open memory** takes you to the full panel.
+sidebar and expand **Memory**. It lists the latest facts saved from this chat
+(corrections are marked **Updated**). What the last reply was given is listed
+[under the reply](#memories-behind-a-reply).
 
 - **To forget something,** delete it in the panel. It disappears from search
   for good, even after a rebuild. The original daily log keeps the line as
   history.
-- **To correct something,** just say the corrected version in a conversation.
+- **To correct something,** edit it under the reply that used it, or just say the
+  corrected version in a conversation.
   The organizer replaces the old fact, and keeps the old value under a
   **History** heading if it was true once.
 - **When something is wrong,** say so ("that's not right, I never lived in

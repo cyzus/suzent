@@ -1,7 +1,7 @@
 /**
  * One lesson the background tidy-up learned: the lesson and the conversation it came
  * from, opening to what was tried and a way to take it back when it is wrong. Shared
- * by the Organize tab and the note under a reply that used it.
+ * by the Organize tab and the list under a reply.
  */
 
 import React, { useId, useState } from 'react';
@@ -22,6 +22,8 @@ interface LessonRowProps {
   /** The chat being read, whose own link would lead nowhere. */
   currentChatId?: string;
   startOpen?: boolean;
+  /** Said before the date, where lessons sit among other memories. */
+  note?: string;
 }
 
 type RowState = 'idle' | 'asking' | 'busy' | 'failed' | 'withdrawn';
@@ -31,6 +33,7 @@ export const LessonRow: React.FC<LessonRowProps> = ({
   onOpenNote,
   currentChatId,
   startOpen = false,
+  note,
 }) => {
   const { t, locale } = useI18n();
   const { loadChat, switchToView } = useChatStore();
@@ -70,7 +73,10 @@ export const LessonRow: React.FC<LessonRowProps> = ({
             <MemoryMarkdown content={lesson.content} />
           </div>
           <div className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-xs leading-5 text-neutral-500 dark:text-neutral-400">
-            <span className="shrink-0">{lessonDay(lesson.learned_at, locale, t)}</span>
+            <span className="shrink-0">
+              {note && `${note} · `}
+              {lessonDay(lesson.learned_at, locale, t)}
+            </span>
             {sources.map((source) => (
               <button
                 key={`${source.chat_id}-${source.turn}`}

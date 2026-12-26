@@ -1129,9 +1129,6 @@ export const en = {
     },
     memory: {
       off: 'Off',
-      used: '{count} used',
-      thisTurn: 'Used this turn',
-      noneUsed: 'None used this turn',
       savedHere: 'Saved recently',
       savedTotal: '{count} saved in this chat',
       new: 'New',
@@ -1145,7 +1142,6 @@ export const en = {
       projectSource: 'Project',
       skills: 'Skills',
       memoryActivity: 'Memory',
-      recalledCount: '{count} recalled',
       savedCount: '{count} saved',
     },
     tabs: {
@@ -1170,7 +1166,6 @@ export const en = {
       watching: 'Watching',
       projectsCount: '{count} projects',
       openTasks: '{count} open',
-      recalledCount: '{count} recalled',
       autoRunCount: 'AUTO-RUN · {count}',
       stalled: 'Stalled',
       stalledWarning: '{count} stalled',
@@ -3390,8 +3385,20 @@ export const en = {
     },
   },
   chatMessage: {
-    usedLesson: 'Used a lesson learned on {date}',
-    usedLessons: 'Used {count} lessons learned from past conversations',
+    memories: {
+      usedLesson: 'Drew on a lesson learned on {date}',
+      used: 'Memories drawn on: {count}',
+      others: '{count} more related',
+      related: 'Related memories: {count}',
+      usedMark: 'Drawn on',
+      note: 'Note',
+      openNote: 'Open “{title}”',
+      edit: 'Edit',
+      delete: 'Delete',
+      deleteAsk: 'Delete this memory? It will not be saved again.',
+      deleted: 'Deleted.',
+      failed: 'That did not work. Try again.',
+    },
     notice: 'Notice',
     compactionResolved: 'Previous compaction failed · A later retry succeeded',
     compaction: {

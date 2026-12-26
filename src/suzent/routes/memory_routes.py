@@ -22,6 +22,7 @@ from suzent.memory import capture, lessons
 from suzent.memory.lancedb_store import deduplicate_memory_results, matches_metadata
 from suzent.memory.lifecycle import get_memory_manager, init_memory_system
 from suzent.memory.sync_conflicts import atomic_write_text
+from suzent.memory.vault_history import get_history
 
 logger = get_logger(__name__)
 
@@ -720,31 +721,122 @@ async def withdraw_lesson(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Could not withdraw the lesson"}, status_code=500)
 
 
-async def _lessons_used(chat: Any, items: list[dict[str, Any]]) -> list[lessons.Lesson]:
-    """The lessons the chat's latest turn was handed and then worked by."""
-    handed: dict[str, list[str]] = {}
-    for item in items:
-        if item.get("source_file"):
-            page = str(item["source_file"]).replace("\\", "/")
-            handed.setdefault(page, []).append(
-                capture.normalize(str(item.get("content", "")))
-            )
-    if not handed:
-        return []
-    messages = chat.messages or []
+def _still_on_page(content: str, page: str) -> bool:
+    """Whether a page excerpt handed to an earlier turn is still what the page says."""
+    history = get_history()
+    if history is None:
+        return True
+    try:
+        text = (history.vault / page).read_text("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return all(line.strip() in text for line in content.splitlines())
+
+
+def _latest_work(messages: list[dict[str, Any]]) -> str:
+    """What the agent said and ran in the latest turn."""
     asked = max(
         (i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1
     )
-    work = json.dumps(messages[asked + 1 :], ensure_ascii=False)
-    return [
-        lesson
-        for lesson in await lessons.tidy_up_lessons()
-        if any(
-            capture.normalize(lesson.text) in text
-            for text in handed.get(lesson.page, [])
+    return json.dumps(messages[asked + 1 :], ensure_ascii=False)
+
+
+def _recalled_json(
+    chat: Any, items: list[dict[str, Any]], known: list[lessons.Lesson]
+) -> list[dict[str, Any]]:
+    """The memories a turn was handed, as the reply shows them.
+
+    `used` says the turn's work reflects the memory, `page` is set for an excerpt of a
+    vault page, and `lesson` when that excerpt is a learned lesson.
+    """
+    work = _latest_work(chat.messages or [])
+    rows = []
+    for item in items:
+        content = str(item.get("content", ""))
+        page = None
+        lesson = None
+        used = lessons.shows_in(content, work)
+        if item.get("source_type") == "notebook" and item.get("source_file"):
+            page = str(item["source_file"]).replace("\\", "/")
+            if not _still_on_page(content, page):
+                continue
+            text = capture.normalize(content)
+            held = [
+                x for x in known if x.page == page and capture.normalize(x.text) in text
+            ]
+            shown = [x for x in held if lessons.shows_in(x.text, work)]
+            used = used or bool(shown)
+            # An excerpt with several lessons is named after one only if that one shows.
+            lesson = shown[0] if shown else held[0] if len(held) == 1 else None
+        rows.append(
+            {
+                "id": item.get("id"),
+                "content": content,
+                "category": item.get("category"),
+                "kind": item.get("kind"),
+                "page": page,
+                "editable": item.get("source_type") == "archive_log",
+                "used": used,
+                "lesson": _lessons_json([lesson])[0] if lesson else None,
+            }
         )
-        and lessons.shows_in(lesson, work)
-    ]
+    return rows
+
+
+async def change_recalled_memory(request: Request) -> JSONResponse:
+    """Correct (PUT, with `content`) or forget (DELETE) a memory shown under a reply.
+
+    Only a fact from the daily log: a page excerpt is edited on its page.
+    """
+    try:
+        chat_id = request.path_params["chat_id"]
+        db = get_database()
+        recall = await run_in_threadpool(db.get_memory_recall, chat_id)
+        items = list(recall.items) if recall else []
+        wanted = request.path_params["memory_id"]
+        item = next((x for x in items if x.get("id") == wanted), None)
+        if item is None:
+            return JSONResponse({"error": "Memory not found"}, status_code=404)
+        if item.get("source_type") != "archive_log":
+            return JSONResponse(
+                {"error": "This memory is part of a page; edit the page"},
+                status_code=409,
+            )
+        replacement = None
+        if request.method == "PUT":
+            data = await request.json()
+            raw = data.get("content") if isinstance(data, dict) else None
+            replacement = " ".join(raw.split()) if isinstance(raw, str) else ""
+            if not replacement:
+                return JSONResponse({"error": "content is required"}, status_code=400)
+        manager = await _get_or_initialize_memory_manager()
+        if not manager:
+            return JSONResponse(
+                {"error": "Memory system not initialized"}, status_code=503
+            )
+        if replacement != item["content"]:
+            # A rejected claim also blocks any later one that contains it, which a
+            # corrected wording usually does, so only a deleted fact is "wrong".
+            await manager.apply_memory_update(
+                chat_id=chat_id,
+                user_id=CONFIG.user_id,
+                retract=item["content"],
+                retract_as="outdated" if replacement else "wrong",
+                exact=True,
+                fact=replacement,
+                kind=item.get("kind") or "user",
+                category=item.get("category") or "context",
+            )
+        kept = [
+            x | {"content": replacement} if x is item else x
+            for x in items
+            if x is not item or replacement
+        ]
+        await run_in_threadpool(db.set_memory_recall, chat_id, kept)
+        return JSONResponse({"success": True})
+    except Exception:
+        logger.error(f"Error changing a recalled memory: {traceback.format_exc()}")
+        return JSONResponse({"error": "Could not change the memory"}, status_code=500)
 
 
 async def get_recent_memory_changes(request: Request) -> JSONResponse:
@@ -816,7 +908,7 @@ async def get_chat_memory_activity(request: Request) -> JSONResponse:
     """What memory did in one chat.
 
     `recalled` holds the memories retrieved for its latest turn (null before any
-    turn was recorded), with the learned `lessons` the turn worked by; `saved` lists facts captured from it, newest first.
+    turn was recorded; see `_recalled_json`); `saved` lists facts captured from it, newest first.
     """
     try:
         chat_id = request.path_params["chat_id"]
@@ -826,8 +918,11 @@ async def get_chat_memory_activity(request: Request) -> JSONResponse:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
 
         recall = await run_in_threadpool(db.get_memory_recall, chat_id)
-        used = await run_in_threadpool(
-            _lessons_json, await _lessons_used(chat, recall.items if recall else [])
+        recalled = await run_in_threadpool(
+            _recalled_json,
+            chat,
+            recall.items if recall else [],
+            await lessons.tidy_up_lessons(),
         )
         saved: list[dict[str, Any]] = []
         manager = get_memory_manager()
@@ -848,8 +943,7 @@ async def get_chat_memory_activity(request: Request) -> JSONResponse:
             {
                 "recalled": (
                     {
-                        "items": recall.items,
-                        "lessons": used,
+                        "items": recalled,
                         "updated_at": _as_utc(recall.updated_at).isoformat(),
                     }
                     if recall

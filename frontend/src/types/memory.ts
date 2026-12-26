@@ -156,12 +156,26 @@ export interface LearnedLesson {
   }[];
 }
 
+/** A memory the latest turn was handed. */
+export interface RecalledMemory {
+  id: string;
+  content: string;
+  category: string | null;
+  kind: string | null;
+  /** The vault page it is an excerpt of; null for a fact from a conversation. */
+  page: string | null;
+  /** A fact that can be corrected or deleted on its own. */
+  editable: boolean;
+  /** What the turn said or ran shows signs of it. */
+  used: boolean;
+  /** Set when the excerpt is a lesson the background tidy-up learned. */
+  lesson: LearnedLesson | null;
+}
+
 /** What one chat did with memory: the latest turn's recall and the facts it saved. */
 export interface ChatMemoryActivity {
   recalled: {
-    items: { id: string; content: string; category?: string | null; kind?: string | null }[];
-    /** Learned lessons the turn worked by. */
-    lessons?: LearnedLesson[];
+    items: RecalledMemory[];
     updated_at: string | null;
   } | null;
   saved: {
