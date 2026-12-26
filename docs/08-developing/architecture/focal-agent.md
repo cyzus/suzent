@@ -33,13 +33,19 @@ and overrides whatever the request asked for:
 
 - `tools` is set to `FOCAL_TOOL_NAMES`: agent list/read/stop,
   `FocalDispatchTool`, web search and fetch, memory search and update
-  (`MemorySearchTool`, `MemoryUpdateTool`), session search,
-  ask-question, skills, read-only file tools, `FocalScheduleTool`, and
+  (`MemorySearchTool`, `MemoryUpdateTool`), ask-question, `ReadFileTool`
+  (it opens its own notes with it), `SendFileTool`, `FocalBoardTool`,
+  `FocalScheduleTool`, and
   `FocalNotesTool`, `FocalMailboxTool`, `FocalMessageTool`, and
   `FocalReactionTool`. The plain
   `AgentSendTool` is not in the set.
-- Every other registered tool goes into `denied_tools`. Unequipped tools would
-  otherwise still be reachable through ToolSearch.
+- `exact_tools` is on, so neither the builtin floor (`BUILTIN_TOOL_NAMES`:
+  file search, skills) nor the ToolSearch pool is added. The Tools tab lists
+  `FOCAL_TOOL_NAMES`, which is therefore all Regent has.
+- Every other registered tool also goes into `denied_tools`, which the run's
+  other checks read.
+- The user's code mode setting still applies. It only wraps the read-only tools
+  above in `run_code`.
 - MCP is disabled, and `cwd` and `sandbox_volumes` are removed: project
   sessions carry their own working directory.
 - `permission_mode` is `full_access`, since nothing in the set changes state

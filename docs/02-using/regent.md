@@ -236,9 +236,10 @@ What it learns about *you* in general goes to your
 
 ## What it won't do
 
-Regent can read files and search the web, your memory, and past
-conversations, but apart from its own notes it can't edit files, run commands, or use MCP servers, and
-the tool picker doesn't apply to it. That keeps one agent with a view of every
+Regent can open a file, search the web and your memory, and read what your
+sessions have done. Apart from its own notes it can't edit files, and it can't
+search through your files, load skills, run commands, or use MCP servers. The
+tool picker doesn't apply to it; its **Tools** tab lists everything it has. That keeps one agent with a view of every
 project from making changes in all of them at once: the work happens in a
 project session, where you can see and steer it.
 
