@@ -101,7 +101,7 @@ export const SubAgentReference: React.FC<{
   return (
     <div className="chat-subagent-reference w-full max-w-3xl pt-1">
       <div className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
-        <div className="flex items-center gap-2 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <div className="flex items-center gap-2 px-3 py-1.5 text-[12px] text-neutral-500 dark:text-neutral-400">
           <UserGroupIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {subChats.length === 1
             ? t('subAgents.referenceOneHeader')

@@ -79,39 +79,6 @@ vi.mock('../../hooks/useChatStates', () => ({
   resolveChat: vi.fn(),
 }));
 
-vi.mock('../../hooks/useArtifactIndex', () => ({
-  useArtifactIndex: () => ({
-    data: {
-      projects: [{ id: 'proj-suzent', name: 'Suzent', count: 1 }],
-      items: [
-        {
-          name: 'regent-design.png',
-          path: 'artifacts/regent-design.png',
-          project_id: 'proj-suzent',
-          chat_id: 'chat-wait-1',
-          chat_title: 'Fix desktop minimap',
-          serve_chat_id: 'chat-wait-1',
-          kind: 'image',
-          size: 4096,
-          modified: 1700000000,
-        },
-      ],
-    },
-    byChatId: new Map(),
-    failed: false,
-    refresh: vi.fn(),
-  }),
-}));
-
-vi.mock('../../hooks/useProjects', () => ({
-  useProjects: () => ({
-    projects: [
-      { id: 'proj-suzent', name: 'Suzent' },
-      { id: 'proj-research', name: 'Research' },
-    ],
-  }),
-}));
-
 vi.mock('../../hooks/useMemorySection', () => ({
   useMemorySection: () => ({
     items: [],
@@ -120,9 +87,6 @@ vi.mock('../../hooks/useMemorySection', () => ({
   }),
 }));
 
-vi.mock('../FileViewer', () => ({
-  FileViewer: () => null,
-}));
 vi.mock('./ContextUsageSummary', () => ({
   ContextUsageSummary: () => React.createElement('div', null, 'context-usage-summary'),
 }));
@@ -141,7 +105,7 @@ describe('RegentRightPanel', () => {
     setRegentConsoleProjectFilter('');
   });
 
-  it('renders Activity & Assets with Watching scope, status pills, and cross-project artifacts', () => {
+  it('opens on the to-dos, without repeating the left list, artifacts or mailbox', () => {
     const html = renderToStaticMarkup(
       React.createElement(RegentRightPanel, {
         activeTab: 'overview',
@@ -151,27 +115,17 @@ describe('RegentRightPanel', () => {
     );
     expect(html).toContain('sidebar.tabs.regentActivity');
     expect(html).toContain('sidebar.tabs.regentContext');
-    expect(html).toContain('sidebar.regentPanel.watching');
-    expect(html).toContain('sidebar.regentPanel.projectsCount:2');
-    expect(html).toContain('chatBoard.groups.waiting');
-    expect(html).toContain('regent-design.png');
+    expect(html).toContain('Waiting on approval for PR #999');
+    expect(html).not.toContain('Research paper outline');
   });
 
-  it('scopes Watching rows and project label to the selected project filter', () => {
+  it('follows the project picked in the left list', () => {
     setRegentConsoleProjectFilter('proj-research');
     const html = renderToStaticMarkup(
-      React.createElement(RegentRightPanel, {
-        activeTab: 'overview',
-        onSelectTab: vi.fn(),
-      })
+      React.createElement(RegentRightPanel, { activeTab: 'overview', onSelectTab: vi.fn() })
     );
-    expect(html).toContain('>Research</span>');
-    expect(html).toContain('sidebar.regentPanel.clearProjectFilter');
-    // Under proj-research, waiting count drops from 1 to 0 while idle stays 1.
-    expect(html).toContain(
-      'chatBoard.groups.waiting</span><span class="tabular-nums opacity-85">0'
-    );
-    expect(html).toContain('chatBoard.groups.idle</span><span class="tabular-nums opacity-85">1');
+    expect(html).toContain('sidebar.regentTodo.onlyProject:Research');
+    expect(html).toContain('sidebar.regentTodo.emptyTitle');
   });
 
   it('renders Runtime & Context flat rows without bordered inner cards', () => {

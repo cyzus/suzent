@@ -54,7 +54,6 @@ export interface MinimapLabels {
   triggerKind: (kind: TriggerKind) => string;
   triggerGoal: string;
   triggerRestart: string;
-  triggerOther: string;
 }
 
 const TITLE_MAX_CHARS = 72;
@@ -148,7 +147,7 @@ function attachmentMeta(
 function triggerSource(trigger: ParsedTrigger, labels: MinimapLabels): string {
   if (trigger.kind === 'goal') return labels.triggerGoal;
   if (trigger.kind === 'restart') return labels.triggerRestart;
-  return trigger.source || labels.triggerOther;
+  return trigger.source || labels.triggerKind(trigger.kind);
 }
 
 type TurnStart = { kind: 'user'; text: string } | { kind: 'trigger'; trigger: ParsedTrigger };

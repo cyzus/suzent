@@ -1,0 +1,49 @@
+name: Upload site recordings
+
+# Copies website/recordings/ from a branch to https://dl.suzent.com/site/preview,
+# so the homepage's videos never enter the repository's history on main.
+# See website/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch that holds website/recordings/<folder>/*.mp4
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    environment: r2
+    concurrency:
+      group: site-recordings
+      cancel-in-progress: false
+    steps:
+      - name: Checkout recordings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: website/recordings
+          persist-credentials: false
+
+      - name: Upload to Cloudflare R2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d website/recordings
+          aws s3 cp website/recordings "s3://$R2_BUCKET/site/preview" \
+            --recursive --exclude '*' --include '*.mp4' \
+            --content-type video/mp4 \
+            --cache-control 'public, max-age=31536000, immutable' \
+            --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+        env:
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}

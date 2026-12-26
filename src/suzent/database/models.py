@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel
 from sqlalchemy import Index, desc, literal_column
@@ -168,6 +168,43 @@ class ChatStatusModel(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class TodoItemModel(SQLModel, table=True):
+    """One matter for the user on Regent's to-do panel."""
+
+    __tablename__ = "todo_items"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    chat_id: str = Field(index=True)
+    # "decide": the chat is stopped until the user answers. "review": it
+    # finished something the user should look at.
+    kind: str
+    title: str
+    # What follows once the user picks the first option.
+    outcome: Optional[str] = None
+    # Replies the user can send with one click, in their own words.
+    options: list = Field(default_factory=list, sa_column=Column(JSON))
+    # A display-only A2UI component: what the user needs to see to decide.
+    body: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    status: str = Field(default="open", index=True)
+    answer: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    closed_at: Optional[datetime] = None
+
+
+class NextStepModel(SQLModel, table=True):
+    """Work Regent suggests the user start, on its to-do panel."""
+
+    __tablename__ = "regent_next_steps"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    why: str
+    project_id: Optional[str] = None
+    status: str = Field(default="open", index=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    closed_at: Optional[datetime] = None
+
+
 class MemoryRecallModel(SQLModel, table=True):
     """The memories retrieved for a chat's latest turn, kept for display only."""
 
@@ -275,6 +312,11 @@ class GoalModel(SQLModel, table=True):
     project: Optional[ProjectModel] = Relationship(back_populates="goals")
 
 
+TaskKind = Literal["step", "task"]
+"""``step``: a chat's own checklist item, invisible to the rest of the project.
+``task``: durable project work that other sessions, goals and Regent act on."""
+
+
 class TaskModel(SQLModel, table=True):
     """Project-level task supporting multi-agent collaboration."""
 
@@ -291,6 +333,9 @@ class TaskModel(SQLModel, table=True):
     status: str = Field(
         default="pending"
     )  # pending | in_progress | blocked | completed | cancelled
+    kind: str = Field(
+        default="task", sa_column_kwargs={"server_default": "task"}
+    )  # TaskKind
     assignee: Optional[str] = None
     waiting_kind: Optional[str] = None
     waiting_reason: Optional[str] = None

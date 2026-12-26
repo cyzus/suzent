@@ -95,6 +95,8 @@ async def plan_reminder_hook(chat_id: str, deps: Any) -> Optional[str]:
 _BOUND_TASK_DESC_CHARS = 300
 _MAX_OTHER_PROJECT_TASKS = 12
 _TASKS_SECTION_MAX_CHARS = 2200
+_MAX_STEPS = 15
+_STEP_TITLE_CHARS = 100
 
 # First line of every full snapshot. A later turn whose plan has the same
 # revision sends a short pointer to that snapshot instead of repeating it.
@@ -136,6 +138,23 @@ def _format_task_header(task: Any, chat_id: str) -> str:
     )
 
 
+def _step_lines(steps: list[Any]) -> list[str]:
+    if not steps:
+        return []
+    lines = [
+        "\n[CURRENT STEPS] (this chat's checklist)",
+        "Finish one step and start the next in a single update_task call. If these "
+        "no longer fit the request, replace them with create_tasks.",
+    ]
+    lines += [
+        f"  [#{step.id}] {_clip_line(step.title, _STEP_TITLE_CHARS)} — {step.status}"
+        for step in steps[:_MAX_STEPS]
+    ]
+    if len(steps) > _MAX_STEPS:
+        lines.append(f"  … {len(steps) - _MAX_STEPS} more step(s) (use list_tasks)")
+    return lines
+
+
 def _goal_status(goal: Any) -> tuple[str, str]:
     """The turn count and the instruction that go with an active goal.
 
@@ -173,20 +192,24 @@ def _build_plan_reminder(chat_id: str, sent: Iterable[str] = ()) -> Optional[str
     goal = db.get_goal(project_id, chat_id=chat_id)
     if goal and goal.status != "active":
         goal = None
-    tasks = db.list_tasks(
+    open_items = db.list_tasks(
         project_id=project_id,
         include_completed=False,
         include_cancelled=False,
+        steps_for_chat=chat_id,
     )
-    if not goal and not tasks:
+    if not goal and not open_items:
         return None
+    steps = [item for item in open_items if item.kind == "step"]
+    tasks = [item for item in open_items if item.kind != "step"]
 
     own_tasks = [t for t in tasks if chat_id in (t.chat_id, t.assignee)]
     other_tasks = [t for t in tasks if chat_id not in (t.chat_id, t.assignee)]
+    step_lines = _step_lines(steps)
     task_lines = _task_lines(chat_id, project_id, own_tasks, other_tasks)
     subgoals = [f"  - {sg}" for sg in goal.subgoals] if goal else []
 
-    state = [goal.objective if goal else "", *subgoals, *task_lines]
+    state = [goal.objective if goal else "", *subgoals, *step_lines, *task_lines]
     revision = hashlib.sha256("\n".join(state).encode("utf-8")).hexdigest()[:12]
     unchanged = _last_sent_revision(sent) == revision
 
@@ -202,14 +225,18 @@ def _build_plan_reminder(chat_id: str, sent: Iterable[str] = ()) -> Optional[str
         if not unchanged:
             parts.extend(subgoals)
         parts.append(instruction)
+    if not unchanged:
+        return "\n".join([*parts, *step_lines, *task_lines])
+    if steps:
+        parts.append(_unchanged_line("CURRENT STEPS", steps))
     if tasks:
-        parts.extend([_unchanged_tasks_line(own_tasks)] if unchanged else task_lines)
+        parts.append(_unchanged_line("ACTIVE TASKS", own_tasks))
     return "\n".join(parts)
 
 
-def _unchanged_tasks_line(own_tasks: list[Any]) -> str:
-    line = "[ACTIVE TASKS] Unchanged since the last full list above."
-    current = [t for t in own_tasks if t.status == "in_progress"] or own_tasks[:1]
+def _unchanged_line(section: str, items: list[Any]) -> str:
+    line = f"[{section}] Unchanged since the last full list above."
+    current = [t for t in items if t.status == "in_progress"] or items[:1]
     if current:
         line += " Current: " + "; ".join(
             f"[#{t.id}] {_clip_line(t.title, 80)} — {t.status}"

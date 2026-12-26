@@ -1,24 +1,25 @@
 /**
- * One memory a reply was given: what it says, what kind it is and where it came from.
+ * One memory a reply was given, as a line that opens to the whole text and its source.
  * A fact can be corrected or deleted in place; an excerpt opens its vault page, where
  * it is edited.
  */
 
 import React, { useState } from 'react';
-import { PencilSquareIcon, TrashIcon } from '@heroicons/react/24/outline';
+import { ChevronRightIcon, PencilSquareIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../lib/ime';
 import { memoryApi } from '../../lib/memoryApi';
 import type { RecalledMemory } from '../../types/memory';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { LessonRow } from './LessonRow';
-import { noteTitle, OriginLink, withoutTitle } from './MemoryCard';
+import { noteTitle, OriginLink, readableContent, withoutTitle } from './MemoryCard';
 import { MemoryMarkdown } from './MemoryMarkdown';
 
 interface RecalledMemoryRowProps {
   memory: RecalledMemory;
   chatId: string;
   onOpenNote?: (target: string) => void;
+  startOpen?: boolean;
 }
 
 const LINK =
@@ -30,10 +31,12 @@ export const RecalledMemoryRow: React.FC<RecalledMemoryRowProps> = ({
   memory,
   chatId,
   onOpenNote,
+  startOpen = false,
 }) => {
   const { t } = useI18n();
   const [content, setContent] = useState(memory.content);
   const [draft, setDraft] = useState(memory.content);
+  const [open, setOpen] = useState(startOpen);
   const [state, setState] = useState<RowState>('idle');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -45,12 +48,38 @@ export const RecalledMemoryRow: React.FC<RecalledMemoryRowProps> = ({
       );
   const used = memory.used ? t('chatMessage.memories.usedMark') : null;
 
+  const text = memory.page ? withoutTitle(content, noteTitle(memory.page)) : content;
+
+  if (!open) {
+    const label = memory.lesson ? t('memoryCard.kind.experience') : kind;
+    return (
+      <li>
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setOpen(true)}
+          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs leading-5 text-neutral-500 hover:bg-neutral-50 dark:text-neutral-400 dark:hover:bg-zinc-700/50"
+        >
+          <span className="shrink-0">{label}</span>
+          <span className="min-w-0 flex-1 truncate text-neutral-800 dark:text-neutral-200">
+            {memory.lesson ? readableContent(memory.lesson.content) : readableContent(text)}
+          </span>
+          {used && <span className="shrink-0">{used}</span>}
+          <ChevronRightIcon aria-hidden="true" className="h-3 w-3 shrink-0 stroke-2" />
+        </button>
+      </li>
+    );
+  }
+
   if (memory.lesson) {
     return (
       <LessonRow
         lesson={memory.lesson}
         onOpenNote={onOpenNote}
         currentChatId={chatId}
+        compact
+        startOpen
+        onClose={() => setOpen(false)}
         note={[t('memoryCard.kind.experience'), used].filter(Boolean).join(' · ')}
       />
     );
@@ -100,7 +129,7 @@ export const RecalledMemoryRow: React.FC<RecalledMemoryRowProps> = ({
 
   if (state === 'deleted') {
     return (
-      <li role="status" className="px-4 py-3 text-xs text-neutral-500 dark:text-neutral-400">
+      <li role="status" className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">
         {t('chatMessage.memories.deleted')}
       </li>
     );
@@ -114,7 +143,7 @@ export const RecalledMemoryRow: React.FC<RecalledMemoryRowProps> = ({
 
   if (state === 'editing') {
     return (
-      <li className="px-4 py-3">
+      <li className="px-3 py-2">
         <textarea
           autoFocus
           rows={2}
@@ -123,7 +152,7 @@ export const RecalledMemoryRow: React.FC<RecalledMemoryRowProps> = ({
           aria-label={t('chatMessage.memories.edit')}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
-          className="block w-full resize-y border border-neutral-300 bg-white p-2 text-sm leading-6 text-brutal-black focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-400"
+          className="block w-full resize-y border border-neutral-300 bg-white p-2 text-[13px] leading-5 text-brutal-black focus:border-neutral-500 focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-400"
         />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <BrutalButton surface="flat" size="sm" disabled={busy || !draft.trim()} onClick={save}>
@@ -139,15 +168,13 @@ export const RecalledMemoryRow: React.FC<RecalledMemoryRowProps> = ({
   }
 
   return (
-    <li className="px-4 py-3">
+    <li className="px-3 py-2">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div
-            className={`text-sm leading-6 text-brutal-black dark:text-neutral-100 ${memory.page ? 'line-clamp-3' : ''}`}
+            className={`text-[13px] leading-5 text-brutal-black dark:text-neutral-100 ${memory.page ? 'line-clamp-6' : ''}`}
           >
-            <MemoryMarkdown
-              content={memory.page ? withoutTitle(content, noteTitle(memory.page)) : content}
-            />
+            <MemoryMarkdown content={text} />
           </div>
           <div className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-xs leading-5 text-neutral-500 dark:text-neutral-400">
             <span className="shrink-0">{[kind, used].filter(Boolean).join(' · ')}</span>
@@ -167,25 +194,40 @@ export const RecalledMemoryRow: React.FC<RecalledMemoryRowProps> = ({
             )}
           </div>
         </div>
-        {memory.editable && state === 'idle' && (
-          <div className="-mr-1.5 -mt-1 flex shrink-0 text-neutral-500 dark:text-neutral-400">
-            <BrutalIconButton
-              label={t('chatMessage.memories.edit')}
-              onClick={() => {
-                setDraft(content);
-                setState('editing');
-              }}
-            >
-              <PencilSquareIcon aria-hidden="true" className="h-4 w-4" />
-            </BrutalIconButton>
-            <BrutalIconButton
-              label={t('chatMessage.memories.delete')}
-              onClick={() => setState('asking')}
-            >
-              <TrashIcon aria-hidden="true" className="h-4 w-4" />
-            </BrutalIconButton>
-          </div>
-        )}
+        <div className="-mr-1.5 -mt-1 flex shrink-0 text-neutral-500 dark:text-neutral-400">
+          {memory.editable && state === 'idle' && (
+            <>
+              <BrutalIconButton
+                className="h-7! w-7!"
+                label={t('chatMessage.memories.edit')}
+                onClick={() => {
+                  setDraft(content);
+                  setState('editing');
+                }}
+              >
+                <PencilSquareIcon aria-hidden="true" className="h-4 w-4" />
+              </BrutalIconButton>
+              <BrutalIconButton
+                className="h-7! w-7!"
+                label={t('chatMessage.memories.delete')}
+                onClick={() => setState('asking')}
+              >
+                <TrashIcon aria-hidden="true" className="h-4 w-4" />
+              </BrutalIconButton>
+            </>
+          )}
+          <BrutalIconButton
+            className="h-7! w-7!"
+            label={t('memoryView.recent.hide')}
+            aria-expanded
+            onClick={() => {
+              leave();
+              setOpen(false);
+            }}
+          >
+            <ChevronRightIcon aria-hidden="true" className="h-4 w-4 rotate-90 stroke-2" />
+          </BrutalIconButton>
+        </div>
       </div>
       {state === 'asking' && (
         <div className="mt-2 flex flex-wrap items-center gap-2">

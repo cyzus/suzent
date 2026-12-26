@@ -38,14 +38,14 @@ describe('parseTrigger', () => {
       source: 'Stand-up',
       body: 'Remind',
     });
-    expect(parseTrigger('[Goal mode] Keep going')).toMatchObject({
-      kind: 'goal',
-      body: 'Keep going',
-    });
+    expect(
+      parseTrigger('[Goal mode] Keep going\nNext verification gap to address: run the tests')
+    ).toMatchObject({ kind: 'goal', body: 'run the tests' });
+    expect(parseTrigger('[Goal mode] Keep going').body).toBe('');
     expect(parseTrigger('[Suzent restarted]\nCarry on with the task.')).toMatchObject({
       kind: 'restart',
       source: '',
-      body: 'Carry on with the task.',
+      body: '',
       key: 'restart',
     });
     expect(parseTrigger('**Sub-agent finished**\nResult')).toMatchObject({
@@ -53,6 +53,88 @@ describe('parseTrigger', () => {
       source: 'Sub-agent finished',
       body: 'Result',
     });
+  });
+});
+
+describe('parseTrigger drops what was written for the model', () => {
+  it('keeps only the prompt of a scheduled task', () => {
+    const { body } = parseTrigger(
+      '**Scheduled Task: Digest**\n\nYou were automatically woken by the cron scheduler.\n' +
+        'Current local time: 2026-12-25T09:00:00+00:00 (GMT, UTC+00:00)\n\n' +
+        'Last run: none (first run)\n\nSummarise the inbox\n\nKeep it short'
+    );
+    expect(body).toBe('Summarise the inbox\n\nKeep it short');
+  });
+
+  it('keeps only the checklist of a check-in', () => {
+    const { kind, body } = parseTrigger(
+      '**Background Heartbeat Check**\n\nCheck in on this session.\n\n' +
+        "reply EXACTLY with 'HEARTBEAT_OK'. Do not narrate that you are idle.\n\n- Look at CI"
+    );
+    expect({ kind, body }).toEqual({ kind: 'heartbeat', body: '- Look at CI' });
+  });
+
+  it('keeps only what a session replied', () => {
+    const content = 'Reply from session Fix login (`c1`) in project web:\n\nMerged.';
+    expect(parseTrigger(agentTrigger('Fix login', content).content).body).toBe('Merged.');
+  });
+});
+
+describe('parseTrigger for what Regent hears about a session', () => {
+  it('reads the status and the one line that matters', () => {
+    const trigger = parseTrigger(
+      agentTrigger(
+        'Fill in the page',
+        'Task blocked in project web.\nSession: Fill in the page (`c1`)\nTask #3: Copy\nWaiting on: user\nReason: Which tone?\nNext action: not given'
+      ).content
+    );
+    expect(trigger.notice).toEqual({ status: 'blocked', detail: 'Which tone?' });
+    expect(trigger.body).not.toContain('Session:');
+    expect(
+      parseTrigger(
+        agentTrigger('X', 'Session run failed in project web.\nSession: X (`c1`)\nError: not given')
+          .content
+      ).notice
+    ).toEqual({ status: 'failed', detail: '' });
+  });
+});
+
+describe('parseTrigger for sub-chats', () => {
+  const finished =
+    'Sub-agent `sub_1` has finished.\nModel: (default)\nTask: Read the notes\nElapsed: 2m 1s\n\n' +
+    'Result:\nThree notes.\n\nTo correct, extend, or question this work, send `sub_1` a message with agent_send.';
+
+  it('reads the task, the result and how it ended', () => {
+    expect(parseTrigger(finished)).toMatchObject({
+      kind: 'subagent',
+      source: 'Read the notes',
+      body: 'Three notes.',
+      outcome: { status: 'completed', elapsed: '2m 1s' },
+    });
+    expect(
+      parseTrigger('Sub-agent sub_2 failed.\nTask: Build\nElapsed: 5s\nError: out of memory')
+    ).toMatchObject({
+      source: 'Build',
+      body: 'out of memory',
+      outcome: { status: 'failed', elapsed: '5s' },
+    });
+  });
+
+  it('reads a reply to a follow-up', () => {
+    expect(
+      parseTrigger(
+        'Sub-agent `sub_1` replied to your message.\nYour message: Which note?\n\nReply:\nThe second.'
+      )
+    ).toMatchObject({ kind: 'subagentReply', source: 'Which note?', body: 'The second.' });
+  });
+
+  it('lists results that arrived together', () => {
+    const trigger = parseTrigger(
+      '2 background tasks finished at about the same time. Their results follow, oldest first; handle them together in this turn.\n\n' +
+        `--- Result 1 of 2 ---\n${finished}\n\n--- Result 2 of 2 ---\nBackground shell command ab completed.\nTask: Lint\nExit code: 0\nElapsed: 3s\n\nOutput (last 4000 characters):\nclean`
+    );
+    expect(trigger).toMatchObject({ kind: 'batch', count: 2 });
+    expect(trigger.body).toBe('**Read the notes**\n\nThree notes.\n\n**Lint**\n\nclean');
   });
 });
 
@@ -83,7 +165,7 @@ describe('buildTriggerPlan', () => {
     const plan = buildTriggerPlan(rows, new Set());
 
     expect([...plan.rows.keys()]).toEqual([4]);
-    expect(plan.rows.get(4)?.map((entry) => entry.state)).toEqual(['quiet', 'quiet', 'quiet']);
+    expect(plan.rows.get(4)?.[0].map((entry) => entry.state)).toEqual(['quiet', 'quiet', 'quiet']);
     expect([...plan.skipIndices].sort()).toEqual([0, 1, 2, 3, 5]);
     expect(plan.replies.size).toBe(0);
   });
@@ -97,18 +179,36 @@ describe('buildTriggerPlan', () => {
     expect([...plan.skipIndices].sort()).toEqual([0, 1, 2]);
   });
 
-  it('keeps different senders apart', () => {
+  it('joins rows from different senders with nothing between them into one block', () => {
     const rows = [agentTrigger('A', 'one', 'a'), quiet(), agentTrigger('B', 'two', 'b'), quiet()];
     const plan = buildTriggerPlan(rows, new Set());
 
-    expect([...plan.rows.keys()]).toEqual([0, 2]);
+    expect([...plan.rows.keys()]).toEqual([2]);
+    expect(plan.rows.get(2)?.map((run) => run[0].trigger.source)).toEqual(['A', 'B']);
+    expect([...plan.skipIndices].sort()).toEqual([0, 1, 3]);
+  });
+
+  it('starts a new block after something the user can see', () => {
+    const rows = [
+      cron('A'),
+      quiet(),
+      { role: 'user', content: 'hi' } as Message,
+      cron('B'),
+      cron('C'),
+    ];
+    const plan = buildTriggerPlan(rows, new Set());
+
+    expect([...plan.rows].map(([index, runs]) => [index, runs.length])).toEqual([
+      [0, 1],
+      [4, 2],
+    ]);
   });
 
   it('leaves a trigger before a live reply on its own row, still pending', () => {
     const rows = [cron('Check'), reply('')];
     const plan = buildTriggerPlan(rows, new Set(), 1);
 
-    expect(plan.rows.get(0)?.[0].state).toBe('pending');
+    expect(plan.rows.get(0)?.[0][0].state).toBe('pending');
     expect(plan.replies.size).toBe(0);
     expect(plan.skipIndices.size).toBe(0);
   });
@@ -179,7 +279,7 @@ describe('buildTriggerPlan for background commands', () => {
       result('b2', 'Second'),
     ];
     const plan = buildTriggerPlan(rows, new Set());
-    expect([...plan.rows.values()].map((run) => run.map((e) => e.trigger.source))).toEqual([
+    expect(plan.rows.get(2)?.map((run) => run.map((e) => e.trigger.source))).toEqual([
       ['First'],
       ['Second'],
     ]);

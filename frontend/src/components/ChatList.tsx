@@ -2754,7 +2754,6 @@ export const ChatList: React.FC<ChatListProps> = ({
                     openChatById(chatId);
                   }}
                   onNewChat={openNewChat}
-                  onOpenArtifacts={() => onOpenView?.('artifacts')}
                 />
               )}
               {pinnedChats.length > 0 && (

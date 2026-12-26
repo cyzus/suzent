@@ -24,6 +24,10 @@ interface LessonRowProps {
   startOpen?: boolean;
   /** Said before the date, where lessons sit among other memories. */
   note?: string;
+  /** Tighter, for a list inside a conversation. */
+  compact?: boolean;
+  /** Closes the row where the list shows it as a line of its own when shut. */
+  onClose?: () => void;
 }
 
 type RowState = 'idle' | 'asking' | 'busy' | 'failed' | 'withdrawn';
@@ -34,6 +38,8 @@ export const LessonRow: React.FC<LessonRowProps> = ({
   currentChatId,
   startOpen = false,
   note,
+  compact = false,
+  onClose,
 }) => {
   const { t, locale } = useI18n();
   const { loadChat, switchToView } = useChatStore();
@@ -66,10 +72,12 @@ export const LessonRow: React.FC<LessonRowProps> = ({
   }
 
   return (
-    <li className="px-4 py-3">
+    <li className={compact ? 'px-3 py-2' : 'px-4 py-3'}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="text-sm leading-6 text-brutal-black dark:text-neutral-100">
+          <div
+            className={`${compact ? 'text-[13px] leading-5' : 'text-sm leading-6'} text-brutal-black dark:text-neutral-100`}
+          >
             <MemoryMarkdown content={lesson.content} />
           </div>
           <div className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-xs leading-5 text-neutral-500 dark:text-neutral-400">
@@ -96,8 +104,8 @@ export const LessonRow: React.FC<LessonRowProps> = ({
           label={open ? t('memoryView.recent.hide') : t('memoryView.learned.detail')}
           aria-expanded={open}
           aria-controls={bodyId}
-          onClick={() => setOpen(!open)}
-          className="-mr-1.5 -mt-1 shrink-0 text-neutral-500 dark:text-neutral-400"
+          onClick={onClose ?? (() => setOpen(!open))}
+          className={`-mr-1.5 -mt-1 shrink-0 text-neutral-500 dark:text-neutral-400 ${compact ? 'h-7! w-7!' : ''}`}
         >
           <ChevronRightIcon
             aria-hidden="true"

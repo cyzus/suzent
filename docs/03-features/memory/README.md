@@ -71,7 +71,8 @@ where you can read them, turn them on or delete them.
 
 A line under the latest reply in a chat tells you which memories Suzent was
 given for it, such as **Related memories: 4** or **Drew on a lesson learned on
-December 25 · 3 more related**. Open it to see them all:
+December 25 · 3 more related**. Open it to see them all, one line each, then open a line for
+its full text and what you can do with it:
 
 - **A fact** can be corrected with the pencil or deleted with the bin, and links
   to the conversation it came from. A deleted fact is not saved again.

@@ -11,15 +11,27 @@ from suzent.core.chat_source import (
 )
 
 
-def test_a_relayed_prompt_names_its_circle_and_channel():
+def test_a_relayed_prompt_is_titled_after_its_agent_and_channel():
     source, title = acp_source(
         "enoxian",
-        {"author": "ann", "via": "读书会", "circle_id": "c1", "channel": "#选书"},
+        {
+            "author": "ann",
+            "via": "读书会",
+            "circle_id": "c1",
+            "channel": "ops",
+            "agent": "suzent",
+        },
         "/home/u/.enoxian/workspace/读书会",
     )
 
     assert source == ChatSource(kind="circle", group="读书会", group_id="c1")
-    assert title == "读书会 #选书"
+    assert title == "suzent @ ops"
+
+
+def test_an_older_enoxian_that_names_no_channel_leaves_the_circle_name():
+    _, title = acp_source("enoxian", {"author": "ann", "via": "读书会"}, "/w/读书会")
+
+    assert title == "读书会"
 
 
 def test_a_direct_prompt_is_from_the_client_itself():

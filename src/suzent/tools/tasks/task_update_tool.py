@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
-from typing import Annotated, List, Literal, Optional
+from typing import Annotated, Any, List, Literal, Optional
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 
 from suzent.core.agent_deps import AgentDeps
@@ -12,10 +12,73 @@ from suzent.core.focal_agent import (
 )
 from suzent.core.project_context import resolve_project_id
 from suzent.database import get_database
+from suzent.database.models import TaskModel
 from suzent.logger import get_logger
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
+from suzent.tools.tasks.project_scope import reject_bad_dependencies
 
 logger = get_logger(__name__)
+
+_CLOSED = ("completed", "cancelled")
+_COPIED_FIELDS = (
+    "kind",
+    "assignee",
+    "description",
+    "active_form",
+    "waiting_kind",
+    "waiting_reason",
+    "next_action",
+    "result_summary",
+    "result_path",
+)
+
+
+class TaskUpdate(BaseModel):
+    task_id: int = Field(description="ID of the step or task to update")
+    status: Optional[
+        Literal["pending", "in_progress", "blocked", "completed", "cancelled"]
+    ] = Field(
+        default=None,
+        description=(
+            "New status. Use blocked when execution cannot continue, and provide "
+            "waiting_kind, waiting_reason and next_action; a blocked step becomes a "
+            "task. When completing a task, provide result_summary, and result_path "
+            "if a file was produced."
+        ),
+    )
+    kind: Optional[Literal["task"]] = Field(
+        default=None,
+        description="Turn a step into a durable project task",
+    )
+    assignee: Optional[str] = Field(default=None, description="Agent ID or 'main'")
+    description: Optional[str] = Field(
+        default=None, description="Replace task description"
+    )
+    add_blocks: Optional[List[int]] = Field(
+        default=None, description="Additional task IDs this task blocks"
+    )
+    add_blocked_by: Optional[List[int]] = Field(
+        default=None, description="Additional task IDs that block this task"
+    )
+    active_form: Optional[str] = Field(
+        default=None, description="Current progress, in plain language"
+    )
+    waiting_kind: Optional[Literal["user", "dependency", "paused", "error"]] = Field(
+        default=None,
+        description="Why blocked: user input, dependency, explicit pause, or failed recovery",
+    )
+    waiting_reason: Optional[str] = Field(
+        default=None, description="Explain what prevents progress"
+    )
+    next_action: Optional[str] = Field(
+        default=None, description="Concrete action needed to continue"
+    )
+    result_summary: Optional[str] = Field(
+        default=None, description="Completed outcome and validation summary"
+    )
+    result_path: Optional[str] = Field(
+        default=None, description="Path to the output file in this chat's workspace"
+    )
 
 
 class TaskUpdateTool(Tool):
@@ -26,58 +89,15 @@ class TaskUpdateTool(Tool):
     def forward(
         self,
         ctx: RunContext[AgentDeps],
-        task_id: Annotated[int, Field(description="ID of the task to update")],
-        status: Annotated[
-            Optional[
-                Literal["pending", "in_progress", "blocked", "completed", "cancelled"]
-            ],
+        updates: Annotated[
+            List[TaskUpdate],
             Field(
-                description=(
-                    "New status. Setting 'completed' stamps completed_at; any "
-                    "other value clears it. Use blocked when execution cannot continue, "
-                    "and provide waiting_kind, waiting_reason and next_action. "
-                    "On completion, provide result_summary and result_path if a file was produced."
-                )
+                min_length=1,
+                description="One entry per step or task; put related changes in one call.",
             ),
-        ] = None,
-        assignee: Annotated[
-            Optional[str], Field(description="Agent ID or 'main'")
-        ] = None,
-        description: Annotated[
-            Optional[str], Field(description="Replace task description")
-        ] = None,
-        add_blocks: Annotated[
-            Optional[List[int]],
-            Field(description="Additional task IDs this task blocks"),
-        ] = None,
-        add_blocked_by: Annotated[
-            Optional[List[int]],
-            Field(description="Additional task IDs that block this task"),
-        ] = None,
-        active_form: Annotated[
-            str | None, Field(description="Current progress, in plain language")
-        ] = None,
-        waiting_kind: Annotated[
-            Literal["user", "dependency", "paused", "error"] | None,
-            Field(
-                description="Why blocked: user input, dependency, explicit pause, or failed recovery"
-            ),
-        ] = None,
-        waiting_reason: Annotated[
-            str | None, Field(description="Explain what prevents progress")
-        ] = None,
-        next_action: Annotated[
-            str | None, Field(description="Concrete action needed to continue")
-        ] = None,
-        result_summary: Annotated[
-            str | None, Field(description="Completed outcome and validation summary")
-        ] = None,
-        result_path: Annotated[
-            str | None,
-            Field(description="Path to the output file in this chat's workspace"),
-        ] = None,
+        ],
     ) -> ToolResult:
-        """Update the status, ownership, description, or dependencies of an existing task.
+        """Update the status, ownership, description, or dependencies of steps or tasks.
 
         Keep tasks current as you work. When pausing for a user decision, approval,
         or input, set status='blocked' with waiting_kind='user'; never imply that
@@ -85,81 +105,138 @@ class TaskUpdateTool(Tool):
         cancelled. Reuse existing tasks rather than creating duplicates.
         """
         db = get_database()
-        task = db.get_task(task_id)
-        if not task:
-            return ToolResult.error_result(
-                ToolErrorCode.NOT_FOUND, f"Task [#{task_id}] not found."
-            )
+        chat_id = ctx.deps.chat_id
+        # Check every entry first, so a bad one leaves the whole list untouched.
+        targets, refused = self._resolve_targets(db, chat_id, updates)
+        if refused:
+            return refused
 
-        project_id = resolve_project_id(ctx.deps.chat_id)
-        if not project_id or task.project_id != project_id:
-            return ToolResult.error_result(
+        applied: list[tuple[TaskModel, TaskModel]] = []
+        for task, update in zip(targets, updates):
+            updated = db.update_task(task.id, **self._changes(task, update, chat_id))
+            if not updated:
+                return ToolResult.error_result(
+                    ToolErrorCode.UNKNOWN_ERROR,
+                    f"Failed to update [#{task.id}]; {len(applied)} earlier "
+                    "update(s) in this call were saved.",
+                )
+            applied.append((task, updated))
+
+        self._notify_focal(applied, chat_id)
+        return ToolResult.success_result(self._summary(db, applied))
+
+    @staticmethod
+    def _resolve_targets(
+        db: Any, chat_id: str, updates: List[TaskUpdate]
+    ) -> tuple[list[TaskModel], Optional[ToolResult]]:
+        ids = [update.task_id for update in updates]
+        if len(set(ids)) != len(ids):
+            return [], ToolResult.error_result(
                 ToolErrorCode.INVALID_ARGUMENT,
-                f"Task [#{task_id}] does not belong to the current project.",
+                "Each task can appear only once per call.",
             )
+        project_id = resolve_project_id(chat_id)
+        targets: list[TaskModel] = []
+        for update in updates:
+            task = db.get_task(update.task_id)
+            if not task:
+                return [], ToolResult.error_result(
+                    ToolErrorCode.NOT_FOUND, f"Task [#{update.task_id}] not found."
+                )
+            if not project_id or task.project_id != project_id:
+                return [], ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    f"Task [#{task.id}] does not belong to the current project.",
+                )
+            if task.kind == "step" and task.chat_id != chat_id:
+                return [], ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    f"Step [#{task.id}] belongs to another chat.",
+                )
+            linked = [*(update.add_blocks or []), *(update.add_blocked_by or [])]
+            stays_step = (
+                task.kind == "step" and not update.kind and update.status != "blocked"
+            )
+            if linked and stays_step:
+                return [], ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    f"Step [#{task.id}] cannot have dependencies. "
+                    "Set kind='task' to promote it.",
+                )
+            if refused := reject_bad_dependencies(db, project_id, linked):
+                return [], refused
+            targets.append(task)
+        return targets, None
 
-        updates = {}
+    @staticmethod
+    def _changes(task: TaskModel, update: TaskUpdate, chat_id: str) -> dict[str, Any]:
+        changes: dict[str, Any] = {
+            field: value
+            for field in _COPIED_FIELDS
+            if (value := getattr(update, field)) is not None
+        }
         if not task.chat_id:
-            updates["chat_id"] = ctx.deps.chat_id
-        for key, value in {
-            "active_form": active_form,
-            "waiting_kind": waiting_kind,
-            "waiting_reason": waiting_reason,
-            "next_action": next_action,
-            "result_summary": result_summary,
-            "result_path": result_path,
-        }.items():
-            if value is not None:
-                updates[key] = value
-        if status is not None:
-            updates["status"] = status
-            if status == "completed":
-                updates["completed_at"] = datetime.now(timezone.utc)
-            else:
-                updates["completed_at"] = None
-        if assignee is not None:
-            updates["assignee"] = assignee
-        if description is not None:
-            updates["description"] = description
-        if add_blocks:
-            updates["blocks"] = list(set(task.blocks) | set(add_blocks))
-        if add_blocked_by:
-            updates["blocked_by"] = list(set(task.blocked_by) | set(add_blocked_by))
-
-        updated = db.update_task(task_id, **updates)
-        if not updated:
-            return ToolResult.error_result(
-                ToolErrorCode.UNKNOWN_ERROR, f"Failed to update task [#{task_id}]."
+            changes["chat_id"] = chat_id
+        if update.status is not None:
+            changes["status"] = update.status
+            changes["completed_at"] = (
+                datetime.now(timezone.utc) if update.status == "completed" else None
             )
-
-        newly_needs_user = (
-            updated.status == "blocked"
-            and updated.waiting_kind in ATTENTION_WAITING_KINDS
-            and (
-                task.status != "blocked"
-                or task.waiting_kind != updated.waiting_kind
-                or task.waiting_reason != updated.waiting_reason
+            # A wait outlives the turn, and only tasks reach the board and Regent.
+            if update.status == "blocked":
+                changes["kind"] = "task"
+        if update.add_blocks:
+            changes["blocks"] = list(set(task.blocks) | set(update.add_blocks))
+        if update.add_blocked_by:
+            changes["blocked_by"] = list(
+                set(task.blocked_by) | set(update.add_blocked_by)
             )
-        )
-        if newly_needs_user:
-            notify_focal_of_blocked_task(updated, updated.chat_id or ctx.deps.chat_id)
-        closed = ("completed", "cancelled")
-        if updated.chat_id and updated.status in closed and task.status not in closed:
-            notify_focal_of_finished_session(updated.chat_id)
+        return changes
 
-        msg = f"Task [#{task_id}] updated."
-        if status:
-            msg += f" Status: {status}."
-        if assignee:
-            msg += f" Assignee: {assignee}."
-
-        if status == "completed":
-            remaining = db.list_tasks(
-                project_id=task.project_id,
-                include_completed=False,
-                include_cancelled=False,
+    @staticmethod
+    def _notify_focal(applied: list[tuple[TaskModel, TaskModel]], chat_id: str) -> None:
+        finished_chats: set[str] = set()
+        for task, updated in applied:
+            if updated.kind == "step":
+                continue
+            newly_needs_user = (
+                updated.status == "blocked"
+                and updated.waiting_kind in ATTENTION_WAITING_KINDS
+                and (
+                    task.status != "blocked"
+                    or task.waiting_kind != updated.waiting_kind
+                    or task.waiting_reason != updated.waiting_reason
+                )
             )
-            if not remaining:
-                msg += "\n\n**All project tasks completed.** Use manage_goal(action='status') to verify the goal or manage_goal(action='clear') to close it."
+            if newly_needs_user:
+                notify_focal_of_blocked_task(updated, updated.chat_id or chat_id)
+            if (
+                updated.chat_id
+                and updated.status in _CLOSED
+                and task.status not in _CLOSED
+            ):
+                finished_chats.add(updated.chat_id)
+        for finished_chat in finished_chats:
+            notify_focal_of_finished_session(finished_chat)
 
-        return ToolResult.success_result(msg)
+    @staticmethod
+    def _summary(db: Any, applied: list[tuple[TaskModel, TaskModel]]) -> str:
+        lines = []
+        for task, updated in applied:
+            line = f"[#{updated.id}] {updated.title} — {updated.status}"
+            if task.kind == "step" and updated.kind == "task":
+                line += " (now a project task)"
+            lines.append(line)
+        msg = "Updated:\n" + "\n".join(lines)
+
+        finished = [
+            updated
+            for _, updated in applied
+            if updated.kind != "step" and updated.status == "completed"
+        ]
+        if finished and not db.list_tasks(project_id=finished[0].project_id):
+            msg += (
+                "\n\n**All project tasks completed.** Use manage_goal(action='status') "
+                "to verify the goal or manage_goal(action='clear') to close it."
+            )
+        return msg

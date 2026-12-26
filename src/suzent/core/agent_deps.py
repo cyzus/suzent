@@ -66,6 +66,10 @@ class AgentDeps:
     shell_output_callback: Optional[Callable[[str, str, str], None]] = None
     social_context: dict = field(default_factory=dict)
 
+    # Where the user sent this turn's message from (core.message_origin); None for
+    # turns the user did not send.
+    message_origin: Optional[str] = None
+
     # --- Skills ---
     skill_manager: Any = None  # SkillManager instance
     repository_agent_files: list[Any] = field(default_factory=list)

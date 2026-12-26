@@ -200,6 +200,7 @@ def test_task_record_carries_the_id_update_task_takes():
         id=7,
         title="Ship",
         description="Ship it",
+        kind="task",
         status="pending",
         assignee=None,
         blocks=[8],

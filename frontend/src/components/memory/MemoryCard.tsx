@@ -162,7 +162,7 @@ export function withoutTitle(raw: string, title: string): string {
   return body;
 }
 
-function readableContent(raw: string): string {
+export function readableContent(raw: string): string {
   return stripFrontmatter(raw)
     .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target: string, label?: string) =>
       (label || target.split('#')[0].split('/').pop() || target).replace(/\.md$/i, '').trim()

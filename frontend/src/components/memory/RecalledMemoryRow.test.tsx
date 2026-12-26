@@ -25,10 +25,19 @@ const fact: RecalledMemory = {
   lesson: null,
 };
 
-const render = (memory: RecalledMemory): string =>
-  renderToStaticMarkup(<RecalledMemoryRow memory={memory} chatId="c1" onOpenNote={vi.fn()} />);
+const render = (memory: RecalledMemory, startOpen = true): string =>
+  renderToStaticMarkup(
+    <RecalledMemoryRow memory={memory} chatId="c1" onOpenNote={vi.fn()} startOpen={startOpen} />
+  );
 
 describe('RecalledMemoryRow', () => {
+  it('is one plain line until opened', () => {
+    const html = render({ ...fact, content: 'Likes **rain**' }, false);
+    expect(html).toContain('Likes rain');
+    expect(html).toContain('Drawn on');
+    expect(html).not.toContain('aria-label="Edit"');
+  });
+
   it('lets a fact be corrected or deleted, and says when the reply drew on it', () => {
     const html = render(fact);
     expect(html).toContain('About you · Drawn on');

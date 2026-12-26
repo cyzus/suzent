@@ -67,7 +67,11 @@ from suzent.routes.chat_routes import (
     get_chat,
     get_chat_git_status_route,
     get_chats,
+    answer_todo,
     delete_focal_wakeup,
+    dismiss_next_step,
+    dismiss_todo,
+    start_next_step,
     get_chat_states,
     get_focal_agent,
     post_presence,
@@ -810,6 +814,7 @@ def _rebuild_webui_if_stale() -> None:
 async def startup():
     """Initialize services on application startup."""
     from suzent.core.focal_agent import focal_board_reminder_hook
+    from suzent.core.message_origin import message_origin_reminder_hook
     from suzent.memory.core_memory_pin import core_memory_reminder_hook
     from suzent.memory.lifecycle import init_memory_system, _memory_rag_hook
     from suzent.core.system_reminder import register_global_hook, register_per_turn_hook
@@ -858,6 +863,7 @@ async def startup():
     # delivered once, so it goes before anything that will be offered again.
     register_global_hook(plan_reminder_hook)
     register_global_hook(core_memory_reminder_hook)
+    register_global_hook(message_origin_reminder_hook)
     register_global_hook(focal_board_reminder_hook)
     register_global_hook(skills_reminder_hook)
     register_global_hook(repository_agents_reminder_hook)
@@ -1545,6 +1551,16 @@ app = Starlette(
         Route("/presence", post_presence, methods=["POST"]),
         Route("/focal/panel", get_focal_panel, methods=["GET"]),
         Route("/focal/chats", get_chat_states, methods=["GET"]),
+        Route("/focal/todos/{todo_id:int}/answer", answer_todo, methods=["POST"]),
+        Route("/focal/todos/{todo_id:int}/dismiss", dismiss_todo, methods=["POST"]),
+        Route(
+            "/focal/next-steps/{step_id:int}/start", start_next_step, methods=["POST"]
+        ),
+        Route(
+            "/focal/next-steps/{step_id:int}/dismiss",
+            dismiss_next_step,
+            methods=["POST"],
+        ),
         Route("/focal/wakeups/{job_id:int}", delete_focal_wakeup, methods=["DELETE"]),
         Route("/chats/{chat_id}/mark-read", mark_chat_read, methods=["POST"]),
         Route("/chats/{chat_id}/trace", start_chat_trace, methods=["POST"]),

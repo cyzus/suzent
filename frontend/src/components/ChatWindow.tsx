@@ -70,10 +70,16 @@ import {
   useApprovalRestore,
 } from '../hooks/chat/useApprovalRestore';
 import { NewChatView } from './NewChatView';
+import { ChatTodoPrompt } from './sidebar/RegentTodo';
 import { FocalBriefing } from './chat/FocalBriefing';
+import { RegentDailyBrief } from './chat/RegentDailyBrief';
 import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
 import { FocalRequestMessage } from './chat/FocalRequestMessage';
-import { ChatInputPanel, type FileMentionSelection } from './ChatInputPanel';
+import {
+  ChatInputPanel,
+  type ComposerFocusHandle,
+  type FileMentionSelection,
+} from './ChatInputPanel';
 import { COMPOSER_EDITOR_MIN_HEIGHT_PX, composerEditorMaxHeightPx } from '../lib/composerHeight';
 import { ChatImageGallery } from './ChatImageGallery';
 import { ImageViewer } from './ImageViewer';
@@ -89,7 +95,7 @@ import {
   DragOverlay,
   ChatLoadFailed,
   ChatLoadSlow,
-  TriggerRow,
+  TriggerBlock,
   TriggerReference,
   NoticeMessage,
 } from './chat';
@@ -97,6 +103,7 @@ import { PageLoading } from './PageLoading';
 import { parseCanvasActionMessage } from '../lib/canvasAction';
 import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
+import { ChatChecklistStrip } from './chat/ChatChecklistStrip';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
 import { moveQueuedItem } from './chat/moveQueuedItem';
 import { formatQuestionAnswer, isQuestionSurface } from '../lib/questionAnswer';
@@ -205,7 +212,7 @@ const ForkOriginMarker: React.FC<{
       <button
         type="button"
         onClick={() => onOpen(origin.chatId)}
-        className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+        className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-neutral-700 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-zinc-200"
         title={accessibleLabel}
         aria-label={accessibleLabel}
       >
@@ -717,7 +724,8 @@ const MessageList: React.FC<{
         const globalIdx = messageIndexOffset + idx;
         const rowKey = globalIdx - messageKeyShift;
         const timeLabel =
-          chatId === FOCAL_CHAT_ID
+          // An event line carries its own date.
+          chatId === FOCAL_CHAT_ID && !triggerPlan.rows.has(idx)
             ? conversationTimeLabel(m.timestamp, previousTimestamp, locale, {
                 today: t('chatMessage.today'),
                 yesterday: t('chatMessage.yesterday'),
@@ -835,15 +843,14 @@ const MessageList: React.FC<{
         }
 
         if (m.role === 'system_triggered') {
-          const triggerRun = triggerPlan.rows.get(idx);
-          if (!triggerRun) return null;
+          const triggerRuns = triggerPlan.rows.get(idx);
+          if (!triggerRuns) return null;
           return withDate(
             <div
               key={rowKey}
-              data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
-              <TriggerRow entries={triggerRun} className={isFocal ? undefined : ''} />
+              <TriggerBlock runs={triggerRuns} rowIndex={(index) => messageIndexOffset + index} />
             </div>
           );
         }
@@ -1256,6 +1263,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   );
   const notify = useNativeNotification();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerFocusRef = useRef<ComposerFocusHandle | null>(null);
+  const [taskProgressInSidebar, setTaskProgressInSidebar] = useState(false);
   const stopInFlightRef = useRef(false);
   // Set while a stop has been accepted by the backend and we are waiting for the
   // turn's own STREAM_END to arrive, and the timer that gives up on it.
@@ -4802,7 +4811,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           onPaste={handlePaste}
                           onImageClick={setViewingImage}
                           currentChatId={currentChatId}
-                          briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
+                          briefing={
+                            currentChatId === FOCAL_CHAT_ID ? (
+                              <>
+                                <FocalBriefing />
+                                <RegentDailyBrief turns={safeMessages} />
+                              </>
+                            ) : undefined
+                          }
                           voice={voice}
                           onAdoptSession={async (adoptedChatId, adoptResponse) => {
                             const adoptSeed = adoptResponse
@@ -4875,6 +4891,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                                 onOpenNote={onOpenNote}
                               />
                             )}
+                          {currentChatId === FOCAL_CHAT_ID && !isStreaming && (
+                            <div className="chat-transcript-column mx-auto mt-6">
+                              <RegentDailyBrief turns={[...unloadedOutline, ...safeMessages]} />
+                            </div>
+                          )}
                         </>
                       )}
 
@@ -4923,6 +4944,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             {t('backgroundTasks.memoryProcessing')}
                           </div>
                         )}
+                        {goalChatId === currentChatId &&
+                          currentChatId !== FOCAL_CHAT_ID &&
+                          !taskProgressInSidebar && (
+                            <ChatChecklistStrip
+                              key={currentChatId}
+                              tasks={tasks}
+                              running={subAgentLive || streamingForCurrentChat}
+                              onAnswer={() => composerFocusRef.current?.focus()}
+                            />
+                          )}
+                        {currentChatId && currentChatId !== FOCAL_CHAT_ID && !childTaskId && (
+                          <ChatTodoPrompt key={`todo-${currentChatId}`} chatId={currentChatId} />
+                        )}
                         {currentQueue && currentQueue.length > 0 && (
                           <QueuedMessages
                             items={currentQueue}
@@ -4950,6 +4984,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           backendConfig={safeBackendConfig}
                           fileInputRef={fileInputRef}
                           textareaRef={textareaRef}
+                          focusRef={composerFocusRef}
                           configReady={configReady}
                           streamingForCurrentChat={subAgentLive || streamingForCurrentChat}
                           stopStreaming={
@@ -5037,6 +5072,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   headerSlot={rightSidebarHeaderSlot}
                   onClose={() => onRightSidebarToggle(false)}
                   onOpen={() => onRightSidebarToggle(true)}
+                  onTaskProgressShown={setTaskProgressInSidebar}
                   onWidthChange={onRightSidebarWidthChange}
                   maxWidthPx={rightSidebarMaxWidthPx}
                   wideContentDefaultWidthPx={rightSidebarWideDefaultWidthPx}

@@ -20,7 +20,7 @@ from suzent.tools.focal import dispatch
 from suzent.tools.focal.dispatch import FocalDispatchTool
 from suzent.tools.base import ToolErrorCode
 from suzent.tools.tasks import task_update_tool
-from suzent.tools.tasks.task_update_tool import TaskUpdateTool
+from suzent.tools.tasks.task_update_tool import TaskUpdate, TaskUpdateTool
 
 
 @pytest.fixture
@@ -219,11 +219,15 @@ def test_blocking_on_user_notifies_focal_agent_once(db, enqueued, monkeypatch) -
     def block(reason: str) -> None:
         TaskUpdateTool().forward(
             _ctx(chat_id),
-            task.id,
-            status="blocked",
-            waiting_kind="user",
-            waiting_reason=reason,
-            next_action="Approve the deploy",
+            [
+                TaskUpdate(
+                    task_id=task.id,
+                    status="blocked",
+                    waiting_kind="user",
+                    waiting_reason=reason,
+                    next_action="Approve the deploy",
+                )
+            ],
         )
 
     block("Needs production approval")
@@ -250,7 +254,8 @@ def test_dependency_wait_does_not_notify_focal_agent(db, enqueued, monkeypatch) 
     monkeypatch.setattr(task_update_tool, "resolve_project_id", lambda _: project_id)
 
     TaskUpdateTool().forward(
-        _ctx(chat_id), task.id, status="blocked", waiting_kind="dependency"
+        _ctx(chat_id),
+        [TaskUpdate(task_id=task.id, status="blocked", waiting_kind="dependency")],
     )
 
     assert enqueued == []
@@ -482,6 +487,10 @@ def test_quiet_heartbeat_skips_the_model_until_something_changes(
     project_id = db.create_project("Ops", "ops")
     chat_id = db.create_chat("Deploy", {}, project_id=project_id)
     db.create_task(project_id, "Ship release", "", chat_id=chat_id)
+    # The daily look for next steps has its own tests.
+    monkeypatch.setattr(
+        "suzent.core.regent_next_steps.suggestions_due", lambda now: False
+    )
 
     assert focal_agent.should_run_focal_heartbeat(default) is False
 
@@ -574,11 +583,14 @@ def test_focal_hears_when_a_session_it_started_finishes(
     second = db.create_task(project_id, "Review", "", chat_id=chat_id)
     monkeypatch.setattr(task_update_tool, "resolve_project_id", lambda _: project_id)
 
-    TaskUpdateTool().forward(_ctx(chat_id), first.id, status="completed")
+    TaskUpdateTool().forward(
+        _ctx(chat_id), [TaskUpdate(task_id=first.id, status="completed")]
+    )
     assert enqueued == []
 
     TaskUpdateTool().forward(
-        _ctx(chat_id), second.id, status="completed", result_summary="Approved"
+        _ctx(chat_id),
+        [TaskUpdate(task_id=second.id, status="completed", result_summary="Approved")],
     )
 
     assert len(enqueued) == 1
@@ -597,7 +609,9 @@ def test_sessions_focal_did_not_start_finish_quietly(
     task = db.create_task(project_id, "Draft", "", chat_id=chat_id)
     monkeypatch.setattr(task_update_tool, "resolve_project_id", lambda _: project_id)
 
-    TaskUpdateTool().forward(_ctx(chat_id), task.id, status="completed")
+    TaskUpdateTool().forward(
+        _ctx(chat_id), [TaskUpdate(task_id=task.id, status="completed")]
+    )
 
     assert enqueued == []
 
@@ -917,7 +931,9 @@ async def test_sending_work_makes_focal_follow_the_session(
     assert db.get_chat(chat_id).config["focal_watching"] is True
 
     monkeypatch.setattr(task_update_tool, "resolve_project_id", lambda _: project_id)
-    TaskUpdateTool().forward(_ctx(chat_id), task.id, status="completed")
+    TaskUpdateTool().forward(
+        _ctx(chat_id), [TaskUpdate(task_id=task.id, status="completed")]
+    )
     assert [n["kind"] for n in enqueued[1:]] == ["session_finished_notification"]
 
 
@@ -936,7 +952,9 @@ def test_no_finished_notice_while_focals_request_is_still_running(
     )
     monkeypatch.setattr(task_update_tool, "resolve_project_id", lambda _: project_id)
 
-    TaskUpdateTool().forward(_ctx(chat_id), task.id, status="completed")
+    TaskUpdateTool().forward(
+        _ctx(chat_id), [TaskUpdate(task_id=task.id, status="completed")]
+    )
 
     assert enqueued == []
 

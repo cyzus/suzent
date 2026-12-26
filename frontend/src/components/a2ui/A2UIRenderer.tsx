@@ -42,6 +42,7 @@ const GAP: Record<string, string> = { sm: 'gap-2', md: 'gap-4', lg: 'gap-6' };
 // Minimum readable width for a single column before it wraps to its own row.
 const COLUMN_MIN_WIDTH_PX = 220;
 const COMPACT_COLUMN_MIN_WIDTH_PX = 165;
+const IMAGE_COLUMN_MIN_WIDTH_PX = 140;
 
 interface LegacyStackHeaderVertical {
   type: 'stackHeaderVertical';
@@ -149,15 +150,34 @@ export const A2UIRenderer: React.FC<Props> = ({
       const headerCls = isTop
         ? 'border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/80 text-brutal-black dark:text-neutral-100 px-3 py-2 text-xs font-bold tracking-wide leading-snug'
         : 'border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/80 text-neutral-700 dark:text-neutral-200 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide leading-snug';
+      // A card that opens with a picture shows it as an edge-to-edge cover, and its
+      // title moves below the picture instead of sitting in a header strip above it.
+      const [first] = cardChildren;
+      const cover = first?.type === 'image' ? first : null;
+      const body = cover ? cardChildren.slice(1) : cardChildren;
+      // Side by side, cards line their closing buttons up along the bottom.
+      const closingButton = body.map((child) => child.type !== 'button').lastIndexOf(true) + 1;
       return (
-        <div className={frameCls}>
-          {component.title && <div className={headerCls}>{component.title}</div>}
-          <div className="min-w-0 p-3 flex flex-col gap-3">
-            {cardChildren.length > 0 ? (
-              cardChildren.map((child, i) => (
-                <A2UIRenderer key={i} component={child} onAction={onAction} depth={depth + 1} />
-              ))
-            ) : (
+        <div className={`flex h-full flex-col ${frameCls}`}>
+          {cover && <A2UIImageComponent component={cover} cover />}
+          {component.title && !cover && <div className={headerCls}>{component.title}</div>}
+          <div className="min-w-0 flex-1 p-3 flex flex-col gap-3">
+            {component.title && cover && (
+              <h3 className="text-sm font-bold leading-snug text-brutal-black dark:text-neutral-100">
+                {component.title}
+              </h3>
+            )}
+            {body.length > 0 ? (
+              body.map((child, i) =>
+                i === closingButton ? (
+                  <div key={i} className="mt-auto flex flex-col">
+                    <A2UIRenderer component={child} onAction={onAction} depth={depth + 1} />
+                  </div>
+                ) : (
+                  <A2UIRenderer key={i} component={child} onAction={onAction} depth={depth + 1} />
+                )
+              )
+            ) : cover ? null : (
               <span className="text-xs text-neutral-400 dark:text-neutral-500 italic">—</span>
             )}
           </div>
@@ -205,7 +225,13 @@ export const A2UIRenderer: React.FC<Props> = ({
       const { ratios } = component;
       // Compact stat/metric strips (3+ columns) fit side-by-side cleanly while still
       // wrapping gracefully on narrow columns rather than crushing into unreadable slivers.
-      const minW = children.length >= 3 ? COMPACT_COLUMN_MIN_WIDTH_PX : COLUMN_MIN_WIDTH_PX;
+      // Pictures are put in columns to be compared, which only works side by side.
+      const pictures = children.every((child) => child.type === 'image');
+      const minW = pictures
+        ? IMAGE_COLUMN_MIN_WIDTH_PX
+        : children.length >= 3
+          ? COMPACT_COLUMN_MIN_WIDTH_PX
+          : COLUMN_MIN_WIDTH_PX;
       const styles: React.CSSProperties[] = children.map((_, i) => ({
         flexGrow: ratios ? (ratios[i] ?? 1) : 1,
         flexShrink: 1,
