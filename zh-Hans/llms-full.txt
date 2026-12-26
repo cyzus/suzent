@@ -8968,12 +8968,14 @@ Every call renders as a paged form, one question per page:
 | `question` | `str` | The question text |
 | `options` | `list[str] \| None` | Selectable choices |
 | `multi_select` | `bool` | Allow multiple selections (checkbox list) |
-| `field_name` | `str` | Response key (auto-slugged from question if omitted) |
+| `field_name` | `str` | Response key (derived from the question if omitted: a slug, or the question itself when it has no Latin letters or digits) |
 | `required` | `bool` | Mark the field required |
 
 ### Paged Form UX
 
 When rendered as a form, `ask_question` shows one question at a time with **Back**, **Skip**, and **Next/Submit** navigation. The user can skip optional questions; **Next** is only enabled once the current field has a value.
+
+Each call gets a random surface id unless `surface_id` is passed. Clients tell one asking of a form from the next by `id` and `rev` together, so a new form starts blank and is never taken for one already answered. Regent's forms are answered by the user's next message, where a question left blank reads "(skipped)".
 
 Every `select` and `multiselect` field ends with a "Type something else…" item, which expands a text input on the same page. Each question keeps its own free-text state, so moving to the next page starts empty.
 
@@ -12506,7 +12508,8 @@ Actions follow the desktop dispatcher. An ordinary button or form is sent throug
 permission, chat scope, answers up to 100 KB), which resolves the waiting tool call and
 emits `a2ui.resolved`. Controls are enabled only with the send permission; ordinary
 surfaces also need an idle conversation, deferred ones need the capability, and a
-question form the user has since replied to stays disabled. User messages that came
+question form (told apart by `id` and `rev`) the user has since replied to folds to one
+"Answered" line. User messages that came
 from an action render as a "↳ label" line. Shared expectations live in
 `packages/mobile-contract/surface-fixtures.json`; the offline demo's trip conversation
 carries a sample surface.
