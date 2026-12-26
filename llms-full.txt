@@ -1119,10 +1119,20 @@ sidebar collapsed, Regent's picture takes the logo's place in the header.
 The left side tells you where things are; Regent's side panel on the right tells
 you what to do next. It has two tabs:
 
-- **To do** lists what waits on you, one item per matter. The first one is open,
-  with where the work stands and a button to go and answer. Click another to
-  open that one instead. **Already handled** takes an item off the list. While
-  you peek a session, **Back to to-dos** at its top shows how many are left.
+- **To do** lists what is yours to deal with, one item per chat, in two groups:
+  **Needs your answer**, where work has stopped until you reply, and **Ready for
+  you to look at**, where the work is finished but you should see it or pick
+  what happens to it. The first item is open and shows the question, where the
+  work stands, and what you need to decide: a comparison, a chart, or a short
+  list of facts, taken from what the chat last showed you. Click another item to
+  open that one instead.
+
+  When the chat's question has clear answers, they are buttons, with the
+  suggested one first. Clicking one sends it to that chat as your reply and the
+  work goes on; replying in the chat yourself does the same. **Already handled**
+  and **Seen it** take an item off without a reply. In the session itself, the
+  same question waits right above the message box. While you peek a session,
+  **Back to to-dos** shows how many are left.
   Filtering the left list to one project filters this list too.
 - **Runtime & Context** shows Regent's workspace, instructions, memory,
   scheduled wake-ups, heartbeat, and context window.
@@ -1151,8 +1161,8 @@ in the header. Resolving doesn't touch the chat's tasks. If the chat starts
 working again or needs you again, it leaves **Resolved** by itself.
 
 Suzent's **Decision** model (**Settings → Model Roles**) reads the end of each
-reply to tell whether the chat is waiting on you and to write the one-line
-note.
+reply to tell whether the chat is waiting on you, to write the one-line note,
+and to fill in the to-do item.
 
 Regent's picture tells you its state at a glance, here and on the sidebar card:
 
@@ -10453,6 +10463,16 @@ from tasks or replies.
   `waiting_on_user`, a short `reason` and a one-line `summary`, saved in the
   `chat_status` table. A failure or unreadable answer keeps the previous record,
   and a judgement whose turn a newer one has overtaken is dropped.
+- **To-dos** (`core/regent_todos.py`, table `todo_items`): the same judgement
+  also writes what the user should do next. A turn that waits on them leaves a
+  `decide` item; finished work they should see (`to_review`) leaves a `review`
+  item while the chat stays `idle`, so it never counts as waiting. A chat has at
+  most one open item. Its body is the last display-only surface the turn
+  rendered with `render_ui`, or the judgement's `facts` as a key-value list. The
+  user's next message or resolving the chat closes it; a background turn that
+  leaves nothing new does not. `attach_todos()` puts the item on the chat's row
+  in `GET /focal/chats`. Answering sends only text the card showed, since the
+  title and options are written by a model from a transcript.
 - Both hooks run in `ChatProcessor.process_turn()` and in
   `acp.runtime.stream_acp_turn()`, so chats on an ACP agent are tracked the
   same way.
@@ -10468,6 +10488,8 @@ from tasks or replies.
 |---|---|
 | `GET /focal` | Create the chat if needed and return `focal_status()`: waiting chats, stalled sessions and auto-running counts, chats per state, per-project and per-chat waiting counts, unread count and last message |
 | `GET /focal/chats` | `list_chat_states()` with per-state counts; `?project_id=` narrows it to one project, and `?chat_id=` returns that one chat however long it has been quiet |
+| `POST /focal/todos/{id}/answer` | Body `{"option": index}`: send that option to the to-do's chat as the user's reply; `409` when it is already closed or the chat is busy |
+| `POST /focal/todos/{id}/dismiss` | Take the to-do off the panel without a reply |
 | `POST /chats/{id}/resolved` | Body `{"resolved": bool}`: resolve the chat for the user, or reopen it |
 | `GET /focal/panel` | The fixed tool list and scheduled wake-ups, for the Tools tab |
 | `DELETE /focal/wakeups/{job_id}` | Cancel one of Focal's own wake-ups; any other job id is refused |
@@ -17469,6 +17491,8 @@ that request.
 |--------|----------|-------------|
 | GET | `/focal` | Create the Focal chat if needed; return its presence status |
 | GET | `/focal/chats` | List tracked chat states (`waiting`, `running`, `resolved`, `idle`) with optional `?project_id=` or `?chat_id=` filter |
+| POST | `/focal/todos/{todo_id}/answer` | Answer a to-do with one of its options (`{"option": index}`), sent to its chat as the user's reply |
+| POST | `/focal/todos/{todo_id}/dismiss` | Take a to-do off the panel without a reply |
 | POST | `/chats/{chat_id}/resolved` | Mark a tracked chat resolved or reopen it (`{"resolved": bool}`) |
 | POST | `/presence` | Report which view the desktop user is currently looking at (`{"chatId": "<id>"}`, `"mailbox"`, or `null`) for notification gating |
 | GET | `/focal/panel` | Fixed tool list and scheduled wake-ups |
