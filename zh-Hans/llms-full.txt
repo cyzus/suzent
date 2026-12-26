@@ -16023,7 +16023,10 @@ Once the release is published:
 - **`publish-r2`** runs `scripts/sync_r2_release.py` to mirror the Electron
   installers, blockmaps, `SHA256SUMS`, and electron-updater feeds (`latest.yml`,
   `latest-mac.yml`, `latest-linux.yml`) to Cloudflare R2 at
-  `https://dl.suzent.com/desktop`. To re-sync an already published release to R2
+  `https://dl.suzent.com/desktop`. It keeps the installers of the two newest
+  versions, to stay within R2's 10 GB free tier, and the blockmaps of every
+  version, so older installs can still update by downloading only what changed.
+  To re-sync an already published release to R2
   by itself, dispatch **Build and Publish Desktop Release** with its tag and
   **`r2_only`** checked.
 - **`msix.yml`** is automatically dispatched by `release-on-merge.yml` on the
