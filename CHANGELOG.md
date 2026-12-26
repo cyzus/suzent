@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Share your location once when the agent asks
 - Regent suggests what to do next whenever work moves on, not once a day
 - Regent no longer searches files or loads skills itself, and its Tools tab lists everything it has
+- Show the memories behind a reply next to its sources
 
 ## [v0.34.4] - 2026-12-25
 
