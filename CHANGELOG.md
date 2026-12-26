@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Regent suggests what to do next whenever work moves on, not once a day
 - Regent no longer searches files or loads skills itself, and its Tools tab lists everything it has
 - Show the memories behind a reply next to its sources
+- Web page loading bar now runs along the bottom of the tool row
 
 ## [v0.34.4] - 2026-12-25
 
