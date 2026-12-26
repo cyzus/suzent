@@ -204,7 +204,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
         </div>
       ) : (
         <div
-          className={`scrollbar-thin flex-1 overflow-y-auto ${activeTab === 'context' ? 'space-y-3 p-3' : ''}`}
+          className={`scrollbar-thin scrollbar-stable flex-1 overflow-y-auto py-3 pl-3 pr-1 pointer-coarse:pr-3 ${activeTab === 'context' ? 'space-y-3' : ''}`}
         >
           {activeTab === 'overview' ? (
             <RegentTodo onOpenChat={openThread} />

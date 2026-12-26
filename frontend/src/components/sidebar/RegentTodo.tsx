@@ -112,7 +112,7 @@ export function RegentTodoView({
     );
 
   return (
-    <div className="space-y-5 px-3 py-3.5">
+    <div className="space-y-5 py-0.5">
       {projectName && (
         <div className="flex items-center justify-between gap-2 border border-neutral-200 bg-neutral-50 py-0.5 pl-2.5 pr-0.5 text-[11px] text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
           <span className="truncate">
