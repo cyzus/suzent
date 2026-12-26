@@ -42,6 +42,7 @@ const GAP: Record<string, string> = { sm: 'gap-2', md: 'gap-4', lg: 'gap-6' };
 // Minimum readable width for a single column before it wraps to its own row.
 const COLUMN_MIN_WIDTH_PX = 220;
 const COMPACT_COLUMN_MIN_WIDTH_PX = 165;
+const IMAGE_COLUMN_MIN_WIDTH_PX = 140;
 
 interface LegacyStackHeaderVertical {
   type: 'stackHeaderVertical';
@@ -224,7 +225,13 @@ export const A2UIRenderer: React.FC<Props> = ({
       const { ratios } = component;
       // Compact stat/metric strips (3+ columns) fit side-by-side cleanly while still
       // wrapping gracefully on narrow columns rather than crushing into unreadable slivers.
-      const minW = children.length >= 3 ? COMPACT_COLUMN_MIN_WIDTH_PX : COLUMN_MIN_WIDTH_PX;
+      // Pictures are put in columns to be compared, which only works side by side.
+      const pictures = children.every((child) => child.type === 'image');
+      const minW = pictures
+        ? IMAGE_COLUMN_MIN_WIDTH_PX
+        : children.length >= 3
+          ? COMPACT_COLUMN_MIN_WIDTH_PX
+          : COLUMN_MIN_WIDTH_PX;
       const styles: React.CSSProperties[] = children.map((_, i) => ({
         flexGrow: ratios ? (ratios[i] ?? 1) : 1,
         flexShrink: 1,

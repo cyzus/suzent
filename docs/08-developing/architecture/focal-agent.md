@@ -325,6 +325,16 @@ from tasks or replies.
   `waiting_on_user`, a short `reason` and a one-line `summary`, saved in the
   `chat_status` table. A failure or unreadable answer keeps the previous record,
   and a judgement whose turn a newer one has overtaken is dropped.
+- **To-dos** (`core/regent_todos.py`, table `todo_items`): the same judgement
+  also writes what the user should do next. A turn that waits on them leaves a
+  `decide` item; finished work they should see (`to_review`) leaves a `review`
+  item while the chat stays `idle`, so it never counts as waiting. A chat has at
+  most one open item. Its body is the last display-only surface the turn
+  rendered with `render_ui`, or the judgement's `facts` as a key-value list. The
+  user's next message or resolving the chat closes it; a background turn that
+  leaves nothing new does not. `attach_todos()` puts the item on the chat's row
+  in `GET /focal/chats`. Answering sends only text the card showed, since the
+  title and options are written by a model from a transcript.
 - Both hooks run in `ChatProcessor.process_turn()` and in
   `acp.runtime.stream_acp_turn()`, so chats on an ACP agent are tracked the
   same way.
@@ -340,6 +350,8 @@ from tasks or replies.
 |---|---|
 | `GET /focal` | Create the chat if needed and return `focal_status()`: waiting chats, stalled sessions and auto-running counts, chats per state, per-project and per-chat waiting counts, unread count and last message |
 | `GET /focal/chats` | `list_chat_states()` with per-state counts; `?project_id=` narrows it to one project, and `?chat_id=` returns that one chat however long it has been quiet |
+| `POST /focal/todos/{id}/answer` | Body `{"option": index}`: send that option to the to-do's chat as the user's reply; `409` when it is already closed or the chat is busy |
+| `POST /focal/todos/{id}/dismiss` | Take the to-do off the panel without a reply |
 | `POST /chats/{id}/resolved` | Body `{"resolved": bool}`: resolve the chat for the user, or reopen it |
 | `GET /focal/panel` | The fixed tool list and scheduled wake-ups, for the Tools tab |
 | `DELETE /focal/wakeups/{job_id}` | Cancel one of Focal's own wake-ups; any other job id is refused |

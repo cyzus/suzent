@@ -1,17 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronRightIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { resolveChat, useChatStates } from '../../hooks/useChatStates';
+import { refreshChatStates, resolveChat, useChatStates } from '../../hooks/useChatStates';
 import { useI18n } from '../../i18n';
 import {
+  answerTodo,
   canResolve,
   chatStateRowMark,
   chatWaitReason,
+  dismissTodo,
   isBlockingChatWait,
   plainSummary,
   type ChatStateRow,
+  type ChatTodo,
 } from '../../lib/chatStates';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import { setRegentConsoleProjectFilter, useRegentConsoleNav } from '../../lib/regentReturn';
+import { A2UIRenderer } from '../a2ui/A2UIRenderer';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { ChatStatusMark } from '../ChatStatusMark';
 import { ChatPrStatus } from './ChatPrStatus';
@@ -54,21 +58,38 @@ export function RegentTodoView({
   // Undefined until the user picks: the first item is then the open one.
   const [openId, setOpenId] = useState<string | null | undefined>(undefined);
 
-  const waiting = useMemo(
-    () =>
-      rows
+  const [waiting, review] = useMemo(() => {
+    const shown = rows.filter((row) => !projectFilter || row.projectId === projectFilter);
+    return [
+      shown
         .filter((row) => row.state === 'waiting')
-        .filter((row) => !projectFilter || row.projectId === projectFilter)
         .sort(
           (left, right) => Number(isBlockingChatWait(right)) - Number(isBlockingChatWait(left))
         ),
-    [rows, projectFilter]
-  );
+      shown.filter((row) => row.todo?.kind === 'review'),
+    ];
+  }, [rows, projectFilter]);
+  const items = [...waiting, ...review];
   const projectName = projectFilter
     ? rows.find((row) => row.projectId === projectFilter)?.projectName
     : null;
   const expandedId =
-    openId === null || waiting.some((row) => row.chatId === openId) ? openId : waiting[0]?.chatId;
+    openId === null || items.some((row) => row.chatId === openId) ? openId : items[0]?.chatId;
+  const section = (label: string, group: ChatStateRow[]): React.ReactNode =>
+    group.length > 0 && (
+      <TodoSection label={label} count={group.length}>
+        {group.map((row) => (
+          <TodoItem
+            key={row.chatId}
+            row={row}
+            expanded={row.chatId === expandedId}
+            onToggle={() => setOpenId(row.chatId === expandedId ? null : row.chatId)}
+            onOpenChat={onOpenChat}
+            onResolve={onResolve}
+          />
+        ))}
+      </TodoSection>
+    );
 
   return (
     <div className="space-y-5 px-3 py-3.5">
@@ -86,22 +107,9 @@ export function RegentTodoView({
           </BrutalIconButton>
         </div>
       )}
-      {waiting.length === 0 ? (
-        <TodoEmpty />
-      ) : (
-        <TodoSection label={t('sidebar.regentTodo.answer')} count={waiting.length}>
-          {waiting.map((row) => (
-            <WaitingItem
-              key={row.chatId}
-              row={row}
-              expanded={row.chatId === expandedId}
-              onToggle={() => setOpenId(row.chatId === expandedId ? null : row.chatId)}
-              onOpenChat={onOpenChat}
-              onResolve={onResolve}
-            />
-          ))}
-        </TodoSection>
-      )}
+      {items.length === 0 && <TodoEmpty />}
+      {section(t('sidebar.regentTodo.answer'), waiting)}
+      {section(t('sidebar.regentTodo.review'), review)}
     </div>
   );
 }
@@ -227,40 +235,55 @@ export function TodoCard({
   );
 }
 
-function WaitingItem({
-  row,
-  expanded,
-  onToggle,
-  onOpenChat,
-  onResolve,
-}: {
+interface TodoItemProps {
   row: ChatStateRow;
   expanded: boolean;
   onToggle: () => void;
   onOpenChat: (chatId: string) => void;
   onResolve: (chatId: string) => void;
-}): React.ReactElement {
+}
+
+/** A chat's to-do: the question on top, what to look at, then the answers. */
+function TodoItem({
+  row,
+  expanded,
+  onToggle,
+  onOpenChat,
+  onResolve,
+}: TodoItemProps): React.ReactElement {
   const { t, locale } = useI18n();
-  const reason = chatWaitReason(row, t);
+  const todo = row.todo ?? null;
+  const review = todo?.kind === 'review';
+  const title = todo?.title ?? chatWaitReason(row, t);
   const summary = row.summary ? plainSummary(row.summary) : null;
+  const detail = summary && summary !== title ? summary : row.title;
+  const answer = useTodoAnswer(todo);
+  const options = todo?.options ?? [];
   const totalTasks = row.openTasks + row.doneTasks;
   const pr = row.pr ?? null;
+  const quiet = 'text-neutral-500 dark:text-zinc-400';
+
   return (
     <TodoCard
-      mark={<ChatStatusMark status={chatStateRowMark(row)} />}
-      kind={t(`chatBoard.reason.${row.waitingKind ?? 'reply'}`)}
+      mark={<ChatStatusMark status={review ? 'resolved' : chatStateRowMark(row)} decorative />}
+      kind={
+        review
+          ? t('sidebar.regentTodo.kind.review')
+          : todo
+            ? t('sidebar.regentTodo.kind.decide')
+            : t(`chatBoard.reason.${row.waitingKind ?? 'reply'}`)
+      }
       projectName={row.projectName}
       time={formatRelativeTime(row.lastActiveAt, locale) || null}
-      title={reason}
+      title={title}
       hint={row.title}
       expanded={expanded}
       onToggle={onToggle}
     >
-      <p className="text-xs leading-relaxed text-neutral-600 dark:text-zinc-300">
-        {summary && summary !== reason ? summary : row.title}
-      </p>
+      <p className="text-xs leading-relaxed text-neutral-600 dark:text-zinc-300">{detail}</p>
+      {todo?.body && <A2UIRenderer component={todo.body} onAction={() => {}} unboxRoot />}
       {(pr || totalTasks > 0) && (
-        <p className="flex items-center gap-3 text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
+        <p className={`flex items-center gap-3 text-[11px] tabular-nums ${quiet}`}>
           {pr && <ChatPrStatus pr={pr} />}
           {totalTasks > 0 && (
             <span>
@@ -269,21 +292,130 @@ function WaitingItem({
           )}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <BrutalButton size="sm" variant="primary" onClick={() => onOpenChat(row.chatId)}>
+      {todo?.outcome && <p className={`text-[11.5px] leading-relaxed ${quiet}`}>{todo.outcome}</p>}
+      {options.length > 0 && <TodoOptions options={options} answer={answer} />}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+        <BrutalButton
+          size="sm"
+          variant={options.length > 0 ? 'ghost' : 'primary'}
+          className={options.length > 0 ? `-ml-3 ${quiet}` : 'mr-1'}
+          onClick={() => onOpenChat(row.chatId)}
+        >
           {t(`sidebar.regentTodo.open.${row.waitingKind ?? 'reply'}`)}
         </BrutalButton>
-        {canResolve(row) && (
+        {review && todo ? (
           <BrutalButton
             size="sm"
             variant="ghost"
-            className="text-neutral-500 dark:text-zinc-400"
-            onClick={() => onResolve(row.chatId)}
+            className={quiet}
+            onClick={() => void dismissTodo(todo.id).then(refreshChatStates, refreshChatStates)}
           >
-            {t('sidebar.regentTodo.handled')}
+            {t('sidebar.regentTodo.seen')}
           </BrutalButton>
+        ) : (
+          canResolve(row) && (
+            <BrutalButton
+              size="sm"
+              variant="ghost"
+              className={quiet}
+              onClick={() => onResolve(row.chatId)}
+            >
+              {t('sidebar.regentTodo.handled')}
+            </BrutalButton>
+          )
         )}
       </div>
     </TodoCard>
+  );
+}
+
+interface TodoAnswer {
+  busy: boolean;
+  failed: boolean;
+  send: (option: number) => void;
+}
+
+/** Sends an answer once: the buttons stay off until the board has moved on. */
+function useTodoAnswer(todo: ChatTodo | null): TodoAnswer {
+  const [sentId, setSentId] = useState<number | null>(null);
+  const [failedId, setFailedId] = useState<number | null>(null);
+  const send = (option: number): void => {
+    if (!todo) return;
+    setSentId(todo.id);
+    setFailedId(null);
+    answerTodo(todo.id, option)
+      .catch(() => {
+        setSentId(null);
+        setFailedId(todo.id);
+      })
+      .finally(() => void refreshChatStates());
+  };
+  return {
+    busy: todo !== null && sentId === todo.id,
+    failed: todo !== null && failedId === todo.id,
+    send,
+  };
+}
+
+function TodoOptions({
+  options,
+  answer,
+}: {
+  options: string[];
+  answer: TodoAnswer;
+}): React.ReactElement {
+  const { t } = useI18n();
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2">
+        {options.map((label, index) => (
+          <BrutalButton
+            key={label}
+            size="sm"
+            surface="flat"
+            variant={index === 0 ? 'primary' : 'default'}
+            className="text-left"
+            disabled={answer.busy}
+            onClick={() => answer.send(index)}
+          >
+            {label}
+          </BrutalButton>
+        ))}
+      </div>
+      {answer.failed && (
+        <p role="alert" className="mt-2 text-[11.5px] text-brutal-red">
+          {t('sidebar.regentTodo.sendFailed')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A chat's open to-do, kept right above its message box. */
+export function ChatTodoPrompt({ chatId }: { chatId: string }): React.ReactElement | null {
+  const { states } = useChatStates();
+  const todo = states?.chats.find((row) => row.chatId === chatId)?.todo ?? null;
+  const answer = useTodoAnswer(todo);
+  if (!todo || todo.options.length === 0) return null;
+  return (
+    <section
+      aria-label={todo.title}
+      className="space-y-2.5 border border-neutral-300 bg-white px-3.5 py-3 dark:border-zinc-700 dark:bg-zinc-800"
+    >
+      <div>
+        <p className="flex items-start gap-2 text-[13px] font-semibold leading-snug text-neutral-900 dark:text-white">
+          <span className="flex h-[1.3em] items-center">
+            <ChatStatusMark status={todo.kind === 'review' ? 'resolved' : 'reply'} decorative />
+          </span>
+          {todo.title}
+        </p>
+        {todo.outcome && (
+          <p className="mt-1 pl-4 text-[11.5px] leading-relaxed text-neutral-500 dark:text-zinc-400">
+            {todo.outcome}
+          </p>
+        )}
+      </div>
+      <TodoOptions options={todo.options} answer={answer} />
+    </section>
   );
 }

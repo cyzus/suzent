@@ -17,6 +17,7 @@ from .search import ChatSearchMixin
 from .settings import SettingsOperationsMixin
 from .suggestions import InputSuggestionOperationsMixin
 from .tasks import TaskOperationsMixin
+from .todos import TodoOperationsMixin
 
 
 class ChatDatabase(
@@ -32,6 +33,7 @@ class ChatDatabase(
     SettingsOperationsMixin,
     InputSuggestionOperationsMixin,
     ChatStatusOperationsMixin,
+    TodoOperationsMixin,
     MemoryRecallOperationsMixin,
     PreparedSummaryOperationsMixin,
     BackgroundNotificationOperationsMixin,

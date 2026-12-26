@@ -974,7 +974,7 @@ async def stream_acp_turn(
 
     from suzent.core.chat_status import begin_turn, schedule_judgement
 
-    status_turn = begin_turn(chat_id)
+    status_turn = begin_turn(chat_id, message or "")
     reply = ""
     failed = False
     try:

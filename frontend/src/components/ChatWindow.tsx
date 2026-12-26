@@ -70,6 +70,7 @@ import {
   useApprovalRestore,
 } from '../hooks/chat/useApprovalRestore';
 import { NewChatView } from './NewChatView';
+import { ChatTodoPrompt } from './sidebar/RegentTodo';
 import { FocalBriefing } from './chat/FocalBriefing';
 import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
 import { FocalRequestMessage } from './chat/FocalRequestMessage';
@@ -4927,6 +4928,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               onAnswer={() => composerFocusRef.current?.focus()}
                             />
                           )}
+                        {currentChatId && currentChatId !== FOCAL_CHAT_ID && !childTaskId && (
+                          <ChatTodoPrompt key={`todo-${currentChatId}`} chatId={currentChatId} />
+                        )}
                         {currentQueue && currentQueue.length > 0 && (
                           <QueuedMessages
                             items={currentQueue}
