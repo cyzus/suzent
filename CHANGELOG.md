@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Let the agent know when you write from your phone
 - Name circle chats after the agent and the channel, such as "suzent @ ops"
 - Show pictures in canvas cards, and keep finished canvases in the reply
+- See what to do next in Regent's side panel
 
 ## [v0.34.4] - 2026-12-25
 
