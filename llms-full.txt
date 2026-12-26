@@ -2456,7 +2456,7 @@ memory_consolidation_min_hours: 24            # Minimum wait between runs
 memory_consolidation_min_facts: 20            # New facts needed before a run is worth it
 memory_consolidation_min_confirmations: 25    # Repeated facts that justify a run on their own
 memory_consolidation_max_days: 14             # Days of logs read in one run
-memory_consolidation_max_retries: 3           # Attempts before a stuck batch is skipped
+memory_consolidation_max_retries: 3           # Attempts before a stuck batch is set aside and retried later
 memory_consolidation_timeout_seconds: 1800  # How long one tidy-up may run (30 minutes)
 memory_consolidation_model: null              # Legacy; set the Memory organizer role in Settings → Model Roles instead
 memory_map_max_lines: 30                      # Size cap on the MEMORY.md map
@@ -2725,21 +2725,56 @@ and so is anything that only matters today.
 Facts are saved in the language you write in, so if you chat in Chinese, your
 memory is in Chinese too.
 
-Lessons come from a separate check. When something goes wrong (a command fails,
-or you tell the agent it got something wrong) and the same exchanges then show
-what fixed it, the agent saves what to do next time and where it applies, such
-as a repository or a tool. A failure that was never fixed, or that will not
-happen again, like an expired login, teaches nothing and is not saved. This
-check also covers scheduled tasks. When a lesson already in your notebook comes
-up again, it is counted rather than saved twice; once a lesson about a
-repository has come up three times, the organizer asks whether to add it to that
-repository's agent instructions.
-
 **Overnight.** A background pass, the **organizer**, reads the new logs and
 folds them into tidy pages: one page per topic, duplicates merged,
 contradictions resolved. Saving stays fast during the day, and the tidying
-happens later. The **Organize** tab on the Memory page shows how far it has
-got and what it did last time, and has an **Organize now** button.
+happens later. The **Organize** tab on the Memory page shows how far it has got
+and what it did last time, and has an **Organize now** button.
+
+The organizer is also where lessons come from. It goes back to the conversations
+in which something went wrong (a command failed, or you told the agent it got
+something wrong), scheduled tasks included, and reads them, handing some to
+helpers that read at the same time when there are many. When it finds what fixed the problem, even hours later or in
+another chat, it saves what to do next time and where that applies, such as a
+repository or a tool. A failure that was never fixed, or that will not happen
+again, like an expired login, is not a lesson. When a lesson already in your
+notebook comes up again, it is counted rather than saved twice; once a lesson
+about a repository has come up three times, the organizer asks whether to add it
+to that repository's agent instructions. If you turn the organizer off, a simpler
+check during the day saves lessons instead, from a few messages at a time.
+
+The organizer can only read what Suzent already looked at for memory in the last
+90 days: chats you deleted, and anything said while memory was off, stay out of
+reach. Each change it makes is recorded in the notebook's history with the
+conversation it came from. If a day's log cannot be tidied after several tries,
+it stays searchable and is tried again later on its own.
+
+### See what it learned
+
+When the organizer has learned something in the last week, the **Organize** tab on
+the Memory page opens with a **Learned last night** (or **Learned lately**) card.
+The count of new lessons on the **Memory** tab takes you there. Each line is one
+lesson, with a link to the conversation it came from. Open a line to see what
+was tried. If a lesson is wrong, choose **Withdraw** there: it leaves your
+notebook, and Suzent won't learn it again.
+[Skill drafts](https://suzent.com/docs/features/skills#drafts-from-your-lessons) wait in a list below,
+where you can read them, turn them on or delete them.
+
+### Memories behind a reply
+
+A line under the latest reply in a chat tells you which memories Suzent was
+given for it, such as **Related memories: 4** or **Drew on a lesson learned on
+December 25 · 3 more related**. Open it to see them all, one line each, then open a line for
+its full text and what you can do with it:
+
+- **A fact** can be corrected with the pencil or deleted with the bin, and links
+  to the conversation it came from. A deleted fact is not saved again.
+- **A note** opens its page in the vault, where you can edit it.
+- **A lesson** shows what was tried and where, and can be withdrawn.
+
+**Drawn on** marks a memory when the reply runs a command it names or closely
+follows its wording. That is a sign, not proof: a memory that helped in a less
+direct way is listed without the mark.
 
 There are two kinds of memory:
 
@@ -2927,14 +2962,15 @@ been saved across four tabs:
   inspecting or deleting individual entries directly.
 
 To see what memory did in the chat you are in, open the overview in the right
-sidebar and expand **Memory**. It lists the memories the last reply drew on,
-the latest facts saved from this chat (corrections are marked **Updated**), and
-whether organizing is caught up. **Open memory** takes you to the full panel.
+sidebar and expand **Memory**. It lists the latest facts saved from this chat
+(corrections are marked **Updated**). What the last reply was given is listed
+[under the reply](#memories-behind-a-reply).
 
 - **To forget something,** delete it in the panel. It disappears from search
   for good, even after a rebuild. The original daily log keeps the line as
   history.
-- **To correct something,** just say the corrected version in a conversation.
+- **To correct something,** edit it under the reply that used it, or just say the
+  corrected version in a conversation.
   The organizer replaces the old fact, and keeps the old value under a
   **History** heading if it was true once.
 - **When something is wrong,** say so ("that's not right, I never lived in
@@ -2977,7 +3013,7 @@ looking for contradictions, broken links, orphaned pages, and stale knowledge.
 
 **It tells Regent what deserves attention.** When a run turns up something worth
 knowing now, the organizer sends [Regent](https://suzent.com/docs/using/regent) one short
-message: several lessons about one tool that could become a skill, the same
+message: a [skill draft](https://suzent.com/docs/features/skills#drafts-from-your-lessons) it wrote, the same
 failure coming back, a project that has gone quiet, or something notable it saw.
 It can't message anyone else, and most runs send nothing. Regent decides whether
 to tell you, and if you agree, it can start a session to act on it.
@@ -4313,6 +4349,17 @@ requires:
 the computer's `PATH`. On a computer that doesn't meet them, the skill stays
 in the list, greyed out, with the reason, such as "This computer is missing
 himalaya", and the agent doesn't see it.
+
+## Drafts from your lessons
+
+When several lessons in your notebook add up to a procedure the agent would
+follow again, such as how releases are made in one tool, the memory
+[organizer](https://suzent.com/docs/features/memory) can write a skill from them. It arrives as a
+draft that is switched off, and the agent doesn't see it until you turn it on.
+New drafts wait at the top of the Memory page's **Organize** tab, where you can read,
+turn on or delete each one. They are also marked **Draft from your lessons** in
+the **Skills** tab. If you delete one, the organizer won't draft from the same page again. It never
+changes a skill you already have.
 
 ## Your skills sync with your memory
 
@@ -11459,6 +11506,11 @@ the old transcript-based queue still had pending; those are carried over by coun
 trailing turns. Turns from a chat with memory switched off, and chats the app runs for
 itself (the organizer, subagents), are skipped rather than queued.
 
+A turn is rendered in at most 8k characters (`format_turn`). What was said is placed
+first and tool calls share the rest, failed calls before the latest ones, so the final
+reply of a long task is kept. Long text is cut in the middle, and tool output also keeps
+the last failure line it reports, because test runs and tracebacks end with the error.
+
 Each turn in a batch is the user's message with hidden reminders stripped, the tool
 calls made this turn with the start of each result, and the final reply. The main
 agent's system prompt and reminders are left out on purpose: the reminder carries
@@ -11503,7 +11555,7 @@ A deterministic gate then drops what the labels prove is not a memory. Its drop 
 | `evidence_not_in_user_line` | the evidence is not in any USER line of the new turns (≥0.8 bigram overlap) |
 | `tool_output_without_citation` | tool output that is not a World fact, or has no path or URL |
 | `outcome_not_experience` | an outcome filed as something other than Experience |
-| `experience_channel` | a lesson; only the experience step below proposes those |
+| `experience_channel` | a lesson; only the dream or the experience step below propose those |
 | `context_free_choice` | a pick that only makes sense inside the chat ("option 2", "the second one") |
 | `rejected` | matches `.state/rejected.jsonl` |
 | `restatement` | ≥0.9 similar to a fact already in the recall set |
@@ -11547,7 +11599,9 @@ not in `_is_system_chat`: that list also makes a chat stateless.
 ### Experience capture
 
 The user-fact pass reads USER lines, so it never sees the agent fail and then find what
-works. `memory/experience.py` is a second step on every batch, scheduled turns included
+works. While the dream is on, it finds those lessons (see
+[Reading them](#reading-them)). With `memory_consolidation_enabled: false` nothing reads conversations
+later, so capture looks for them itself: `memory/experience.py` is then a second step on every batch, scheduled turns included
 (`MemoryManager.process_experience`, called from `ExtractionQueue.flush`):
 
 1. `has_signal` is a regex pre-filter: an error, failed exit code or named root cause in
@@ -11659,10 +11713,87 @@ prompt under "Open memory questions", for the main agent to ask when natural and
 through `memory_update`. `review_queue.md` is part of `core_memory_revision`, so an
 answered question invalidates the cached prompt.
 
-The trigger: days with no fact lines advance the watermark without a model call;
+The trigger: days with no fact lines, and no conversation that went wrong, advance the
+watermark without a model call;
 otherwise a run starts on `memory_consolidation_min_facts` (20) or once
 `memory_consolidation_min_hours` (24) have passed, whichever comes first. A batch that
 already failed waits out the hours rather than retrying on volume.
+
+### Back to the source conversations
+
+A fact line is one sentence, so what capture missed cannot be recovered from the log. The
+runner therefore exports the conversations of the days a run covers as text files, one per
+conversation (`memory/source_chats.py`), to `/shared/dream-conversations/`, and deletes them
+when the run ends. The dream opens and searches them with `read_file` and `grep_search`, so
+this needs no extra tool and works without a shell. Its brief lists the paths. It uses them
+to settle an `ungrounded` or contradictory candidate, and to check a finding.
+
+Only what extraction has read is readable. `ExtractionQueue.flush` records each batch as a
+span of log positions in `.memory_spans.json`, next to the cursors, with its UTC date and
+whether it held a failure; `skip_pending` records nothing, so turns said with memory off
+are never shown. Spans are kept for 90 days, and conversations extracted before spans
+existed have none. A deleted chat has no log to read. `session_search` has none of these
+limits, and the raw chat logs hold memory-off turns too, so the dream gets neither.
+
+Provenance goes in the vault history, not on the page: a commit that files or changes a
+claim ends with a `Sources:` list of conversation ids, turns and dates.
+
+### Reading them
+
+The brief lists every conversation of the run's days where something went wrong
+(`experience.has_signal`), and lessons come only from there. A day with one is pending even if
+capture logged nothing. How to read them is the dream's choice: itself, or with sub-agents
+(`agent`), several at once and grouped as it sees fit. The code only sets the limits:
+
+- **Sub-agents read, the dream writes.** The run's `subagent_tools` config gives its sub-agents
+  exactly `ReadFileTool`, `GlobTool` and `GrepTool`, whatever the call asks for, with no built-in
+  or searchable tools beside them.
+- **They finish inside the run.** The dream waits for each one, and nothing wakes its chat later.
+- **Reports are not cut short.** They get 12,000 characters instead of the usual 1,000.
+
+Whether a quote is real is checked by the dream, which searches the file for it before filing.
+Its summary starts with how many conversations were read and which were not. Findings are judged
+like `kind:experience` candidates and are not written to the daily log first.
+
+### Showing what was learned
+
+`memory/lessons.py` stores nothing of its own. A lesson is a top-level bullet on a
+`type: experience` page. `LessonBook` walks the vault history once, then only new commits, to
+find the commit each bullet first appeared in: its date is when it was learned, and the
+`Sources:` list gives the conversations. A reworded bullet keeps its date. Bullets from a chat, the user
+or the first commit are not counted as learned. The indexer gives each lesson its own row, so
+retrieval returns one lesson and not its neighbours.
+
+- `GET /memory/lessons` feeds the card, and `/memory/recent` counts the same lessons.
+- `DELETE /memory/lessons/{id}` removes the bullet in a commit by "You", adds the lesson to the
+  rejected list and reindexes the page.
+- `/memory/chat/{id}` returns every memory the latest turn was handed, each with its page, its
+  lesson if it is one, and `used`. Being retrieved is not enough for `used`, since keyword search
+  returns anything that shares a word: `shows_in` also needs the turn to contain a command the
+  memory names, or half its vocabulary. This is a heuristic, not proof of influence.
+- `PUT` and `DELETE /memory/chat/{id}/recalled/{memory_id}` correct or delete a daily-log fact
+  through `apply_memory_update(exact=True)`, which leaves facts that are only worded alike. A
+  correction hides the old wording and logs the new one as a revision. A deletion also rejects
+  the claim, so the dream does not file it from the day's log. Page excerpts return 409: they are
+  edited on their page.
+
+### Skill drafts
+
+Three or more lessons under one scope that make a repeatable procedure can become a skill. The
+dream writes it with `skill_draft` (`tools/recall/skill_draft_tool.py`), its only way to touch
+skills. The tool creates `sovereign-brain/skills/<name>/SKILL.md` with `draft: true` in the
+header and records the skill as disabled. It refuses any name already in use, whatever its
+source, so it can neither replace a skill nor put an unreviewed one in front of the agent. The
+page gets `skill_proposed`, which keeps a deleted draft from coming back. The Plugins page
+labels a draft until it is turned on.
+
+### Days the dream cannot consolidate
+
+After `memory_consolidation_max_retries` (3) failed runs the watermark moves past a batch so
+it cannot block the ones after it. Its days are written to `deferred` in `dream_state.json`
+first. The indexer keeps a deferred day's log searchable, and once ingest has caught up the
+dream retries the days one at a time, after 1, 2, 4… days and at most 30 days apart, until
+each one succeeds. **Organize now** retries the oldest when nothing else is pending.
 
 ### Why the reconcile belongs to the runner
 
@@ -11923,7 +12054,7 @@ DATA_DIR/
       cleanup/YYYY-MM-DD/         # `suzent memory cleanup` drafts
       devices/<computer>/         # one per computer, written only by that computer
         logs/YYYY-MM-DD.md        # daily logs, append-only
-        dream_state.json          # watermark and retry counters
+        dream_state.json          # watermark, retry counters, deferred days
         confirmations.jsonl       # restatements waiting for the dream
         superseded.txt            # log lines the dream folded, for the runner to retire
     0_Inbox/
@@ -12212,6 +12343,8 @@ Main responsibilities:
 - Start a hidden dream chat for the consolidation agent.
 - Run the notebook ingest instructions over daily logs.
 - Advance the watermark only after a clean agent run with content-page changes or commits.
+- Set aside the days of a batch that keeps failing, and retry them one at a time.
+- Export the conversations of the days covered as files for the run (`memory/source_chats.py`).
 - Schedule reindexing after durable consolidation.
 - Run notebook lint when ingestion is caught up and lint is due.
 
@@ -12243,7 +12376,7 @@ Deleting an archival memory removes the indexed row and records a normalized tom
 The memory system is designed to avoid silent loss:
 
 - Per-turn extraction stores raw facts without semantic deduplication.
-- Dream watermarks do not advance on failed or non-productive runs.
+- Dream watermarks do not advance on failed or non-productive runs. After repeated failures the days are deferred, not dropped: their logs stay indexed until a retry succeeds.
 - Embedding failures abort file replacement before old rows are deleted.
 - Tombstones are applied during every source-type reindex.
 - Invalid bytes in markdown are replaced during reads instead of aborting the whole pass.
@@ -14814,7 +14947,8 @@ Each deferred `PydanticTool` also attaches a `prepare` hook that hides tools
 marked `always_deny` in `tool_approval_policy` or explicitly suppressed by the
 user for that chat (`get_suppressed_tools`). Tools opt out of deferral by
 setting `deferrable = False` on their class (for example `SocialMessageTool`,
-`RunCommandTool`, `StartCommandTool`, `VaultHistoryTool`, `RegentSendTool`, and
+`RunCommandTool`, `StartCommandTool`, `SkillDraftTool`, `VaultHistoryTool`,
+`RegentSendTool`, and
 Focal-only tools — tools that should never appear in the searchable deferred
 pool). Runs that pass `exact_tools=True` skip both the builtin floor and the
 deferred search pool.
@@ -14898,6 +15032,7 @@ Tools that are **stateless** (e.g. `web_search`, `webpage_fetch`) omit `RunConte
 | MemorySearchTool | `memory_search` | MemoryManager | Semantic search over long-term memory |
 | MemoryUpdateTool | `memory_update` | MemoryManager | Remember, correct or retract a fact the user stated |
 | SessionSearchTool | `session_search` | chat_id | Search past conversations and retrieve matching snippets |
+| SkillDraftTool | `skill_draft` | Skills | Write a new skill, switched off, into the vault (memory tidy-up only; `deferrable = False`) |
 | VaultHistoryTool | `vault_history` | MemoryManager | Inspect and commit memory vault git history (sandbox/no-git fallback; `deferrable = False`) |
 
 ### Canvas & UI
