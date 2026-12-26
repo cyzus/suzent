@@ -2828,6 +2828,32 @@ chat instead of pointing to paths on your computer. If you continue the same
 conversation on the computer, it is told that too. This doesn't apply to
 conversations run by an external coding agent.
 
+If your phone is in a different time zone from your computer, the agent is told
+so, and gives times in the phone's zone.
+
+### Share your location
+
+Ask something that depends on where you are, such as "find a cafe near me", and
+the agent can ask your phone for its location. The app shows why. Tap **Share
+once** to send it, or **Not now** to carry on without it. Nothing is read before
+you tap, and every request asks again. The first time, your phone also asks
+whether Suzent may use your location; allow it while using the app.
+
+- **How exact it is.** Usually about 1 km. For something like directions the
+  agent can ask for your exact position, and the question says so.
+- **Where it goes.** The location becomes part of the conversation, so it is
+  kept on your computer and sent to the AI model you use. Memory isn't given the
+  shared position, but it can still learn from what is written in the
+  conversation, such as a place name in a reply.
+- **When it works.** The Suzent app must be open on the phone and connected to
+  that computer. You can ask from the computer too, and answer on the phone
+  within 90 seconds. Regent can't ask for a location. Depending on your
+  [permission mode](https://suzent.com/zh-Hans/docs/features/tools/human-in-the-loop), you may also approve the
+  command the agent uses to reach the phone.
+
+While the app is open, the phone is listed under **Settings → Devices → Screens
+and accessories** on the computer.
+
 ### Redirect or queue while the agent works
 
 You don't have to wait for a reply to finish. Type while the agent is working and
@@ -12052,8 +12078,8 @@ Gradle, and iOS by Xcode/Swift Package Manager. Existing desktop paths stay inta
 The clients share a wire contract and fixtures, not a cross-platform UI runtime.
 
 The desktop backend owns agent execution, memory and chat history. Mobile has two
-independent roles: a remote client and an opt-in foreground device Node. A Node
-grant does not authorize HTTP access. No Python runtime runs on the phone.
+roles: a remote client and a foreground device Node. The client credential also opens the
+Node connection; a separate Node grant does not authorize HTTP access. No Python runtime runs on the phone.
 
 ## Status
 
@@ -12283,9 +12309,10 @@ list so the stop control cannot retain a stale list flag.
 3. On foreground return, refresh the transcript. A dropped stream does not
    automatically resend the message. A lost send acknowledgment has an unknown
    outcome: inspect history before sending again.
-4. Enable Node separately, then approve its pairing code on the desktop.
-   Invoke `device.status` from the desktop to verify the phone role.
-5. Backgrounding disconnects Node. Foregrounding reconnects an enabled Node.
+4. Node connects by itself with the phone's client credential when the session reports
+   `phone_node: 1`. With an older desktop, enable Node separately, then approve its
+   pairing code there. Invoke `device.status` from the desktop to verify the phone role.
+5. Backgrounding disconnects Node. Foregrounding reconnects it.
    Disabling Node closes the connection but retains its pairing credential.
    Forgetting the connection asks the desktop to revoke the device, then removes local credentials.
 
@@ -12473,6 +12500,25 @@ question form the user has since replied to stays disabled. User messages that c
 from an action render as a "↳ label" line. Shared expectations live in
 `packages/mobile-contract/surface-fixtures.json`; the offline demo's trip conversation
 carries a sample surface.
+
+### Location requests
+
+Location is a Node capability, `location.get {reason, precise}`, so the agent reaches it
+with the `suzent-devices` skill and no tool of its own. The app asks over whatever is on
+screen (its own alert window on iOS, a dialog on Android), then reads one fix
+(`CLLocationManager.requestLocation`, or Android's own `LocationManager`, so phones
+without Google services work) with while-in-use permission only. The result is
+`{latitude, longitude, accuracy_m}`; a refusal is an error worded for the agent. Unless
+the request is precise, the phone rounds to two decimals before sending.
+
+The capability declares `timeout: 90`, which the server uses when the caller names no
+timeout. Memory extraction drops the output of any call that names `location.get`.
+On iOS the system permission alert makes the app inactive, so an open request keeps the
+Node connected.
+
+Sends, steers and message actions carry `time_zone` when the session reports
+`time_zone: 1`; the origin reminder names the zone when its offset differs from the
+computer's.
 
 ### Mobile tool approvals and activity rail
 
@@ -14401,7 +14447,7 @@ history, and each provider compares against them:
 | Provider | Sent again when |
 | --- | --- |
 | Goal and tasks | The goal, subgoals or listed tasks change (a `[plan rev=…]` line identifies the snapshot). Other turns carry one line for the goal with its turn count and one for the current tasks. |
-| Message origin | The user moves to the phone app, to the other phone platform, or away from it. A paired device's platform sets it; chats never used from a phone carry nothing, and turns the user did not send leave it as it was. |
+| Message origin | The user moves to the phone app, to the other phone platform, or away from it, or its time zone changes. A paired device's platform sets it; chats never used from a phone carry nothing, and turns the user did not send leave it as it was. |
 | Skill catalog | The rendered catalog changes (`[skills-catalog rev=…]`). |
 | Repository agents | The list changes, including when it becomes empty. |
 | Retrieved memories | A memory is not in an earlier reminder. `persona.md`, `user.md` and `MEMORY.md` are left out, since the system prompt carries them whole. |
@@ -14907,6 +14953,9 @@ Tool names use the class-name registry key (e.g. `"WebSearchTool"`) for backward
 
 ## Creating Custom Tools
 
+First check that a tool is really needed: see
+[Before adding an agent tool](https://suzent.com/zh-Hans/docs/developing/contributing/development-guide#before-adding-an-agent-tool).
+
 To add a new built-in tool:
 
 1. **Subclass `Tool`** (`src/suzent/tools/base.py`) in an appropriate module under `src/suzent/tools/` and implement `forward()`:
@@ -15322,6 +15371,25 @@ Do not replace shell, filesystem, MCP, web, image, or skill behavior with a
 native provider primitive unless the replacement preserves cross-provider
 fallback, permission policy, cancellation, persisted tool-call replay, and the
 existing frontend event contract.
+
+## Before adding an agent tool
+
+A new tool is the last option, not the first. Every tool is one more choice the
+agent can get wrong, and one more thing to describe, permission, test and keep
+working on every surface. Check these in order and stop at the first that works:
+
+1. **Nothing new.** The agent can already do it with the tools it has, such as
+   reading files, running a command or asking the user.
+2. **Context.** If the agent only needs to know something, tell it in the prompt
+   or a [system reminder](https://suzent.com/zh-Hans/docs/developing/architecture/system-reminders).
+3. **A skill.** If it is a procedure built from existing tools, write it as a skill.
+4. **An existing tool.** Add a parameter or a result field when the job is the
+   same and the description stays clear.
+5. **A new tool.** Only for something the agent cannot otherwise do, or that
+   needs its own permission, privacy or waiting behavior.
+
+A pull request that adds a tool says why options 1 to 4 were not enough. Leave
+the tool out of the always-loaded set unless most chats need it.
 
 ## Command Reference
 
@@ -17532,7 +17600,13 @@ Nodes connect to the server at `ws://<host>:<port>/ws/node` and follow a JSON-RP
 ```
 
 `device_token` is a durable token from a prior operator approval; when valid it
-connects silently, skipping the pending/approval step.
+connects silently, skipping the pending/approval step. A paired phone app presents its
+client credential here instead: the user already approved that phone, so it needs no
+second approval, it is listed under the name it was paired with, and revoking it ends the
+connection at the next command.
+
+A capability may add `"timeout": 90` (seconds, up to 300) when it takes longer than the
+default 30, for example because the user answers on the device.
 
 **Server → Node** (acknowledgment):
 ```json
@@ -18204,8 +18278,9 @@ Planned, in order:
    reply into the Conversation info panel, with a pointer left in the chat. (Inline
    surfaces, tool approvals and attachments have shipped; see
    [Native mobile clients](https://suzent.com/zh-Hans/docs/developing/architecture/mobile#inline-surfaces).)
-2. **Device capabilities** — user-confirmed camera capture and upload, audio capture,
-   single location fix; native permission and lifecycle adapters.
+2. **Device capabilities** — user-confirmed camera capture and upload, audio capture;
+   native permission and lifecycle adapters. (A single location fix has shipped; see
+   [Native mobile clients](https://suzent.com/zh-Hans/docs/developing/architecture/mobile#location-requests).)
 3. **Resilience** — durable event cursor/replay, idempotent send IDs in the backend, local
    outbox and transcript cache, endpoint migration, retry/backoff, device command
    deadlines and deduplication. Current sends are never retried automatically.
