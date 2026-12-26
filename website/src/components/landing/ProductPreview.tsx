@@ -62,11 +62,26 @@ function useMediaQuery(query: string): boolean | null {
 }
 
 /** Plays over the still. If it cannot load, the still simply stays. */
-function Recording({ src }: { src: string }): ReactNode {
+function Recording({
+  src,
+  onFail,
+}: {
+  src: string;
+  onFail?: (src: string) => void;
+}): ReactNode {
   const [playing, setPlaying] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  // A blocked autoplay fires no event; only play() tells.
+  useEffect(() => {
+    videoRef.current?.play().catch((error: DOMException) => {
+      if (error.name !== "AbortError") onFail?.(src);
+    });
+  }, [src, onFail]);
 
   return (
     <video
+      ref={videoRef}
       className={styles.recording}
       data-playing={playing}
       src={src}
@@ -116,7 +131,13 @@ function MobileSyncStage({
   );
   const currentPhone =
     copy.phoneTabs.find((tab) => tab.id === phoneTabId) ?? copy.phoneTabs[0];
-  const still = recordingTheme ? copy.phoneTabs[0] : currentPhone;
+  const recording =
+    recordingTheme && recordingOf(`mobile-${currentPhone.id}`, recordingTheme);
+  const [failedRecording, setFailedRecording] = useState<string | null>(null);
+  const still =
+    recording && recording !== failedRecording
+      ? copy.phoneTabs[0]
+      : currentPhone;
 
   return (
     <div className={styles.bridgeStage}>
@@ -168,10 +189,11 @@ function MobileSyncStage({
               height={1800}
               className={styles.bridgePhoneDark}
             />
-            {recordingTheme && (
+            {recording && (
               <Recording
-                key={`${currentPhone.id}-${recordingTheme}`}
-                src={recordingOf(`mobile-${currentPhone.id}`, recordingTheme)}
+                key={recording}
+                src={recording}
+                onFail={setFailedRecording}
               />
             )}
           </div>
