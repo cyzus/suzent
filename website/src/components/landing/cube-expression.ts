@@ -42,6 +42,12 @@ export interface Pointer {
   overCube: boolean;
 }
 
+/** Limit an offset to a circle, so a corner pulls no further than a side. */
+export function withinCircle(x: number, y: number): { x: number; y: number } {
+  const reach = Math.max(1, Math.hypot(x, y));
+  return { x: x / reach, y: y / reach };
+}
+
 /** Frame-rate independent approach towards a target. */
 export function approach(
   current: number,

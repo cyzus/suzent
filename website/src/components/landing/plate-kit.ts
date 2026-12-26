@@ -44,8 +44,8 @@ export function applyExpression(
 ): void {
   const eyes = material.uniforms;
   eyes.uGaze.value.set(
-    expression.gazeX * EYE_SIZE * 0.42,
-    expression.gazeY * EYE_SIZE * 0.36,
+    expression.gazeX * EYE_SIZE * 0.28,
+    expression.gazeY * EYE_SIZE * 0.22,
   );
   eyes.uOpen.value.fromArray(expression.open);
   eyes.uWidth.value = expression.width;
