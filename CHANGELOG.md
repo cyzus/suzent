@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Regent no longer searches files or loads skills itself, and its Tools tab lists everything it has
 - Show the memories behind a reply next to its sources
 - Web page loading bar now runs along the bottom of the tool row
+- The side panel no longer shifts when something in it unfolds
 
 ## [v0.34.4] - 2026-12-25
 
