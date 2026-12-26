@@ -695,12 +695,14 @@ public struct WireManageRequest: Codable, Sendable {
 
 public struct WireMessageActionRequest: Codable, Sendable {
     public var chatId: String
+    public var timeZone: String?
     public var action: String
     public var messageIndex: Int
     public var text: String?
     public var model: String?
-    public init(chatId: String, action: String, messageIndex: Int, text: String? = nil, model: String? = nil) {
+    public init(chatId: String, timeZone: String? = nil, action: String, messageIndex: Int, text: String? = nil, model: String? = nil) {
         self.chatId = chatId
+        self.timeZone = timeZone
         self.action = action
         self.messageIndex = messageIndex
         self.text = text
@@ -708,6 +710,7 @@ public struct WireMessageActionRequest: Codable, Sendable {
     }
     enum CodingKeys: String, CodingKey {
         case chatId = "chat_id"
+        case timeZone = "time_zone"
         case action = "action"
         case messageIndex = "message_index"
         case text = "text"
@@ -759,12 +762,14 @@ public struct WireRegentWakeupCancelRequest: Codable, Sendable {
 
 public struct WireSendRequest: Codable, Sendable {
     public var chatId: String
+    public var timeZone: String?
     public var message: String?
     public var model: String?
     public var clientMessageId: String?
     public var attachments: [String]?
-    public init(chatId: String, message: String? = "", model: String? = nil, clientMessageId: String? = nil, attachments: [String]? = nil) {
+    public init(chatId: String, timeZone: String? = nil, message: String? = "", model: String? = nil, clientMessageId: String? = nil, attachments: [String]? = nil) {
         self.chatId = chatId
+        self.timeZone = timeZone
         self.message = message
         self.model = model
         self.clientMessageId = clientMessageId
@@ -772,6 +777,7 @@ public struct WireSendRequest: Codable, Sendable {
     }
     enum CodingKeys: String, CodingKey {
         case chatId = "chat_id"
+        case timeZone = "time_zone"
         case message = "message"
         case model = "model"
         case clientMessageId = "client_message_id"
@@ -794,15 +800,18 @@ public struct WireStarModelRequest: Codable, Sendable {
 
 public struct WireSteerRequest: Codable, Sendable {
     public var chatId: String
+    public var timeZone: String?
     public var message: String
     public var model: String?
-    public init(chatId: String, message: String, model: String? = nil) {
+    public init(chatId: String, timeZone: String? = nil, message: String, model: String? = nil) {
         self.chatId = chatId
+        self.timeZone = timeZone
         self.message = message
         self.model = model
     }
     enum CodingKeys: String, CodingKey {
         case chatId = "chat_id"
+        case timeZone = "time_zone"
         case message = "message"
         case model = "model"
     }

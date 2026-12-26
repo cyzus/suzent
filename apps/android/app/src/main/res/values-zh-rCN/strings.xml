@@ -21,7 +21,7 @@
     <string name="node_offline">离线</string>
     <string name="node_connecting">正在连接</string>
     <string name="node_pending">请在桌面端批准：%1$s</string>
-    <string name="node_online">在线 · device.status</string>
+    <string name="node_online">在线</string>
     <string name="node_error">已断开，请重新开启以连接</string>
     <string name="secure_error">无法访问安全凭证存储。</string>
     <string name="connect_error">连接失败，请检查后端地址、网络和主机令牌。仅调试版本支持 HTTP。</string>
@@ -369,6 +369,15 @@
     <string name="haptics">触感反馈</string>
     <string name="language">语言</string>
     <string name="preferences_footer">这些设置只对本机生效。</string>
+    <string name="location_title">要分享你的位置吗？</string>
+    <string name="location_approximate">大致位置，误差约 1 公里</string>
+    <string name="location_precise">精确位置</string>
+    <string name="location_privacy">只分享这一次。位置会加入对话，并发送给你使用的 AI 模型。</string>
+    <string name="location_share">分享一次</string>
+    <string name="location_decline">暂不</string>
+    <string name="location_finding">正在获取位置…</string>
+    <string name="location_denied">请在设置中允许访问位置，才能分享。</string>
+    <string name="location_settings">打开设置</string>
     <string name="surface_answer_failed">无法提交回答，问题可能已失效。</string>
     <string name="surface_submit">提交</string>
     <string name="surface_choose">请选择</string>

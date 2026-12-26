@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronRightIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ChevronRightIcon, NewspaperIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { refreshChatStates, resolveChat, useChatStates } from '../../hooks/useChatStates';
 import { useI18n } from '../../i18n';
 import {
@@ -17,11 +17,15 @@ import {
   type NextStep,
 } from '../../lib/chatStates';
 import { formatRelativeTime } from '../../lib/chatUtils';
+import { briefTitle, dailyBrief, useKeptBrief } from '../../lib/dailyBrief';
 import { setRegentConsoleProjectFilter, useRegentConsoleNav } from '../../lib/regentReturn';
 import { A2UIRenderer } from '../a2ui/A2UIRenderer';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { DailyBriefItems } from '../chat/RegentDailyBrief';
 import { ChatStatusMark } from '../ChatStatusMark';
 import { ChatPrStatus } from './ChatPrStatus';
+
+const BRIEF_KEY = 'daily-brief';
 
 interface RegentTodoProps {
   onOpenChat: (chatId: string) => void;
@@ -31,11 +35,13 @@ interface RegentTodoProps {
 export function RegentTodo({ onOpenChat }: RegentTodoProps): React.ReactElement | null {
   const { states } = useChatStates();
   const { projectFilter } = useRegentConsoleNav();
+  const briefSince = useKeptBrief();
   if (!states) return null;
   return (
     <RegentTodoView
       rows={states.chats}
       nextSteps={states.nextSteps}
+      briefSince={briefSince}
       projectFilter={projectFilter}
       onClearProjectFilter={() => setRegentConsoleProjectFilter('')}
       onOpenChat={onOpenChat}
@@ -47,6 +53,8 @@ export function RegentTodo({ onOpenChat }: RegentTodoProps): React.ReactElement 
 interface RegentTodoViewProps extends RegentTodoProps {
   rows: ChatStateRow[];
   nextSteps?: NextStep[];
+  /** Where today's brief starts, once it has left the chat. */
+  briefSince?: Date | null;
   projectFilter?: string;
   onClearProjectFilter?: () => void;
   onResolve: (chatId: string) => void;
@@ -55,16 +63,17 @@ interface RegentTodoViewProps extends RegentTodoProps {
 export function RegentTodoView({
   rows,
   nextSteps = [],
+  briefSince = null,
   projectFilter = '',
   onClearProjectFilter,
   onOpenChat,
   onResolve,
 }: RegentTodoViewProps): React.ReactElement {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // Undefined until the user picks: the first item is then the open one.
   const [openId, setOpenId] = useState<string | null | undefined>(undefined);
 
-  const [waiting, review] = useMemo(() => {
+  const [waiting, review, brief] = useMemo(() => {
     const shown = rows.filter((row) => !projectFilter || row.projectId === projectFilter);
     return [
       shown
@@ -73,15 +82,18 @@ export function RegentTodoView({
           (left, right) => Number(isBlockingChatWait(right)) - Number(isBlockingChatWait(left))
         ),
       shown.filter((row) => row.todo?.kind === 'review'),
-    ];
-  }, [rows, projectFilter]);
+      briefSince && dailyBrief(shown, briefSince, new Date()),
+    ] as const;
+  }, [rows, projectFilter, briefSince]);
   const steps = nextSteps.filter((step) => !projectFilter || step.projectId === projectFilter);
   const keys = [...[...waiting, ...review].map((row) => row.chatId), ...steps.map(nextStepKey)];
   const projectName = projectFilter
     ? rows.find((row) => row.projectId === projectFilter)?.projectName
     : null;
   const expandedId =
-    openId === null || (openId !== undefined && keys.includes(openId)) ? openId : keys[0];
+    openId === null || openId === BRIEF_KEY || (openId !== undefined && keys.includes(openId))
+      ? openId
+      : keys[0];
   const toggle = (key: string): void => setOpenId(key === expandedId ? null : key);
   const section = (label: string, group: ChatStateRow[]): React.ReactNode =>
     group.length > 0 && (
@@ -129,6 +141,29 @@ export function RegentTodoView({
             />
           ))}
         </TodoSection>
+      )}
+      {brief && (
+        <ul>
+          <TodoCard
+            mark={
+              <NewspaperIcon
+                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                aria-hidden="true"
+              />
+            }
+            kind={t('dailyBrief.title')}
+            projectName={null}
+            time={null}
+            title={briefTitle(brief, t, locale)}
+            hint={null}
+            expanded={expandedId === BRIEF_KEY}
+            onToggle={() => toggle(BRIEF_KEY)}
+          >
+            <div className="-mx-2">
+              <DailyBriefItems brief={brief} onOpenChat={onOpenChat} />
+            </div>
+          </TodoCard>
+        </ul>
       )}
     </div>
   );

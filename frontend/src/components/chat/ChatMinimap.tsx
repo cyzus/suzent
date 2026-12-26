@@ -80,7 +80,6 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
       triggerKind: (kind) => t(`chatMessage.trigger.kind.${kind}`),
       triggerGoal: t('chatMessage.trigger.goal'),
       triggerRestart: t('chatMessage.trigger.restart'),
-      triggerOther: t('chatMessage.trigger.other'),
     }),
     [t]
   );

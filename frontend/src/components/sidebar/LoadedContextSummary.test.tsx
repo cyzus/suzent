@@ -80,11 +80,17 @@ describe('LoadedContextSummary', () => {
           extracting: false,
           fresh: new Set(),
           activity: {
-            recalled: {
-              items: [{ id: '1', content: 'fact' }],
-              updated_at: '2026-12-11T00:00:00Z',
-            },
-            saved: [],
+            recalled: null,
+            saved: [
+              {
+                date: '2026-12-11',
+                time: '10:00',
+                category: 'preference',
+                kind: 'user',
+                content: 'fact',
+                revision: false,
+              },
+            ],
           },
         }}
       />
@@ -93,8 +99,8 @@ describe('LoadedContextSummary', () => {
     expect(html).toContain('CLAUDE.md');
     expect(html).toContain('AGENTS.md');
     expect(html).toContain('notebook');
-    expect(html).toContain('1 recalled');
-    expect(html).not.toContain('Used this turn');
+    expect(html).toContain('1 saved');
+    expect(html).not.toContain('Saved recently');
     expect(
       countLoadedContextItems({
         repoContext: sampleRepoContext,
@@ -104,7 +110,7 @@ describe('LoadedContextSummary', () => {
     ).toBe(4);
   });
 
-  it('reveals recalled memories and saved facts when the Memory row is expanded', () => {
+  it('reveals saved facts when the Memory row is expanded', () => {
     const html = renderToStaticMarkup(
       <LoadedContextBody
         repoContext={sampleRepoContext}
@@ -115,10 +121,7 @@ describe('LoadedContextSummary', () => {
           extracting: false,
           fresh: new Set(['2026-12-11-10:00-Prefers Git at the bottom']),
           activity: {
-            recalled: {
-              items: [{ id: 'm1', content: 'Uses dark neutral theme' }],
-              updated_at: '2026-12-11T00:00:00Z',
-            },
+            recalled: null,
             saved: [
               {
                 date: '2026-12-11',
@@ -133,8 +136,6 @@ describe('LoadedContextSummary', () => {
         }}
       />
     );
-    expect(html).toContain('Used this turn');
-    expect(html).toContain('Uses dark neutral theme');
     expect(html).toContain('Saved recently');
     expect(html).toContain('Prefers Git at the bottom');
     expect(html).toContain('New');

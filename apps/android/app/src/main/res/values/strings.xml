@@ -21,7 +21,7 @@
     <string name="node_offline">Offline</string>
     <string name="node_connecting">Connecting</string>
     <string name="node_pending">Approve on desktop: %1$s</string>
-    <string name="node_online">Online · device.status</string>
+    <string name="node_online">Online</string>
     <string name="node_error">Disconnected — toggle to reconnect</string>
     <string name="secure_error">Could not access secure credentials.</string>
     <string name="connect_error">Could not connect. Check the backend origin, network and host token. HTTP is available only in debug builds.</string>
@@ -371,6 +371,15 @@
     <string name="haptics">Haptics</string>
     <string name="language">Language</string>
     <string name="preferences_footer">These settings apply to this phone only.</string>
+    <string name="location_title">Share your location?</string>
+    <string name="location_approximate">Approximate, within about 1 km</string>
+    <string name="location_precise">Exact position</string>
+    <string name="location_privacy">Shared once. It is added to the conversation and sent to your AI model.</string>
+    <string name="location_share">Share once</string>
+    <string name="location_decline">Not now</string>
+    <string name="location_finding">Finding your location…</string>
+    <string name="location_denied">Allow location access in Settings to share it.</string>
+    <string name="location_settings">Open Settings</string>
     <string name="surface_answer_failed">The answer could not be delivered. The question may have expired.</string>
     <string name="surface_submit">Submit</string>
     <string name="surface_choose">Choose</string>

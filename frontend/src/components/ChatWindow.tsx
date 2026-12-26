@@ -72,6 +72,7 @@ import {
 import { NewChatView } from './NewChatView';
 import { ChatTodoPrompt } from './sidebar/RegentTodo';
 import { FocalBriefing } from './chat/FocalBriefing';
+import { RegentDailyBrief } from './chat/RegentDailyBrief';
 import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
 import { FocalRequestMessage } from './chat/FocalRequestMessage';
 import {
@@ -94,7 +95,7 @@ import {
   DragOverlay,
   ChatLoadFailed,
   ChatLoadSlow,
-  TriggerRow,
+  TriggerBlock,
   TriggerReference,
   NoticeMessage,
 } from './chat';
@@ -126,6 +127,7 @@ import type { SubAgentStatus } from './chat/SubAgentCallBlock';
 import type { CitationSourcesMap } from './chat/Citations';
 import { OpenFileContext } from './chat/openFileContext';
 import { OpenChatContext } from './chat/openChatContext';
+import { TurnMemories } from './chat/TurnMemories';
 import { ToolDetailContext } from './chat/toolDetailContext';
 import { ChatPeekPanel } from './chat/ChatPeekPanel';
 import { ChatPeekPopup, type PeekPopupContent } from './chat/ChatPeekPopup';
@@ -210,7 +212,7 @@ const ForkOriginMarker: React.FC<{
       <button
         type="button"
         onClick={() => onOpen(origin.chatId)}
-        className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+        className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-neutral-700 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-zinc-200"
         title={accessibleLabel}
         aria-label={accessibleLabel}
       >
@@ -722,7 +724,8 @@ const MessageList: React.FC<{
         const globalIdx = messageIndexOffset + idx;
         const rowKey = globalIdx - messageKeyShift;
         const timeLabel =
-          chatId === FOCAL_CHAT_ID
+          // An event line carries its own date.
+          chatId === FOCAL_CHAT_ID && !triggerPlan.rows.has(idx)
             ? conversationTimeLabel(m.timestamp, previousTimestamp, locale, {
                 today: t('chatMessage.today'),
                 yesterday: t('chatMessage.yesterday'),
@@ -840,15 +843,14 @@ const MessageList: React.FC<{
         }
 
         if (m.role === 'system_triggered') {
-          const triggerRun = triggerPlan.rows.get(idx);
-          if (!triggerRun) return null;
+          const triggerRuns = triggerPlan.rows.get(idx);
+          if (!triggerRuns) return null;
           return withDate(
             <div
               key={rowKey}
-              data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
-              <TriggerRow entries={triggerRun} className={isFocal ? undefined : ''} />
+              <TriggerBlock runs={triggerRuns} rowIndex={(index) => messageIndexOffset + index} />
             </div>
           );
         }
@@ -994,6 +996,8 @@ export function hasUnsentComposerWork(): boolean {
 }
 
 interface ChatWindowProps {
+  /** Opens a vault page in the Memory view. */
+  onOpenNote?: (target: string) => void;
   isRightSidebarOpen?: boolean;
   rightSidebarHeaderSlot?: HTMLElement | null;
   onRightSidebarToggle?: (isOpen: boolean) => void;
@@ -1042,6 +1046,7 @@ const isAbortError = (err: unknown) =>
   err instanceof DOMException ? err.name === 'AbortError' : false;
 
 export const ChatWindow: React.FC<ChatWindowProps> = ({
+  onOpenNote,
   isRightSidebarOpen = false,
   rightSidebarHeaderSlot,
   onRightSidebarToggle: requestRightSidebar = () => {},
@@ -4806,7 +4811,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           onPaste={handlePaste}
                           onImageClick={setViewingImage}
                           currentChatId={currentChatId}
-                          briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
+                          briefing={
+                            currentChatId === FOCAL_CHAT_ID ? (
+                              <>
+                                <FocalBriefing />
+                                <RegentDailyBrief turns={safeMessages} />
+                              </>
+                            ) : undefined
+                          }
                           voice={voice}
                           onAdoptSession={async (adoptedChatId, adoptResponse) => {
                             const adoptSeed = adoptResponse
@@ -4869,6 +4881,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               onEditUserMessage={!isStreaming ? stableEditUserMessage : undefined}
                               fallbackModel={fallbackModelSignature}
                             />
+                          )}
+                          {currentChatId &&
+                            !liveTurn &&
+                            safeMessages.at(-1)?.role === 'assistant' && (
+                              <TurnMemories
+                                chatId={currentChatId}
+                                turnKey={safeMessages.length}
+                                onOpenNote={onOpenNote}
+                              />
+                            )}
+                          {currentChatId === FOCAL_CHAT_ID && !isStreaming && (
+                            <div className="chat-transcript-column mx-auto mt-6">
+                              <RegentDailyBrief turns={[...unloadedOutline, ...safeMessages]} />
+                            </div>
                           )}
                         </>
                       )}
@@ -5032,7 +5058,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       )}
                     >
                       <ScopedGoalTasks chatId={chatId}>
-                        <ChatWindow embedded onPeekChild={openChild} />
+                        <ChatWindow embedded onPeekChild={openChild} onOpenNote={onOpenNote} />
                       </ScopedGoalTasks>
                     </ChatScopeProvider>
                   )}

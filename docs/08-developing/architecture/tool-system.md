@@ -46,7 +46,8 @@ Each deferred `PydanticTool` also attaches a `prepare` hook that hides tools
 marked `always_deny` in `tool_approval_policy` or explicitly suppressed by the
 user for that chat (`get_suppressed_tools`). Tools opt out of deferral by
 setting `deferrable = False` on their class (for example `SocialMessageTool`,
-`RunCommandTool`, `StartCommandTool`, `VaultHistoryTool`, `RegentSendTool`, and
+`RunCommandTool`, `StartCommandTool`, `SkillDraftTool`, `VaultHistoryTool`,
+`RegentSendTool`, and
 Focal-only tools — tools that should never appear in the searchable deferred
 pool). Runs that pass `exact_tools=True` skip both the builtin floor and the
 deferred search pool.
@@ -130,6 +131,7 @@ Tools that are **stateless** (e.g. `web_search`, `webpage_fetch`) omit `RunConte
 | MemorySearchTool | `memory_search` | MemoryManager | Semantic search over long-term memory |
 | MemoryUpdateTool | `memory_update` | MemoryManager | Remember, correct or retract a fact the user stated |
 | SessionSearchTool | `session_search` | chat_id | Search past conversations and retrieve matching snippets |
+| SkillDraftTool | `skill_draft` | Skills | Write a new skill, switched off, into the vault (memory tidy-up only; `deferrable = False`) |
 | VaultHistoryTool | `vault_history` | MemoryManager | Inspect and commit memory vault git history (sandbox/no-git fallback; `deferrable = False`) |
 
 ### Canvas & UI
@@ -387,6 +389,9 @@ config = {
 Tool names use the class-name registry key (e.g. `"WebSearchTool"`) for backward compatibility with existing configs.
 
 ## Creating Custom Tools
+
+First check that a tool is really needed: see
+[Before adding an agent tool](../contributing/development-guide.md#before-adding-an-agent-tool).
 
 To add a new built-in tool:
 

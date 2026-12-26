@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from suzent.logger import get_logger
+from suzent.memory.lessons import split_for_index
 
 logger = get_logger(__name__)
 
@@ -348,6 +349,8 @@ class CoreMemoryFileIndexer:
 
         # Watermark (archives ≤ W are consolidated → dropped) + tombstones (skip deleted facts)
         watermark = await asyncio.to_thread(markdown_store.read_watermark)
+        # A day the dream gave up on is not in the vault, so its log stays searchable.
+        deferred = await asyncio.to_thread(markdown_store.read_deferred_days)
         tombstones = await asyncio.to_thread(markdown_store.read_tombstones)
 
         state_dirty = False
@@ -364,7 +367,7 @@ class CoreMemoryFileIndexer:
             # must NOT remain in the search index — drop it once.
             if label == "archive" and watermark:
                 date = filename.removesuffix(".md")
-                if date <= watermark:
+                if date <= watermark and date not in deferred:
                     # Sweep once per log, whether or not *this* indexer remembers
                     # having written it: rows from an older chunking scheme, or from
                     # before a state reset, are otherwise stranded forever.
@@ -550,35 +553,28 @@ class CoreMemoryFileIndexer:
             lifecycle = (
                 self._parse_page_lifecycle(content) if source_type == "notebook" else {}
             )
-            segments = [(content, lifecycle)]
-
-            rows = []
-            i = 0
-            for segment, claim_lifecycle in segments:
-                for chunk in self._chunk_by_paragraphs(segment):
-                    i += 1
-                    if (
-                        not chunk.strip()
-                        or " ".join(chunk.lower().split()) in tombstones
-                    ):
-                        continue
-                    rows.append(
-                        (
-                            chunk,
-                            {
-                                "source_type": source_type,
-                                "source_file": filename,
-                                "chunk_index": i,
-                                "label": label,
-                                "category": category,
-                                "tags": tags,
-                                **claim_lifecycle,
-                            },
-                            self._claim_strength(chunk, claim_lifecycle)
-                            if claim_lifecycle
-                            else 0.5,
-                        )
-                    )
+            rest, lessons = (
+                split_for_index(content)
+                if source_type == "notebook" and category == "experience"
+                else (content, [])
+            )
+            rows = [
+                (
+                    chunk,
+                    {
+                        "source_type": source_type,
+                        "source_file": filename,
+                        "chunk_index": i,
+                        "label": label,
+                        "category": category,
+                        "tags": tags,
+                        **lifecycle,
+                    },
+                    self._claim_strength(chunk, lifecycle) if lifecycle else 0.5,
+                )
+                for i, chunk in enumerate(self._chunk_by_paragraphs(rest) + lessons, 1)
+                if chunk.strip() and " ".join(chunk.lower().split()) not in tombstones
+            ]
 
         # 2. Archive logs are appended to many times a day, and every append used to
         #    re-embed the whole file: ~28x more embedding calls than facts across the

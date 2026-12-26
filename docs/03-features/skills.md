@@ -110,6 +110,17 @@ the computer's `PATH`. On a computer that doesn't meet them, the skill stays
 in the list, greyed out, with the reason, such as "This computer is missing
 himalaya", and the agent doesn't see it.
 
+## Drafts from your lessons
+
+When several lessons in your notebook add up to a procedure the agent would
+follow again, such as how releases are made in one tool, the memory
+[organizer](./memory/README.md) can write a skill from them. It arrives as a
+draft that is switched off, and the agent doesn't see it until you turn it on.
+New drafts wait at the top of the Memory page's **Organize** tab, where you can read,
+turn on or delete each one. They are also marked **Draft from your lessons** in
+the **Skills** tab. If you delete one, the organizer won't draft from the same page again. It never
+changes a skill you already have.
+
 ## Your skills sync with your memory
 
 Your own skills live in your memory vault, in its `sovereign-brain/skills/`

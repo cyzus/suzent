@@ -25,6 +25,20 @@ class ProtocolTest {
         assertEquals(normalize(fixture.getJSONObject("result")), normalize(NodeProtocol.reply(fixture.getJSONObject("invoke"), "ios")))
     }
 
+    @Test fun locationRequestsAnswerWithNoMoreThanAsked() {
+        val locations = JSONObject(requireNotNull(javaClass.classLoader?.getResourceAsStream("fixtures.json"))
+            .bufferedReader().use { it.readText() }).getJSONArray("locations")
+        for (index in 0 until locations.length()) {
+            val item = locations.getJSONObject(index)
+            val request = requireNotNull(LocationRequest.parse(item.getJSONObject("invoke")))
+            assertEquals("To find cafes near you", request.reason)
+            assertEquals(normalize(item.getJSONObject("result")),
+                normalize(request.shared(item.getDouble("latitude"), item.getDouble("longitude"), item.getDouble("accuracy"))))
+            assertFalse(request.refused(LocationRefusal.DECLINED).getBoolean("success"))
+        }
+        assertNull(LocationRequest.parse(JSONObject().put("type", "invoke").put("request_id", "one").put("command", "device.status")))
+    }
+
     @Test fun rejectsUnadvertisedCapabilities() {
         val result = NodeProtocol.reply(JSONObject().put("type", "invoke").put("request_id", "one")
             .put("command", "camera.snap"), "android")
@@ -47,6 +61,7 @@ class ProtocolTest {
     private fun normalize(value: Any?): Any? = when (value) {
         is JSONObject -> value.keys().asSequence().associateWith { normalize(value.get(it)) }
         is JSONArray -> (0 until value.length()).map { normalize(value.get(it)) }
+        is Number -> value.toDouble()
         else -> value
     }
 }

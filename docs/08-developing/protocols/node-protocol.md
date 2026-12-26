@@ -78,7 +78,13 @@ Nodes connect to the server at `ws://<host>:<port>/ws/node` and follow a JSON-RP
 ```
 
 `device_token` is a durable token from a prior operator approval; when valid it
-connects silently, skipping the pending/approval step.
+connects silently, skipping the pending/approval step. A paired phone app presents its
+client credential here instead: the user already approved that phone, so it needs no
+second approval, it is listed under the name it was paired with, and revoking it ends the
+connection at the next command.
+
+A capability may add `"timeout": 90` (seconds, up to 300) when it takes longer than the
+default 30, for example because the user answers on the device.
 
 **Server → Node** (acknowledgment):
 ```json
