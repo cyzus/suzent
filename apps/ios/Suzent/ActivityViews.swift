@@ -586,7 +586,7 @@ private func drawRunningMarks(_ marks: [SuzentCore.RunningMark], in context: ino
     }
 }
 
-/// Desktop's row-wide running surface (`generic` sweep / `browser` top bar), timed from when it started.
+/// Desktop's row-wide running surface (`generic` sweep / `browser` bottom bar), timed from when it started.
 struct RunningSurface: View {
     let kind: String?
     @State private var start = Date()

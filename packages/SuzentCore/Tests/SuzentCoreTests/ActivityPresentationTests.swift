@@ -52,6 +52,12 @@ import Testing
     #expect(runningSurfaceIsRowOverlay("generic"))
     #expect(runningSurfaceIsRowOverlay("browser"))
     #expect(!runningSurfaceIsRowOverlay("edit"))
+    // The web page loading bar runs along the bottom edge of the row.
+    if case let .rect(_, y, _, height, _, _) = runningScene("browser", elapsed: 1, width: 300, height: 46)[0] {
+        #expect(y + height == 46)
+    } else {
+        Issue.record("browser should draw a bar")
+    }
     #expect(runningScene("edit", elapsed: 1.8, width: RunningSurfaceLayout.minSlotWidth - 1, height: 24, inSlot: true).isEmpty)
     let narrowEdit = runningScene("edit", elapsed: 1.8, width: RunningSurfaceLayout.minSlotWidth, height: 24, inSlot: true)
     #expect(!narrowEdit.isEmpty)
