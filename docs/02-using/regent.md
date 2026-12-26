@@ -165,9 +165,10 @@ that session's project and briefly highlights it, and the header reads
 Regent has a [heartbeat](../03-features/automation.md#heartbeat) that is on from
 the start and runs every 30 minutes. A check-in looks for sessions that have
 stalled, for questions you haven't answered in a while, and for finished work
-you haven't looked at after a few hours. About once a day it also looks for work
-worth starting and puts it under **Suggested next** on your to-do panel, without
-messaging you about it. When everything is fine, it stays quiet and nothing is
+you haven't looked at after a few hours. When your sessions have moved on and
+**Suggested next** on your to-do panel is empty, it also looks for work worth
+starting and puts it there, without messaging you about it. It does this at most
+every three hours. When everything is fine, it stays quiet and nothing is
 added to the chat. If it nudged a stalled
 session along the way, the check-in stays in the chat so Regent remembers it,
 but you aren't notified.

@@ -271,9 +271,11 @@ before any model call:
   user (`STALL_AFTER`), and blockers unanswered for 2 hours
   (`REMIND_BLOCKED_AFTER`), and `UNREAD_SUMMARY_AT` (5) or more unread
   Mailbox notifications newer than `focal_mailbox_summarized_id`. Two more are
-  a `review` to-do still open after 3 hours (`REMIND_REVIEW_AFTER`), and, once a
-  day while tracked chats are active, having no suggested next steps
-  (`suggestions_due()`). The last one costs at most about one model turn a day.
+  a `review` to-do still open after 3 hours (`REMIND_REVIEW_AFTER`), and having
+  no suggested next steps while work has moved on (`suggestions_due()`): a chat
+  that isn't running was active after Regent last looked, at least 3 hours ago
+  (`SUGGEST_GAP`). `focal_next_steps_looked_at` records a look that found
+  nothing, so a quiet stretch costs no model turn.
 - A skipped run is recorded as run (`record_skipped_heartbeat()`), so the
   schedule advances a full interval.
 

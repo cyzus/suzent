@@ -89,13 +89,13 @@ def test_old_suggestions_leave_the_panel(db) -> None:
     assert open_next_steps() == []
 
 
-def test_a_check_in_looks_for_next_steps_once_a_day(db) -> None:
+def test_a_check_in_looks_for_next_steps_when_there_is_work(db) -> None:
     assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is False
     project = db.create_project("App", "app")
     db.create_chat("Approvals", {}, project_id=project)
     assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is True
 
-    # Nothing worth suggesting today either: not asked again.
+    # Nothing worth suggesting: not asked again while nothing moves.
     record_focal_heartbeat_done(FOCAL_CHAT_ID)
     assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is False
 
@@ -103,7 +103,40 @@ def test_a_check_in_looks_for_next_steps_once_a_day(db) -> None:
     assert focal_agent._heartbeat_findings(datetime.now(timezone.utc)) == []
 
 
-def test_an_edited_checklist_is_asked_for_next_steps_once_a_day_too(db) -> None:
+def test_next_steps_are_due_again_once_work_moves_on(db) -> None:
+    def due(now: datetime, active: datetime, state: str = "idle") -> bool:
+        chats = [{"state": state, "lastActiveAt": active.isoformat()}]
+        return regent_next_steps.suggestions_due(now, chats, looked)
+
+    looked = datetime.now(timezone.utc)
+    soon, later = looked + timedelta(hours=1), looked + timedelta(hours=4)
+    assert due(later, active=soon)
+    assert not due(later, active=soon, state="running")
+    assert not due(later, active=looked - timedelta(minutes=5))
+    assert not due(looked + timedelta(hours=2), active=soon)
+
+    # A suggestion still on the panel is not replaced by a check-in.
+    _suggest(NextStep(title="Write the notes", why="Release is due"))
+    assert not due(later, active=soon)
+    db.close_next_step(open_next_steps()[0]["id"], "started")
+    assert due(later, active=soon)
+
+
+def test_looking_for_next_steps_does_not_raise_other_findings_again(
+    db, monkeypatch
+) -> None:
+    project = db.create_project("App", "app")
+    chat_id = db.create_chat("Approvals", {}, project_id=project)
+    db.create_task(project, "Ship", "", chat_id=chat_id)
+    monkeypatch.setattr(focal_agent, "STALL_AFTER", timedelta(0))
+    findings = focal_agent._heartbeat_findings(datetime.now(timezone.utc))
+    assert findings == ["next-steps", f"stalled:{chat_id}"]
+
+    record_focal_heartbeat_done(FOCAL_CHAT_ID)
+    assert should_run_focal_heartbeat(DEFAULT_FOCAL_HEARTBEAT) is False
+
+
+def test_an_edited_checklist_is_asked_for_next_steps_too(db) -> None:
     path = db.get_project_dir(FOCAL_CHAT_ID) / "heartbeat.md"
     path.write_text("# mine\n- check email\n", encoding="utf-8")
     project = db.create_project("App", "app")

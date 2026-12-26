@@ -73,11 +73,13 @@ _CHECK_IN_GUIDANCE = {
         "relevant."
     ),
     "next-steps": (
-        "- No next steps suggested today: if the board or the user's own words "
-        "point to work worth starting, put it on their panel with manage_board "
+        "- No next steps on the user's panel, and work has moved on since you last "
+        "looked: if the board or the user's own words point to work worth starting, put it on their panel with manage_board "
         "(action='suggest_next_steps'), without a message about it."
     ),
 }
+_NEXT_STEPS_FINDING = "next-steps"
+_NEXT_STEPS_LOOKED_KEY = "focal_next_steps_looked_at"
 # New unread Mailbox notifications that make a check-in worth a summary.
 UNREAD_SUMMARY_AT = 5
 _MAX_UNREAD_LISTED = 20
@@ -744,9 +746,12 @@ def _heartbeat_findings(now: datetime) -> list[str]:
     findings = [
         f"review:{todo_id}" for todo_id in reviews_left_since(now - REMIND_REVIEW_AFTER)
     ]
-    # Keyed by day, so a day on which Regent found nothing to suggest is not retried.
-    if list_chat_states() and suggestions_due(now):
-        findings.append(f"next-steps:{now.date().isoformat()}")
+    chat = db.get_chat(FOCAL_CHAT_ID)
+    looked = (chat.config or {}).get(_NEXT_STEPS_LOOKED_KEY) if chat else None
+    if suggestions_due(
+        now, list_chat_states(), datetime.fromisoformat(looked) if looked else None
+    ):
+        findings.append(_NEXT_STEPS_FINDING)
     for project in db.list_projects(include_archived=False):
         by_chat: dict[str, list[Any]] = {}
         for task in db.list_tasks(project_id=project.id):
@@ -859,11 +864,19 @@ def record_focal_heartbeat_done(chat_id: str) -> None:
     """
     if not is_focal_chat_id(chat_id):
         return
-    findings = _heartbeat_findings(datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    findings = _heartbeat_findings(now)
+    looked = _NEXT_STEPS_FINDING in findings
+    if looked:
+        # The recorded time answers for this one. Left in the signature, its
+        # absence next time would read as something new to raise.
+        findings.remove(_NEXT_STEPS_FINDING)
     update: dict[str, Any] = {
         "focal_heartbeat_signature": _findings_signature(findings),
         "focal_heartbeat_raised": _guided_findings(findings),
     }
+    if looked:
+        update[_NEXT_STEPS_LOOKED_KEY] = now.isoformat()
     summarized = [f for f in findings if f.startswith("mailbox:")]
     if summarized:
         update["focal_mailbox_summarized_id"] = int(summarized[0].split(":", 1)[1])
