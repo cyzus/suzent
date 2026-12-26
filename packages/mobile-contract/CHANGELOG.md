@@ -1,5 +1,12 @@
 # Mobile changelog
 
+## [mobile-v0.16.3] - 2026-12-26
+
+### Release notes
+- Share your location once when the agent asks
+- Web page loading bar now runs along the bottom of the tool row
+- Question cards no longer look unanswered or mix up answers
+
 ## [mobile-v0.16.2] - 2026-12-23
 
 ### Release notes
