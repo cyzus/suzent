@@ -1431,7 +1431,7 @@ export const zhCN = {
         FocalBoardTool: {
           name: '管理看板',
           description:
-            '整理跨项目看板：关闭过期任务、解除或归档会话等待状态、新建项目及迁移会话归属。',
+            '整理跨项目看板：关闭过期任务、解除或归档会话等待状态、新建项目、迁移会话归属，以及建议下一步。',
         },
         FocalScheduleTool: {
           name: '安排唤醒',
@@ -1445,10 +1445,6 @@ export const zhCN = {
         FocalMailboxTool: {
           name: '查看收件箱',
           description: '查看收件箱里收到的事件、读取某一条，或把某一条转给项目或通知你。',
-        },
-        FocalNextStepsTool: {
-          name: '建议下一步',
-          description: '在待办里放上最多三件值得开始的事，你点“开始”后才会动手。',
         },
         FocalNotesTool: {
           name: '记笔记',

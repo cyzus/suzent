@@ -41,7 +41,6 @@ FOCAL_TOOL_NAMES = (
     "FocalBoardTool",
     "FocalScheduleTool",
     "FocalNotesTool",
-    "FocalNextStepsTool",
     "FocalMailboxTool",
     "FocalMessageTool",
     "FocalReactionTool",
@@ -75,8 +74,8 @@ _CHECK_IN_GUIDANCE = {
     ),
     "next-steps": (
         "- No next steps suggested today: if the board or the user's own words "
-        "point to work worth starting, put it on their panel with "
-        "suggest_next_steps, without a message about it."
+        "point to work worth starting, put it on their panel with manage_board "
+        "(action='suggest_next_steps'), without a message about it."
     ),
 }
 # New unread Mailbox notifications that make a check-in worth a summary.
