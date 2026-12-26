@@ -775,7 +775,7 @@ class ChatProcessor:
             from suzent.core.chat_status import begin_turn
 
             try:
-                status_turn = begin_turn(chat_id)
+                status_turn = begin_turn(chat_id, typed_message)
             except Exception as e:
                 logger.debug(f"[chat_status] reopen skipped for {chat_id}: {e}")
 

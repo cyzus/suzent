@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { ChatStateRow } from '../../lib/chatStates';
+import type { ChatStateRow, ChatTodo } from '../../lib/chatStates';
 import { RegentTodoView } from './RegentTodo';
 
 vi.mock('../../i18n', () => ({
@@ -55,6 +55,34 @@ describe("Regent's to-do panel", () => {
     expect(render([row('a', { waitingKind: 'question' })])).not.toContain(
       'sidebar.regentTodo.handled'
     );
+  });
+
+  const todo: ChatTodo = {
+    id: 1,
+    kind: 'decide',
+    title: 'Which layout?',
+    outcome: 'Only this screen changes.',
+    options: ['Use B', 'Use A'],
+    body: { type: 'kv', entries: [{ label: 'iOS build', value: 'not run' }] },
+  };
+
+  it('answers from the card, with what to look at above the options', () => {
+    const html = render([row('a', { todo })]);
+    const order = ['Which layout?', 'not run', 'Only this screen changes.', 'Use B', 'Use A'];
+    const at = order.map((text) => html.indexOf(text));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((left, right) => left - right));
+  });
+
+  it('puts finished work in its own section, below what waits', () => {
+    const html = render([
+      row('a', { state: 'idle', waitingKind: null, todo: { ...todo, kind: 'review' } }),
+      row('b', { waitingReason: 'Run it?' }),
+    ]);
+    expect(html.indexOf('Run it?')).toBeLessThan(html.indexOf('sidebar.regentTodo.review'));
+    expect(
+      render([row('a', { state: 'idle', waitingKind: null, todo: { ...todo, kind: 'review' } })])
+    ).toContain('sidebar.regentTodo.seen');
   });
 
   it('says so when nothing waits', () => {

@@ -3,6 +3,7 @@ import { ArrowsPointingOutIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useChatStates } from '../../hooks/useChatStates';
 import { useEventBus } from '../../hooks/useEventBus';
 import { useI18n } from '../../i18n';
+import { needsUser } from '../../lib/chatStates';
 import { PanelResizeHandle } from '../PanelResizeHandle';
 import { ChatIdentity } from '../StatusBar';
 
@@ -88,7 +89,7 @@ export const ChatPeekPanel: React.FC<ChatPeekPanelProps> = ({
             title={label}
             projectName={projectName}
             onBackToRegent={chatId.startsWith('subagent-') ? undefined : onClose}
-            todoCount={states?.counts.waiting}
+            todoCount={states?.chats.filter(needsUser).length}
           />
           {running && (
             <span
