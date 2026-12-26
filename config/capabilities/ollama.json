@@ -219,6 +219,108 @@
       "max_output_tokens": 2048,
       "input_cost_per_token": 0.0,
       "output_cost_per_token": 0.0
+    },
+    "ollama/deepseek-v4-pro": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 1.32e-06,
+      "output_cost_per_token": 3.96e-06,
+      "supports_function_calling": true,
+      "supports_response_schema": false,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/deepseek-v4-pro:cloud": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 1.32e-06,
+      "output_cost_per_token": 3.96e-06,
+      "supports_function_calling": true,
+      "supports_response_schema": false,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/deepseek-v4.1-flash": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 3e-07,
+      "output_cost_per_token": 1.2e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/deepseek-v4.1-flash:cloud": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 3e-07,
+      "output_cost_per_token": 1.2e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/glm-5.3-flash": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 1.5e-07,
+      "output_cost_per_token": 5e-07,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/glm-5.3-flash:cloud": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 1.5e-07,
+      "output_cost_per_token": 5e-07,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/glm-5.4": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 128000,
+      "input_cost_per_token": 1.4e-06,
+      "output_cost_per_token": 4.4e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/glm-5.4:cloud": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 128000,
+      "input_cost_per_token": 1.4e-06,
+      "output_cost_per_token": 4.4e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/kimi-k3.1-pro": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 2e-06,
+      "output_cost_per_token": 1e-05,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "ollama/kimi-k3.1-pro:cloud": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "input_cost_per_token": 2e-06,
+      "output_cost_per_token": 1e-05,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     }
   }
 }
