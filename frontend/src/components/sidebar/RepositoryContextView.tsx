@@ -307,7 +307,7 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
         </div>
       </header>
 
-      <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
+      <div className="scrollbar-thin scrollbar-stable flex-1 space-y-4 overflow-y-auto overflow-x-hidden py-4 pl-4 pr-2 pointer-coarse:pr-4">
         {error && (
           <div className="border border-brutal-red/40 bg-red-50/70 p-3 text-xs text-brutal-red dark:bg-red-950/20">
             <p>{error}</p>
