@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.34.5] - 2026-12-26
+
+### Release notes
+- Follow long jobs as a step-by-step checklist in the chat
+- Follow the agent's checklist in one line above the message box
+- Follow dialogs and alerts that a click opens in desktop control
+- Let the agent know when you write from your phone
+- Name circle chats after the agent and the channel, such as "suzent @ ops"
+- Show pictures in canvas cards, and keep finished canvases in the reply
+- See what to do next in Regent's side panel
+- Answer sessions from Regent's to-do panel, and see finished work
+- See what Regent suggests next, and start it with one click
+- Start the day with a short brief from Regent, and read hand-offs and wake-ups at a glance
+- Learn lessons from whole conversations overnight, and draft skills from them for you to turn on
+- Share your location once when the agent asks
+- Regent suggests what to do next whenever work moves on, not once a day
+- Regent no longer searches files or loads skills itself, and its Tools tab lists everything it has
+- Show the memories behind a reply next to its sources
+- Web page loading bar now runs along the bottom of the tool row
+- The side panel no longer shifts when something in it unfolds
+- Question cards no longer look unanswered or mix up answers
+
 ## [v0.34.4] - 2026-12-25
 
 ### Release notes
