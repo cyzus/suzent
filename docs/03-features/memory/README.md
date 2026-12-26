@@ -61,9 +61,10 @@ it stays searchable and is tried again later on its own.
 When the organizer has learned something in the last week, the **Organize** tab on
 the Memory page opens with a **Learned last night** (or **Learned lately**) card.
 The count of new lessons on the **Memory** tab takes you there. Each line is one
-lesson, with a link to the conversation it came from. If a lesson is wrong,
-choose **Withdraw**: it leaves your notebook, and Suzent won't learn it again.
-[Skill drafts](../skills.md#drafts-from-your-lessons) wait on the same card,
+lesson, with a link to the conversation it came from. Open a line to see what
+was tried. If a lesson is wrong, choose **Withdraw** there: it leaves your
+notebook, and Suzent won't learn it again.
+[Skill drafts](../skills.md#drafts-from-your-lessons) wait in a list below,
 where you can read them, turn them on or delete them.
 
 When a reply makes use of a lesson, a line under it says so, such as **Used a

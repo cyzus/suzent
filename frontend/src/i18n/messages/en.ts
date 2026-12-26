@@ -2755,7 +2755,12 @@ export const en = {
       withdrawFailed: 'Could not take it back. Try again.',
       keep: 'Keep',
       showAll: 'Show all {count}',
-      draft: 'Skill draft: {name}',
+      drafts: 'Skill drafts',
+      draftsIntro:
+        'Steps put together from several lessons. The agent uses one only after you turn it on.',
+      turnedOn: '“{name}” is on. You can manage it under Plugins.',
+      deleted: '“{name}” was deleted.',
+      withdrawn: 'Withdrawn. Suzent will not learn it again.',
       read: 'Read',
       turnOn: 'Turn on',
       deleteDraft: 'Delete',
@@ -2773,7 +2778,6 @@ export const en = {
       runningButton: 'Working...',
       lastTime: 'Last time',
       never: 'Never',
-      noRunsYet: 'Nothing has been organized yet.',
       result: {
         skipped: 'Skipped — nothing changed after several tries.',
         advanced: 'Organized up to {date}.',

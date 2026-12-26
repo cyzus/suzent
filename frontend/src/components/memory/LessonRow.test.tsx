@@ -24,21 +24,23 @@ const lesson: LearnedLesson = {
 };
 
 describe('LessonRow', () => {
-  it('shows the lesson, its conversation and a way to take it back', () => {
-    const html = renderToStaticMarkup(
-      <LessonRow lesson={lesson} onWithdrawn={vi.fn()} onOpenNote={vi.fn()} />
-    );
+  it('leads with the lesson and its conversation', () => {
+    const html = renderToStaticMarkup(<LessonRow lesson={lesson} onOpenNote={vi.fn()} />);
     expect(html).toContain('Sync before testing');
     expect(html).toContain('From “Fix CI”');
+    expect(html).not.toContain('pytest alone');
+    expect(html).not.toContain('Withdraw');
+  });
+
+  it('opens to what was tried and a way to take it back', () => {
+    const html = renderToStaticMarkup(<LessonRow lesson={lesson} onOpenNote={vi.fn()} startOpen />);
+    expect(html).toContain('pytest alone');
     expect(html).toContain('Open page');
     expect(html).toContain('Withdraw');
-    expect(html).not.toContain('pytest alone');
   });
 
   it('leaves out a link to the chat already open', () => {
-    const html = renderToStaticMarkup(
-      <LessonRow lesson={lesson} onWithdrawn={vi.fn()} currentChatId="c1" />
-    );
+    const html = renderToStaticMarkup(<LessonRow lesson={lesson} currentChatId="c1" startOpen />);
     expect(html).not.toContain('Fix CI');
     expect(html).not.toContain('Open page');
   });

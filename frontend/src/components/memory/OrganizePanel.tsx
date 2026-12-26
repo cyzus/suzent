@@ -2,7 +2,7 @@
  * Organize panel — where the background tidy-up of memory is watched and started.
  *
  * It leads with one plain sentence about where things stand and what happened last
- * time; the numbers behind it (backlog, waiting notes, the periodic check) sit in a
+ * time; what it learned comes first, and the numbers behind it (backlog, waiting notes, the periodic check) sit in a
  * collapsed details section for whoever wants them.
  */
 import React from 'react';
@@ -84,13 +84,11 @@ export function OrganizePanel({
     <div className="space-y-4">
       <LearnedCard onOpenNote={onOpenNote} lastRun={status?.last_ingest_finished_at} />
 
-      <div className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-4 py-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h3 className="font-brutal text-xl uppercase tracking-tight leading-tight">
-              {headline}
-            </h3>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            <h3 className="text-sm font-bold text-brutal-black dark:text-white">{headline}</h3>
+            <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
               {organizedThrough
                 ? t('memoryView.organize.through', { date: organizedThrough })
                 : t('memoryView.organize.intro')}
@@ -98,11 +96,11 @@ export function OrganizePanel({
           </div>
           <BrutalButton
             type="button"
-            variant="dark"
+            size="sm"
             surface="flat"
             onClick={() => void runIngest()}
             disabled={!canRun}
-            className="shrink-0 px-4 py-2 text-xs whitespace-nowrap disabled:opacity-40"
+            className="shrink-0 self-start whitespace-nowrap disabled:opacity-40 sm:self-auto"
           >
             {runningIngest || status?.phase === 'running_agent'
               ? t('memoryView.organize.runningButton')
@@ -110,31 +108,22 @@ export function OrganizePanel({
           </BrutalButton>
         </div>
 
-        <div className="mt-5 border-t border-neutral-200 dark:border-zinc-700 pt-4">
-          <div className="mb-2 flex items-baseline justify-between gap-3">
-            <span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-              {t('memoryView.organize.lastTime')}
-            </span>
-            <span className="font-mono text-[10px] font-bold text-neutral-500 dark:text-neutral-400">
-              {formatWhen(status?.last_ingest_finished_at)}
-            </span>
-          </div>
-          {lastText ? (
-            <div className="max-h-48 overflow-y-auto overflow-x-hidden pr-1 text-sm leading-6 wrap-break-word">
+        {lastText && (
+          <details className="mt-3 border-t border-neutral-200 pt-2.5 dark:border-zinc-700">
+            <summary className="cursor-pointer select-none text-xs text-neutral-600 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white">
+              {t('memoryView.organize.lastTime')} · {formatWhen(status?.last_ingest_finished_at)}
+            </summary>
+            <div className="mt-2 max-h-48 overflow-y-auto overflow-x-hidden pr-1 text-sm leading-6 wrap-break-word">
               <MarkdownRenderer content={lastText} />
             </div>
-          ) : (
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              {t('memoryView.organize.noRunsYet')}
-            </p>
-          )}
-        </div>
+          </details>
+        )}
 
         {error && <p className="mt-3 font-mono text-[11px] text-brutal-red">{error}</p>}
       </div>
 
       <details className="group border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800">
-        <summary className="cursor-pointer select-none px-4 py-3 text-xs font-bold uppercase tracking-wide">
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold">
           {t('memoryView.organize.details')}
         </summary>
         <div className="grid grid-cols-1 gap-6 border-t border-neutral-200 dark:border-zinc-700 p-4 lg:grid-cols-2">

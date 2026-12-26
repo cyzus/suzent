@@ -3,7 +3,7 @@
  * tidy-up had learned. Opens to the lesson, where it came from, and a way to take it back.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { lessonDate } from '../../lib/lessons';
@@ -39,10 +39,6 @@ export const UsedLessons: React.FC<UsedLessonsProps> = ({ chatId, turnKey }) => 
     };
   }, [chatId, turnKey]);
 
-  const drop = useCallback((id: string): void => {
-    setLessons((current) => current.filter((lesson) => lesson.id !== id));
-  }, []);
-
   if (lessons.length === 0) return null;
   const label =
     lessons.length === 1
@@ -50,7 +46,7 @@ export const UsedLessons: React.FC<UsedLessonsProps> = ({ chatId, turnKey }) => 
       : t('chatMessage.usedLessons', { count: String(lessons.length) });
 
   return (
-    <div className="chat-transcript-column mx-auto mt-2 pl-1 pr-4 md:pr-12">
+    <div className="chat-transcript-column mx-auto -mt-3 pl-1 pr-4 md:pr-12">
       <button
         type="button"
         aria-expanded={open}
@@ -66,7 +62,12 @@ export const UsedLessons: React.FC<UsedLessonsProps> = ({ chatId, turnKey }) => 
       {open && (
         <ul className="mt-1.5 divide-y divide-neutral-200 border border-neutral-200 bg-white dark:divide-zinc-700 dark:border-zinc-700 dark:bg-zinc-800">
           {lessons.map((lesson) => (
-            <LessonRow key={lesson.id} lesson={lesson} currentChatId={chatId} onWithdrawn={drop} />
+            <LessonRow
+              key={lesson.id}
+              lesson={lesson}
+              currentChatId={chatId}
+              startOpen={lessons.length === 1}
+            />
           ))}
         </ul>
       )}

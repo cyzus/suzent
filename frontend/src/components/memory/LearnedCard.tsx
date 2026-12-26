@@ -4,7 +4,7 @@
  * nothing, so the tab never opens on an empty box.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { isFromLastNight } from '../../lib/lessons';
 import { memoryApi } from '../../lib/memoryApi';
@@ -15,34 +15,41 @@ import { BrutalButton } from '../BrutalButton';
 import { LessonRow } from './LessonRow';
 import { MemoryMarkdown } from './MemoryMarkdown';
 
-const VISIBLE_LESSONS = 4;
+const VISIBLE_LESSONS = 5;
+const CARD = 'border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800';
+const ROWS = 'divide-y divide-neutral-200 dark:divide-zinc-700';
 
-interface DraftRowProps {
-  draft: Skill;
-  onDone: (id: string) => void;
-}
+type DraftState = 'idle' | 'busy' | 'failed' | 'on' | 'deleted';
 
-const DraftRow: React.FC<DraftRowProps> = ({ draft, onDone }) => {
+const DraftRow: React.FC<{ draft: Skill }> = ({ draft }) => {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const [state, setState] = useState<DraftState>('idle');
 
-  const act = async (action: () => Promise<void>): Promise<void> => {
+  const act = async (action: () => Promise<void>, done: DraftState): Promise<void> => {
     setState('busy');
     try {
       await action();
-      onDone(draft.id);
+      setState(done);
     } catch {
       setState('failed');
     }
   };
 
+  if (state === 'on' || state === 'deleted') {
+    return (
+      <li role="status" className="px-4 py-3 text-xs text-neutral-500 dark:text-neutral-400">
+        {t(`memoryView.learned.${state === 'on' ? 'turnedOn' : 'deleted'}`, { name: draft.name })}
+      </li>
+    );
+  }
+
   return (
-    <li className="px-3 py-2.5">
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1 basis-60">
-          <div className="text-[13px] font-semibold leading-5 text-brutal-black dark:text-white">
-            {t('memoryView.learned.draft', { name: draft.name })}
+    <li className="px-4 py-3">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-64">
+          <div className="text-sm font-semibold leading-6 text-brutal-black dark:text-white">
+            {draft.name}
           </div>
           <p className="text-xs leading-5 text-neutral-600 dark:text-neutral-400">
             {draft.description}
@@ -62,7 +69,7 @@ const DraftRow: React.FC<DraftRowProps> = ({ draft, onDone }) => {
             surface="flat"
             size="sm"
             disabled={state === 'busy'}
-            onClick={() => void act(() => deleteSkillDraft(draft.id))}
+            onClick={() => void act(() => deleteSkillDraft(draft.id), 'deleted')}
           >
             {t('memoryView.learned.deleteDraft')}
           </BrutalButton>
@@ -71,7 +78,7 @@ const DraftRow: React.FC<DraftRowProps> = ({ draft, onDone }) => {
             size="sm"
             variant="primary"
             disabled={state === 'busy'}
-            onClick={() => void act(() => toggleSkill(draft.id, true))}
+            onClick={() => void act(() => toggleSkill(draft.id, true), 'on')}
           >
             {t('memoryView.learned.turnOn')}
           </BrutalButton>
@@ -83,13 +90,20 @@ const DraftRow: React.FC<DraftRowProps> = ({ draft, onDone }) => {
         </p>
       )}
       {open && (
-        <div className="mt-2 max-h-80 overflow-y-auto border border-neutral-200 bg-neutral-50 px-3 py-2 text-[13px] dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="mt-3 max-h-80 overflow-y-auto border border-neutral-200 bg-neutral-50 px-3 py-2 text-[13px] dark:border-zinc-700 dark:bg-zinc-900">
           <MemoryMarkdown content={draft.body ?? ''} />
         </div>
       )}
     </li>
   );
 };
+
+const GroupHeader: React.FC<{ title: string; intro: string }> = ({ title, intro }) => (
+  <header className="border-b border-neutral-200 px-4 py-3 dark:border-zinc-700">
+    <h3 className="text-sm font-bold text-brutal-black dark:text-white">{title}</h3>
+    <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">{intro}</p>
+  </header>
+);
 
 interface LearnedCardProps {
   onOpenNote: (target: string) => void;
@@ -126,59 +140,52 @@ export const LearnedCard: React.FC<LearnedCardProps> = ({ onOpenNote, lastRun })
     };
   }, [lastRun]);
 
-  const dropLesson = useCallback((id: string): void => {
-    setLessons((current) => current.filter((lesson) => lesson.id !== id));
-  }, []);
-  const dropDraft = useCallback((id: string): void => {
-    setDrafts((current) => current.filter((draft) => draft.id !== id));
-  }, []);
-
-  if (lessons.length === 0 && drafts.length === 0) return null;
-
   const lastNight = lessons.length > 0 && isFromLastNight(lessons[0].learned_at);
   const visible = showAll ? lessons : lessons.slice(0, VISIBLE_LESSONS);
 
   return (
-    <section
-      aria-label={t('memoryView.learned.recently')}
-      className="border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800"
-    >
-      <header className="border-b border-neutral-200 px-3 py-2 dark:border-zinc-700">
-        <h3 className="font-brutal text-base uppercase leading-none tracking-tight text-brutal-black dark:text-white">
-          {lastNight ? t('memoryView.learned.lastNight') : t('memoryView.learned.recently')}
-        </h3>
-        <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">
-          {t('memoryView.learned.intro')}
-        </p>
-      </header>
-      <ul className="divide-y divide-neutral-200 dark:divide-zinc-700">
-        {drafts.map((draft) => (
-          <DraftRow key={draft.id} draft={draft} onDone={dropDraft} />
-        ))}
-        {visible.map((lesson) => (
-          <LessonRow
-            key={lesson.id}
-            lesson={lesson}
-            onWithdrawn={dropLesson}
-            onOpenNote={onOpenNote}
+    <>
+      {lessons.length > 0 && (
+        <section className={CARD}>
+          <GroupHeader
+            title={lastNight ? t('memoryView.learned.lastNight') : t('memoryView.learned.recently')}
+            intro={t('memoryView.learned.intro')}
           />
-        ))}
-      </ul>
-      {lessons.length > VISIBLE_LESSONS && (
-        <div className="border-t border-neutral-200 px-3 py-1.5 dark:border-zinc-700">
-          <BrutalButton
-            surface="flat"
-            size="sm"
-            variant="ghost"
-            aria-expanded={showAll}
-            onClick={() => setShowAll(!showAll)}
-          >
-            {showAll
-              ? t('memoryView.recent.hide')
-              : t('memoryView.learned.showAll', { count: String(lessons.length) })}
-          </BrutalButton>
-        </div>
+          <ul className={ROWS}>
+            {visible.map((lesson) => (
+              <LessonRow key={lesson.id} lesson={lesson} onOpenNote={onOpenNote} />
+            ))}
+          </ul>
+          {lessons.length > VISIBLE_LESSONS && (
+            <div className="border-t border-neutral-200 px-2 py-1.5 dark:border-zinc-700">
+              <BrutalButton
+                surface="flat"
+                size="sm"
+                variant="ghost"
+                aria-expanded={showAll}
+                onClick={() => setShowAll(!showAll)}
+              >
+                {showAll
+                  ? t('memoryView.recent.hide')
+                  : t('memoryView.learned.showAll', { count: String(lessons.length) })}
+              </BrutalButton>
+            </div>
+          )}
+        </section>
       )}
-    </section>
+      {drafts.length > 0 && (
+        <section className={CARD}>
+          <GroupHeader
+            title={t('memoryView.learned.drafts')}
+            intro={t('memoryView.learned.draftsIntro')}
+          />
+          <ul className={ROWS}>
+            {drafts.map((draft) => (
+              <DraftRow key={draft.id} draft={draft} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 };
