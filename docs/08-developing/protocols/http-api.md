@@ -166,6 +166,8 @@ that request.
 | GET | `/focal/chats` | List tracked chat states (`waiting`, `running`, `resolved`, `idle`) with optional `?project_id=` or `?chat_id=` filter |
 | POST | `/focal/todos/{todo_id}/answer` | Answer a to-do with one of its options (`{"option": index}`), sent to its chat as the user's reply |
 | POST | `/focal/todos/{todo_id}/dismiss` | Take a to-do off the panel without a reply |
+| POST | `/focal/next-steps/{step_id}/start` | Hand a suggested next step to Regent as the user's message |
+| POST | `/focal/next-steps/{step_id}/dismiss` | Turn a suggested next step down |
 | POST | `/chats/{chat_id}/resolved` | Mark a tracked chat resolved or reopen it (`{"resolved": bool}`) |
 | POST | `/presence` | Report which view the desktop user is currently looking at (`{"chatId": "<id>"}`, `"mailbox"`, or `null`) for notification gating |
 | GET | `/focal/panel` | Fixed tool list and scheduled wake-ups |

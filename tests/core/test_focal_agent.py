@@ -487,6 +487,10 @@ def test_quiet_heartbeat_skips_the_model_until_something_changes(
     project_id = db.create_project("Ops", "ops")
     chat_id = db.create_chat("Deploy", {}, project_id=project_id)
     db.create_task(project_id, "Ship release", "", chat_id=chat_id)
+    # The daily look for next steps has its own tests.
+    monkeypatch.setattr(
+        "suzent.core.regent_next_steps.suggestions_due", lambda now: False
+    )
 
     assert focal_agent.should_run_focal_heartbeat(default) is False
 

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { ChatStateRow, ChatTodo } from '../../lib/chatStates';
+import type { ChatStateRow, ChatTodo, NextStep } from '../../lib/chatStates';
 import { RegentTodoView } from './RegentTodo';
 
 vi.mock('../../i18n', () => ({
@@ -27,10 +27,11 @@ const row = (chatId: string, extra: Partial<ChatStateRow> = {}): ChatStateRow =>
   ...extra,
 });
 
-const render = (rows: ChatStateRow[], projectFilter = ''): string =>
+const render = (rows: ChatStateRow[], projectFilter = '', nextSteps: NextStep[] = []): string =>
   renderToStaticMarkup(
     <RegentTodoView
       rows={rows}
+      nextSteps={nextSteps}
       projectFilter={projectFilter}
       onOpenChat={() => {}}
       onResolve={() => {}}
@@ -83,6 +84,17 @@ describe("Regent's to-do panel", () => {
     expect(
       render([row('a', { state: 'idle', waitingKind: null, todo: { ...todo, kind: 'review' } })])
     ).toContain('sidebar.regentTodo.seen');
+  });
+
+  it('offers what Regent suggests last, and only for the project in view', () => {
+    const nextSteps = [
+      { id: 1, title: 'Run the iOS build', why: 'Skipped', projectId: 'p', projectName: 'suzent' },
+      { id: 2, title: 'Elsewhere', why: 'Other', projectId: 'q', projectName: 'other' },
+    ];
+    const html = render([row('a')], 'p', nextSteps);
+    expect(html.indexOf('Chat a')).toBeLessThan(html.indexOf('Run the iOS build'));
+    expect(html).not.toContain('Elsewhere');
+    expect(render([], '', nextSteps)).toContain('sidebar.regentTodo.start');
   });
 
   it('says so when nothing waits', () => {

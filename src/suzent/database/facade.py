@@ -9,6 +9,7 @@ from .inbox import AgentInboxOperationsMixin
 from .mailbox import MailboxOperationsMixin
 from .memory_recalls import MemoryRecallOperationsMixin
 from .migrations import DatabaseMigrationMixin
+from .next_steps import NextStepOperationsMixin
 from .notifications import BackgroundNotificationOperationsMixin
 from .postprocess import PostprocessOperationsMixin
 from .prepared_summaries import PreparedSummaryOperationsMixin
@@ -34,6 +35,7 @@ class ChatDatabase(
     InputSuggestionOperationsMixin,
     ChatStatusOperationsMixin,
     TodoOperationsMixin,
+    NextStepOperationsMixin,
     MemoryRecallOperationsMixin,
     PreparedSummaryOperationsMixin,
     BackgroundNotificationOperationsMixin,
