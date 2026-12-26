@@ -191,6 +191,20 @@ class TodoItemModel(SQLModel, table=True):
     closed_at: Optional[datetime] = None
 
 
+class NextStepModel(SQLModel, table=True):
+    """Work Regent suggests the user start, on its to-do panel."""
+
+    __tablename__ = "regent_next_steps"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    why: str
+    project_id: Optional[str] = None
+    status: str = Field(default="open", index=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    closed_at: Optional[datetime] = None
+
+
 class MemoryRecallModel(SQLModel, table=True):
     """The memories retrieved for a chat's latest turn, kept for display only."""
 

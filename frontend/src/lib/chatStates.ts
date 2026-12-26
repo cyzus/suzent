@@ -53,7 +53,17 @@ export interface ChatStateRow {
   todo?: ChatTodo;
 }
 
+/** Work Regent suggests; nothing begins until the user starts it. */
+export interface NextStep {
+  id: number;
+  title: string;
+  why: string;
+  projectId: string | null;
+  projectName: string | null;
+}
+
 export interface ChatStates {
+  nextSteps?: NextStep[];
   approvalChatIds?: string[];
   questionChatIds?: string[];
   chats: ChatStateRow[];
@@ -167,6 +177,18 @@ export async function dismissTodo(todoId: number): Promise<void> {
   });
   if (!response.ok) throw new Error(`Failed to dismiss: ${response.status}`);
 }
+
+async function postNextStep(stepId: number, action: 'start' | 'dismiss'): Promise<void> {
+  const response = await fetch(`${getApiBase()}/focal/next-steps/${stepId}/${action}`, {
+    method: 'POST',
+  });
+  if (!response.ok) throw new Error(`Failed to ${action} next step: ${response.status}`);
+}
+
+/** Hand a suggested next step to Regent. Rejects when Regent did not take it. */
+export const startNextStep = (stepId: number): Promise<void> => postNextStep(stepId, 'start');
+
+export const dismissNextStep = (stepId: number): Promise<void> => postNextStep(stepId, 'dismiss');
 
 /** Whether the chat has something on the to-do panel. */
 export function needsUser(row: ChatStateRow): boolean {

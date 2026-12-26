@@ -49,7 +49,8 @@ Focal-only behavior lives in Focal-only tools, so other agents' schemas never
 carry it. They sit together in `suzent.tools.focal`: `FocalDispatchTool`
 (`agent_dispatch`, a subclass of `AgentSendTool`), `FocalScheduleTool`
 (`schedule_wakeup`, a subclass of `ScheduleTool`), `FocalNotesTool`
-(`update_notes`) and `FocalMailboxTool` (`mailbox`). The two subclasses call their parents' internals, so a change
+(`update_notes`) and
+`FocalMailboxTool` (`mailbox`). The two subclasses call their parents' internals, so a change
 to `AgentSendTool._deliver` or `ScheduleTool`'s helpers needs a look there too.
 `mailbox` lists and reads `mailbox_items`, wrapping contents as outside data,
 and its `reroute` calls `route_or_override_mailbox_item(pin_rule=False,
@@ -269,7 +270,10 @@ before any model call:
   are sessions idle for 30 minutes with open tasks and nothing waiting on the
   user (`STALL_AFTER`), and blockers unanswered for 2 hours
   (`REMIND_BLOCKED_AFTER`), and `UNREAD_SUMMARY_AT` (5) or more unread
-  Mailbox notifications newer than `focal_mailbox_summarized_id`.
+  Mailbox notifications newer than `focal_mailbox_summarized_id`. Two more are
+  a `review` to-do still open after 3 hours (`REMIND_REVIEW_AFTER`), and, once a
+  day while tracked chats are active, having no suggested next steps
+  (`suggestions_due()`). The last one costs at most about one model turn a day.
 - A skipped run is recorded as run (`record_skipped_heartbeat()`), so the
   schedule advances a full interval.
 
@@ -278,11 +282,26 @@ check-in turn succeeds, so a failed or preempted check-in raises the same
 findings next time. It also stores the newest summarized Mailbox id in
 `focal_mailbox_summarized_id`.
 
+What Suzent itself wants from a check-in stays out of `heartbeat.md`, so it
+reaches users who edited theirs. `build_heartbeat_reminder()` adds
+`focal_check_in_guidance()` before the checklist: one instruction for finished
+work left to review and one for suggesting next steps, each only when
+`_heartbeat_findings()` has it. The prompt says the user's checklist wins where
+they differ. `focal_heartbeat_raised` keeps the findings already asked about, so
+an edited checklist, which runs every time, is not asked again.
+
 Unread Mailbox notifications since the last summary are listed in a
 `## Mailbox` section at the end of the board (at most 20, marked as outside
 data), so they reach Regent with the next board update. The default
 checklist asks Regent to tell the user only what matters and sum the rest up
 in one line by kind. Items read in the Mailbox drop out of the count.
+
+Next steps (`core/regent_next_steps.py`, table `regent_next_steps`) come from
+`manage_board` with `action="suggest_next_steps"`, which replaces the open ones, takes
+at most three, and refuses a title the user dismissed in the last 14 days. They
+show for two days, in `nextSteps` of `GET /focal/chats` and under
+`## Suggested next steps` on Regent's own board. Starting one posts its title and
+reason to Regent's chat as the user's message.
 
 A quiet check-in is rolled back only if it did nothing. `turn_acted()` looks
 for any tool call outside the look-up tools (`_OBSERVING_TOOL_NAMES`): a
@@ -352,6 +371,8 @@ from tasks or replies.
 | `GET /focal/chats` | `list_chat_states()` with per-state counts; `?project_id=` narrows it to one project, and `?chat_id=` returns that one chat however long it has been quiet |
 | `POST /focal/todos/{id}/answer` | Body `{"option": index}`: send that option to the to-do's chat as the user's reply; `409` when it is already closed or the chat is busy |
 | `POST /focal/todos/{id}/dismiss` | Take the to-do off the panel without a reply |
+| `POST /focal/next-steps/{id}/start` | Send a suggested next step to Regent as the user's message; `409` when it is already closed or Regent is busy |
+| `POST /focal/next-steps/{id}/dismiss` | Turn a suggested next step down |
 | `POST /chats/{id}/resolved` | Body `{"resolved": bool}`: resolve the chat for the user, or reopen it |
 | `GET /focal/panel` | The fixed tool list and scheduled wake-ups, for the Tools tab |
 | `DELETE /focal/wakeups/{job_id}` | Cancel one of Focal's own wake-ups; any other job id is refused |

@@ -1127,9 +1127,14 @@ export const zhCN = {
     regentTodo: {
       answer: '等你回答',
       review: '做完等你看',
+      next: '建议下一步',
+      start: '开始',
+      notNow: '不用了',
+      startFailed: '没有交给 Regent，请稍后重试。',
       kind: {
         decide: '要你决定',
         review: '做完了',
+        next: '建议',
       },
       seen: '看过了',
       sendFailed: '没有送到，请重试，或打开会话回答。',
@@ -1426,7 +1431,7 @@ export const zhCN = {
         FocalBoardTool: {
           name: '管理看板',
           description:
-            '整理跨项目看板：关闭过期任务、解除或归档会话等待状态、新建项目及迁移会话归属。',
+            '整理跨项目看板：关闭过期任务、解除或归档会话等待状态、新建项目、迁移会话归属，以及建议下一步。',
         },
         FocalScheduleTool: {
           name: '安排唤醒',

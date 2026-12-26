@@ -69,7 +69,9 @@ from suzent.routes.chat_routes import (
     get_chats,
     answer_todo,
     delete_focal_wakeup,
+    dismiss_next_step,
     dismiss_todo,
+    start_next_step,
     get_chat_states,
     get_focal_agent,
     post_presence,
@@ -1543,6 +1545,14 @@ app = Starlette(
         Route("/focal/chats", get_chat_states, methods=["GET"]),
         Route("/focal/todos/{todo_id:int}/answer", answer_todo, methods=["POST"]),
         Route("/focal/todos/{todo_id:int}/dismiss", dismiss_todo, methods=["POST"]),
+        Route(
+            "/focal/next-steps/{step_id:int}/start", start_next_step, methods=["POST"]
+        ),
+        Route(
+            "/focal/next-steps/{step_id:int}/dismiss",
+            dismiss_next_step,
+            methods=["POST"],
+        ),
         Route("/focal/wakeups/{job_id:int}", delete_focal_wakeup, methods=["DELETE"]),
         Route("/chats/{chat_id}/mark-read", mark_chat_read, methods=["POST"]),
         Route("/chats/{chat_id}/trace", start_chat_trace, methods=["POST"]),

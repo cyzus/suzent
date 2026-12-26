@@ -102,8 +102,14 @@ you what to do next. It has two tabs:
   suggested one first. Clicking one sends it to that chat as your reply and the
   work goes on; replying in the chat yourself does the same. **Already handled**
   and **Seen it** take an item off without a reply. In the session itself, the
-  same question waits right above the message box. While you peek a session,
-  **Back to to-dos** shows how many are left.
+  same question waits right above the message box.
+
+  Below them, **Suggested next** holds up to three things Regent thinks are
+  worth starting, each with its reason. Nothing begins until you press
+  **Start**, which hands it to Regent as if you had asked for it. **Not this
+  one** removes it, and Regent won't suggest the same thing again for two weeks.
+
+  While you peek a session, **Back to to-dos** shows how many are left.
   Filtering the left list to one project filters this list too.
 - **Runtime & Context** shows Regent's workspace, instructions, memory,
   scheduled wake-ups, heartbeat, and context window.
@@ -152,14 +158,20 @@ that session's project and briefly highlights it, and the header reads
 
 Regent has a [heartbeat](../03-features/automation.md#heartbeat) that is on from
 the start and runs every 30 minutes. A check-in looks for sessions that have
-stalled and for questions you haven't answered in a while. When everything is
-fine, it stays quiet and nothing is added to the chat. If it nudged a stalled
+stalled, for questions you haven't answered in a while, and for finished work
+you haven't looked at after a few hours. About once a day it also looks for work
+worth starting and puts it under **Suggested next** on your to-do panel, without
+messaging you about it. When everything is fine, it stays quiet and nothing is
+added to the chat. If it nudged a stalled
 session along the way, the check-in stays in the chat so Regent remembers it,
 but you aren't notified.
 
 To change what it looks for, edit `heartbeat.md`, change the interval, or turn
 heartbeat off from the heartbeat indicator popover in the top header (you can
 also toggle it in the **Environment** side panel). Turning it off sticks.
+Regent looks for finished work and suggestions whatever your `heartbeat.md` says.
+If you don't want that, write it there, for example "don't suggest next steps":
+your list wins.
 
 During its heartbeat, Regent also automatically summarizes unread
 [Mailbox](../03-features/mailbox.md) notifications once 5 or more pile up.
