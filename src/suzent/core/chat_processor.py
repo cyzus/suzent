@@ -737,6 +737,7 @@ class ChatProcessor:
         prompt_context: list[str] | None = None,
         approvals_already_resolved: bool = False,
         model_images: list[BinaryContent] | None = None,
+        message_origin: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Process a user message turn:
@@ -867,6 +868,7 @@ class ChatProcessor:
         deps = build_agent_deps(chat_id=chat_id, user_id=user_id, config=config)
         deps.model_id = getattr(agent, "_model_id", None) or config.get("model")
         deps.incoming_citation_sources = list(incoming_citation_sources or [])
+        deps.message_origin = None if resume_approvals else message_origin
         # System/forked chats never persist agent_state — they reset before each run.
         deps.stateless = self._is_system_chat(chat_id)
         if not deps.stateless:
@@ -876,7 +878,10 @@ class ChatProcessor:
         message_history = _message_history_override
         _agent_state_before: Optional[bytes] = None
         _messages_before: list = []
-        if message_history is None:
+        if message_history is not None:
+            # Reminder providers read what they already sent from here.
+            deps.last_messages = message_history
+        else:
             try:
 
                 def _restore_history():
@@ -949,6 +954,7 @@ class ChatProcessor:
             is_social=is_social,
             resume_approvals=resume_approvals,
             is_heartbeat=is_heartbeat,
+            message_origin=message_origin,
         )
         if retry_stream is not None:
             async for chunk in retry_stream:
@@ -2263,6 +2269,7 @@ class ChatProcessor:
         is_social: bool,
         resume_approvals: Optional[List[Dict]],
         is_heartbeat: bool,
+        message_origin: str | None = None,
     ) -> Optional[AsyncGenerator[str, None]]:
         """Detect /retry or /retry-edit and return a replay stream, else None.
 
@@ -2341,6 +2348,7 @@ class ChatProcessor:
             file_mentions=turn_input.get("file_mentions"),
             config_override=merged_config,
             is_social=is_social,
+            message_origin=message_origin,
         )
 
     async def process_steer(
@@ -2351,6 +2359,7 @@ class ChatProcessor:
         config_override: Dict = None,
         files: List[Any] = None,
         file_mentions: List[Any] = None,
+        message_origin: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Interrupt the current run and redirect the agent.
@@ -2426,6 +2435,7 @@ class ChatProcessor:
             config_override=config_override,
             _message_history_override=message_history,
             _runtime_prompt_prefix=steering_text if carries_attachments else "",
+            message_origin=message_origin,
             # The steering text goes straight into history, so message_content is
             # empty — but this is user-initiated work that can trigger another
             # continuation, so it spends a slot like any other turn.

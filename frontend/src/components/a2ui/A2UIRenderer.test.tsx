@@ -6,8 +6,9 @@ import { A2UIRenderer } from './A2UIRenderer';
 import { InlineSurface } from './InlineSurface';
 import { InlineSurfaceProvider } from './InlineSurfaceContext';
 import { ExpandedSurfaceCard } from '../ExpandedSurfaceCard';
+import { resolveImageSource } from './components/A2UIImageComponent';
 import { compareTableCellValues } from './components/A2UITableComponent';
-import { pickVisibleAxisIndices } from './components/A2UIChartComponent';
+import { niceAxisTicks, pickVisibleAxisIndices } from './components/A2UIChartComponent';
 
 vi.mock('./SaveSurfaceButton', () => ({
   SaveSurfaceButton: () => null,
@@ -279,6 +280,72 @@ describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
     expect(html).not.toContain('javascript:alert');
   });
 
+  it('opens a card with its first image as a cover, above the title', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'card',
+            title: 'Kyoto',
+            children: [
+              { type: 'image', src: 'https://example.com/kyoto.jpg', alt: 'A red gate' },
+              { type: 'text', content: 'Six slow days' },
+            ],
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html.indexOf('kyoto.jpg')).toBeLessThan(html.indexOf('>Kyoto<'));
+    expect(html).toContain('aspect-video');
+    expect(html).not.toContain('uppercase');
+  });
+
+  it('writes the value on each bar of a single-series chart, without a legend', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <A2UIRenderer
+          onAction={vi.fn()}
+          component={{
+            type: 'chart',
+            title: 'Cost',
+            labels: ['Kyoto', 'Osaka'],
+            series: [{ name: 'Total', values: [2840, 3340] }],
+            unit: '$',
+          }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('$2,840');
+    expect(html).toContain('$3,340');
+    expect(html).not.toContain('Total');
+  });
+
+  it.each([
+    [0, 1800, [0, 500, 1000, 1500, 2000]],
+    [0, 0, [0, 0.25, 0.5, 0.75, 1]],
+    [12, 100, [0, 25, 50, 75, 100]],
+    [-30, 45, [-40, -20, 0, 20, 40, 60]],
+    [0, 0.3, [0, 0.1, 0.2, 0.3]],
+  ])('rounds the axis for %d to %d', (min, max, expected) => {
+    expect(niceAxisTicks(min, max)).toEqual(expected);
+  });
+
+  it.each([
+    ['https://example.com/a.png', { kind: 'url', url: 'https://example.com/a.png' }],
+    ['/workspace/a.png', { kind: 'file', path: '/workspace/a.png' }],
+    ['charts/a.png', { kind: 'file', path: 'charts/a.png' }],
+    ['C:\\pics\\a.png', { kind: 'file', path: 'C:\\pics\\a.png' }],
+    ['javascript:alert(1)', null],
+    ['data:text/html,x', null],
+    ['//example.com/a.png', null],
+    ['  ', null],
+  ])('resolves the image source %s', (src, expected) => {
+    expect(resolveImageSource(src)).toEqual(expected);
+  });
+
   it('omits permanent header bar on untitled inline surfaces so visuals blend into prose', () => {
     const surface = {
       id: 'sunset-sim',
@@ -316,7 +383,7 @@ describe('Interactive A2UI primitives (table, tabs, collapsible)', () => {
     );
 
     expect(html).toContain('Net Profit');
-    expect(html).toContain('-22');
+    expect(html).toContain('>-20<');
     expect(html).toContain('stroke-width="1.2"');
   });
 
