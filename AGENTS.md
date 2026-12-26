@@ -24,6 +24,7 @@ Full documentation lives in `docs/`. Each numbered folder is a sidebar section o
 - Use type hints everywhere in Python
 - Keep functions focused on a single responsibility
 - No unnecessary abstractions: three similar lines beat a premature helper
+- Don't reach for a new agent tool first: use existing tools, context, a skill or an existing tool's parameter if one works, and say in the PR why they don't (`docs/08-developing/contributing/development-guide.md#before-adding-an-agent-tool`)
 
 ## Package Management
 
