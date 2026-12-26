@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - See what to do next in Regent's side panel
 - Answer sessions from Regent's to-do panel, and see finished work
 - See what Regent suggests next, and start it with one click
+- Start the day with a short brief from Regent, and read hand-offs and wake-ups at a glance
+- Learn lessons from whole conversations overnight, and draft skills from them for you to turn on
+- Share your location once when the agent asks
 
 ## [v0.34.4] - 2026-12-25
 
