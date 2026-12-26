@@ -11,6 +11,7 @@ import {
   hasStreamedOutput,
 } from '../../lib/chatUtils';
 import { ThinkingAnimation } from './ThinkingAnimation';
+import { TurnMemoriesButton } from './TurnMemories';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import {
   ImageResultGallery,
@@ -1283,10 +1284,11 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   ) : null;
 
   const messageFooter = conversational ? (
-    !isThinking && (bottomSuzentBot || citationSourcesList.length > 0) ? (
-      <div className="conversation-message-actions flex min-w-0 flex-wrap items-center gap-2">
+    !isThinking && (bottomSuzentBot || citationSourcesList.length > 0 || isLastMessage) ? (
+      <div className="conversation-message-actions flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
         {bottomSuzentBot}
         {citationSourcesList.length > 0 && <SourcesPanel sources={citationSourcesList} />}
+        {isLastMessage && <TurnMemoriesButton />}
       </div>
     ) : null
   ) : (
@@ -1304,6 +1306,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
         )}
       </div>
       {!isThinking && <SourcesPanel sources={citationSourcesList} />}
+      {isLastMessage && !isThinking && <TurnMemoriesButton />}
       {!conversational && !isThinking && <ModelSignature model={modelSignature} />}
       {!conversational && message.timestamp && !isStreamingThis && (
         <time

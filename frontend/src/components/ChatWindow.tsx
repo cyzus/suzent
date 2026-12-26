@@ -127,7 +127,7 @@ import type { SubAgentStatus } from './chat/SubAgentCallBlock';
 import type { CitationSourcesMap } from './chat/Citations';
 import { OpenFileContext } from './chat/openFileContext';
 import { OpenChatContext } from './chat/openChatContext';
-import { TurnMemories } from './chat/TurnMemories';
+import { TurnMemoriesList, TurnMemoriesProvider } from './chat/TurnMemories';
 import { ToolDetailContext } from './chat/toolDetailContext';
 import { ChatPeekPanel } from './chat/ChatPeekPanel';
 import { ChatPeekPopup, type PeekPopupContent } from './chat/ChatPeekPopup';
@@ -4841,7 +4841,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           }
                         />
                       ) : (
-                        <>
+                        <TurnMemoriesProvider
+                          chatId={currentChatId}
+                          turnKey={safeMessages.length}
+                          enabled={!liveTurn && safeMessages.at(-1)?.role === 'assistant'}
+                        >
                           {/* Background rows (a reminder, a session report) arrive before
                       the user ever writes; keep Regent's briefing up until they do. */}
                           {currentChatId === FOCAL_CHAT_ID &&
@@ -4882,21 +4886,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               fallbackModel={fallbackModelSignature}
                             />
                           )}
-                          {currentChatId &&
-                            !liveTurn &&
-                            safeMessages.at(-1)?.role === 'assistant' && (
-                              <TurnMemories
-                                chatId={currentChatId}
-                                turnKey={safeMessages.length}
-                                onOpenNote={onOpenNote}
-                              />
-                            )}
+                          <TurnMemoriesList onOpenNote={onOpenNote} />
                           {currentChatId === FOCAL_CHAT_ID && !isStreaming && (
                             <div className="chat-transcript-column mx-auto mt-6">
                               <RegentDailyBrief turns={[...unloadedOutline, ...safeMessages]} />
                             </div>
                           )}
-                        </>
+                        </TurnMemoriesProvider>
                       )}
 
                       <div ref={bottomRef} className="h-0" />
