@@ -330,23 +330,10 @@ async def chat(request: Request) -> StreamingResponse:
                             db.commit_chat_changes(_s, [chat_id])
 
                 # Build prompt from file — frontend no longer needs to know the template.
-                from suzent.prompts import (
-                    HEARTBEAT_BASE_INSTRUCTIONS,
-                    HEARTBEAT_PROMPT_TEMPLATE,
-                )
-
-                hb_path = get_database().get_project_dir(chat_id) / "heartbeat.md"
-                custom = (
-                    hb_path.read_text(encoding="utf-8").strip()
-                    if hb_path.exists()
-                    else ""
-                )
-                combined = (
-                    (HEARTBEAT_BASE_INSTRUCTIONS + "\n\n" + custom)
-                    if custom
-                    else HEARTBEAT_BASE_INSTRUCTIONS
-                )
-                message = HEARTBEAT_PROMPT_TEMPLATE.format(instructions=combined)
+                if runner:
+                    message = runner.build_heartbeat_reminder(
+                        chat_id, runner.read_instructions(chat_id)
+                    )
             except Exception as _hb_err:
                 logger.warning(f"Heartbeat pre-processing failed: {_hb_err}")
 

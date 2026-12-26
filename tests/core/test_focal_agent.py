@@ -1390,7 +1390,7 @@ async def test_suzent_messages_a_paired_suzent_without_waiting(
     ]
 
 
-@pytest.mark.parametrize("index", [0, 1, 2, 3])
+@pytest.mark.parametrize("index", [0, 1, 2])
 def test_every_old_built_in_checklist_is_upgraded(db, sandbox, index) -> None:
     get_or_create_focal_chat()
     path = db.get_project_dir(FOCAL_CHAT_ID) / "heartbeat.md"

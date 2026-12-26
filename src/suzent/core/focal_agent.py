@@ -59,20 +59,26 @@ _FOCAL_HEARTBEAT_V1 = """# Regent check-in
 - Sessions idle with open tasks: nudge them with agent_dispatch if the next step is clear, otherwise tell the user what is stuck.
 - Tasks that have waited on the user for a long time: remind the user once, in one line.
 """
-_FOCAL_HEARTBEAT_V2 = (
+DEFAULT_FOCAL_HEARTBEAT = (
     _FOCAL_HEARTBEAT_V1
     + "- Unread Mailbox notifications piling up (see Mailbox in your context): "
     "tell the user in one message only what matters to them, and sum the rest "
     "up in one line by kind.\n"
 )
-DEFAULT_FOCAL_HEARTBEAT = _FOCAL_HEARTBEAT_V2 + (
-    "- Finished work the user has not looked at (LEFT TO REVIEW on the board): "
-    "bring up what still matters once, in one line. Skip what is no longer "
-    "relevant.\n"
-    "- No next steps suggested today: if the board or the user's own words point "
-    "to work worth starting, put it on their panel with suggest_next_steps, "
-    "without a message about it.\n"
-)
+# Asked for by a check-in that finds them, whatever heartbeat.md says: that file
+# is the user's. Keyed by the kind of finding in `_heartbeat_findings`.
+_CHECK_IN_GUIDANCE = {
+    "review": (
+        "- Finished work the user has not looked at (LEFT TO REVIEW on the board): "
+        "bring up what still matters once, in one line. Skip what is no longer "
+        "relevant."
+    ),
+    "next-steps": (
+        "- No next steps suggested today: if the board or the user's own words "
+        "point to work worth starting, put it on their panel with "
+        "suggest_next_steps, without a message about it."
+    ),
+}
 # New unread Mailbox notifications that make a check-in worth a summary.
 UNREAD_SUMMARY_AT = 5
 _MAX_UNREAD_LISTED = 20
@@ -97,7 +103,6 @@ _PREVIOUS_FOCAL_HEARTBEATS = (
     _FOCAL_HEARTBEAT_V1,
     _SUZENT_HEARTBEAT,
     _SUZENT_HEARTBEAT.replace("agent_dispatch", "agent_send"),
-    _FOCAL_HEARTBEAT_V2,
 )
 _PREVIOUS_FOCAL_NOTES = (
     _FOCAL_NOTES_V1,
@@ -817,6 +822,35 @@ def _findings_signature(findings: list[str]) -> str:
     return hashlib.sha256("\n".join(findings).encode()).hexdigest()
 
 
+def _guided_findings(findings: list[str]) -> list[str]:
+    return [f for f in findings if f.split(":", 1)[0] in _CHECK_IN_GUIDANCE]
+
+
+def focal_check_in_guidance() -> str:
+    """What Suzent itself asks of this check-in, beside the user's checklist.
+
+    Only findings no earlier check-in was given: an edited checklist runs every
+    time, and would otherwise be asked the same thing at each one.
+    """
+    chat = get_database().get_chat(FOCAL_CHAT_ID)
+    raised = (chat.config or {}).get("focal_heartbeat_raised") or [] if chat else []
+    kinds = {
+        finding.split(":", 1)[0]
+        for finding in _guided_findings(_heartbeat_findings(datetime.now(timezone.utc)))
+        if finding not in raised
+    }
+    lines = [text for kind, text in _CHECK_IN_GUIDANCE.items() if kind in kinds]
+    if not lines:
+        return ""
+    return "\n".join(
+        [
+            "Also look at these. The user's own checklist, if one follows, wins "
+            "where it says otherwise:",
+            *lines,
+        ]
+    )
+
+
 def record_focal_heartbeat_done(chat_id: str) -> None:
     """Mark the current findings as raised once a Focal check-in has finished.
 
@@ -828,7 +862,8 @@ def record_focal_heartbeat_done(chat_id: str) -> None:
         return
     findings = _heartbeat_findings(datetime.now(timezone.utc))
     update: dict[str, Any] = {
-        "focal_heartbeat_signature": _findings_signature(findings)
+        "focal_heartbeat_signature": _findings_signature(findings),
+        "focal_heartbeat_raised": _guided_findings(findings),
     }
     summarized = [f for f in findings if f.startswith("mailbox:")]
     if summarized:
