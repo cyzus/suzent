@@ -21,8 +21,9 @@ const RECORDINGS = "https://dl.suzent.com/site/preview/2026-12";
 
 const stillOf = (id: string, theme: Theme): string =>
   `/img/landing/preview-${id}-${theme}.webp`;
-const recordingOf = (id: string, theme: Theme): string =>
-  `${RECORDINGS}/${id}-${theme}.mp4`;
+/** Phones get their own crop: the wide recordings zoom and pan, which a cropped window would cut off. */
+const recordingOf = (id: string, theme: Theme, phone: boolean): string =>
+  `${RECORDINGS}/${id}-${theme}${phone ? "-phone" : ""}.mp4`;
 
 function useResolvedDark(): boolean | null {
   const [isDark, setIsDark] = useState<boolean | null>(null);
@@ -43,29 +44,38 @@ function useResolvedDark(): boolean | null {
   return isDark;
 }
 
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+/** Null until the browser has answered. */
+function useMediaQuery(query: string): boolean | null {
+  const [matches, setMatches] = useState<boolean | null>(null);
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = (): void => setReduced(mq.matches);
+    const mq = window.matchMedia(query);
+    const sync = (): void => setMatches(mq.matches);
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
-  }, []);
+  }, [query]);
 
-  return reduced;
+  return matches;
 }
 
 /** Plays over the still. If it cannot load, the still simply stays. */
-function Recording({ id, theme }: { id: string; theme: Theme }): ReactNode {
+function Recording({
+  id,
+  theme,
+  phone,
+}: {
+  id: string;
+  theme: Theme;
+  phone: boolean;
+}): ReactNode {
   const [playing, setPlaying] = useState(false);
 
   return (
     <video
       className={styles.recording}
       data-playing={playing}
-      src={recordingOf(id, theme)}
+      src={recordingOf(id, theme, phone)}
       autoPlay
       muted
       loop
@@ -183,7 +193,8 @@ export function ProductPreview(): ReactNode {
   const locale = useLocale();
   const copy = getProductPreviewCopy(locale);
   const [activeId, setActiveId] = useState(copy.screens[0].id);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const isPhone = useMediaQuery("(max-width: 620px)");
   const isDark = useResolvedDark();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -271,11 +282,13 @@ export function ProductPreview(): ReactNode {
                         {active &&
                           seen &&
                           !reducedMotion &&
-                          isDark !== null && (
+                          isDark !== null &&
+                          isPhone !== null && (
                             <Recording
-                              key={isDark ? "dark" : "light"}
+                              key={`${isDark ? "dark" : "light"}-${isPhone}`}
                               id={screen.id}
                               theme={isDark ? "dark" : "light"}
+                              phone={isPhone}
                             />
                           )}
                       </>

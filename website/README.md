@@ -28,7 +28,7 @@ Open http://127.0.0.1:3101. Set `PORT` to choose another port. The development c
 
 ## Homepage recordings
 
-The stills in `static/img/landing/preview-*.webp` are in git. The recordings that play over them are not: the page loads them from `https://dl.suzent.com/site/preview/<folder>/<screen>-<theme>.mp4`, and shows the still when one is missing.
+The stills in `static/img/landing/preview-*.webp` are in git. The recordings that play over them are not: the page loads them from `https://dl.suzent.com/site/preview/<folder>/<screen>-<theme>.mp4`, and shows the still when one is missing. Screens up to 620px wide load `<screen>-<theme>-phone.mp4` instead, a steady 4:3 crop without the zoom.
 
 To replace them:
 
