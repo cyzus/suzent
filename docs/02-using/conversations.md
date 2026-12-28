@@ -164,7 +164,9 @@ start voice mode, and just speak. As soon as you type, it turns back into the
 send button. A fast voice model answers you out loud and hands
 anything that needs real work to your agent, which does it in the chat as
 usual, with its tools, memory, and the chat's permission mode. While it works
-you can keep talking: add to the request, correct it, or say "stop". When it's
+you can keep talking: add to the request, correct it, or say "stop". Ask
+"what are you doing?" to hear where it stands, or ask it to talk you through
+each step as it goes; ask again to turn that off. When it's
 done, the voice reads you a short summary and leaves code, links, and long
 lists in the chat. **Mute microphone** on the voice bar stops it hearing you
 until you click again. To end the call, click the **✕**, or say goodbye and ask
