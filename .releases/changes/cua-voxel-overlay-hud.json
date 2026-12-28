@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "minor"
-  },
-  "summary": "Add an action-choreographed 24^3 WebGL2 Bayer-8 voxel companion and whisper-quiet live transcript & status HUD to the click-through desktop CUA overlay, with OS capture exclusion (setContentProtection) and automatic cursor/target dodge."
-}

@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Upgrade the app's interface to React 19, with fewer stutters while a reply streams in."
-}

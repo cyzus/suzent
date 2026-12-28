@@ -7,6 +7,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Message } from '../../types/api';
 import { FileIcon } from '../FileIcon';
 import { ClickableContent } from '../ClickableContent';
+import { CommandChip } from './CommandChip';
+import { leadingCommand } from '../../lib/leadingCommand';
+import { useKnownCommands } from '../../hooks/useSlashCommands';
 import {
   ArrowDownTrayIcon,
   EyeIcon,
@@ -302,6 +305,9 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const content = message.content ? sanitizeContent(message.content) : '';
+  const knownCommands = useKnownCommands();
+  // ACP agents have commands of their own, which this list doesn't describe.
+  const command = config.acp_agent_id ? null : leadingCommand(content, knownCommands);
   const { sender, channel, context: hiddenContext } = message.metadata ?? {};
   const label =
     senderLabel ??
@@ -494,7 +500,8 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
               className={`relative min-w-0 max-w-full bg-[#ececec] px-3.5 py-2 select-text dark:bg-zinc-800 ${chatId === FOCAL_CHAT_ID ? 'regent-user-bubble' : ''}`}
             >
               <div className="prose prose-sm max-w-none wrap-break-word text-brutal-black dark:text-zinc-200 font-sans font-normal leading-relaxed whitespace-pre-wrap">
-                {splitQuotes(content).map((part, idx) =>
+                {command && <CommandChip command={command} />}
+                {splitQuotes(content.slice(command?.length ?? 0)).map((part, idx) =>
                   part.quote ? (
                     <QuoteBlock key={idx}>
                       <QuoteText

@@ -35,6 +35,9 @@ DEFAULT_MEMORY_SEARCH_LIMIT = 10
 # Kind lives in a JSON metadata column, so a kind-filtered search ranks this many
 # rows first and filters them in Python; a plain top-N would leave few or none.
 FILTERED_SEARCH_DEPTH = 200
+# Extra hits read when core files are left out, so their chunks do not use up the
+# limit. Small because this search runs on every turn and each row has its vector.
+CORE_FILE_HEADROOM = 20
 
 # Already-known facts shown to the extractor so a re-mention is not stored again.
 # Ten is enough to cover the stable identity/preference facts that dominate the
@@ -434,8 +437,13 @@ class MemoryManager:
         user_id: Optional[str] = None,
         limit: int = DEFAULT_MEMORY_RETRIEVAL_LIMIT,
         use_embedding: bool = True,
+        exclude_core_files: bool = False,
     ) -> List[Dict[str, Any]]:
-        """The memories :meth:`retrieve_relevant_memories` would inject, unformatted."""
+        """The memories :meth:`retrieve_relevant_memories` would inject, unformatted.
+
+        *exclude_core_files* leaves out persona.md, user.md and MEMORY.md, for a
+        caller whose system prompt already carries them whole.
+        """
         try:
             import time
 
@@ -449,18 +457,35 @@ class MemoryManager:
             if count == 0:
                 return []
 
+            depth = limit + CORE_FILE_HEADROOM if exclude_core_files else limit
             if use_embedding:
                 memories = await self.search_memories(
-                    query=query, limit=limit, chat_id=chat_id, user_id=user_id
+                    query=query,
+                    limit=depth,
+                    chat_id=chat_id,
+                    user_id=user_id,
+                    record_access=not exclude_core_files,
                 )
             else:
                 t1 = time.monotonic()
                 memories = await self.store.fts_search(
-                    query_text=query, user_id=user_id or "", chat_id=None, limit=limit
+                    query_text=query,
+                    user_id=user_id or "",
+                    chat_id=None,
+                    limit=depth,
+                    record_access=not exclude_core_files,
                 )
                 logger.debug(
                     f"[retrieve_relevant_memories] fts_search elapsed={time.monotonic() - t1:.3f}s results={len(memories)}"
                 )
+
+            if exclude_core_files:
+                memories = [
+                    m
+                    for m in memories
+                    if (m.get("metadata") or {}).get("source_type") != "core_file"
+                ][:limit]
+                self.store.record_accesses(memories)
 
             if not memories:
                 return []
@@ -757,6 +782,7 @@ class MemoryManager:
         fact: Optional[str] = None,
         retract: Optional[str] = None,
         retract_as: str = "wrong",
+        exact: bool = False,
         kind: str = "user",
         category: str = "context",
         horizon: str = "durable",
@@ -773,7 +799,8 @@ class MemoryManager:
         notebook page is left for the dream to remove, since its chunk holds other
         claims too. One marked *wrong* also goes on the rejected list, so capture,
         the dream and lint keep it from coming back. *outdated* only hides it: the claim
-        was true once and the dream may still keep it as history.
+        was true once and the dream may still keep it as history. *exact* spares facts
+        that are merely worded alike, for a claim the user picked rather than described.
 
         *via* names another agent (Claude Code, Codex, ...) writing through the memory
         MCP server. Its word is relayed, so a User fact from it is tagged
@@ -808,9 +835,11 @@ class MemoryManager:
                 # all. The dream removes the claim from the page instead.
                 if meta.get("source_type") in PAGE_SOURCE_TYPES:
                     continue
-                if not body or not (
-                    key in body or capture.similarity(key, body) >= RETRACT_MATCH
-                ):
+                alike = body == key or (
+                    not exact
+                    and (key in body or capture.similarity(key, body) >= RETRACT_MATCH)
+                )
+                if not body or not alike:
                     continue
                 await store.append_tombstone(content)
                 retracted.append(content)

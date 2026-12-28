@@ -44,7 +44,7 @@ import {
 import { EmbeddedPages, isWebUrl } from './embeddedPages';
 import { fetchHealth, isSuzentOk, SERVICE_PORT } from './health';
 import { installShim } from './cliShim';
-import { resolveLayout, type Layout } from './layout';
+import { bundledPythonEnv, resolveLayout, type Layout } from './layout';
 import { dismissMigrationNotice, readMigrationNotice } from './migrationNotice';
 import {
   NotificationCenter,
@@ -63,7 +63,8 @@ import {
 } from './storeStartup';
 import { SuzentTray } from './tray';
 import { resolveNativeThemeSource, windowsTitleBarOverlay } from './titleBarOverlay';
-import { DesktopUpdater } from './updater';
+import { isPortableLinuxApp, PortableUpdater } from './portableUpdater';
+import { DesktopUpdater, type UpdaterLike } from './updater';
 import { verifyUser } from './userVerification';
 
 const APP_ID = 'com.suzent.app';
@@ -384,9 +385,11 @@ let updater: DesktopUpdater | null = null;
 function createUpdater(): DesktopUpdater | null {
   // The Microsoft Store updates its package itself.
   if (!app.isPackaged || layout.mode !== 'bundled' || process.windowsStore) return null;
-  // Loaded only here: electron-updater reads app-update.yml on import.
-  const { autoUpdater } = require('electron-updater') as typeof import('electron-updater');
-  return new DesktopUpdater(autoUpdater, {
+  const engine: UpdaterLike = isPortableLinuxApp(app.getPath('exe'), process.platform, process.env)
+    ? portableUpdater()
+    : // Loaded only here: electron-updater reads app-update.yml on import.
+      (require('electron-updater') as typeof import('electron-updater')).autoUpdater;
+  return new DesktopUpdater(engine, {
     currentVersion: appVersion,
     dataDir: layout.dataDir,
     env: process.env,
@@ -410,6 +413,20 @@ function createUpdater(): DesktopUpdater | null {
       backendStopped = true;
     },
     log: (message) => console.log(message),
+  });
+}
+
+function portableUpdater(): PortableUpdater {
+  if (!layout.python) throw new Error('The portable app has no bundled Python');
+  return new PortableUpdater({
+    python: layout.python,
+    cwd: layout.dataDir,
+    env: bundledPythonEnv(layout, process.env),
+    relaunch: () => {
+      app.relaunch();
+      app.exit(0);
+    },
+    onQuit: (listener) => app.on('will-quit', listener),
   });
 }
 

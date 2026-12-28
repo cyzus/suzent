@@ -80,7 +80,7 @@ def desktop_app_running() -> bool:
 
     for process in psutil.process_iter(["name"]):
         name = (process.info.get("name") or "").lower()
-        if name.startswith("suzent-ui"):
+        if name.startswith(("suzent-ui", "suzent-desktop")):
             return True
     return False
 
@@ -110,8 +110,80 @@ async def _run_cli(root: Path, *args: str) -> str:
     return lines[-1] if lines else f"exit {process.returncode}"
 
 
+def _portable_updates_here() -> bool:
+    """The backend updates the portable Linux app unless the app itself runs it.
+
+    The app launches its backend with SUZENT_PACKAGED=1 and updates itself
+    through the same CLI, so only a service or a terminal backend does it here.
+    """
+    from suzent.service.portable_update import running_portable_app
+
+    return (
+        running_portable_app() is not None and os.environ.get("SUZENT_PACKAGED") != "1"
+    )
+
+
+def _portable_auto_update_disabled() -> bool:
+    from suzent.config.paths import DATA_DIR
+
+    if os.environ.get("SUZENT_AUTO_UPDATE", "").strip().lower() in {
+        "0",
+        "false",
+        "off",
+    }:
+        return True
+    try:
+        return (DATA_DIR / "desktop" / "auto-update").read_text(
+            encoding="utf-8"
+        ).strip() == "off"
+    except OSError:
+        return False
+
+
+def should_apply_portable(moment: datetime) -> bool:
+    from suzent.service.portable_update import staged_version
+
+    return (
+        staged_version() is not None
+        and moment.hour in QUIET_HOURS
+        and agents_idle(moment.timestamp())
+        and not desktop_app_running()
+    )
+
+
+async def _run_portable_auto_update() -> None:
+    from suzent.core import run_resume
+
+    await asyncio.sleep(FIRST_CHECK_DELAY_SECONDS)
+    last_prefetch = 0.0
+    while True:
+        try:
+            if not _portable_auto_update_disabled():
+                if time.time() - last_prefetch >= PREFETCH_INTERVAL_SECONDS:
+                    last_prefetch = time.time()
+                    logger.info(
+                        "Auto-update: {}",
+                        await _run_cli(Path.cwd(), "update", "--prefetch"),
+                    )
+                if should_apply_portable(datetime.now()):
+                    logger.info(
+                        "Auto-update: {}",
+                        await _run_cli(Path.cwd(), "update", "--apply-staged"),
+                    )
+                    run_resume.request_recycle()
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning("Auto-update check failed: {}", error)
+        await asyncio.sleep(TICK_SECONDS)
+
+
 async def run_auto_update(root: Path, *, service: bool) -> None:
     """Keep the latest release staged; in service mode, also install it."""
+    if _portable_updates_here():
+        await _run_portable_auto_update()
+        return
     if not _release_install(root):
         return
     await asyncio.sleep(FIRST_CHECK_DELAY_SECONDS)

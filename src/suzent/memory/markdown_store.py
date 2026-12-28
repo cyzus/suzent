@@ -580,6 +580,24 @@ class MarkdownMemoryStore:
         """Best-effort persist of the retry counters (never raises)."""
         self._update_dream_state(failures=failures)
 
+    def read_deferred_days(self) -> dict[str, dict]:
+        """Days a tidy-up gave up on, `{"YYYY-MM-DD": {"attempts", "last"}}`.
+
+        The watermark has moved past them, but their logs stay in the search index
+        and each is retried on its own later.
+        """
+        deferred = self._read_dream_state().get("deferred")
+        if not isinstance(deferred, dict):
+            return {}
+        return {
+            day: row
+            for day, row in deferred.items()
+            if isinstance(row, dict) and isinstance(row.get("attempts"), int)
+        }
+
+    def write_deferred_days(self, deferred: dict[str, dict]) -> None:
+        self._update_dream_state(deferred=deferred)
+
     def _read_dream_state(self) -> dict:
         p = self.dream_state_path
         if not p.exists():

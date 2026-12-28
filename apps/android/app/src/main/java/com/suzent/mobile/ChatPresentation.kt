@@ -259,6 +259,20 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
     })
 }
 
+/** A reply that is only work: it was stopped, or paused, before it said anything. */
+fun isWorkOnly(row: DisplayMessage): Boolean = row.role in listOf("assistant", "tool") && row.files.isEmpty() && row.parts.isNotEmpty() &&
+    row.parts.all { it.type in listOf("tool", "reasoning") && it.media.isEmpty() }
+
+/**
+ * The saved reply a live turn carries on, if any. A run that pauses for an approval is saved without closing text and
+ * goes on as a new run; [presentMessages] joins the two once both are saved, so while the second streams they are
+ * shown as one turn too, not as a finished reply above it.
+ */
+fun continuedReply(rows: List<DisplayMessage>, live: List<MessagePart>): DisplayMessage? = rows.lastOrNull()?.takeIf { row ->
+    row.role in listOf("assistant", "tool") && row.parts.lastOrNull()?.type in listOf("tool", "reasoning") &&
+        live.isNotEmpty() && live.none { it.type == "incoming-message" }
+}
+
 fun normalizeParts(parts: List<MessagePart>): List<MessagePart> {
     val result = mutableListOf<MessagePart>()
     parts.forEach { part ->

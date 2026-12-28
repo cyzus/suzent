@@ -74,7 +74,9 @@ curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh 
 - **Windows：** 装到 `%LOCALAPPDATA%\Programs\Suzent`，并创建开始菜单和桌面快捷方式。想换目录，先设置 `$env:SUZENT_APP_DIR`。
 - **Mac：** 装到“应用程序”（主“应用程序”文件夹不可写时，装到个人目录下的“应用程序”）。
 - **有桌面的 Linux：** Debian 和 Ubuntu 上安装 `.deb` 包（会要求输入密码），其他发行版在 `~/.local/share/suzent/app` 放一份便携版，并加入应用菜单。
-- **没有显示器的 Linux 服务器：** 同样是便携版。运行 `suzent serve` 启动后端，或运行 `suzent web` 在浏览器里使用。再运行一次这条命令即可更新。
+- **没有显示器的 Linux 服务器：** 同样是便携版。运行 `suzent serve` 启动后端，或运行 `suzent web` 在浏览器里使用。
+
+便携版和 app 一样会自动更新：在后台下载，没人使用 Suzent 时安装。想马上更新，运行 `suzent update`。
 
 之后应用会自己保持更新。无论用哪种方式安装，数据都在 `~/.suzent`。
 

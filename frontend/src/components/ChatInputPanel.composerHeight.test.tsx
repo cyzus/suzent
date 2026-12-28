@@ -8,7 +8,11 @@ import type { VoiceSession } from '../hooks/useVoiceSession';
 
 vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('../hooks/useAcpAgents', () => ({ useAcpAgents: () => [] }));
-vi.mock('../hooks/useSlashCommands', () => ({ useSlashCommands: () => [] }));
+vi.mock('../hooks/useSlashCommands', () => ({
+  useSlashCommands: () => [],
+  useKnownCommands: () => [],
+  usePreloadCommands: () => undefined,
+}));
 vi.mock('./chat/MentionTextArea', () => ({
   MentionTextArea: React.forwardRef<unknown, { className?: string; style?: React.CSSProperties }>(
     ({ className, style }, _ref) => <div className={className} style={style} />

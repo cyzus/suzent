@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 /**
  * Compact overview section showing what rules, project context, and skills are
  * loaded into the current normal Agent session, plus an inline-expandable
- * session memory row when the chat actually recalled or saved facts.
+ * session memory row when the chat saved facts. What a reply was given is listed under it.
  */
 
 import { useEffect, useState } from 'react';
@@ -88,13 +88,9 @@ export function countLoadedContextItems({
 }: LoadedContextBodyProps): number {
   const hasProjectContext = Boolean(repoContext?.project.content.trim());
   const instructionCount = repoContext?.instructions.length ?? 0;
-  const recalledCount = memorySection?.enabled
-    ? (memorySection.activity?.recalled?.items.length ?? 0)
-    : 0;
   const savedCount = memorySection?.enabled ? (memorySection.activity?.saved.length ?? 0) : 0;
   const hasMemoryActivity =
-    Boolean(memorySection?.enabled) &&
-    (recalledCount > 0 || savedCount > 0 || Boolean(memorySection?.extracting));
+    Boolean(memorySection?.enabled) && (savedCount > 0 || Boolean(memorySection?.extracting));
   return (
     (hasProjectContext ? 1 : 0) + instructionCount + skills.length + (hasMemoryActivity ? 1 : 0)
   );
@@ -110,10 +106,9 @@ export function LoadedContextBody({
   const [memoryOpen, setMemoryOpen] = useState(defaultMemoryOpen);
   const hasProjectContext = Boolean(repoContext?.project.content.trim());
   const instructions = repoContext?.instructions ?? [];
-  const recalled = memorySection?.enabled ? (memorySection.activity?.recalled?.items ?? []) : [];
   const saved = memorySection?.enabled ? (memorySection.activity?.saved ?? []) : [];
   const extracting = Boolean(memorySection?.enabled && memorySection.extracting);
-  const hasMemoryActivity = recalled.length > 0 || saved.length > 0 || extracting;
+  const hasMemoryActivity = saved.length > 0 || extracting;
 
   const files: Array<{ key: string; name: string; source: string; path: string }> = [];
   if (hasProjectContext && repoContext) {
@@ -138,9 +133,6 @@ export function LoadedContextBody({
   }
 
   const memoryParts: string[] = [];
-  if (recalled.length > 0) {
-    memoryParts.push(t('sidebar.loadedContext.recalledCount', { count: String(recalled.length) }));
-  }
   if (saved.length > 0) {
     memoryParts.push(t('sidebar.loadedContext.savedCount', { count: String(saved.length) }));
   }
@@ -221,26 +213,6 @@ export function LoadedContextBody({
 
           {memoryOpen && (
             <div className="mt-1.5 space-y-2 border-l border-neutral-200 pl-3 dark:border-zinc-700/80">
-              {recalled.length > 0 && (
-                <div>
-                  <div className="mb-0.5 font-sans text-[10.5px] text-neutral-400 dark:text-zinc-500">
-                    {t('sidebar.memory.thisTurn')}
-                  </div>
-                  <ul className="space-y-1">
-                    {recalled.map((item) => (
-                      <li
-                        key={item.id}
-                        className="flex items-start gap-1.5 text-[11px] leading-snug text-neutral-600 dark:text-neutral-300"
-                        title={item.content}
-                      >
-                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-300 dark:bg-zinc-600" />
-                        <span className="line-clamp-2 wrap-break-word">{item.content}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
               {(saved.length > 0 || extracting) && (
                 <div>
                   <div className="mb-0.5 font-sans text-[10.5px] text-neutral-400 dark:text-zinc-500">

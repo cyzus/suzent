@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "`suzent stop` now asks the server to shut down cleanly, finds one that is still starting, and ends its child processes too instead of leaving them running."
-}

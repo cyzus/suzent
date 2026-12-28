@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Opening a conversation you had just hovered over in the sidebar no longer leaves it stuck on the loading screen."
-}

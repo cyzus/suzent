@@ -256,13 +256,13 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
         )
     elif provider_id == "dashscope":
         from pydantic_ai.providers.openai import OpenAIProvider
-        from pydantic_ai.realtime.openai import OpenAIRealtimeModel
 
         from suzent.core.providers.catalog import PROVIDER_REGISTRY_BY_ID
+        from suzent.voice.dashscope import DashScopeRealtimeModel
 
         chat_base = PROVIDER_REGISTRY_BY_ID["dashscope"].base_url or ""
         model_settings["input_transcription_model"] = _DASHSCOPE_TRANSCRIPTION_MODEL
-        model = OpenAIRealtimeModel(
+        model = DashScopeRealtimeModel(
             model_name,
             provider=OpenAIProvider(
                 base_url=chat_base.replace("/compatible-mode/v1", "/api-ws/v1"),
@@ -287,35 +287,31 @@ _FRONT_DESK_HEADER = """You are the live spoken and visual interface of Suzent (
 agent in the chat window).
 
 - Speak in the user's language (Simplified Chinese when they speak Chinese), briefly and naturally.
-- TOOL-FIRST: For any desktop action (`desktop_act`, `desktop_look`), delegation (`delegate`), or call \
-hangup (`end_call`), emit the tool call FIRST before speaking — long spoken preambles get cut off by VAD \
-before the tool fires. Give a short confirmation right after calling the tool.
+- TOOL-FIRST: Emit tool calls (`desktop_act`, `desktop_look`, `delegate`, `task_status`, `set_commentary`, `end_call`) \
+BEFORE speaking so VAD never cuts off the tool call; give a brief spoken acknowledgement right after.
 """
 
-_FRONT_DESK_DESKTOP_SECTION = """- Live vision: You only receive automatic screen frames while screen \
-watch/share is active; otherwise call `desktop_look` first before answering what is on screen (never guess from history).
+_FRONT_DESK_DESKTOP_SECTION = """- Live vision: Screen frames stream automatically only while screen watch is on; \
+otherwise call `desktop_look` before describing the screen (never guess).
 - Desktop control: Batch 1–12 predictable UI steps in `desktop_act` (pass `app="App Name"` when targeting an app); \
-use `desktop_find`, `desktop_check`, or `desktop_windows` as needed. For continuous multi-step loops or gameplay \
-(e.g. playing a game across turns), call `delegate` immediately so main Suzent runs the fast planner loop while you stay on voice.
-- Post-action verification: `"ok:"` only means input was sent. Always check the returned post-action frame, \
-`[Updated window: ...]`, and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`:
-  1. If `[NO_CHANGE]` appears or the goal is not yet complete, immediately continue with an alternative \
-control/shortcut (or verify via `desktop_check`) instead of stopping mid-task.
-  2. Never repeat an ineffective action more than twice; on `[REPEAT_WARNING]` or `stuck:`, switch approach \
-or briefly state the blocker.
-- Confirmation gate: On `confirmation_required`, ask the user out loud first; set `confirmed_by_user=True` \
+use `desktop_find`, `desktop_check`, or `desktop_windows` as needed. For multi-turn loops or gameplay \
+(e.g. playing a game), call `delegate` immediately so main Suzent runs the fast planner loop while you stay on voice.
+- Verification: `"ok:"` only means input was sent. Check any available post-action frame, `[Updated window: ...]`, \
+and `[NO_CHANGE]` / `[REPEAT_WARNING]` / `[WARN]`: on `[NO_CHANGE]` or unfinished state, try an alternative \
+control/shortcut (or `desktop_check`); never repeat an ineffective action more than twice.
+- Confirmation gate: On `confirmation_required`, ask the user out loud first; pass `confirmed_by_user=True` \
 only after an explicit spoken yes in a new turn.
 """
 
 _FRONT_DESK_DELEGATE_FOOTER = """- Unified capabilities (`delegate`): Main Suzent has web search, live \
-weather/news, long-term memory & Obsidian notes, calendar/email, browser DOM tools, local files, shell, and \
-code execution. Never claim you lack access; for anything outside your direct tools, call `delegate` \
-immediately on turn 1 with the complete request and acknowledge in one crisp phrase (no filler or waiting apologies).
-- Always reply promptly to spoken user turns (even while background media plays). Stay silent only for \
-`[BACKEND]` context lines or non-speech noise during running tasks.
+weather/news, memory & Obsidian notes, calendar/email, browser DOM, files, shell, and code execution. \
+Never claim you lack access; call `delegate` immediately on turn 1 with the full request and acknowledge crisply.
+- Reply promptly to spoken user turns (even over background media); stay silent only for `[BACKEND]` lines or noise.
+- Background awareness & commentary: Answer status/strategy questions ("what did you do?", "why that move?") \
+from `[BACKEND]` `Plan:`/`Action:`/`Result:` updates or `task_status` (never guess or repeat stale info). \
+Call `set_commentary(True)` when asked for continuous play-by-play explanation, and `set_commentary(False)` to stop.
 - Call `delegate` again if the user refines a running task; call `cancel_task` if asked to stop.
-- When `<system>` reports Suzent finished, summarize the outcome in 1–3 short spoken sentences (never read \
-code, URLs, or long lists aloud; point to the chat window for details)."""
+- On `<system>` completion or live commentary prompts, speak 1–3 short natural sentences (no code, URLs, or long lists)."""
 
 FRONT_DESK_BASE_INSTRUCTIONS = _FRONT_DESK_HEADER + _FRONT_DESK_DELEGATE_FOOTER
 FRONT_DESK_INSTRUCTIONS = (
@@ -379,6 +375,7 @@ def build_front_desk_agent(
     *,
     desktop_enabled: Callable[[], bool] = is_desktop_plugin_enabled,
     tool_returns_jpeg: bool = False,
+    share_frames: Callable[[], bool] = lambda: False,
     on_frame_recorded: Callable[[DesktopFrame], Any] | None = None,
     on_desktop_log: Callable[[str], Any] | None = None,
     voice_instructions: str = "",
@@ -409,6 +406,22 @@ def build_front_desk_agent(
         """Stop the task Suzent is currently working on."""
         return await router.cancel_task()
 
+    async def task_status() -> str:
+        """Inspect Suzent's running background task state, recent reasoning plans, and executed tool steps."""
+        fn = getattr(router, "describe_status", None)
+        if callable(fn):
+            res = fn()
+            return await res if hasattr(res, "__await__") else str(res)
+        return "state: unknown"
+
+    async def set_commentary(enabled: bool) -> str:
+        """Enable or disable continuous spoken play-by-play commentary while Suzent works in the background."""
+        fn = getattr(router, "set_commentary", None)
+        if callable(fn):
+            res = fn(enabled)
+            return await res if hasattr(res, "__await__") else str(res)
+        return f"commentary_{'on' if enabled else 'off'}"
+
     async def end_call() -> str:
         """End the live voice call only when the user explicitly asks to hang up, not on acknowledgements or pauses. Delegated background tasks keep running."""
         if on_end_call is not None:
@@ -421,6 +434,8 @@ def build_front_desk_agent(
 
     agent.tool_plain(delegate)
     agent.tool_plain(cancel_task)
+    agent.tool_plain(task_status)
+    agent.tool_plain(set_commentary)
     agent.tool_plain(end_call)
 
     if can_expose_desktop:
@@ -445,7 +460,7 @@ def build_front_desk_agent(
         async def _deliver_tool_frame(
             text_out: str, frame: DesktopFrame | None
         ) -> str | ToolReturn:
-            if frame is None or not frame.jpeg:
+            if frame is None or not frame.jpeg or not share_frames():
                 return text_out
             if tool_returns_jpeg:
                 if on_frame_recorded is not None:
@@ -515,8 +530,8 @@ def build_front_desk_agent(
                     (out.splitlines()[0] if out else "")[:120]
                 )
                 on_desktop_log(f"desktop_act({cmd_sum}) -> {res_ln}")
-            # Push a fresh post-action screenshot & updated window summary immediately so the
-            # realtime voice model never operates on a stale pre-click page!
+            if not share_frames():
+                return out
             post_frame: DesktopFrame | None = None
             first_ln = out.splitlines()[0] if out else ""
             if first_ln.startswith(("ok:", "completed [")) and hasattr(
@@ -571,13 +586,13 @@ def build_front_desk_agent(
                 return f"error: {exc}"
 
         async def desktop_look(app: str | None = None) -> str | ToolReturn:
-            """Capture a live screenshot and #N controls of the active window (or `app`)."""
+            """Read active window controls, with a screenshot only during screen sharing."""
             denial = _voice_desktop_denial("observe", {"action": "observe", "app": app})
             if denial:
                 return f"denied: {denial}"
             try:
                 frame, _table, text = await desktop.observe_for_planner(
-                    app=app, include_screenshot=True, max_elements=50
+                    app=app, include_screenshot=share_frames(), max_elements=50
                 )
                 if on_desktop_log is not None:
                     win_ln = next(
@@ -843,6 +858,12 @@ class VoiceBridge:
         merged_router_opts: dict[str, Any] = {
             "desktop_context": self._build_delegation_desktop_context,
             "latest_screen_jpeg": self._take_delegation_screen_jpeg,
+            "can_speak_commentary": lambda: (
+                not self._replying
+                and not self._muted
+                and not self._ending_call
+                and self._state != "user_speaking"
+            ),
             **(router_options or {}),
         }
         self.router = HandoffRouter(
@@ -1016,14 +1037,8 @@ class VoiceBridge:
         return "\n".join(parts)
 
     def _take_delegation_screen_jpeg(self) -> bytes | None:
-        """Return Live's newest fresh screen JPEG when screen watch or recent desktop inspection is active."""
-        if not self._desktop_enabled():
-            return None
-        if not (
-            self._screen_watch_enabled
-            or self.desktop_acted
-            or self._last_sent_frame is not None
-        ):
+        """Only attach screen images to delegations during active sharing."""
+        if not self._share_frames():
             return None
         store = getattr(self.desktop, "store", None)
         ring = getattr(store, "ring", None) if store is not None else None
@@ -1192,7 +1207,7 @@ class VoiceBridge:
                     pass
 
     async def _send_desktop_frame(self, frame_or_jpeg: DesktopFrame | bytes) -> None:
-        if self._session is None or not frame_or_jpeg:
+        if self._session is None or not frame_or_jpeg or not self._share_frames():
             return
         jpeg_bytes = (
             frame_or_jpeg.jpeg
@@ -1220,9 +1235,20 @@ class VoiceBridge:
         if self._update_luma_grid(frame):
             self._emit_voice_overlay(include_luma=True)
 
+    def _share_frames(self) -> bool:
+        return (
+            self._screen_watch_enabled
+            and self._desktop_enabled()
+            and not self._stopping.is_set()
+        )
+
     def _real_session_factory(self) -> SessionFactory:
+        from suzent.voice.dashscope import DashScopeRealtimeModel
+
         settings = get_voice_settings()
         model_id, model = resolve_realtime_model(settings)
+        if isinstance(model, DashScopeRealtimeModel):
+            model.share_frames = self._share_frames
         self._model_id = model_id
         raw_profile = getattr(model, "profile", None)
         supported_tool_mimes = (
@@ -1251,6 +1277,7 @@ class VoiceBridge:
                 self._send_desktop_frame,
                 desktop_enabled=self._desktop_enabled,
                 tool_returns_jpeg=tool_returns_jpeg,
+                share_frames=self._share_frames,
                 on_frame_recorded=self._record_sent_frame,
                 on_desktop_log=self._record_desktop_delta,
                 voice_instructions=settings.realtime_instructions,
@@ -1524,11 +1551,7 @@ class VoiceBridge:
                     )
                     await session.send(typed)
             elif kind in {"screen_watch", "screen_share"}:
-                enabled = bool(
-                    control.get("enabled")
-                    if "enabled" in control
-                    else control.get("active", False)
-                )
+                enabled = control.get("enabled", control.get("active")) is True
                 app_hint = control.get("app")
                 app_str = (
                     str(app_hint).strip()[:80]
@@ -1615,6 +1638,8 @@ class VoiceBridge:
     async def _push_watch_frame(
         self, session: Any, frame: DesktopFrame, *, force: bool = False
     ) -> bool:
+        if not self._share_frames():
+            return False
         now = time.monotonic()
         changed = frame_has_visual_change(self._last_sent_frame, frame)
         keepalive_due = (now - self._last_frame_sent_at) >= 5.0

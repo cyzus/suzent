@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Fix Gemini 4 Live realtime voice tool responsiveness by applying the Gemini 3.8+ blocking tool profile, returning desktop CUA screenshots inline via FunctionResponse.parts, defaulting server VAD start sensitivity to auto alongside client-side EchoGate, and keeping spoken commands responsive over background media playback."
-}

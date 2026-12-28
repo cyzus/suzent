@@ -51,6 +51,37 @@ to **Send**, and a running agent task shows **Stop**. A progress indicator
 replaces the action while a message is being processed. If voice needs setup or
 additional permissions, tapping its button explains what to change.
 
+The agent knows when you write from the phone app, so it can send files into the
+chat instead of pointing to paths on your computer. If you continue the same
+conversation on the computer, it is told that too. This doesn't apply to
+conversations run by an external coding agent.
+
+If your phone is in a different time zone from your computer, the agent is told
+so, and gives times in the phone's zone.
+
+### Share your location
+
+Ask something that depends on where you are, such as "find a cafe near me", and
+the agent can ask your phone for its location. The app shows why. Tap **Share
+once** to send it, or **Not now** to carry on without it. Nothing is read before
+you tap, and every request asks again. The first time, your phone also asks
+whether Suzent may use your location; allow it while using the app.
+
+- **How exact it is.** Usually about 1 km. For something like directions the
+  agent can ask for your exact position, and the question says so.
+- **Where it goes.** The location becomes part of the conversation, so it is
+  kept on your computer and sent to the AI model you use. Memory isn't given the
+  shared position, but it can still learn from what is written in the
+  conversation, such as a place name in a reply.
+- **When it works.** The Suzent app must be open on the phone and connected to
+  that computer. You can ask from the computer too, and answer on the phone
+  within 90 seconds. Regent can't ask for a location. Depending on your
+  [permission mode](./tools/human-in-the-loop.md), you may also approve the
+  command the agent uses to reach the phone.
+
+While the app is open, the phone is listed under **Settings → Devices → Screens
+and accessories** on the computer.
+
 ### Redirect or queue while the agent works
 
 You don't have to wait for a reply to finish. Type while the agent is working and
@@ -138,9 +169,11 @@ instead of adding a second one.
 The phone is connected to one computer at a time. Its name appears under the
 **SUZENT** title, and **Chats** and **Inbox** (including scheduled tasks in its
 **⋯** menu) show that computer's conversations, events, and scheduled
-tasks. To switch, open **Me** (or **Settings** on a tablet), tap your identity at the
-top (or the computer under **Connection** if you haven't set one up), and pick
-another one. If it can't be reached, you stay where you are.
+tasks. To switch, tap that name in **Chats** and pick another computer; the same
+list also pairs a new one. You can switch from **Me** (or **Settings** on a
+tablet) too, by tapping your identity at the top (or the computer under
+**Connection** if you haven't set one up). If the other computer can't be
+reached, you stay where you are.
 Swipe left on a computer in that list to forget it on the phone.
 
 Each computer keeps its own permissions for the phone. Everything on the
@@ -184,6 +217,10 @@ can't read or change.
 The phone always tries your computer's direct addresses first and only uses
 the relay when none of them answers. A phone paired before you set up the relay
 learns about it the next time it connects to your computer directly.
+
+If your computer's address changes, for example on another Wi-Fi, the phone
+picks up the new one the next time it connects, even through the relay. When both
+are on the same network it then switches to the direct connection by itself.
 
 **Reset relay addresses** issues new relay addresses. Use it if another Suzent
 took over the address, or to cut off phones and webhook callers that have the
@@ -237,17 +274,24 @@ old one; pair the phone again afterwards. The same relay also gives
 - **See what the agent made.** Images, videos and speech the agent creates,
   videos or pictures it looked at for you, and files it hands you, appear under
   its reply as on the computer. Tap an image to open it full screen, where you
-  can pinch or double-tap to zoom, and touch and hold an image to save it to
-  your photos or share it. Videos and audio play with the phone's own
-  player. For other files, tap the download button, then share or open them. Each file is
-  fetched from your computer the first time you see it, so it needs the
-  computer to be reachable then, and it works through your relay too.
+  can pinch or double-tap to zoom, swipe sideways for the next one, drag it up
+  or down to put it away, and touch and hold an image to save it to your photos
+  or share it. A video shows a frame from it and its length; tap it to play it
+  full screen, where you can save, share or drag it away the same way. On
+  Android, double-tap the left or right side to skip 10 seconds. A video
+  starts while the rest is still loading, and the parts you have watched stay
+  on the phone, so playing them again doesn't load them again. Tap a PDF to
+  read it in the app. For other files, tap the download button, then share or
+  open them. Each file is fetched from your computer the first time you see it,
+  so it needs the computer to be reachable then, and it works through your relay
+  too.
 - **Browse every file.** On a phone, open **Files** in the tab bar to see the
   images, documents and other files the agent made, newest first, with the
-  chat each came from. Filter by **All**, **Images** or **Documents**, and pull
-  down to refresh. Tap an image to view it full screen; tap a document to
-  download and preview it. Each preview has **Share** and **Open
-  conversation**. A phone that may read only some conversations sees only the
+  chat each came from. Filter by **All**, **Images**, **Video and audio** or **Files**, and pull
+  down to refresh. Tap an image or video to view it full screen; tap a document to
+  download and preview it. PDFs open in the app, where you can scroll through
+  the pages and pinch or double-tap to zoom. Each preview has **Share** and
+  **Open conversation**. A phone that may read only some conversations sees only the
   files those conversations made; files in a project's library that no chat
   produced appear only on phones that may read every conversation. The tab
   needs your computer to be on a Suzent version that lists files for phones.

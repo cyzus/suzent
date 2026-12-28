@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { getApiBase } from '../lib/api';
 import { fetchSkills } from '../lib/skillsApi';
 
@@ -10,6 +10,8 @@ export interface SlashCommand {
   surfaces: string[];
   category: string;
   options?: Record<string, string>;
+  /** More words than this after the command make the message ordinary text. */
+  max_words?: number | null;
   isOption?: boolean;
   parentCmd?: string;
 }
@@ -18,13 +20,34 @@ export interface SlashCommand {
 // time a slash command is started, so commands the backend gained since the
 // page loaded (a restart, a plugin) appear without reloading the window.
 let lastCommands: SlashCommand[] = [];
+const commandListeners = new Set<() => void>();
+
+function subscribeToCommands(listener: () => void): () => void {
+  commandListeners.add(listener);
+  return () => commandListeners.delete(listener);
+}
+
+const getCommands = (): SlashCommand[] => lastCommands;
+
+/** The commands last fetched, for telling a command from text that looks like one. */
+export function useKnownCommands(): SlashCommand[] {
+  return useSyncExternalStore(subscribeToCommands, getCommands, getCommands);
+}
 
 async function fetchCommands(): Promise<SlashCommand[]> {
   const res = await fetch(`${getApiBase()}/commands?surface=frontend`);
   if (!res.ok) throw new Error(`Failed to fetch commands: ${res.statusText}`);
   const cmds: SlashCommand[] = await res.json();
   lastCommands = cmds.sort((a, b) => (a.category || 'tools').localeCompare(b.category || 'tools'));
+  commandListeners.forEach((listener) => listener());
   return lastCommands;
+}
+
+/** Fetch the commands ahead of typing, so restored drafts and sent messages show them. */
+export function usePreloadCommands(): void {
+  useEffect(() => {
+    if (lastCommands.length === 0) fetchCommands().catch(() => {});
+  }, []);
 }
 
 // `/skill` completes from the enabled skills, which depend on the chat's

@@ -1,6 +1,8 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { en } from '../../i18n/messages/en';
+import { zhCN } from '../../i18n/messages/zh-CN';
 import type { MailboxItem } from '../../lib/api';
 import { categoryQueryParams, mergeMailboxItems } from '../../lib/mailboxThreads';
 import { MailboxView, StatusPill } from './MailboxView';
@@ -19,6 +21,12 @@ describe('MailboxView notification helpers & deep-link defaults', () => {
     expect(categoryQueryParams('external')).toEqual({ exclude_source_kind: 'agent_inbox' });
     expect(categoryQueryParams('agent')).toEqual({ source_kind: 'agent_inbox' });
     expect(categoryQueryParams('unrouted')).toEqual({ route_status: 'unrouted' });
+  });
+
+  it('has a label for every inbox filter in each language', () => {
+    const filters = ['agent', 'all', 'external', 'notifications', 'unrouted'];
+    expect(Object.keys(en.mailboxView.filter).sort()).toEqual(filters);
+    expect(Object.keys(zhCN.mailboxView.filter).sort()).toEqual(filters);
   });
 
   it('merges pages and updated items newest-first without duplicates', () => {

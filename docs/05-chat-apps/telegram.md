@@ -10,9 +10,10 @@ description: Connect a Telegram bot so you can talk to your agent from Telegram.
 
 1. Message [@BotFather](https://t.me/botfather), send `/newbot`, and follow the
    prompts. Copy the **bot token** it gives you.
-2. Message [@userinfobot](https://t.me/userinfobot) to get your numeric user ID.
-3. In Suzent, paste the token, enable Telegram, and add your user ID to
-   **Allowed users**.
+2. In **Settings → Social Channels → Telegram**, paste the token and click
+   **Check and connect**.
+3. Scan the QR code with your phone, or open the link under it, and press
+   **Start**. Suzent recognizes you and adds you to **Allowed users**.
 
 To let the bot read every message in a group, not just mentions and commands,
 send `/mybots` to @BotFather, choose your bot, then **Bot Settings → Group

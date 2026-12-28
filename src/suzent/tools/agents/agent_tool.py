@@ -247,6 +247,17 @@ class AgentTool(Tool):
                 "model_override is not supported when runtime='acp'.",
             )
 
+        limit = getattr(ctx.deps, "subagent_tools", None)
+        if limit is not None:
+            if runtime == "acp" or inherit_context or isolation != "none" or cwd:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    "Sub-agents of this run only read. Leave out runtime, cwd, "
+                    "inherit_context and isolation.",
+                )
+            tools_allowed, tools_denied, subagent_type = sorted(limit), None, None
+            run_in_background = False
+
         # ── Resolve effective tool list ───────────────────────────────────────
         if model_override is not None:
             model_override = model_override.strip() or None
@@ -361,6 +372,7 @@ class AgentTool(Tool):
             tool_call_id=getattr(ctx, "tool_call_id", None),
             run_deadline=getattr(ctx.deps, "run_deadline", None),
             run_budget_total=getattr(ctx.deps, "run_budget_total", None),
+            exact_tools=limit is not None,
         )
 
         tool_list = ", ".join(resolved) if resolved else "(none)"

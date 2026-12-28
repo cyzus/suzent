@@ -111,6 +111,7 @@ class SkillLoader:
                 name=metadata_dict["name"],
                 description=metadata_dict["description"],
                 requires=_requirements(frontmatter),
+                draft=metadata_dict.get("draft", "").lower() == "true",
             )
 
             return Skill(

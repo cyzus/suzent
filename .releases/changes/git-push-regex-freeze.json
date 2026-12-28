@@ -1,1 +1,0 @@
-{"products": {"desktop": "patch"}, "summary": "Fixed the app freezing after an agent ran a git command with a long -c option."}

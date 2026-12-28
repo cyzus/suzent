@@ -51,7 +51,7 @@ public enum RunningSurfaceLayout {
     public static let maxSlotWidth: Double = 180
 }
 
-/// Row-wide ambient surfaces (`generic` sweep, `browser` top bar) stay on the row background;
+/// Row-wide ambient surfaces (`generic` sweep, `browser` bottom bar) stay on the row background;
 /// all other tool sketches live in an in-flow trailing slot so they never collide with text.
 public func runningSurfaceIsRowOverlay(_ kind: String) -> Bool {
     kind == "generic" || kind == "browser"
@@ -161,7 +161,7 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
     case "browser":
         let u = cycle(elapsed, 1.8)
         let grow = u < 0.7 ? 0.85 * (1 - pow(1 - u / 0.7, 2)) : u < 0.9 ? 0.85 + 0.15 * ramp(u, 0.7, 0.9) : 1
-        marks.append(.rect(x: 0, y: 0, width: width * grow, height: 3, alpha: 0.85 * (u > 0.9 ? 1 - ramp(u, 0.9, 1) : 1), radius: 0))
+        marks.append(.rect(x: 0, y: height - 3, width: width * grow, height: 3, alpha: 0.85 * (u > 0.9 ? 1 - ramp(u, 0.9, 1) : 1), radius: 0))
     case "image":
         // A line-drawn landscape paints itself: the ridge draws left to right, then the sun pops in.
         let u = cycle(elapsed, 2.4), fade = u > 0.88 ? 1 - ramp(u, 0.88, 1) : 1

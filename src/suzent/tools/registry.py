@@ -251,7 +251,11 @@ def _all_tool_classes() -> tuple:
     from suzent.tools.creative.image_edit_tool import ImageEditTool
     from suzent.tools.creative.visual_analysis_tool import VisualAnalysisTool
     from suzent.tools.recall import MemorySearchTool, MemoryUpdateTool
-    from suzent.tools.recall import SessionSearchTool, VaultHistoryTool
+    from suzent.tools.recall import (
+        SessionSearchTool,
+        SkillDraftTool,
+        VaultHistoryTool,
+    )
     from suzent.tools.render_ui_tool import RenderUITool
     from suzent.tools.ask_question_tool import AskQuestionTool
     from suzent.tools.send_file_tool import SendFileTool
@@ -298,6 +302,7 @@ def _all_tool_classes() -> tuple:
         MemorySearchTool,
         MemoryUpdateTool,
         SessionSearchTool,
+        SkillDraftTool,
         VaultHistoryTool,
         AgentTool,
         AgentListTool,
@@ -352,8 +357,8 @@ TOOL_DESCRIPTION_OVERRIDES = {
     "BrowsingTool": "Open and interact with browser pages, including navigation, clicks, forms, and screenshots.",
     "AskQuestionTool": "Pause execution to ask the user a focused question when their input is required.",
     "GoalTool": "Create, inspect, and complete a durable goal that can continue across agent turns.",
-    "TaskCreateTool": "Create structured project tasks with dependencies, assignees, and progress metadata.",
-    "TaskUpdateTool": "Update the status, ownership, description, or dependencies of an existing task.",
+    "TaskCreateTool": "List the steps of the current job, or create durable project tasks with dependencies and assignees.",
+    "TaskUpdateTool": "Update the status, ownership, description, or dependencies of one or more steps or tasks.",
     "TaskListTool": "List project tasks and their current status, ownership, and dependency relationships.",
     "ScheduleTool": "Schedule a later turn in this conversation, on a delay, an interval, or a cron expression.",
     "AgentListTool": "List, filter, or full-text search local project sessions and paired remote Suzent agents.",

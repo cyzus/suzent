@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHtmlDocument, htmlContentHeight } from './a2uiHtml';
+import { A2UI_HTML_CSP, buildHtmlDocument, htmlContentHeight } from './a2uiHtml';
 
 describe('HTML canvas documents', () => {
   it('accepts long articles without the old 4000px cutoff', () => {
@@ -19,10 +19,22 @@ describe('HTML canvas documents', () => {
     expect(doc.endsWith(html)).toBe(true);
   });
 
-  it('injects the app scrollbar style right after the doctype', () => {
+  it('injects strict CSP, design tokens, and scrollbar styles right after the doctype', () => {
     const doc = buildHtmlDocument('<!DOCTYPE html><html><body>News</body></html>', false);
-    expect(doc).toMatch(/^<!DOCTYPE html>\n<style>[^]*::-webkit-scrollbar-thumb/);
-    expect(buildHtmlDocument('<p>News</p>', true)).toMatch(/^<!DOCTYPE html>\n<style>/);
+    expect(doc).toMatch(
+      /^<!DOCTYPE html>\n<meta http-equiv="Content-Security-Policy" content="[^"]*connect-src 'none'[^"]*">\n<style>[^]*--suzent-fg:[^]*::-webkit-scrollbar-thumb/
+    );
+    expect(doc).toContain(`content="${A2UI_HTML_CSP}"`);
+    expect(buildHtmlDocument('<p>News</p>', true)).toMatch(
+      /^<!DOCTYPE html>\n<meta http-equiv="Content-Security-Policy"/
+    );
+  });
+
+  it('embeds the initial host theme and listens for live a2ui:theme updates', () => {
+    const darkDoc = buildHtmlDocument('<p>Hi</p>', true, 'dark');
+    expect(darkDoc).toContain("applyTheme('dark')");
+    expect(darkDoc).toContain(':root[data-theme="dark"]');
+    expect(darkDoc).toContain("data.type === 'a2ui:theme'");
   });
 
   it('uses standards mode for fragments without duplicating an existing doctype', () => {

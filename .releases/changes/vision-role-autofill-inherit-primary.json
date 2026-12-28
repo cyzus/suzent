@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Keep the vision role inheriting the primary model by default during provider model discovery unless the primary role has no vision-capable model."
-}

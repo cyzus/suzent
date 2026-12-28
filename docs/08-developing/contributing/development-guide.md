@@ -150,6 +150,25 @@ native provider primitive unless the replacement preserves cross-provider
 fallback, permission policy, cancellation, persisted tool-call replay, and the
 existing frontend event contract.
 
+## Before adding an agent tool
+
+A new tool is the last option, not the first. Every tool is one more choice the
+agent can get wrong, and one more thing to describe, permission, test and keep
+working on every surface. Check these in order and stop at the first that works:
+
+1. **Nothing new.** The agent can already do it with the tools it has, such as
+   reading files, running a command or asking the user.
+2. **Context.** If the agent only needs to know something, tell it in the prompt
+   or a [system reminder](../architecture/system-reminders.md).
+3. **A skill.** If it is a procedure built from existing tools, write it as a skill.
+4. **An existing tool.** Add a parameter or a result field when the job is the
+   same and the description stays clear.
+5. **A new tool.** Only for something the agent cannot otherwise do, or that
+   needs its own permission, privacy or waiting behavior.
+
+A pull request that adds a tool says why options 1 to 4 were not enough. Leave
+the tool out of the always-loaded set unless most chats need it.
+
 ## Command Reference
 
 | Task | Command |

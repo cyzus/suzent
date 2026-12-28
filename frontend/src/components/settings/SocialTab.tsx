@@ -16,6 +16,8 @@ import {
 import { BrutalMultiSelect } from '../BrutalMultiSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
+import { BotSetupPanel, isBotSetupPlatform } from './BotSetupPanel';
+import { FeishuConnectPanel } from './FeishuConnectPanel';
 import { SettingsHeader } from './SettingsHeader';
 import { Badge, SettingsCard, SectionCardHeader, SettingsPage } from './SettingsCard';
 import { SocialPlatformBadge, SocialPlatformIcon, socialPlatformLabel } from './SocialPlatformIcon';
@@ -415,6 +417,49 @@ export function SocialTab({
                   className="space-y-4"
                 >
                   {key === 'wechat' && renderWeChatAuthPanel(platformConfig)}
+                  {isBotSetupPlatform(key) && (
+                    <BotSetupPanel
+                      platform={key}
+                      config={platformConfig}
+                      onConnected={(userId) => {
+                        const allowedUsers: string[] = platformConfig.allowed_users || [];
+                        onConfigChange({
+                          ...socialConfig,
+                          [key]: {
+                            ...platformConfig,
+                            enabled: true,
+                            allowed_users:
+                              userId && !allowedUsers.includes(userId)
+                                ? [...allowedUsers, userId]
+                                : allowedUsers,
+                          },
+                        });
+                      }}
+                    />
+                  )}
+                  {key === 'feishu' && (
+                    <FeishuConnectPanel
+                      hasApp={!!platformConfig.app_id}
+                      onConnected={(app) => {
+                        const allowedUsers: string[] = platformConfig.allowed_users || [];
+                        onConfigChange({
+                          ...socialConfig,
+                          feishu: {
+                            ...platformConfig,
+                            enabled: true,
+                            app_id: app.app_id,
+                            app_secret: app.app_secret,
+                            domain: app.domain ?? '',
+                            allowed_users:
+                              app.authorized_user_id &&
+                              !allowedUsers.includes(app.authorized_user_id)
+                                ? [...allowedUsers, app.authorized_user_id]
+                                : allowedUsers,
+                          },
+                        });
+                      }}
+                    />
+                  )}
 
                   {Object.entries(platformConfig).map(([fieldKey, fieldVal]) => {
                     if (fieldKey === 'enabled' || fieldKey === 'allowed_users') return null;

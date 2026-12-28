@@ -1,10 +1,31 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import Link from "next/link";
 import { useLocale, localePath } from "../locale";
 import { getProductPreviewCopy, type MobileBridgeCopy } from "./landing-copy";
+import { EngravedPlate } from "./EngravedPlate";
 import styles from "./ProductPreview.module.css";
+
+type Theme = "light" | "dark";
+
+/** Recordings are too heavy for git; see website/README.md. */
+const RECORDINGS = "https://dl.suzent.com/site/preview/2026-12";
+
+const stillOf = (id: string, theme: Theme): string =>
+  `/img/landing/preview-${id}-${theme}.webp`;
+const recordingOf = (id: string, theme: Theme): string =>
+  `${RECORDINGS}/${id}-${theme}.mp4`;
+/** Phones get their own crop: the wide recordings zoom and pan, which a cropped window would cut off. */
+const phoneCropOf = (id: string, theme: Theme): string =>
+  `${RECORDINGS}/${id}-${theme}-phone.mp4`;
 
 function useResolvedDark(): boolean | null {
   const [isDark, setIsDark] = useState<boolean | null>(null);
@@ -25,40 +46,112 @@ function useResolvedDark(): boolean | null {
   return isDark;
 }
 
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+/** Null until the browser has answered. */
+function useMediaQuery(query: string): boolean | null {
+  const [matches, setMatches] = useState<boolean | null>(null);
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = (): void => setReduced(mq.matches);
+    const mq = window.matchMedia(query);
+    const sync = (): void => setMatches(mq.matches);
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
-  }, []);
+  }, [query]);
 
-  return reduced;
+  return matches;
 }
 
-function MobileSyncStage({ copy }: { copy: MobileBridgeCopy }): ReactNode {
+/** Plays over the still. If it cannot load, the still simply stays. */
+function Recording({
+  src,
+  onFail,
+}: {
+  src: string;
+  onFail?: (src: string) => void;
+}): ReactNode {
+  const [playing, setPlaying] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  // A blocked autoplay fires no event; only play() tells.
+  useEffect(() => {
+    videoRef.current?.play().catch((error: DOMException) => {
+      if (error.name !== "AbortError") onFail?.(src);
+    });
+  }, [src, onFail]);
+
+  return (
+    <video
+      ref={videoRef}
+      className={styles.recording}
+      data-playing={playing}
+      src={src}
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="auto"
+      aria-hidden="true"
+      onPlaying={() => setPlaying(true)}
+    />
+  );
+}
+
+/** True once the element has come near the screen. */
+function useSeen(ref: RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = useState(false);
+
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setSeen(true);
+        observer.disconnect();
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [ref]);
+
+  return seen;
+}
+
+/** Every phone recording opens on the home screen, so that still leads into all of them. */
+function MobileSyncStage({
+  copy,
+  recordingTheme,
+}: {
+  copy: MobileBridgeCopy;
+  /** Null when only the stills should show. */
+  recordingTheme: Theme | null;
+}): ReactNode {
   const [phoneTabId, setPhoneTabId] = useState<"home" | "chat" | "regent">(
     copy.phoneTabs[0].id,
   );
   const currentPhone =
     copy.phoneTabs.find((tab) => tab.id === phoneTabId) ?? copy.phoneTabs[0];
+  const recording =
+    recordingTheme && recordingOf(`mobile-${currentPhone.id}`, recordingTheme);
+  const [failedRecording, setFailedRecording] = useState<string | null>(null);
+  const still =
+    recording && recording !== failedRecording
+      ? copy.phoneTabs[0]
+      : currentPhone;
 
   return (
     <div className={styles.bridgeStage}>
       <div className={styles.bridgeDesktopCol}>
         <div className={styles.bridgeDesktopFrame}>
           <img
-            src="/img/landing/preview-regent-light.webp"
+            src={stillOf("regent", "light")}
             alt="Suzent desktop workspace"
             width={2560}
             height={1440}
             className={styles.bridgeDesktopLight}
           />
           <img
-            src="/img/landing/preview-regent-dark.webp"
+            src={stillOf("regent", "dark")}
             alt="Suzent desktop workspace"
             width={2560}
             height={1440}
@@ -71,35 +164,8 @@ function MobileSyncStage({ copy }: { copy: MobileBridgeCopy }): ReactNode {
         </div>
       </div>
 
-      <div className={styles.bridgeConduit} aria-hidden="true">
-        <svg
-          className={styles.bridgeSvg}
-          viewBox="0 0 180 120"
-          fill="none"
-          preserveAspectRatio="none"
-        >
-          <line x1="0" y1="38" x2="180" y2="38" className={styles.bridgeTrack} />
-          <line
-            x1="0"
-            y1="38"
-            x2="180"
-            y2="38"
-            className={styles.bridgePulseForward}
-          />
-          <line x1="0" y1="82" x2="180" y2="82" className={styles.bridgeTrack} />
-          <line
-            x1="0"
-            y1="82"
-            x2="180"
-            y2="82"
-            className={styles.bridgePulseReverse}
-          />
-          <circle cx="4" cy="38" r="2.5" className={styles.bridgeAnchor} />
-          <circle cx="176" cy="38" r="2.5" className={styles.bridgeAnchor} />
-          <circle cx="4" cy="82" r="2.5" className={styles.bridgeAnchor} />
-          <circle cx="176" cy="82" r="2.5" className={styles.bridgeAnchor} />
-        </svg>
-
+      <div className={styles.bridgeCourier}>
+        <EngravedPlate name="courier" className={styles.bridgePlate} />
         <div className={styles.bridgeBadge}>
           <span className={styles.bridgeBadgeTitle}>{copy.protocolLabel}</span>
           <span className={styles.bridgeBadgeSub}>{copy.protocolSub}</span>
@@ -110,19 +176,26 @@ function MobileSyncStage({ copy }: { copy: MobileBridgeCopy }): ReactNode {
         <div className={styles.bridgePhoneBezel}>
           <div className={styles.bridgePhoneScreen}>
             <img
-              src={currentPhone.srcLight}
+              src={still.srcLight}
               alt={currentPhone.alt}
               width={810}
               height={1800}
               className={styles.bridgePhoneLight}
             />
             <img
-              src={currentPhone.srcDark}
+              src={still.srcDark}
               alt={currentPhone.alt}
               width={810}
               height={1800}
               className={styles.bridgePhoneDark}
             />
+            {recording && (
+              <Recording
+                key={recording}
+                src={recording}
+                onFail={setFailedRecording}
+              />
+            )}
           </div>
         </div>
         <div
@@ -151,19 +224,20 @@ export function ProductPreview(): ReactNode {
   const locale = useLocale();
   const copy = getProductPreviewCopy(locale);
   const [activeId, setActiveId] = useState(copy.screens[0].id);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const isPhone = useMediaQuery("(max-width: 620px)");
   const isDark = useResolvedDark();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  useEffect(() => {
-    if (reducedMotion || isDark === null) return;
-    const root = viewportRef.current;
-    if (!root) return;
-    root.querySelectorAll("video").forEach((video) => {
-      video.play().catch(() => {});
-    });
-  }, [activeId, reducedMotion, isDark]);
+  const seen = useSeen(viewportRef);
+
+  const recordingTheme: Theme | null =
+    !seen || reducedMotion || isDark === null
+      ? null
+      : isDark
+        ? "dark"
+        : "light";
 
   const activeScreen =
     copy.screens.find((screen) => screen.id === activeId) ?? copy.screens[0];
@@ -198,115 +272,108 @@ export function ProductPreview(): ReactNode {
           <span className={styles.meta}>{copy.meta}</span>
         </div>
 
-        <figure
-          className={styles.windowFigure}
-          role="tabpanel"
-          id={`preview-panel-${activeScreen.id}`}
-          aria-labelledby={`preview-tab-${activeScreen.id}`}
-        >
-          <div className={styles.viewport} ref={viewportRef}>
-            {copy.screens.map((screen) => {
-              const active = screen.id === activeScreen.id;
-              return (
-                <div
-                  key={screen.id}
-                  className={styles.slideLayer}
-                  data-active={active}
-                  aria-hidden={!active}
-                >
-                  {screen.kind === "mobile-bridge" ? (
-                    active ? <MobileSyncStage copy={copy.mobileBridge} /> : null
-                  ) : (
-                    <>
-                      <img
-                        src={screen.imageLight}
-                        alt={screen.imageAlt}
-                        width={2560}
-                        height={1440}
-                        loading={active ? "eager" : "lazy"}
-                        decoding={active ? "sync" : "async"}
-                        className={styles.imgLight}
-                      />
-                      <img
-                        src={screen.imageDark}
-                        alt={screen.imageAlt}
-                        width={2560}
-                        height={1440}
-                        loading={active ? "eager" : "lazy"}
-                        decoding={active ? "sync" : "async"}
-                        className={styles.imgDark}
-                      />
-                      {active &&
-                        !reducedMotion &&
-                        isDark !== null &&
-                        screen.videoLight &&
-                        screen.videoDark && (
-                          <video
-                            key={`${screen.id}-${isDark ? "dark" : "light"}`}
-                            className={
-                              isDark ? styles.videoDark : styles.videoLight
-                            }
-                            src={isDark ? screen.videoDark : screen.videoLight}
-                            poster={
-                              isDark ? screen.imageDark : screen.imageLight
-                            }
-                            autoPlay
-                            muted
-                            loop
-                            playsInline
-                            preload="auto"
-                            aria-label={screen.imageAlt}
+        <div className={styles.stage}>
+          <figure
+            className={styles.windowFigure}
+            role="tabpanel"
+            id="preview-panel"
+            aria-labelledby={`preview-tab-${activeScreen.id}`}
+          >
+            <div
+              className={styles.viewport}
+              ref={viewportRef}
+              data-screen={activeScreen.id}
+            >
+              {copy.screens.map((screen) => {
+                const active = screen.id === activeScreen.id;
+                return (
+                  <div
+                    key={screen.id}
+                    className={styles.slideLayer}
+                    data-active={active}
+                    aria-hidden={!active}
+                  >
+                    {screen.kind === "mobile-bridge" ? (
+                      active ? (
+                        <MobileSyncStage
+                          copy={copy.mobileBridge}
+                          recordingTheme={recordingTheme}
+                        />
+                      ) : null
+                    ) : (
+                      <>
+                        <img
+                          src={stillOf(screen.id, "light")}
+                          alt={screen.imageAlt}
+                          width={2560}
+                          height={1440}
+                          loading={active ? "eager" : "lazy"}
+                          decoding={active ? "sync" : "async"}
+                          className={styles.imgLight}
+                        />
+                        <img
+                          src={stillOf(screen.id, "dark")}
+                          alt={screen.imageAlt}
+                          width={2560}
+                          height={1440}
+                          loading={active ? "eager" : "lazy"}
+                          decoding={active ? "sync" : "async"}
+                          className={styles.imgDark}
+                        />
+                        {active && recordingTheme && isPhone !== null && (
+                          <Recording
+                            key={`${recordingTheme}-${isPhone}`}
+                            src={(isPhone ? phoneCropOf : recordingOf)(
+                              screen.id,
+                              recordingTheme,
+                            )}
                           />
                         )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </figure>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </figure>
+        </div>
 
-        <div
-          className={styles.rail}
-          role="tablist"
-          aria-label={copy.eyebrow}
-        >
+        <div className={styles.rail} role="tablist" aria-label={copy.eyebrow}>
           {copy.screens.map((screen, index) => {
             const active = screen.id === activeScreen.id;
             return (
-              <div
+              <button
                 key={screen.id}
-                className={styles.railItem}
+                ref={(el) => {
+                  tabRefs.current[screen.id] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`preview-tab-${screen.id}`}
+                aria-selected={active}
+                aria-controls="preview-panel"
+                tabIndex={active ? 0 : -1}
+                className={styles.railTab}
                 data-active={active}
+                onClick={() => setActiveId(screen.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
               >
-                <button
-                  ref={(el) => {
-                    tabRefs.current[screen.id] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  id={`preview-tab-${screen.id}`}
-                  aria-selected={active}
-                  aria-controls={`preview-panel-${screen.id}`}
-                  tabIndex={active ? 0 : -1}
-                  className={styles.railTrigger}
-                  onClick={() => setActiveId(screen.id)}
-                  onKeyDown={(event) => handleTabKeyDown(event, index)}
-                >
-                  <span className={styles.railIndex}>{screen.index}</span>
-                  <span className={styles.railTitle}>{screen.title}</span>
-                  <span className={styles.railDesc}>{screen.description}</span>
-                </button>
-                <Link
-                  href={localePath(screen.href, locale)}
-                  className={styles.railLink}
-                >
-                  <span>{screen.linkLabel}</span>
-                  <span aria-hidden="true">↗</span>
-                </Link>
-              </div>
+                <span className={styles.railIndex}>{screen.index}</span>
+                <span className={styles.railTitle}>{screen.title}</span>
+              </button>
             );
           })}
+        </div>
+
+        <div className={styles.caption} key={activeScreen.id}>
+          <p className={styles.captionText}>{activeScreen.description}</p>
+          <Link
+            href={localePath(activeScreen.href, locale)}
+            className={styles.captionLink}
+          >
+            <span>{activeScreen.linkLabel}</span>
+            <span aria-hidden="true">↗</span>
+          </Link>
         </div>
       </div>
     </section>

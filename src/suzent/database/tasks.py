@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from sqlmodel import select
+from sqlmodel import or_, select
 
 from suzent.core.goal_task_events import emit_goal_task_changed
 
-from .models import TaskModel
+from .models import TaskKind, TaskModel
 
 
 class TaskOperationsMixin:
@@ -20,6 +20,7 @@ class TaskOperationsMixin:
         assignee: Optional[str] = None,
         blocks: Optional[List[int]] = None,
         blocked_by: Optional[List[int]] = None,
+        kind: TaskKind = "task",
     ) -> TaskModel:
         """Create a new task for a project, optionally owned by a specific chat."""
         now = datetime.now(timezone.utc)
@@ -30,6 +31,7 @@ class TaskOperationsMixin:
             description=description,
             active_form=active_form,
             status=status,
+            kind=kind,
             assignee=assignee,
             blocks=blocks or [],
             blocked_by=blocked_by or [],
@@ -62,10 +64,21 @@ class TaskOperationsMixin:
         assignee: Optional[str] = None,
         include_completed: bool = False,
         include_cancelled: bool = False,
+        steps_for_chat: Optional[str] = None,
     ) -> List[TaskModel]:
-        """Return tasks for a project, optionally scoped to a chat."""
+        """Return tasks for a project, optionally scoped to a chat.
+
+        Checklist steps are left out unless *steps_for_chat* names the chat that
+        owns them, so a caller has to ask before a step can count as project work.
+        """
         with self._session() as session:
             stmt = select(TaskModel).where(TaskModel.project_id == project_id)
+            if steps_for_chat is None:
+                stmt = stmt.where(TaskModel.kind != "step")
+            else:
+                stmt = stmt.where(
+                    or_(TaskModel.kind != "step", TaskModel.chat_id == steps_for_chat)
+                )
             if chat_id is not None:
                 stmt = stmt.where(TaskModel.chat_id == chat_id)
             if status:
@@ -145,6 +158,26 @@ class TaskOperationsMixin:
                 task_id=task.id,
             )
             return task
+
+    def delete_chat_steps(self, project_id: str, chat_id: str) -> int:
+        """Delete a chat's checklist steps, finished or not; return how many."""
+        with self._session() as session:
+            steps = session.exec(
+                select(TaskModel)
+                .where(TaskModel.chat_id == chat_id)
+                .where(TaskModel.kind == "step")
+            ).all()
+            for step in steps:
+                session.delete(step)
+            session.commit()
+        if steps:
+            emit_goal_task_changed(
+                entity="task",
+                action="deleted",
+                project_id=project_id,
+                chat_id=chat_id,
+            )
+        return len(steps)
 
     def delete_task(self, task_id: int) -> bool:
         """Delete a task. Returns True if deleted, False if not found."""

@@ -4,6 +4,7 @@ import { BrutalSelect } from '../BrutalSelect';
 import { useI18n } from '../../i18n';
 import type { AGUIPart, ApprovalRememberScope, PermissionAction } from '../../types/agui';
 import { isImeComposing } from '../../lib/ime';
+import { detectDesktopPlatform } from '../../lib/titleBarPlatform';
 import { normalizeToolName } from './toolSummary';
 import {
   loadSavedExplanation,
@@ -202,6 +203,10 @@ const ApprovalCard: React.FC<{
   onDecision: PermissionApprovalDockProps['onDecision'];
 }> = ({ approval, onDecision }) => {
   const { t } = useI18n();
+  const isMac = React.useMemo(
+    () => detectDesktopPlatform(navigator.userAgent, navigator.platform) === 'macos',
+    []
+  );
   const explanation = usePermissionExplanation(approval.toolCallId);
   const [feedback, setFeedback] = React.useState('');
   const editingFeedback = feedback.trim().length > 0;
@@ -294,7 +299,7 @@ const ApprovalCard: React.FC<{
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
       if (isTyping) return;
 
-      if (event.ctrlKey && event.key === 'Enter') {
+      if ((event.ctrlKey || (isMac && event.metaKey)) && event.key === 'Enter') {
         const allowOnce = selectedAction;
         if (allowOnce) {
           event.preventDefault();
@@ -305,7 +310,7 @@ const ApprovalCard: React.FC<{
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedAction, selectAction, editingFeedback]);
+  }, [selectedAction, selectAction, editingFeedback, isMac]);
 
   const actionLabel = (action: PermissionAction): string => {
     if (action.scope === 'once') return t('permissionDock.once');
@@ -460,7 +465,7 @@ const ApprovalCard: React.FC<{
                         ? t('permissionDock.allow')
                         : actionLabel(selectedAction)}
                       <span className="font-mono text-[10px] opacity-65">
-                        {t('permissionDock.ctrlEnter')}
+                        {t(isMac ? 'permissionDock.cmdEnter' : 'permissionDock.ctrlEnter')}
                       </span>
                     </button>
                     {allowActions.length > 1 && (

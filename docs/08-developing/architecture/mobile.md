@@ -12,8 +12,8 @@ Gradle, and iOS by Xcode/Swift Package Manager. Existing desktop paths stay inta
 The clients share a wire contract and fixtures, not a cross-platform UI runtime.
 
 The desktop backend owns agent execution, memory and chat history. Mobile has two
-independent roles: a remote client and an opt-in foreground device Node. A Node
-grant does not authorize HTTP access. No Python runtime runs on the phone.
+roles: a remote client and a foreground device Node. The client credential also opens the
+Node connection; a separate Node grant does not authorize HTTP access. No Python runtime runs on the phone.
 
 ## Status
 
@@ -243,9 +243,10 @@ list so the stop control cannot retain a stale list flag.
 3. On foreground return, refresh the transcript. A dropped stream does not
    automatically resend the message. A lost send acknowledgment has an unknown
    outcome: inspect history before sending again.
-4. Enable Node separately, then approve its pairing code on the desktop.
-   Invoke `device.status` from the desktop to verify the phone role.
-5. Backgrounding disconnects Node. Foregrounding reconnects an enabled Node.
+4. Node connects by itself with the phone's client credential when the session reports
+   `phone_node: 1`. With an older desktop, enable Node separately, then approve its
+   pairing code there. Invoke `device.status` from the desktop to verify the phone role.
+5. Backgrounding disconnects Node. Foregrounding reconnects it.
    Disabling Node closes the connection but retains its pairing credential.
    Forgetting the connection asks the desktop to revoke the device, then removes local credentials.
 
@@ -429,10 +430,30 @@ Actions follow the desktop dispatcher. An ordinary button or form is sent throug
 permission, chat scope, answers up to 100 KB), which resolves the waiting tool call and
 emits `a2ui.resolved`. Controls are enabled only with the send permission; ordinary
 surfaces also need an idle conversation, deferred ones need the capability, and a
-question form the user has since replied to stays disabled. User messages that came
+question form (told apart by `id` and `rev`) the user has since replied to folds to one
+"Answered" line. User messages that came
 from an action render as a "↳ label" line. Shared expectations live in
 `packages/mobile-contract/surface-fixtures.json`; the offline demo's trip conversation
 carries a sample surface.
+
+### Location requests
+
+Location is a Node capability, `location.get {reason, precise}`, so the agent reaches it
+with the `suzent-devices` skill and no tool of its own. The app asks over whatever is on
+screen (its own alert window on iOS, a dialog on Android), then reads one fix
+(`CLLocationManager.requestLocation`, or Android's own `LocationManager`, so phones
+without Google services work) with while-in-use permission only. The result is
+`{latitude, longitude, accuracy_m}`; a refusal is an error worded for the agent. Unless
+the request is precise, the phone rounds to two decimals before sending.
+
+The capability declares `timeout: 90`, which the server uses when the caller names no
+timeout. Memory extraction drops the output of any call that names `location.get`.
+On iOS the system permission alert makes the app inactive, so an open request keeps the
+Node connected.
+
+Sends, steers and message actions carry `time_zone` when the session reports
+`time_zone: 1`; the origin reminder names the zone when its offset differs from the
+computer's.
 
 ### Mobile tool approvals and activity rail
 
@@ -604,8 +625,7 @@ never used to match phones.
 
 ## Mobile versions and CI builds
 
-Mobile versions are independent of the desktop/backend product version. Add a
-`mobile` impact declaration under `.releases/changes/` in feature PRs. The
+Mobile versions are independent of the desktop/backend product version. The
 `release/mobile` plan updates `packages/mobile-contract/version.json` and generates
 Android's `version.properties` and iOS's `Config/Version.xcconfig`; do not bump these
 files manually in feature PRs. See [the release guide](../contributing/releasing.md). Both platforms share the
@@ -708,7 +728,10 @@ runs only after local pairing has been enabled. Keep `mobile_tls` in the user
 configuration directory across upgrades; it contains the private device identity.
 Its server certificate renews without requiring new pairing. Saved addresses are
 retried on reconnect; `.local` name resolution can help after an IP change but is
-network-dependent. Rescan if none of the saved addresses resolve to the desktop.
+network-dependent. Each session also carries the desktop's current addresses
+(`direct`), so a phone that connected through the relay or an old address follows
+it to the new one. Rescan if none of the saved addresses resolve to the desktop and
+there is no relay.
 
 A new device identity is never accepted during reconnect. If the desktop's keys
 were intentionally replaced, scan a fresh QR to authorize it again. Public HTTPS,

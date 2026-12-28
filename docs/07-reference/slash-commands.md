@@ -8,8 +8,14 @@ description: Every command you can type into a chat, what it does, and whether i
 
 Type a slash command as a message, starting with `/`. Suzent handles it
 directly instead of sending it to the model. In the desktop app, typing `/`
-in the message box shows the commands available there, and `/help` lists them
-anywhere.
+in the message box shows the ones that do something the app has no button for,
+and `/help` lists every command anywhere. `/help`, `/status`, `/model`, and
+`/fork` are left out of the desktop menu because the app already covers them, but
+they still work when typed.
+
+A command you pick from the menu becomes a single unit in the message box, like a
+file mention. For `/skill`, the unit includes the skill's name. Press Backspace
+right after it to turn it back into text.
 
 The **Works in** column uses these names:
 
@@ -19,7 +25,8 @@ The **Works in** column uses these names:
 - **Terminal**: `suzent agent chat`. See [Command line](./cli.md#chatting-from-the-terminal).
 
 A command typed where it doesn't work is sent to the agent as an ordinary
-message.
+message. So is a sentence that starts with a command that takes no text, such as
+`/status of the build?`.
 
 ## Conversation
 
@@ -31,8 +38,8 @@ message.
 | `/model ls` | List your enabled models (with interactive picker buttons on chat apps that support them). | Everywhere |
 | `/model <model-id>` | Switch this conversation to another model. Part of a name is enough if it matches only one model. | Everywhere |
 | `/compact [focus]` | Summarize the conversation so far to free up context. Add text to say what the summary should focus on. | Everywhere |
-| `/clear` (also `/reset`) | Clear this conversation's history so new messages start fresh. | Desktop, Terminal |
-| `/fork` | Make an independent copy of this conversation. In a chat app, you are switched to the copy. | Everywhere |
+| `/clear` (also `/reset`) | Clear this conversation's messages and what the model remembers of them, so new messages start fresh. This can't be undone, and the last turn can no longer be retried. | Desktop, Terminal |
+| `/fork` | Make an independent copy of this conversation. You are switched to the copy, except in the terminal. | Everywhere |
 | `/exit` | Leave `suzent agent chat` (same as typing `exit` or pressing Ctrl+C). | Terminal |
 
 ## Skills
@@ -96,11 +103,13 @@ appear instead. See [Permissions & approvals](../03-features/tools/human-in-the-
 
 ## Devices
 
+In the desktop app, use **Settings → Devices** instead.
+
 | Command | What it does | Works in |
 |---|---|---|
-| `/node list` | List connected devices. | Desktop, Terminal |
-| `/node status` | Show device connectivity. | Desktop, Terminal |
-| `/node describe <device>` | Show what a device can do. | Desktop, Terminal |
-| `/node invoke <device> [command] [params]` | Run one of a device's commands (`command` defaults to `system.wake`), with optional JSON `params`. | Desktop, Terminal |
+| `/node list` | List connected devices. | Terminal |
+| `/node status` | Show device connectivity. | Terminal |
+| `/node describe <device>` | Show what a device can do. | Terminal |
+| `/node invoke <device> [command] [params]` | Run one of a device's commands (`command` defaults to `system.wake`), with optional JSON `params`. | Terminal |
 
 See [Devices & other agents](../03-features/nodes.md).

@@ -37,6 +37,8 @@ class UnifiedMessage:
     is_direct: bool = False
     attachments: List[Dict[str, Any]] = field(default_factory=list)
     raw_data: Dict[str, Any] = field(default_factory=dict)
+    # Other verified platform IDs of the same sender, accepted in allowlists.
+    sender_aliases: tuple[str, ...] = ()
 
     def get_chat_id(self) -> str:
         """
@@ -88,6 +90,11 @@ class SocialChannel(ABC):
 
         An empty ``emoji`` removes it. Platforms without reactions return False.
         """
+        return False
+
+    @property
+    def is_connected(self) -> bool:
+        """True once the driver receives messages, for drivers that track it."""
         return False
 
     @property

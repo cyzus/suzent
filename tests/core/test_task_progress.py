@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from sqlalchemy import inspect, text
 
 from suzent.routes.goal_task_routes import _task_to_dict
-from suzent.tools.tasks.task_update_tool import TaskUpdateTool
+from suzent.tools.tasks.task_update_tool import TaskUpdate, TaskUpdateTool
 
 
 def test_waiting_and_result_metadata_survive_reload(temp_db) -> None:
@@ -65,11 +65,15 @@ def test_agent_claims_unlinked_task_and_records_wait(temp_db, monkeypatch) -> No
     ctx = SimpleNamespace(deps=SimpleNamespace(chat_id=chat_id))
     TaskUpdateTool().forward(
         ctx,
-        task.id,
-        status="blocked",
-        waiting_kind="user",
-        waiting_reason="Need confirmation",
-        next_action="Confirm the scope",
+        [
+            TaskUpdate(
+                task_id=task.id,
+                status="blocked",
+                waiting_kind="user",
+                waiting_reason="Need confirmation",
+                next_action="Confirm the scope",
+            )
+        ],
     )
     updated = temp_db.get_task(task.id)
     assert updated.chat_id == chat_id

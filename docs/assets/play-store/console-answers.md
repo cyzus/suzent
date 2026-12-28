@@ -54,8 +54,8 @@ interactive element noted.
 
 ## Data safety
 
-The developer receives nothing and no SDK sends data off the device. Messages
-and attachments go only to the user's own desktop, which Google does not count
+The developer receives nothing and no SDK sends data off the device. Messages,
+attachments and any location the user shares go only to the user's own desktop, which Google does not count
 as collection by the developer. QR pairing uses the bundled ZXing scanner, not
 the Google code scanner, so ML Kit telemetry does not apply.
 
@@ -87,5 +87,6 @@ actions that opens a prefilled email to support@suzent.com).
 | COVID-19 contact tracing and status | No |
 | Account deletion | Not applicable: the app has no accounts |
 | Foreground services, background location, exact alarms, SMS/Call log, All files access | Not used, no declaration needed |
-| Advertising ID | No (the merged release manifest has only `INTERNET` and `CAMERA`; recheck after dependency changes) |
+| Advertising ID | No (the merged release manifest has `INTERNET`, `CAMERA`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `POST_NOTIFICATIONS`, `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION`; recheck after dependency changes) |
+| Location permission | Foreground only, read once after the user taps **Share once** on the agent's request; approximate unless the request says exact. Not background location, so no location declaration |
 | Camera permission | Declared in the manifest; used for QR pairing and photo attachments, no extra Play declaration |

@@ -52,6 +52,39 @@ public struct Connection: Codable, Sendable, Equatable {
     }
 }
 
+/// The addresses a desktop answers on now, and the CA that signs its certificate for them.
+public struct DirectRoute: Decodable, Sendable, Equatable {
+    public let origins: [String]
+    public let tls: DeviceTrust
+
+    public init(origins: [String], tls: DeviceTrust) { self.origins = origins; self.tls = tls }
+}
+
+extension Connection {
+    private static let maxOrigins = 6
+
+    /// Takes over the desktop's current addresses, ahead of the ones already known. They only count
+    /// under the CA this phone pinned. Pairing through the relay never sees that CA, so a phone without
+    /// one accepts it over the relay, whose end-to-end key the QR code pinned.
+    public mutating func follow(_ route: DirectRoute, viaRelay: Bool) {
+        let known = origins ?? []
+        if tls == nil {
+            guard viaRelay, ([origin] + known).allSatisfy(isLocalOrigin),
+                  (try? route.tls.certificate()) != nil else { return }
+        } else if tls?.fingerprint != route.tls.fingerprint { return }
+        var visited = Set<String>()
+        let current = route.origins.filter { (try? Backend($0, allowHTTP: false)) != nil }
+        origins = Array((current + known).filter { visited.insert($0).inserted }.prefix(Self.maxOrigins))
+        tls = tls ?? route.tls
+    }
+}
+
+/// No public CA vouches for an IP address or a .local name, so pinning the device CA loses nothing.
+private func isLocalOrigin(_ raw: String) -> Bool {
+    guard let host = URLComponents(string: raw)?.host?.lowercased() else { return false }
+    return host.hasSuffix(".local") || host.contains(":") || host.allSatisfy { $0.isNumber || $0 == "." }
+}
+
 public func normalizedOrigin(_ raw: String) -> String? {
     guard let parts = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
           let scheme = parts.scheme?.lowercased(), let host = parts.host?.lowercased(), !host.isEmpty else { return nil }

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Optional, Union
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
 # ── Leaf Components ────────────────────────────────────────────────────
@@ -58,11 +58,13 @@ class A2UITableColumn(BaseModel):
 
 
 class A2UITable(BaseModel):
-    """Data table with defined columns and row dicts."""
+    """Data table with defined columns, row dicts, and optional client-side sort/search."""
 
     type: Literal["table"] = "table"
     columns: list[A2UITableColumn]
     rows: list[dict[str, Any]]
+    sortable: bool = False
+    searchable: bool = False
 
 
 class A2UIFormField(BaseModel):
@@ -117,6 +119,101 @@ class A2UIDivider(BaseModel):
     type: Literal["divider"] = "divider"
 
 
+class A2UIMetric(BaseModel):
+    """Compact KPI / stat tile with optional trend delta and inline sparkline."""
+
+    type: Literal["metric"] = "metric"
+    label: str
+    value: str
+    delta: Optional[str] = None
+    trend: Literal["up", "down", "neutral"] = "neutral"
+    caption: Optional[str] = None
+    sparkline: Optional[list[float]] = None
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _coerce_value(cls, v: Any) -> Any:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return f"{v:g}"
+        return v
+
+
+class A2UIChartSeries(BaseModel):
+    """Single data series inside A2UIChart."""
+
+    name: str
+    values: list[float]
+    color: Optional[
+        Literal["accent", "info", "success", "warning", "error", "muted"]
+    ] = None
+
+
+class A2UIChart(BaseModel):
+    """Declarative native chart (bar, line, area, donut) with client-side tooltips."""
+
+    type: Literal["chart"] = "chart"
+    chart_type: Literal["bar", "line", "area", "donut"] = "bar"
+    title: Optional[str] = None
+    labels: list[str]
+    series: list[A2UIChartSeries]
+    unit: Optional[str] = None
+    height: Optional[int] = None
+
+
+class A2UICallout(BaseModel):
+    """Semantic notice, key insight, tip, or warning banner."""
+
+    type: Literal["callout"] = "callout"
+    title: Optional[str] = None
+    content: str
+    tone: Literal["info", "success", "warning", "error", "neutral"] = "info"
+    markdown: bool = True
+
+
+class A2UITimelineItem(BaseModel):
+    """Single milestone or event entry inside A2UITimeline."""
+
+    title: str
+    time: Optional[str] = None
+    description: Optional[str] = None
+    status: Literal["done", "active", "pending", "error"] = "done"
+
+
+class A2UITimeline(BaseModel):
+    """Chronological timeline for roadmaps, itineraries, or incident logs."""
+
+    type: Literal["timeline"] = "timeline"
+    events: list[A2UITimelineItem]
+
+
+class A2UIKeyValueItem(BaseModel):
+    """Single labeled fact inside A2UIKeyValue."""
+
+    label: str
+    value: str
+    hint: Optional[str] = None
+    copyable: bool = False
+
+
+class A2UIKeyValue(BaseModel):
+    """Structured key-value spec grid or list with optional one-click copy."""
+
+    type: Literal["kv"] = "kv"
+    entries: list[A2UIKeyValueItem]
+    layout: Literal["grid", "list"] = "grid"
+
+
+class A2UIImage(BaseModel):
+    """Visual image block with optional caption, subtitle, and aspect ratio."""
+
+    type: Literal["image"] = "image"
+    src: str
+    alt: str = ""
+    caption: Optional[str] = None
+    subtitle: Optional[str] = None
+    aspect: Literal["auto", "square", "video", "wide", "portrait"] = "auto"
+
+
 class A2UIHtml(BaseModel):
     """Free-form HTML artifact rendered in a sandboxed iframe.
 
@@ -168,6 +265,32 @@ class A2UIStack(BaseModel):
     gap: Literal["sm", "md", "lg"] = "md"
 
 
+class A2UITabItem(BaseModel):
+    """Single tab panel inside A2UITabs."""
+
+    label: str
+    id: Optional[str] = None
+    children: list[A2UIComponent]  # type: ignore[name-defined]
+
+
+class A2UITabs(BaseModel):
+    """Client-side tabbed container. Switching tabs happens locally without LLM round-trips."""
+
+    type: Literal["tabs"] = "tabs"
+    tabs: list[A2UITabItem]
+    default_tab: Optional[str] = None
+
+
+class A2UICollapsible(BaseModel):
+    """Expandable/collapsible section for progressive disclosure without LLM round-trips."""
+
+    type: Literal["collapsible"] = "collapsible"
+    title: str
+    summary: Optional[str] = None
+    default_open: bool = False
+    children: list[A2UIComponent]  # type: ignore[name-defined]
+
+
 # ── Union Type ─────────────────────────────────────────────────────────
 
 A2UIComponent = Annotated[
@@ -180,10 +303,18 @@ A2UIComponent = Annotated[
         A2UIList,
         A2UIProgress,
         A2UIDivider,
+        A2UIMetric,
+        A2UIChart,
+        A2UICallout,
+        A2UITimeline,
+        A2UIKeyValue,
+        A2UIImage,
         A2UIHtml,
         A2UICard,
         A2UIColumns,
         A2UIStack,
+        A2UITabs,
+        A2UICollapsible,
     ],
     Field(discriminator="type"),
 ]
@@ -192,6 +323,9 @@ A2UIComponent = Annotated[
 A2UICard.model_rebuild()
 A2UIColumns.model_rebuild()
 A2UIStack.model_rebuild()
+A2UITabItem.model_rebuild()
+A2UITabs.model_rebuild()
+A2UICollapsible.model_rebuild()
 
 
 # ── Top-level Surface ──────────────────────────────────────────────────

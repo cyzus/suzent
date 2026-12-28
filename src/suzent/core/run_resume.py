@@ -269,6 +269,18 @@ def request_restart(chat_id: str, tool_call_id: str, messages: list[Any]) -> Non
         server.should_exit = True
 
 
+def request_recycle() -> None:
+    """Have the server stop and start again from the same path, with no run to resume."""
+    global _restart_requested
+    _restart_requested = True
+    mark_exiting()
+    if os.getenv("SUZENT_RUN_MODE") == "service":
+        os.environ["SUZENT_SERVICE_RECYCLE"] = "1"
+    server = _uvicorn_server()
+    if server is not None:
+        server.should_exit = True
+
+
 def take_restart_request() -> Optional[dict[str, Any]]:
     path = _restart_path()
     request = _read_json(path)

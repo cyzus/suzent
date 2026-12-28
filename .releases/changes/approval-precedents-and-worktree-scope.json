@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Feed bounded session approval precedents into the Auto Mode permission classifier (with read-only sub-agent inheritance and high-risk red-line exclusions) and recognize same-repository git worktrees as workspace paths to eliminate repeated manual approval prompts."
-}

@@ -304,7 +304,7 @@ class HeartbeatRunner(BaseBrain):
         try:
             response_text = await self.run_bound_turn(
                 chat_id,
-                self.build_heartbeat_reminder(instructions),
+                self.build_heartbeat_reminder(chat_id, instructions),
                 suppress_ok=True,
                 heartbeat_approvals=True,
             )
@@ -367,14 +367,18 @@ class HeartbeatRunner(BaseBrain):
         )
 
     @staticmethod
-    def build_heartbeat_reminder(instructions: str) -> str:
-        """The check-in prompt: shared base rules plus this chat's checklist."""
+    def build_heartbeat_reminder(chat_id: str, instructions: str) -> str:
+        """The check-in prompt: shared rules, Regent's guidance, the chat's checklist."""
+        from suzent.core.focal_agent import focal_check_in_guidance, is_focal_chat_id
         from suzent.prompts import (
             HEARTBEAT_BASE_INSTRUCTIONS,
             HEARTBEAT_PROMPT_TEMPLATE,
         )
 
-        extra_inst = f"\n\n{instructions.strip()}" if instructions.strip() else ""
+        guidance = focal_check_in_guidance() if is_focal_chat_id(chat_id) else ""
+        extra_inst = "".join(
+            f"\n\n{part}" for part in (guidance, instructions.strip()) if part
+        )
         return HEARTBEAT_PROMPT_TEMPLATE.format(
             base_instructions=HEARTBEAT_BASE_INSTRUCTIONS, extra_instructions=extra_inst
         )

@@ -84,6 +84,8 @@ class ChatDatabaseBase:
         self.reconcile_chat_logs()
         self._slim_logged_rows()
         self._recover_live_turns()
+        self._label_acp_chats()
+        self._untag_peer_chats()
 
     def _recover_live_turns(self) -> None:
         """Write back replies a crash left only in their live journal."""

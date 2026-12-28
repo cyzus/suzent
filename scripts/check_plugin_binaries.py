@@ -240,20 +240,6 @@ def check_himalaya_upstream(min_age_days: int) -> list[Update]:
     ]
 
 
-def write_declaration(updates: list[Update]) -> None:
-    pinned = [u for u in updates if "plugin:" in u.title]
-    if not pinned:
-        return
-    names = ", ".join(f"{u.title.split(': ', 1)[1]} {u.new}" for u in pinned)
-    slug = re.sub(r"[^a-z0-9]+", "-", names.lower()).strip("-")
-    declaration = {
-        "products": {"desktop": "patch"},
-        "summary": f"Plugins now install {names}.",
-    }
-    path = ROOT / ".releases" / "changes" / f"plugin-binaries-{slug}.json"
-    path.write_text(json.dumps(declaration) + "\n", encoding="utf-8")
-
-
 def summary(updates: list[Update]) -> str:
     lines = [
         "New releases of programs that plugins pin, each at least a week old. npm "
@@ -285,7 +271,6 @@ def main(argv: list[str] | None = None) -> int:
     if not updates:
         print("All plugin programs are on their newest eligible release.")
         return 0
-    write_declaration(updates)
     body = summary(updates)
     print(body)
     if args.summary:

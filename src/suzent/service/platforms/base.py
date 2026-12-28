@@ -16,7 +16,9 @@ class PlatformServiceManager(ABC):
 
     @property
     def python_executable(self) -> Path:
-        return Path(sys.executable).resolve()
+        # Not resolved: a venv's python is a symlink to the base interpreter,
+        # and starting that one directly loses the venv and its packages.
+        return Path(sys.executable).absolute()
 
     @property
     def log_path(self) -> Path:

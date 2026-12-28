@@ -11,6 +11,7 @@ import type {
   SessionStateResponse,
   MemoryOrigin,
   RecentMemoryChanges,
+  LearnedLesson,
   ChatMemoryActivity,
   DailyLogResponse,
   DailyLogListResponse,
@@ -44,6 +45,10 @@ async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(await errorText(response));
   return (await response.json()) as T;
+}
+
+function recalledMemoryUrl(chatId: string, memoryId: string): string {
+  return `${memoryEndpoint()}/chat/${encodeURIComponent(chatId)}/recalled/${encodeURIComponent(memoryId)}`;
 }
 
 export const memoryApi = {
@@ -265,6 +270,22 @@ export const memoryApi = {
     return await response.json();
   },
 
+  /** What the background tidy-up learned in the last `days`, newest first. */
+  async getLearnedLessons(days: number = 7): Promise<LearnedLesson[]> {
+    const { lessons } = await getJson<{ lessons: LearnedLesson[] }>(
+      `${memoryEndpoint()}/lessons?days=${days}`
+    );
+    return lessons;
+  },
+
+  /** Take a wrong lesson off its page and keep it from being learned again. */
+  async withdrawLesson(id: string): Promise<void> {
+    const response = await fetch(`${memoryEndpoint()}/lessons/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+  },
+
   /**
    * Get mirrored agent state for a session
    */
@@ -300,6 +321,22 @@ export const memoryApi = {
       throw new Error(`Failed to load chat memory activity: ${response.statusText}`);
     }
     return await response.json();
+  },
+
+  /** Correct a fact the latest turn was handed; the old wording stops being recalled. */
+  async reviseRecalledMemory(chatId: string, memoryId: string, content: string): Promise<void> {
+    const response = await fetch(recalledMemoryUrl(chatId, memoryId), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+  },
+
+  /** Delete a fact the latest turn was handed and keep it from being saved again. */
+  async deleteRecalledMemory(chatId: string, memoryId: string): Promise<void> {
+    const response = await fetch(recalledMemoryUrl(chatId, memoryId), { method: 'DELETE' });
+    if (!response.ok) throw new Error(await errorText(response));
   },
 
   async listVaultFiles(): Promise<VaultFilesResponse> {

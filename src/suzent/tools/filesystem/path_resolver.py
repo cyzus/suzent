@@ -43,7 +43,7 @@ DEFAULT_PRUNED_DIRS = frozenset(
 def _open_gitignore_repo(path: Path):
     """Return ``(repo, resolved_workdir)`` for the git repo containing ``path``, or None."""
     try:
-        import pygit2
+        from suzent.libgit2 import pygit2
     except Exception:
         return None
     try:

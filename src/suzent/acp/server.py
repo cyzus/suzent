@@ -41,6 +41,7 @@ from suzent.core.citation_codec import (
     collect_citation_sources_by_id,
     render_citations_plain_text,
 )
+from suzent.core.chat_source import ACP_SESSION_KEY, SOURCE_KEY, acp_source
 from suzent.core.prompt_row import display_name
 from suzent.logger import get_logger
 
@@ -56,7 +57,7 @@ WORKSPACE_MOUNT = "/mnt/workspace"
 # Chat config key marking a chat as owned by this surface. session/load refuses
 # anything else, so a client cannot address an arbitrary local conversation by
 # guessing an id.
-SESSION_MARKER = "_acp_server"
+SESSION_MARKER = ACP_SESSION_KEY
 
 # JSON-RPC 2.0 error codes.
 INVALID_REQUEST = -32600
@@ -460,7 +461,6 @@ class Session:
     config: dict[str, Any]
     # A new session's chat is created on its first prompt: clients open a
     # session as soon as their agent panel shows, often without ever prompting.
-    title: str = ""
     created: bool = True
     running: bool = False
     cancelled: bool = False
@@ -671,10 +671,9 @@ class ACPAgentServer:
         await self._authorize()
         cwd = self._require_cwd(params)
         config = await self._session_config(cwd)
-        title = f"⇄ ACP {Path(cwd).name or cwd}"
         chat_id = _new_session_id()
         self._sessions[chat_id] = Session(
-            chat_id=chat_id, cwd=cwd, config=config, title=title, created=False
+            chat_id=chat_id, cwd=cwd, config=config, created=False
         )
         logger.info(f"[acp-server] session {chat_id} opened (cwd={cwd})")
         return {"sessionId": chat_id}
@@ -750,8 +749,13 @@ class ACPAgentServer:
         try:
             if not session.created:
                 await self._authorize(session)
+                source, title = acp_source(
+                    self._client_name, _prompt_origin(params.get("_meta")), session.cwd
+                )
                 await self._backend.create_chat(
-                    session.title, session.config, session.chat_id
+                    title,
+                    {**session.config, SOURCE_KEY: source.model_dump()},
+                    session.chat_id,
                 )
                 session.created = True
                 logger.info(f"[acp-server] session {session.chat_id} created")
@@ -1014,6 +1018,17 @@ def _prompt_parts(blocks: Any) -> PromptParts:
         # and hiding it would leave an empty row for a turn that did run.
         return PromptParts("\n\n".join(hidden))
     return PromptParts(text, hidden)
+
+
+def _prompt_origin(meta: Any) -> dict[str, Any]:
+    """The origin a relaying client attached to a prompt's ``_meta``, if any."""
+    if not isinstance(meta, dict):
+        return {}
+    for key in ORIGIN_META_KEYS:
+        origin = meta.get(key)
+        if isinstance(origin, dict):
+            return origin
+    return {}
 
 
 def _prompt_author(meta: Any) -> dict[str, str]:

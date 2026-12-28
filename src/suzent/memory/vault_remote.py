@@ -700,7 +700,7 @@ def state_file() -> Path:
 
 def has_remote(git_dir: Path) -> bool:
     """Whether this computer's history has a shared remote (read without opening it)."""
-    import pygit2
+    from suzent.libgit2 import pygit2
 
     if not (git_dir / "HEAD").is_file():
         return False

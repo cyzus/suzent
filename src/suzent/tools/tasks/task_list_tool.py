@@ -18,6 +18,7 @@ class TaskRecord(TypedDict, total=False):
     """Pass as task_id to update_task."""
     title: str
     description: str
+    kind: str
     status: str
     assignee: Optional[str]
     blocks: list[int]
@@ -85,6 +86,7 @@ class TaskListTool(Tool):
             assignee=assignee,
             include_completed=include_completed,
             include_cancelled=include_cancelled,
+            steps_for_chat=ctx.deps.chat_id,
         )
         if status == "blocked":
             tasks = [
@@ -110,6 +112,9 @@ class TaskListTool(Tool):
                 if task.blocked_by
                 else ""
             )
+            if task.kind == "step":
+                lines.append(f"  [#{task.id}] {task.title} (step) — {task.status}")
+                continue
             lines.append(
                 f"  [#{task.id}] {task.title}{assignee_str} — {task.status}{blocks_str}{blocked_by_str}\n"
                 f"    {task.description}\n"
@@ -132,6 +137,7 @@ def _task_record(task) -> TaskRecord:
         "id": task.id,
         "title": task.title,
         "description": task.description,
+        "kind": task.kind,
         "status": task.status,
         "assignee": task.assignee,
         "blocks": list(task.blocks or []),

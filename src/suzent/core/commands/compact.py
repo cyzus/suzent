@@ -13,6 +13,7 @@ logger = get_logger(__name__)
     description="Summarise and compress conversation context",
     usage="/compact [focus text]",
     category="tools",
+    free_text=True,
 )
 def handle_compact(
     ctx: typer.Context,

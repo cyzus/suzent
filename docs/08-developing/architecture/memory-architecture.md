@@ -68,6 +68,11 @@ the old transcript-based queue still had pending; those are carried over by coun
 trailing turns. Turns from a chat with memory switched off, and chats the app runs for
 itself (the organizer, subagents), are skipped rather than queued.
 
+A turn is rendered in at most 8k characters (`format_turn`). What was said is placed
+first and tool calls share the rest, failed calls before the latest ones, so the final
+reply of a long task is kept. Long text is cut in the middle, and tool output also keeps
+the last failure line it reports, because test runs and tracebacks end with the error.
+
 Each turn in a batch is the user's message with hidden reminders stripped, the tool
 calls made this turn with the start of each result, and the final reply. The main
 agent's system prompt and reminders are left out on purpose: the reminder carries
@@ -112,7 +117,7 @@ A deterministic gate then drops what the labels prove is not a memory. Its drop 
 | `evidence_not_in_user_line` | the evidence is not in any USER line of the new turns (≥0.8 bigram overlap) |
 | `tool_output_without_citation` | tool output that is not a World fact, or has no path or URL |
 | `outcome_not_experience` | an outcome filed as something other than Experience |
-| `experience_channel` | a lesson; only the experience step below proposes those |
+| `experience_channel` | a lesson; only the dream or the experience step below propose those |
 | `context_free_choice` | a pick that only makes sense inside the chat ("option 2", "the second one") |
 | `rejected` | matches `.state/rejected.jsonl` |
 | `restatement` | ≥0.9 similar to a fact already in the recall set |
@@ -156,7 +161,9 @@ not in `_is_system_chat`: that list also makes a chat stateless.
 ### Experience capture
 
 The user-fact pass reads USER lines, so it never sees the agent fail and then find what
-works. `memory/experience.py` is a second step on every batch, scheduled turns included
+works. While the dream is on, it finds those lessons (see
+[Reading them](#reading-them)). With `memory_consolidation_enabled: false` nothing reads conversations
+later, so capture looks for them itself: `memory/experience.py` is then a second step on every batch, scheduled turns included
 (`MemoryManager.process_experience`, called from `ExtractionQueue.flush`):
 
 1. `has_signal` is a regex pre-filter: an error, failed exit code or named root cause in
@@ -268,10 +275,87 @@ prompt under "Open memory questions", for the main agent to ask when natural and
 through `memory_update`. `review_queue.md` is part of `core_memory_revision`, so an
 answered question invalidates the cached prompt.
 
-The trigger: days with no fact lines advance the watermark without a model call;
+The trigger: days with no fact lines, and no conversation that went wrong, advance the
+watermark without a model call;
 otherwise a run starts on `memory_consolidation_min_facts` (20) or once
 `memory_consolidation_min_hours` (24) have passed, whichever comes first. A batch that
 already failed waits out the hours rather than retrying on volume.
+
+### Back to the source conversations
+
+A fact line is one sentence, so what capture missed cannot be recovered from the log. The
+runner therefore exports the conversations of the days a run covers as text files, one per
+conversation (`memory/source_chats.py`), to `/shared/dream-conversations/`, and deletes them
+when the run ends. The dream opens and searches them with `read_file` and `grep_search`, so
+this needs no extra tool and works without a shell. Its brief lists the paths. It uses them
+to settle an `ungrounded` or contradictory candidate, and to check a finding.
+
+Only what extraction has read is readable. `ExtractionQueue.flush` records each batch as a
+span of log positions in `.memory_spans.json`, next to the cursors, with its UTC date and
+whether it held a failure; `skip_pending` records nothing, so turns said with memory off
+are never shown. Spans are kept for 90 days, and conversations extracted before spans
+existed have none. A deleted chat has no log to read. `session_search` has none of these
+limits, and the raw chat logs hold memory-off turns too, so the dream gets neither.
+
+Provenance goes in the vault history, not on the page: a commit that files or changes a
+claim ends with a `Sources:` list of conversation ids, turns and dates.
+
+### Reading them
+
+The brief lists every conversation of the run's days where something went wrong
+(`experience.has_signal`), and lessons come only from there. A day with one is pending even if
+capture logged nothing. How to read them is the dream's choice: itself, or with sub-agents
+(`agent`), several at once and grouped as it sees fit. The code only sets the limits:
+
+- **Sub-agents read, the dream writes.** The run's `subagent_tools` config gives its sub-agents
+  exactly `ReadFileTool`, `GlobTool` and `GrepTool`, whatever the call asks for, with no built-in
+  or searchable tools beside them.
+- **They finish inside the run.** The dream waits for each one, and nothing wakes its chat later.
+- **Reports are not cut short.** They get 12,000 characters instead of the usual 1,000.
+
+Whether a quote is real is checked by the dream, which searches the file for it before filing.
+Its summary starts with how many conversations were read and which were not. Findings are judged
+like `kind:experience` candidates and are not written to the daily log first.
+
+### Showing what was learned
+
+`memory/lessons.py` stores nothing of its own. A lesson is a top-level bullet on a
+`type: experience` page. `LessonBook` walks the vault history once, then only new commits, to
+find the commit each bullet first appeared in: its date is when it was learned, and the
+`Sources:` list gives the conversations. A reworded bullet keeps its date. Bullets from a chat, the user
+or the first commit are not counted as learned. The indexer gives each lesson its own row, so
+retrieval returns one lesson and not its neighbours.
+
+- `GET /memory/lessons` feeds the card, and `/memory/recent` counts the same lessons.
+- `DELETE /memory/lessons/{id}` removes the bullet in a commit by "You", adds the lesson to the
+  rejected list and reindexes the page.
+- `/memory/chat/{id}` returns every memory the latest turn was handed, each with its page, its
+  lesson if it is one, and `used`. Being retrieved is not enough for `used`, since keyword search
+  returns anything that shares a word: `shows_in` also needs the turn to contain a command the
+  memory names, or half its vocabulary. This is a heuristic, not proof of influence.
+- `PUT` and `DELETE /memory/chat/{id}/recalled/{memory_id}` correct or delete a daily-log fact
+  through `apply_memory_update(exact=True)`, which leaves facts that are only worded alike. A
+  correction hides the old wording and logs the new one as a revision. A deletion also rejects
+  the claim, so the dream does not file it from the day's log. Page excerpts return 409: they are
+  edited on their page.
+
+### Skill drafts
+
+Three or more lessons under one scope that make a repeatable procedure can become a skill. The
+dream writes it with `skill_draft` (`tools/recall/skill_draft_tool.py`), its only way to touch
+skills. The tool creates `sovereign-brain/skills/<name>/SKILL.md` with `draft: true` in the
+header and records the skill as disabled. It refuses any name already in use, whatever its
+source, so it can neither replace a skill nor put an unreviewed one in front of the agent. The
+page gets `skill_proposed`, which keeps a deleted draft from coming back. The Plugins page
+labels a draft until it is turned on.
+
+### Days the dream cannot consolidate
+
+After `memory_consolidation_max_retries` (3) failed runs the watermark moves past a batch so
+it cannot block the ones after it. Its days are written to `deferred` in `dream_state.json`
+first. The indexer keeps a deferred day's log searchable, and once ingest has caught up the
+dream retries the days one at a time, after 1, 2, 4… days and at most 30 days apart, until
+each one succeeds. **Organize now** retries the oldest when nothing else is pending.
 
 ### Why the reconcile belongs to the runner
 

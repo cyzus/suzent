@@ -17,6 +17,7 @@ from suzent.prompts import (
     build_static_instructions,
     register_dynamic_instructions,
 )
+from suzent.tools.registry import get_tool_session_guidance
 
 FILE_TOOLS = frozenset({"ReadFileTool", "WriteFileTool", "RunCommandTool"})
 
@@ -65,24 +66,26 @@ def _ctx():
 
 def test_an_open_tool_set_keeps_the_static_prompt_unchanged():
     assert build_static_instructions(None) == STATIC_INSTRUCTIONS
-    assert "# Task Management" in STATIC_INSTRUCTIONS
     assert "# Tool Discovery" in STATIC_INSTRUCTIONS
 
 
-def test_a_closed_tool_set_drops_tool_discovery_and_the_todo_rule():
+def test_a_closed_tool_set_drops_tool_discovery():
     prompt = build_static_instructions(FILE_TOOLS)
 
     assert "# Tool Discovery" not in prompt
-    assert "# Task Management" not in prompt
     assert "# Context Precedence" in prompt
     assert "# Verification" in prompt
 
 
-def test_the_todo_rule_stays_when_the_task_tools_are_named():
-    prompt = build_static_instructions(FILE_TOOLS | {"TaskCreateTool"})
-
-    assert "# Task Management" in prompt
-    assert "# Tool Discovery" not in prompt
+def test_the_todo_rule_comes_only_with_the_task_tool():
+    """It lives in the tool's own guidance, so it is stated once and never
+    describes a tool the run does not have."""
+    assert "create_tasks" not in STATIC_INSTRUCTIONS
+    assert not any(
+        "create_tasks" in g for g in get_tool_session_guidance(["ReadFileTool"])
+    )
+    [rule] = get_tool_session_guidance(["TaskCreateTool"])
+    assert "create_tasks" in rule
 
 
 # --- dynamic sections --------------------------------------------------------

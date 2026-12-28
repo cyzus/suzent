@@ -1,4 +1,4 @@
-"""Online MCP and AgentSkills registry integration for Suzent."""
+"""Online MCP registry integration for Suzent."""
 
 from suzent.registry.service import RegistryService, get_registry_service
 

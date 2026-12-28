@@ -4,11 +4,12 @@ import clsx from "clsx";
 import Link from "next/link";
 import { useLocale, useTranslator, localePath } from "../locale";
 import { SiteNav } from "../site-nav";
-import { HeroArt } from "./HeroArt";
-import { DotCube, type DotFieldPointer } from "./DotSphere";
+import { AsciiCube } from "./AsciiCube";
 import { ProductPreview } from "./ProductPreview";
+import { EngravedPlate } from "./EngravedPlate";
 import { FeatureShowcase } from "./FeatureShowcase";
 import styles from "./index.module.css";
+import heroStyles from "./Hero.module.css";
 import { GOOGLE_PLAY_URL, MS_STORE_URL, useDownloadSource } from "../../lib/download-source";
 import { detectDownloadPlatform, type DownloadPlatform } from "../../lib/download-platform";
 
@@ -19,7 +20,7 @@ const CN_UNIX_CMD = `curl -fsSL https://cdn.jsdelivr.net/gh/cyzus/suzent@main/sc
 const CN_WIN_CMD = `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr.net/gh/cyzus/suzent@main/scripts/setup.ps1 | iex"`;
 const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
   {
-    key: "models",
+    plate: "mind" as const,
     arcana: translate({
       id: "homepage.features.modelAgnostic.arcana",
       message: "I · SOVEREIGN MIND",
@@ -37,7 +38,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "model ≠ identity",
   },
   {
-    key: "rules",
+    plate: "authority" as const,
     arcana: translate({
       id: "homepage.features.private.arcana",
       message: "II · SOVEREIGN AUTHORITY",
@@ -55,7 +56,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "action ⊆ your law",
   },
   {
-    key: "keys",
+    plate: "vessel" as const,
     arcana: translate({
       id: "homepage.features.automation.arcana",
       message: "III · SOVEREIGN VESSEL",
@@ -73,7 +74,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "runtime ∈ your domain",
   },
   {
-    key: "surfaces",
+    plate: "continuity" as const,
     arcana: translate({
       id: "homepage.features.crossPlatform.arcana",
       message: "IV · SOVEREIGN CONTINUITY",
@@ -450,81 +451,31 @@ function InstallerDownloads(): ReactNode {
 // ─── Hero ─────────────────────────────────────────────────────────────────────
 
 function HomepageHeader(): ReactNode {
-  const locale = useLocale();
   const translate = useTranslator();
-  const [orbPointer, setOrbPointer] = useState<DotFieldPointer>({
-    x: 0,
-    y: 0,
-    active: false,
-  });
-  const heroOrbRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function updateOrbPointer(
-      clientX: number,
-      clientY: number,
-      active: boolean,
-    ) {
-      if (!heroOrbRef.current) return;
-
-      const rect = heroOrbRef.current.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const maxDistance = Math.max(rect.width, rect.height) * 0.95;
-      const x = (clientX - centerX) / maxDistance;
-      const y = (clientY - centerY) / maxDistance;
-
-      setOrbPointer({
-        x: Math.max(-1, Math.min(1, x)),
-        y: Math.max(-1, Math.min(1, y)),
-        active,
-      });
-    }
-
-    function handlePointerMove(event: PointerEvent) {
-      updateOrbPointer(event.clientX, event.clientY, true);
-    }
-
-    function handlePointerLeave(event: PointerEvent) {
-      updateOrbPointer(event.clientX, event.clientY, false);
-    }
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerleave", handlePointerLeave);
-
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerleave", handlePointerLeave);
-    };
-  }, []);
 
   return (
-    <header className={styles.heroBanner}>
-      <div className={styles.heroInner}>
-        <div className={styles.heroCopy}>
-          <div className={styles.heroTitleArea}>
-            <h1 className={styles.heroTitleBox}>
+    <header className={heroStyles.hero}>
+      <AsciiCube />
+      <div className={heroStyles.inner}>
+        <div className={heroStyles.copy}>
+          <div className={heroStyles.titleArea}>
+            <h1 className={clsx(styles.heroTitleBox, heroStyles.title)}>
               <ScrambleTitle text={"SUZENT"} />
             </h1>
-            <p className={styles.heroSubtitle}>
+            <p className={heroStyles.kicker}>
               {translate({
                 id: "homepage.hero.kicker",
                 message: "THE SOVEREIGN AI AGENT",
               })}
             </p>
           </div>
-
-          <p className={styles.heroTagline}>
+          <p className={heroStyles.tagline}>
             {translate({
               id: "homepage.hero.description",
               message: "Your agent. Beyond any model.",
             })}
           </p>
           <InstallerDownloads />
-        </div>
-        <div className={styles.heroOrb} ref={heroOrbRef}>
-          <DotCube pointer={orbPointer} />
-          <HeroArt pointer={orbPointer} />
         </div>
       </div>
     </header>
@@ -577,34 +528,15 @@ export default function Home(): ReactNode {
               </Link>
             </div>
             <div className={styles.grid}>
-              {FEATURE_CARDS.map(({ key, arcana, sigil, title, desc, formula }) => (
-                <article key={key} className={styles.featureCard}>
+              {FEATURE_CARDS.map(({ plate, arcana, sigil, title, desc, formula }) => (
+                <article key={plate} className={styles.featureCard}>
                   <div className={styles.featureCardTop}>
                     <div className={styles.featureArcana}>{arcana}</div>
                     <div className={styles.featureSigil} aria-hidden="true">
                       {sigil}
                     </div>
                   </div>
-                  <div className={styles.featurePlate} aria-hidden="true">
-                    <img
-                      src={`/img/landing/sovereignty-${key}-light.webp`}
-                      alt=""
-                      width={960}
-                      height={480}
-                      loading="lazy"
-                      decoding="async"
-                      className={styles.featurePlateLight}
-                    />
-                    <img
-                      src={`/img/landing/sovereignty-${key}-dark.webp`}
-                      alt=""
-                      width={960}
-                      height={480}
-                      loading="lazy"
-                      decoding="async"
-                      className={styles.featurePlateDark}
-                    />
-                  </div>
+                  <EngravedPlate name={plate} className={styles.featurePlate} />
                   <h3 className={styles.featureTitle}>{title}</h3>
                   <p className={styles.featureDesc}>{desc}</p>
                   <div className={styles.featureFormula}>{formula}</div>
@@ -618,6 +550,7 @@ export default function Home(): ReactNode {
           aria-labelledby="open-source-title"
         >
           <div className={styles.openSourceBlock}>
+            <EngravedPlate name="closing" className={styles.openSourcePlate} />
             <div className={styles.openSourceContent}>
               <span className={styles.openSourceEyebrow}>Apache 2.0</span>
               <h2 id="open-source-title">

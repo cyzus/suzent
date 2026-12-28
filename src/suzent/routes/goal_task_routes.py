@@ -36,6 +36,7 @@ def _task_to_dict(task) -> dict:
         "id": task.id,
         "projectId": task.project_id,
         "chatId": task.chat_id,
+        "kind": task.kind,
         "title": task.title,
         "description": task.description,
         "activeForm": task.active_form,
@@ -148,6 +149,7 @@ async def get_project_tasks(request: Request) -> JSONResponse:
             chat_id=chat_id,
             include_completed=include_completed,
             include_cancelled=include_cancelled,
+            steps_for_chat=chat_id,
         )
         return JSONResponse([_task_to_dict(t) for t in tasks])
     except Exception as e:

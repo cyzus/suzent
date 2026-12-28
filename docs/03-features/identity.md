@@ -30,6 +30,8 @@ phones and the web UI can view your identity, not change it).
 
 ### Start a new identity
 
+The setup guide offers this on a new installation. To do it later:
+
 1. Open **Settings → Identity**.
 2. Enter **Your name** (how your devices display you) and a name for **This
    device** (for example, `Laptop`).

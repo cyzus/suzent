@@ -361,6 +361,23 @@ async def test_retracting_a_wrong_memory_rejects_and_hides_it(store, monkeypatch
     assert mgr._core_indexer.files == ["2026-10-01.md"]
 
 
+async def test_retracting_a_picked_fact_spares_the_ones_worded_alike(
+    store, monkeypatch
+):
+    rows = [
+        {"id": "r1", "content": "Uses pnpm in the web repo", "metadata": {}},
+        {"id": "r2", "content": "Uses pnpm in the web repo and docs", "metadata": {}},
+    ]
+    mgr = _manager(store, monkeypatch, rows=rows)
+
+    result = await mgr.apply_memory_update(
+        user_id="u1", chat_id="c1", retract="Uses pnpm in the web repo", exact=True
+    )
+
+    assert result["retracted"] == ["Uses pnpm in the web repo"]
+    assert mgr.store.deleted == ["r1"]
+
+
 async def test_retracting_leaves_page_chunks_to_the_dream(store, monkeypatch):
     chunk = "User wrote The Perfect Drone. User keeps bees. User likes tea."
     rows = [

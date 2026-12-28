@@ -1,1 +1,0 @@
-{"products": {"desktop": "patch", "mobile": "none"}, "summary": "Move the desktop interface to Tailwind CSS 4 for faster builds, and show the light yellow hover and highlight tints that never appeared before.", "reason": "The phones' identity star chart stylesheet is regenerated with Tailwind 4 and renders identically; nothing else ships to mobile."}

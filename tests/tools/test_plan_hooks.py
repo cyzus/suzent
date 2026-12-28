@@ -23,9 +23,11 @@ def _task(
     waiting_kind: str | None = None,
     waiting_reason: str | None = None,
     next_action: str | None = None,
+    kind: str = "task",
 ):
     return SimpleNamespace(
         id=task_id,
+        kind=kind,
         title=title,
         description=description,
         chat_id=chat_id,
@@ -40,14 +42,15 @@ def _task(
 
 
 class _FakeDB:
-    def __init__(self, tasks):
+    def __init__(self, tasks, goal=None):
         self._tasks = tasks
+        self._goal = goal
 
     def get_chat_project_id(self, chat_id: str):
         return "proj-suzent"
 
     def get_goal(self, project_id: str, chat_id: str | None = None):
-        return None
+        return self._goal
 
     def list_tasks(self, **kwargs):
         return list(self._tasks)
@@ -81,7 +84,7 @@ def test_bound_task_is_prioritized_and_other_tasks_are_compacted(monkeypatch) ->
     assert text is not None
     assert "Bound to this session:" in text
     assert "[#198] Align Regent status colors" in text
-    assert "waiting_kind='user'" in text
+    assert "(chat-bound)" not in text
     assert "Long spec for task 1:" not in text
     assert len(text) <= _TASKS_SECTION_MAX_CHARS + 600
 
@@ -127,3 +130,77 @@ async def test_bound_task_survives_system_reminder_budget_with_regent_dispatch(
     assert rendered is not None
     assert "[#199] Audit WAITING ON YOU accuracy" in rendered
     assert "Bound to this session:" in rendered
+
+
+def _goal(**overrides):
+    fields = {
+        "objective": "Ship it",
+        "status": "active",
+        "subgoals": ["Write tests"],
+        "max_turns": 5,
+        "turns_elapsed": 0,
+    }
+    return SimpleNamespace(**(fields | overrides))
+
+
+def _plan(monkeypatch, sent, tasks=(), goal=None):
+    monkeypatch.setattr(
+        "suzent.tools.plan_hooks.get_database", lambda: _FakeDB(list(tasks), goal)
+    )
+    return _build_plan_reminder("chat", sent)
+
+
+def test_unchanged_plan_is_sent_as_a_pointer(monkeypatch) -> None:
+    tasks = [
+        _task(1, "First", "Long description", chat_id="chat", status="pending"),
+        _task(2, "Second", "Long description", chat_id="chat"),
+    ]
+    full = _plan(monkeypatch, [], tasks, _goal())
+    # The turn count moves every turn and must not count as a change.
+    again = _plan(monkeypatch, [full], tasks, _goal(turns_elapsed=1))
+
+    assert "Write tests" in full and "Long description" in full
+    assert "[ACTIVE GOAL] Ship it (1/5 turns used, 4 remaining)" in again
+    assert "manage_goal(action='clear')" in again
+    assert "[#2] Second" in again
+    assert "Long description" not in again and "Write tests" not in again
+
+
+def test_changed_plan_is_sent_in_full_again(monkeypatch) -> None:
+    before = [_task(1, "First", "Details", chat_id="chat", status="pending")]
+    after = [_task(1, "First", "Details", chat_id="chat", status="in_progress")]
+    first = _plan(monkeypatch, [], before)
+    second = _plan(monkeypatch, [first], after)
+
+    assert "Details" in second
+    # Only the latest snapshot counts: going back is a change too.
+    assert "Details" in _plan(monkeypatch, [first, second], before)
+
+
+def test_exhausted_goal_is_flagged_even_when_the_plan_is_unchanged(monkeypatch) -> None:
+    full = _plan(monkeypatch, [], goal=_goal())
+    again = _plan(monkeypatch, [full], goal=_goal(turns_elapsed=5))
+
+    assert "turn budget exhausted" in again
+
+
+async def test_plan_hook_reads_what_was_sent_from_history(monkeypatch) -> None:
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    tasks = [_task(1, "First", "Details", chat_id="chat")]
+    monkeypatch.setattr(
+        "suzent.tools.plan_hooks.get_database", lambda: _FakeDB(tasks, _goal())
+    )
+    monkeypatch.setattr(sr, "_global_hooks", [plan_reminder_hook])
+    monkeypatch.setattr(sr, "_per_turn_hooks", [])
+    deps = SimpleNamespace(stateless=False, last_messages=[])
+
+    first = await sr.build_combined_reminder("chat", deps)
+    deps.last_messages = [ModelRequest(parts=[UserPromptPart(content=first)])]
+    second = await sr.build_combined_reminder("chat", deps)
+    # Compaction drops the message that carried the snapshot.
+    deps.last_messages = []
+    third = await sr.build_combined_reminder("chat", deps)
+
+    assert "Details" in first and "Details" in third
+    assert "Details" not in second

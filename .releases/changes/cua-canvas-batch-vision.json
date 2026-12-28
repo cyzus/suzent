@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Fix OpenGL/DirectX window screenshot fallback, skip redundant titlebar-only decision calls, and batch multi-target vision grounding."
-}

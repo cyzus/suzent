@@ -196,3 +196,26 @@ async def test_stopping_the_parent_stops_a_child_it_still_waits_on(
         await child.runner_task
 
     assert child.status == "cancelled"
+
+
+async def test_a_reader_never_leaves_its_parent_and_reports_in_full(
+    runner_env, monkeypatch
+) -> None:
+    """The tidy-up's chat ends with its run, so a late result must not wake it."""
+    report = "quote " * 1000
+    calls = _script_turns(monkeypatch, [ModelStalledError("Timed out"), report])
+
+    task = await subagent_runner.spawn_subagent(
+        parent_chat_id="parent-1",
+        description="Read the conversations",
+        tools_allowed=["ReadFileTool"],
+        run_in_background=False,
+        exact_tools=True,
+    )
+
+    assert (task.status, task.backgrounded) == ("completed", False)
+    assert runner_env == []
+    assert task.result_summary.split() == report.split()
+    config = calls[0]["config_override"]
+    assert config["exact_tools"] is True
+    assert config["tools"] == ["ReadFileTool"]

@@ -6,7 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from suzent.tools.ask_question_tool import AskQuestionTool, QuestionItem
+from suzent.tools.ask_question_tool import (
+    AskQuestionTool,
+    QuestionItem,
+    _build_component,
+)
 from suzent.tools.filesystem.glob_tool import GlobTool
 from suzent.tools.filesystem.grep_tool import GrepTool
 from suzent.tools.recall.memory_tools import MemorySearchTool
@@ -555,6 +559,19 @@ async def test_memory_tools_return_structured_results():
     search_result = await MemorySearchTool().forward(ctx, query="test", limit=5)
     assert search_result.success
     assert search_result.metadata["match_count"] == 1
+
+
+def test_ask_question_fields_never_share_a_name():
+    questions = [
+        QuestionItem(question="用哪个数据库？"),
+        QuestionItem(question="要不要备份？"),
+        QuestionItem(question="Which day?"),
+        QuestionItem(question="Which day?!"),
+    ]
+
+    names = [field["name"] for field in _build_component(questions)["fields"]]
+
+    assert names == ["用哪个数据库？", "要不要备份？", "which_day", "which_day_2"]
 
 
 @pytest.mark.asyncio

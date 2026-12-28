@@ -185,7 +185,7 @@ class DesktopTool(Tool):
         observe_after: Annotated[
             bool,
             Field(
-                description="For `act`: append the updated `#N` element table after actions complete."
+                description="For `act`: return the post-action screenshot and updated `#N` element table directly (keep True to skip a separate `observe` turn)."
             ),
         ] = True,
         screenshot_path: Annotated[

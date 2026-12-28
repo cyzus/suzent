@@ -90,6 +90,7 @@ def skill_invocation_context(
     usage="/skill [<name> [task]]",
     surfaces=["cli", "frontend", "social"],
     category="tools",
+    free_text=True,
     options={"<name>": "Load this skill, then do the task that follows"},
 )
 def handle_skill(

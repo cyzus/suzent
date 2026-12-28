@@ -9,6 +9,7 @@ from .inbox import AgentInboxOperationsMixin
 from .mailbox import MailboxOperationsMixin
 from .memory_recalls import MemoryRecallOperationsMixin
 from .migrations import DatabaseMigrationMixin
+from .next_steps import NextStepOperationsMixin
 from .notifications import BackgroundNotificationOperationsMixin
 from .postprocess import PostprocessOperationsMixin
 from .prepared_summaries import PreparedSummaryOperationsMixin
@@ -17,6 +18,7 @@ from .search import ChatSearchMixin
 from .settings import SettingsOperationsMixin
 from .suggestions import InputSuggestionOperationsMixin
 from .tasks import TaskOperationsMixin
+from .todos import TodoOperationsMixin
 
 
 class ChatDatabase(
@@ -32,6 +34,8 @@ class ChatDatabase(
     SettingsOperationsMixin,
     InputSuggestionOperationsMixin,
     ChatStatusOperationsMixin,
+    TodoOperationsMixin,
+    NextStepOperationsMixin,
     MemoryRecallOperationsMixin,
     PreparedSummaryOperationsMixin,
     BackgroundNotificationOperationsMixin,

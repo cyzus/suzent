@@ -67,14 +67,20 @@ from suzent.routes.chat_routes import (
     get_chat,
     get_chat_git_status_route,
     get_chats,
+    answer_todo,
     delete_focal_wakeup,
+    dismiss_next_step,
+    dismiss_todo,
+    start_next_step,
     get_chat_states,
     get_focal_agent,
     post_presence,
     get_focal_panel,
     get_permission_mode,
     live_stream,
+    get_chat_trace,
     mark_chat_read,
+    start_chat_trace,
     set_chat_resolved,
     retry_chat,
     fork_chat_route,
@@ -95,6 +101,8 @@ from suzent.routes.chatgpt_routes import (
     logout_chatgpt,
     start_chatgpt_login,
 )
+from suzent.routes.bot_setup_routes import get_claim, set_up_bot
+from suzent.routes.feishu_routes import poll_feishu_login, start_feishu_login
 from suzent.routes.wechat_routes import poll_wechat_login, start_wechat_login
 from suzent.routes.commands_routes import get_commands
 from suzent.routes.project_routes import (
@@ -187,7 +195,10 @@ from suzent.routes.memory_routes import (
     search_archival_memory,
     delete_archival_memory,
     get_archival_memory_origin,
+    change_recalled_memory,
+    get_learned_lessons,
     get_recent_memory_changes,
+    withdraw_lesson,
     get_chat_memory_activity,
     get_memory_stats,
     consolidate_memory,
@@ -222,14 +233,15 @@ from suzent.routes.plugin_routes import (
     plugin_websocket,
     remove_plugin,
 )
-from suzent.routes.skill_routes import get_skills, reload_skills, toggle_skill
+from suzent.routes.skill_routes import (
+    delete_skill_draft,
+    get_skills,
+    reload_skills,
+    toggle_skill,
+)
 from suzent.routes.registry_routes import (
     install_mcp_registry_server,
-    install_registry_skill,
-    preview_registry_skill,
     search_mcp_registry,
-    search_skills_registry,
-    uninstall_registry_skill_route,
 )
 from suzent.routes.mailbox_routes import (
     delete_mailbox_item_route,
@@ -802,6 +814,7 @@ def _rebuild_webui_if_stale() -> None:
 async def startup():
     """Initialize services on application startup."""
     from suzent.core.focal_agent import focal_board_reminder_hook
+    from suzent.core.message_origin import message_origin_reminder_hook
     from suzent.memory.core_memory_pin import core_memory_reminder_hook
     from suzent.memory.lifecycle import init_memory_system, _memory_rag_hook
     from suzent.core.system_reminder import register_global_hook, register_per_turn_hook
@@ -850,6 +863,7 @@ async def startup():
     # delivered once, so it goes before anything that will be offered again.
     register_global_hook(plan_reminder_hook)
     register_global_hook(core_memory_reminder_hook)
+    register_global_hook(message_origin_reminder_hook)
     register_global_hook(focal_board_reminder_hook)
     register_global_hook(skills_reminder_hook)
     register_global_hook(repository_agents_reminder_hook)
@@ -1537,8 +1551,20 @@ app = Starlette(
         Route("/presence", post_presence, methods=["POST"]),
         Route("/focal/panel", get_focal_panel, methods=["GET"]),
         Route("/focal/chats", get_chat_states, methods=["GET"]),
+        Route("/focal/todos/{todo_id:int}/answer", answer_todo, methods=["POST"]),
+        Route("/focal/todos/{todo_id:int}/dismiss", dismiss_todo, methods=["POST"]),
+        Route(
+            "/focal/next-steps/{step_id:int}/start", start_next_step, methods=["POST"]
+        ),
+        Route(
+            "/focal/next-steps/{step_id:int}/dismiss",
+            dismiss_next_step,
+            methods=["POST"],
+        ),
         Route("/focal/wakeups/{job_id:int}", delete_focal_wakeup, methods=["DELETE"]),
         Route("/chats/{chat_id}/mark-read", mark_chat_read, methods=["POST"]),
+        Route("/chats/{chat_id}/trace", start_chat_trace, methods=["POST"]),
+        Route("/chats/{chat_id}/trace", get_chat_trace, methods=["GET"]),
         Route("/chats/{chat_id}/resolved", set_chat_resolved, methods=["POST"]),
         Route(
             "/chats/{chat_id}/permission-mode",
@@ -1660,6 +1686,10 @@ app = Starlette(
         Route("/social/pairing", list_pairings, methods=["GET"]),
         Route("/social/pairing/approve", approve_pairing, methods=["POST"]),
         Route("/social/pairing/deny", deny_pairing, methods=["POST"]),
+        Route("/social/setup/claims/{claim_id}", get_claim, methods=["GET"]),
+        Route("/social/setup/{platform}", set_up_bot, methods=["POST"]),
+        Route("/social/feishu/login", start_feishu_login, methods=["POST"]),
+        Route("/social/feishu/login/{session_id}", poll_feishu_login, methods=["GET"]),
         Route("/social/wechat/login", start_wechat_login, methods=["POST"]),
         Route("/social/wechat/login/{session_id}", poll_wechat_login, methods=["GET"]),
         Route("/mcp_servers", list_mcp_servers, methods=["GET"]),
@@ -1773,7 +1803,14 @@ app = Starlette(
             methods=["GET"],
         ),
         Route("/memory/recent", get_recent_memory_changes, methods=["GET"]),
+        Route("/memory/lessons", get_learned_lessons, methods=["GET"]),
+        Route("/memory/lessons/{lesson_id}", withdraw_lesson, methods=["DELETE"]),
         Route("/memory/chat/{chat_id}", get_chat_memory_activity, methods=["GET"]),
+        Route(
+            "/memory/chat/{chat_id}/recalled/{memory_id}",
+            change_recalled_memory,
+            methods=["PUT", "DELETE"],
+        ),
         Route("/memory/stats", get_memory_stats, methods=["GET"]),
         Route("/memory/notebook", get_notebook_status, methods=["GET"]),
         Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
@@ -1840,17 +1877,10 @@ app = Starlette(
         Route("/skills", get_skills, methods=["GET"]),
         Route("/skills/reload", reload_skills, methods=["POST"]),
         Route("/skills/toggle", toggle_skill, methods=["POST"]),
+        Route("/skills/draft", delete_skill_draft, methods=["DELETE"]),
         Route("/skills/{skill_name}/toggle", toggle_skill, methods=["POST"]),
         Route("/registry/mcp", search_mcp_registry, methods=["GET"]),
         Route("/registry/mcp/install", install_mcp_registry_server, methods=["POST"]),
-        Route("/registry/skills", search_skills_registry, methods=["GET"]),
-        Route("/registry/skills/detail", preview_registry_skill, methods=["GET"]),
-        Route("/registry/skills/install", install_registry_skill, methods=["POST"]),
-        Route(
-            "/registry/skills/uninstall",
-            uninstall_registry_skill_route,
-            methods=["POST"],
-        ),
         Route(
             "/browser/extension", extension_settings, methods=["GET", "POST", "DELETE"]
         ),

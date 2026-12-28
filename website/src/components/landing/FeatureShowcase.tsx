@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useLocale, localePath } from "../locale";
 import { getLandingShowcaseCopy } from "./landing-copy";
+import { EngravedPlate } from "./EngravedPlate";
 import styles from "./FeatureShowcase.module.css";
 
 export function FeatureShowcase(): ReactNode {
@@ -50,26 +51,11 @@ export function FeatureShowcase(): ReactNode {
                 </h3>
                 <p className={styles.description}>{item.description}</p>
               </div>
-              <div className={styles.plateWrap}>
-                <img
-                  src={item.imageLight}
-                  alt={item.imageAlt}
-                  width={800}
-                  height={800}
-                  loading="eager"
-                  decoding="sync"
-                  className={styles.plateImgLight}
-                />
-                <img
-                  src={item.imageDark}
-                  alt={item.imageAlt}
-                  width={800}
-                  height={800}
-                  loading="eager"
-                  decoding="sync"
-                  className={styles.plateImgDark}
-                />
-              </div>
+              <EngravedPlate
+                name={item.plate}
+                label={item.plateAlt}
+                className={styles.plate}
+              />
             </article>
           ))}
         </div>

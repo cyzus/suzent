@@ -68,4 +68,39 @@ class DesktopsTest {
         assertEquals(listOf("A", "B", "C"), saved.upserting(c).desktops.map { it.name })
         assertEquals(a.id, saved.upserting(c).activeId)
     }
+
+    @Test fun followsThePinnedDesktopToItsCurrentAddresses() {
+        val saved = connection("https://192.168.1.4:25314/", listOf("https://192.168.1.4:25314", "https://100.64.0.1:25314"), trust("aa"))
+        val moved = DirectRoute(listOf("https://10.0.0.9:25314", "https://100.64.0.1:25314"), trust("aa"))
+        val followed = saved.following(moved, viaRelay = false)
+        assertEquals(listOf("https://10.0.0.9:25314", "https://100.64.0.1:25314", "https://192.168.1.4:25314"), followed.origins)
+        assertEquals(saved.origin, followed.origin)
+        assertEquals(followed, followed.following(moved, viaRelay = true))
+
+        val many = DirectRoute((1..6).map { "https://10.0.0.$it:25314" }, trust("aa"))
+        assertEquals(many.origins, saved.following(many, viaRelay = false).origins)
+        // Another computer's addresses never replace the paired one's.
+        assertEquals(saved, saved.following(moved.copy(tls = trust("bb")), viaRelay = true))
+    }
+
+    @Test fun adoptsTheDesktopCertificateOnlyOverTheRelay() {
+        val route = DirectRoute(listOf("https://10.0.0.9:25314"), trust("aa"))
+        val local = connection("https://192.168.1.4:25314/", listOf("https://desk.local:25314"))
+        assertEquals(trust("aa"), local.following(route, viaRelay = true).tls)
+        assertEquals("https://10.0.0.9:25314", local.following(route, viaRelay = true).origins.first())
+        assertEquals(local, local.following(route, viaRelay = false))
+        val public = connection("https://desk.example/", listOf("https://192.168.1.4:25314"))
+        assertEquals(public, public.following(route, viaRelay = true))
+    }
+
+    @Test fun directRouteKeepsOnlyHttpsAndToleratesMalformedInput() {
+        val trust = JSONObject(javaClass.classLoader!!.getResource("tls-fixture.json")!!.readText()).getJSONObject("trust")
+        val route = JSONObject().put("tls", trust).put("origins", org.json.JSONArray()
+            .put("http://10.0.0.9:25314").put("https://10.0.0.9:25314").put("https://user@10.0.0.9"))
+        assertEquals(listOf("https://10.0.0.9:25314"), DirectRoute.parse(route)?.origins)
+        assertNull(DirectRoute.parse(null))
+        assertNull(DirectRoute.parse(JSONObject().put("origins", org.json.JSONArray())))
+        trust.put("fingerprint", "0".repeat(64))
+        assertNull(DirectRoute.parse(route))
+    }
 }

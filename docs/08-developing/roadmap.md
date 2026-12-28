@@ -56,8 +56,9 @@ Planned, in order:
    reply into the Conversation info panel, with a pointer left in the chat. (Inline
    surfaces, tool approvals and attachments have shipped; see
    [Native mobile clients](./architecture/mobile.md#inline-surfaces).)
-2. **Device capabilities** — user-confirmed camera capture and upload, audio capture,
-   single location fix; native permission and lifecycle adapters.
+2. **Device capabilities** — user-confirmed camera capture and upload, audio capture;
+   native permission and lifecycle adapters. (A single location fix has shipped; see
+   [Native mobile clients](./architecture/mobile.md#location-requests).)
 3. **Resilience** — durable event cursor/replay, idempotent send IDs in the backend, local
    outbox and transcript cache, endpoint migration, retry/backoff, device command
    deadlines and deduplication. Current sends are never retried automatically.
@@ -162,7 +163,6 @@ user key and recovery phrase, attestation chains, the signed roster, joining
 with a four-word code and six-digit confirmation via the relay pairing mailbox,
 and phones joining the identity (see [Native mobile clients](./architecture/mobile.md)).
 
-- [ ] Offer creating the identity as an optional step of the setup wizard.
 - [ ] A YubiKey that holds the user key also opens the recovery box: import
       the X25519 form of the same key into the OpenPGP decryption slot.
 - [ ] Peer requests authenticated by a signed challenge instead of bearer tokens;

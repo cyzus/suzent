@@ -33,13 +33,19 @@ and overrides whatever the request asked for:
 
 - `tools` is set to `FOCAL_TOOL_NAMES`: agent list/read/stop,
   `FocalDispatchTool`, web search and fetch, memory search and update
-  (`MemorySearchTool`, `MemoryUpdateTool`), session search,
-  ask-question, skills, read-only file tools, `FocalScheduleTool`, and
+  (`MemorySearchTool`, `MemoryUpdateTool`), ask-question, `ReadFileTool`
+  (it opens its own notes with it), `SendFileTool`, `FocalBoardTool`,
+  `FocalScheduleTool`, and
   `FocalNotesTool`, `FocalMailboxTool`, `FocalMessageTool`, and
   `FocalReactionTool`. The plain
   `AgentSendTool` is not in the set.
-- Every other registered tool goes into `denied_tools`. Unequipped tools would
-  otherwise still be reachable through ToolSearch.
+- `exact_tools` is on, so neither the builtin floor (`BUILTIN_TOOL_NAMES`:
+  file search, skills) nor the ToolSearch pool is added. The Tools tab lists
+  `FOCAL_TOOL_NAMES`, which is therefore all Regent has.
+- Every other registered tool also goes into `denied_tools`, which the run's
+  other checks read.
+- The user's code mode setting still applies. It only wraps the read-only tools
+  above in `run_code`.
 - MCP is disabled, and `cwd` and `sandbox_volumes` are removed: project
   sessions carry their own working directory.
 - `permission_mode` is `full_access`, since nothing in the set changes state
@@ -49,7 +55,8 @@ Focal-only behavior lives in Focal-only tools, so other agents' schemas never
 carry it. They sit together in `suzent.tools.focal`: `FocalDispatchTool`
 (`agent_dispatch`, a subclass of `AgentSendTool`), `FocalScheduleTool`
 (`schedule_wakeup`, a subclass of `ScheduleTool`), `FocalNotesTool`
-(`update_notes`) and `FocalMailboxTool` (`mailbox`). The two subclasses call their parents' internals, so a change
+(`update_notes`) and
+`FocalMailboxTool` (`mailbox`). The two subclasses call their parents' internals, so a change
 to `AgentSendTool._deliver` or `ScheduleTool`'s helpers needs a look there too.
 `mailbox` lists and reads `mailbox_items`, wrapping contents as outside data,
 and its `reroute` calls `route_or_override_mailbox_item(pin_rule=False,
@@ -269,7 +276,12 @@ before any model call:
   are sessions idle for 30 minutes with open tasks and nothing waiting on the
   user (`STALL_AFTER`), and blockers unanswered for 2 hours
   (`REMIND_BLOCKED_AFTER`), and `UNREAD_SUMMARY_AT` (5) or more unread
-  Mailbox notifications newer than `focal_mailbox_summarized_id`.
+  Mailbox notifications newer than `focal_mailbox_summarized_id`. Two more are
+  a `review` to-do still open after 3 hours (`REMIND_REVIEW_AFTER`), and having
+  no suggested next steps while work has moved on (`suggestions_due()`): a chat
+  that isn't running was active after Regent last looked, at least 3 hours ago
+  (`SUGGEST_GAP`). `focal_next_steps_looked_at` records a look that found
+  nothing, so a quiet stretch costs no model turn.
 - A skipped run is recorded as run (`record_skipped_heartbeat()`), so the
   schedule advances a full interval.
 
@@ -278,11 +290,26 @@ check-in turn succeeds, so a failed or preempted check-in raises the same
 findings next time. It also stores the newest summarized Mailbox id in
 `focal_mailbox_summarized_id`.
 
+What Suzent itself wants from a check-in stays out of `heartbeat.md`, so it
+reaches users who edited theirs. `build_heartbeat_reminder()` adds
+`focal_check_in_guidance()` before the checklist: one instruction for finished
+work left to review and one for suggesting next steps, each only when
+`_heartbeat_findings()` has it. The prompt says the user's checklist wins where
+they differ. `focal_heartbeat_raised` keeps the findings already asked about, so
+an edited checklist, which runs every time, is not asked again.
+
 Unread Mailbox notifications since the last summary are listed in a
 `## Mailbox` section at the end of the board (at most 20, marked as outside
 data), so they reach Regent with the next board update. The default
 checklist asks Regent to tell the user only what matters and sum the rest up
 in one line by kind. Items read in the Mailbox drop out of the count.
+
+Next steps (`core/regent_next_steps.py`, table `regent_next_steps`) come from
+`manage_board` with `action="suggest_next_steps"`, which replaces the open ones, takes
+at most three, and refuses a title the user dismissed in the last 14 days. They
+show for two days, in `nextSteps` of `GET /focal/chats` and under
+`## Suggested next steps` on Regent's own board. Starting one posts its title and
+reason to Regent's chat as the user's message.
 
 A quiet check-in is rolled back only if it did nothing. `turn_acted()` looks
 for any tool call outside the look-up tools (`_OBSERVING_TOOL_NAMES`): a
@@ -325,6 +352,16 @@ from tasks or replies.
   `waiting_on_user`, a short `reason` and a one-line `summary`, saved in the
   `chat_status` table. A failure or unreadable answer keeps the previous record,
   and a judgement whose turn a newer one has overtaken is dropped.
+- **To-dos** (`core/regent_todos.py`, table `todo_items`): the same judgement
+  also writes what the user should do next. A turn that waits on them leaves a
+  `decide` item; finished work they should see (`to_review`) leaves a `review`
+  item while the chat stays `idle`, so it never counts as waiting. A chat has at
+  most one open item. Its body is the last display-only surface the turn
+  rendered with `render_ui`, or the judgement's `facts` as a key-value list. The
+  user's next message or resolving the chat closes it; a background turn that
+  leaves nothing new does not. `attach_todos()` puts the item on the chat's row
+  in `GET /focal/chats`. Answering sends only text the card showed, since the
+  title and options are written by a model from a transcript.
 - Both hooks run in `ChatProcessor.process_turn()` and in
   `acp.runtime.stream_acp_turn()`, so chats on an ACP agent are tracked the
   same way.
@@ -340,6 +377,10 @@ from tasks or replies.
 |---|---|
 | `GET /focal` | Create the chat if needed and return `focal_status()`: waiting chats, stalled sessions and auto-running counts, chats per state, per-project and per-chat waiting counts, unread count and last message |
 | `GET /focal/chats` | `list_chat_states()` with per-state counts; `?project_id=` narrows it to one project, and `?chat_id=` returns that one chat however long it has been quiet |
+| `POST /focal/todos/{id}/answer` | Body `{"option": index}`: send that option to the to-do's chat as the user's reply; `409` when it is already closed or the chat is busy |
+| `POST /focal/todos/{id}/dismiss` | Take the to-do off the panel without a reply |
+| `POST /focal/next-steps/{id}/start` | Send a suggested next step to Regent as the user's message; `409` when it is already closed or Regent is busy |
+| `POST /focal/next-steps/{id}/dismiss` | Turn a suggested next step down |
 | `POST /chats/{id}/resolved` | Body `{"resolved": bool}`: resolve the chat for the user, or reopen it |
 | `GET /focal/panel` | The fixed tool list and scheduled wake-ups, for the Tools tab |
 | `DELETE /focal/wakeups/{job_id}` | Cancel one of Focal's own wake-ups; any other job id is refused |

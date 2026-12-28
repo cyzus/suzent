@@ -27,6 +27,8 @@ class NodeCapability:
     name: str
     description: str = ""
     params_schema: dict[str, str] = field(default_factory=dict)
+    # Seconds to wait when the caller names none; for commands a person answers.
+    timeout: float | None = None
 
 
 class NodeBase(ABC):

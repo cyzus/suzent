@@ -55,8 +55,9 @@ so old backends remain compatible. Older phones cannot claim new preauthorized
 invitations and must update. The desktop UI checks the returned `approval` marker
 before displaying a new-style QR.
 
-The saved connection contains only the confirmed origin. Candidate selection is
-for initial pairing, not automatic credential migration between networks.
+The saved connection keeps the confirmed origin and the other candidates. A
+session refreshes them only under the pinned device CA; see
+[Direct route](#direct-route).
 
 ## Access
 
@@ -185,8 +186,9 @@ not a reason to advertise an arbitrary new port or downgrade transport.
 
 Phones retain candidate origins and probe them without credentials before
 reconnecting. The desktop also offers its `.local` hostname; this depends on the
-host OS and network providing mDNS resolution. If all saved addresses change and
-mDNS is unavailable, scan again. A recognized device can rotate its credential
+host OS and network providing mDNS resolution. Every session refreshes the saved
+addresses (see [Direct route](#direct-route)). If they all change before the
+phone connects again, mDNS is unavailable and there is no relay, scan again. A recognized device can rotate its credential
 without duplicating its device entry. No cross-network reachability is implied.
 
 `tls-fixture.json` contains public test certificates only (no private keys). Its
@@ -205,6 +207,29 @@ Both phones show invitation recognition immediately, followed by connection-requ
 and connection-finalization progress. Legacy desktop approval retains its separate
 waiting state and comparison code. Discovery offers cancellation and network help;
 expired, declined, and unreachable outcomes remain explicit errors with scan-again.
+
+## Direct route
+
+While its TLS listener runs, the desktop's `GET /mobile/client/session` carries an
+optional `direct` object with the addresses it answers on now, in the order of the
+QR code, and its device CA:
+
+```json
+{"direct": {"origins": ["https://192.168.1.5:25443", "https://100.64.0.2:25443"], "tls": {"version": 1, "ca_certificate": "base64-DER-device-CA", "fingerprint": "sha256-hex-of-DER"}}}
+```
+
+Phones put these HTTPS origins ahead of the saved ones and keep at most six. They
+do so on every activation, direct or through the relay; a session that came through
+the relay then tries them and moves to a direct connection. The addresses are
+ignored unless `tls.fingerprint` is the CA the phone already pinned, so they never
+change which desktop it trusts.
+
+A phone that paired through the relay with a protocol 3 QR has no CA, because it
+never opened a TLS connection to the desktop. It adopts `tls` from a session it
+received over the relay, whose end-to-end key the QR pinned, provided all its saved
+origins are IP addresses or `.local` names. Other origins may rely on a public CA,
+which pinning would break. Without `direct` (older desktops, or no listener) the
+saved addresses stay as they are.
 
 ## Relay route
 

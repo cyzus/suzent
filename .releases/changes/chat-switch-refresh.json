@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Switching chats no longer aborts or drops updated messages behind stale cache, connects immediately over localhost on Windows, and avoids lingering on the Connecting to Neural Core screen."
-}

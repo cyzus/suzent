@@ -49,6 +49,10 @@ Use `RunCommandTool` for API calls in a sandbox or host shell. A typical invoke 
 Resolve names before invoking when several connections may share a display name. Prefer a
 stable `node_id` or `peer_id` after resolution.
 
+A capability may declare a longer `timeout` than the usual 30 seconds, because the user
+answers on the device. It applies unless the call names one; let the shell command or HTTP
+client wait at least as long.
+
 ## Peer files
 
 A peer file result has this shape:

@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Replace dangling vertical thread spines in RegentQueue with clean horizontal hairline dividers, crisp idle status squares, CJK-safe sans-serif headings/timestamps, and monochrome toolbar controls."
-}

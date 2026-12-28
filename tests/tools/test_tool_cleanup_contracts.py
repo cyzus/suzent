@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from suzent.core.subagent_runner import SubAgentTask
 from suzent.tools.base import ToolErrorCode, ToolResult
 from suzent.tools.skill_tool import SkillTool
 from suzent.tools.agents.agent_tool import AgentTool
@@ -302,3 +303,64 @@ def test_skill_tool_returns_structured_result(monkeypatch):
 def test_tool_result_requires_error_code_for_failures():
     with pytest.raises(ValueError, match="error_code is required"):
         ToolResult(success=False, message="failed")
+
+
+def _limited_ctx():
+    return SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="chat-1", subagent_tools=frozenset({"ReadFileTool", "GrepTool"})
+        )
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"subagent_type": "write"},
+        {"tools_allowed": ["WriteFileTool"], "run_in_background": True},
+        {"tools_denied": ["ReadFileTool"]},
+        {},
+    ],
+)
+async def test_a_limited_run_gets_only_its_own_kind_of_subagent(monkeypatch, asked):
+    spawned = {}
+
+    async def fake_spawn_subagent(**kwargs):
+        spawned.update(kwargs)
+        return SubAgentTask(
+            task_id="sub_1",
+            parent_chat_id="chat-1",
+            description="Read",
+            tools_allowed=kwargs["tools_allowed"],
+            chat_id="subagent-sub_1",
+            status="completed",
+        )
+
+    monkeypatch.setattr(
+        "suzent.core.subagent_runner.spawn_subagent", fake_spawn_subagent
+    )
+
+    result = await AgentTool().forward(_limited_ctx(), description="Read", **asked)
+
+    assert result.success
+    assert spawned["tools_allowed"] == ["GrepTool", "ReadFileTool"]
+    assert spawned["exact_tools"] is True
+    assert spawned["run_in_background"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"runtime": "acp", "acp_agent_id": "codex"},
+        {"inherit_context": True},
+        {"isolation": "worktree", "isolation_target_path": "/repo"},
+        {"cwd": "/"},
+    ],
+)
+async def test_a_limited_run_has_no_other_way_to_start_one(asked):
+    result = await AgentTool().forward(_limited_ctx(), description="Read", **asked)
+
+    assert not result.success
+    assert result.error_code == ToolErrorCode.INVALID_ARGUMENT

@@ -142,3 +142,17 @@ def test_windows_uninstall_removes_supervisor_and_legacy_files(tmp_path, monkeyp
     assert not legacy_cmd.exists()
     assert not legacy_launcher.exists()
     assert not stop_request.exists()
+
+
+def test_service_python_keeps_the_venv_symlink(tmp_path, monkeypatch):
+    import sys
+
+    base = tmp_path / "base" / "python3"
+    base.parent.mkdir()
+    base.write_text("")
+    venv_python = tmp_path / ".venv" / "bin" / "python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.symlink_to(base)
+    monkeypatch.setattr(sys, "executable", str(venv_python))
+
+    assert LinuxServiceManager().runtime_arguments[0] == str(venv_python)

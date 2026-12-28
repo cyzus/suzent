@@ -20,7 +20,6 @@
 "Offline" = "离线";
 "Connecting" = "正在连接";
 "Approve on desktop: %@" = "请在桌面端批准：%@";
-"Online · device.status" = "在线 · device.status";
 "Disconnected — toggle to reconnect" = "已断开，请重新开启以连接";
 "Could not access secure credentials." = "无法访问安全凭证存储。";
 "Task failed." = "任务失败。";
@@ -301,6 +300,7 @@
 "This phone will need to pair again before it can reach %@. To revoke access, also remove its credentials on the desktop." = "此手机需要重新配对后才能连接%@。若要撤销访问权限，还需在桌面端移除相应凭证。";
 "Each desktop keeps its own conversations, access and Node pairing." = "每台桌面端各自保留对话、访问权限和 Node 配对。";
 "Switch to %@" = "切换到%@";
+"Switching to %@…" = "正在切换到%@…";
 "Couldn't reach %@" = "无法连接%@";
 "Access to %@ was revoked or expired. Pair it again." = "%@的访问权限已被撤销或已过期，请重新配对。";
 "No scheduled tasks on %@" = "%@上没有定时任务";
@@ -362,6 +362,14 @@
 "Haptics" = "触感反馈";
 "Language" = "语言";
 "These settings apply to this phone only. Language opens iOS Settings for Suzent." = "这些设置只对本机生效。「语言」会打开 iOS 设置中的 Suzent 页面。";
+"Share your location?" = "要分享你的位置吗？";
+"Approximate, within about 1 km" = "大致位置，误差约 1 公里";
+"Exact position" = "精确位置";
+"Shared once. It is added to the conversation and sent to your AI model." = "只分享这一次。位置会加入对话，并发送给你使用的 AI 模型。";
+"Share once" = "分享一次";
+"Not now" = "暂不";
+"Allow location access in Settings to share it." = "请在设置中允许访问位置，才能分享。";
+"Open Settings" = "打开设置";
 "The answer could not be delivered. The question may have expired." = "无法提交回答，问题可能已失效。";
 "Submit" = "提交";
 "Choose" = "请选择";
@@ -378,11 +386,14 @@
 "Queue until this turn ends" = "排队到本轮结束";
 "Redirect the agent" = "重定向助手";
 "%@ can't be opened. It may have been moved or deleted on your computer." = "无法打开 %@，它可能已在电脑上被移动或删除。";
+"%@ couldn't be loaded. Check that your computer is on and connected." = "%@ 加载失败，请确认电脑已开机并联网。";
+"This device can't play %@." = "这台设备无法播放 %@。";
 "Loading %@…" = "正在加载 %@…";
 "Share %@" = "分享 %@";
 "Download %@" = "下载 %@";
 "Files for you" = "交付文件";
 "Tap to download" = "轻点下载";
+"Tap to open" = "轻点打开";
 "Ready to share" = "可以分享";
 "Save to Photos" = "保存到相册";
 "Saved to Photos" = "已保存到相册";
@@ -428,6 +439,7 @@
 "Mark read" = "标为已读";
 "Mark unread" = "标为未读";
 "Archive" = "归档";
+"Loading files" = "正在加载文件";
 "Loading inbox" = "正在加载收件箱";
 "Archived" = "已归档";
 "Undo" = "撤销";
@@ -568,10 +580,11 @@
 "Pull down to try again." = "下拉重试。";
 "Update Suzent on your computer to see its files here." = "请更新电脑上的 Suzent，以便在这里查看它的文件。";
 "No images" = "没有图片";
-"No documents" = "没有文档";
+"No video or audio" = "没有视频或音频";
+"No files" = "没有文件";
 "Try another filter." = "试试其他筛选。";
 "Images" = "图片";
-"Documents" = "文档";
+"Video and audio" = "视频和音频";
 "Project library" = "项目资料库";
 "Open conversation" = "打开对话";
 "Downloading %lld%% of %@" = "正在下载 %1$lld%%，共 %2$@";
@@ -631,6 +644,8 @@
 "Previous" = "上一题";
 "Back" = "返回";
 "Skip" = "跳过";
+"(skipped)" = "（跳过）";
+"Answered" = "已回答";
 "Next" = "下一题";
 "Something else" = "其他答案";
 "Something else…" = "其他…";

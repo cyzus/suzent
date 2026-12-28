@@ -1,1 +1,0 @@
-{"products": {"mobile": "none"}, "reason": "Only the generated API clients gain the new permission-explanations endpoint; the mobile apps do not call it.", "summary": "Add the permission-explanations endpoint to the generated mobile API clients."}

@@ -79,6 +79,22 @@ describe('shared surface placement', () => {
     expect(workspace.snapshot()[0].host.parentElement).toBe(parking);
     expect(workspace.hasInline(surface.id)).toBe(false);
   });
+
+  it('keeps the surface in the slot that stays when the newest one leaves first', () => {
+    const workspace = new SurfaceWorkspace();
+    const parking = new Slot();
+    const staying = new Slot();
+    const leaving = new Slot();
+    workspace.setParking(parking.asElement());
+    workspace.upsert(surface);
+    const removeStaying = workspace.register(surface.id, 'inline', staying.asElement());
+    const removeLeaving = workspace.register(surface.id, 'inline', leaving.asElement());
+    removeLeaving();
+    expect(workspace.snapshot()[0].host.parentElement).toBe(staying);
+    expect(workspace.hasInline(surface.id)).toBe(true);
+    removeStaying();
+    expect(workspace.snapshot()[0].host.parentElement).toBe(parking);
+  });
 });
 
 describe('fullscreen from chat', () => {

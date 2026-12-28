@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftIcon,
   FolderIcon,
   LinkIcon,
   MagnifyingGlassIcon,
@@ -19,7 +18,6 @@ import { PageLoading } from '../PageLoading';
 import { RefreshButton } from '../RefreshButton';
 import { McpRegistryPanel, type McpRegistrySource } from '../settings/McpRegistryPanel';
 import type { SettingsCategory } from '../settings/SettingsNavigation';
-import { SkillsDiscoverPanel, type SkillRegistrySource } from '../skills/SkillsDiscoverPanel';
 import {
   compareItems,
   connectionItem,
@@ -35,7 +33,7 @@ import { CatalogRow } from './CatalogRow';
 import { useConnectionsAndPlugins } from './useConnectionsAndPlugins';
 
 type Filter = 'all' | CatalogKind;
-type BrowseTab = 'plugins' | 'skills' | 'connections';
+type BrowseTab = 'plugins' | 'connections';
 
 interface PluginsViewProps {
   chatId?: string | null;
@@ -140,12 +138,6 @@ function AddMenu({
   );
 }
 
-const SKILL_SOURCES: { id: SkillRegistrySource; labelKey: string }[] = [
-  { id: 'all', labelKey: 'registry.sources.all' },
-  { id: 'curated', labelKey: 'registry.sources.curated' },
-  { id: 'skills_sh', labelKey: 'registry.sources.skillsSh' },
-];
-
 const CONNECTION_SOURCES: { id: McpRegistrySource; labelKey: string }[] = [
   { id: 'all', labelKey: 'registry.sources.all' },
   { id: 'github', labelKey: 'registry.sources.github' },
@@ -154,7 +146,6 @@ const CONNECTION_SOURCES: { id: McpRegistrySource; labelKey: string }[] = [
 
 const SEARCH_PLACEHOLDERS: Record<BrowseTab, string> = {
   plugins: 'pluginsView.browse.searchPlugins',
-  skills: 'registry.common.searchSkillsPlaceholder',
   connections: 'registry.common.searchMcpPlaceholder',
 };
 
@@ -166,7 +157,6 @@ function BrowsePane({
   onRefreshPlugins,
   onInstallPlugin,
   onOpenPlugin,
-  onSkillInstalled,
   onConnectionInstalled,
 }: {
   plugins: PluginInfo[];
@@ -176,57 +166,53 @@ function BrowsePane({
   onRefreshPlugins: () => void;
   onInstallPlugin: (plugin: PluginInfo) => void;
   onOpenPlugin: (item: CatalogItem) => void;
-  onSkillInstalled: () => void;
   onConnectionInstalled: () => Promise<void>;
 }): React.ReactElement {
   const { t } = useI18n();
   const [tab, setTab] = useState<BrowseTab>('plugins');
   const [query, setQuery] = useState('');
-  const [skillSource, setSkillSource] = useState<SkillRegistrySource>('all');
   const [connectionSource, setConnectionSource] = useState<McpRegistrySource>('all');
-  const [skillsLoading, setSkillsLoading] = useState(false);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
-  const [skillsNonce, setSkillsNonce] = useState(0);
   const [connectionsNonce, setConnectionsNonce] = useState(0);
 
   const sources =
-    tab === 'skills'
-      ? SKILL_SOURCES.map((source) => ({
+    tab === 'connections'
+      ? CONNECTION_SOURCES.map((source) => ({
           ...source,
-          active: skillSource === source.id,
-          select: () => setSkillSource(source.id),
+          active: connectionSource === source.id,
+          select: () => setConnectionSource(source.id),
         }))
-      : tab === 'connections'
-        ? CONNECTION_SOURCES.map((source) => ({
-            ...source,
-            active: connectionSource === source.id,
-            select: () => setConnectionSource(source.id),
-          }))
-        : [];
+      : [];
 
   const refresh = (): void => {
     if (tab === 'plugins') onRefreshPlugins();
-    else if (tab === 'skills') setSkillsNonce((n) => n + 1);
     else setConnectionsNonce((n) => n + 1);
   };
-  const refreshing =
-    tab === 'plugins' ? pluginsLoading : tab === 'skills' ? skillsLoading : connectionsLoading;
+  const refreshing = tab === 'plugins' ? pluginsLoading : connectionsLoading;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <BrutalIconButton label={t('pluginsView.browse.back')} onClick={onBack} className="-ml-1.5">
-          <ArrowLeftIcon className="h-5 w-5 stroke-2" />
-        </BrutalIconButton>
-        <h2 className="mr-auto font-sans text-xl font-semibold leading-tight tracking-tight text-neutral-900 dark:text-white">
-          {t('pluginsView.browse.title')}
-        </h2>
+        <div className="mr-auto flex min-w-0 items-center gap-2 font-sans text-xl font-semibold leading-tight tracking-tight">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={t('pluginsView.browse.back')}
+            title={t('pluginsView.browse.back')}
+            className="text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
+          >
+            {t('pluginsView.title')}
+          </button>
+          <span aria-hidden="true" className="font-normal text-neutral-300 dark:text-zinc-600">
+            /
+          </span>
+          <h2 className="text-neutral-900 dark:text-white">{t('pluginsView.browse.title')}</h2>
+        </div>
         <BrutalSegmentedTabs
           value={tab}
           onChange={setTab}
           tabs={[
             { id: 'plugins', label: t('pluginsView.filters.plugins') },
-            { id: 'skills', label: t('pluginsView.filters.skills') },
             { id: 'connections', label: t('pluginsView.filters.connections') },
           ]}
           tabClassName="px-3 py-1 font-sans text-xs font-medium normal-case tracking-normal"
@@ -277,15 +263,6 @@ function BrowsePane({
           busyId={busyPluginId}
           onInstall={onInstallPlugin}
           onOpen={onOpenPlugin}
-        />
-      )}
-      {tab === 'skills' && (
-        <SkillsDiscoverPanel
-          query={query}
-          source={skillSource}
-          refreshNonce={skillsNonce}
-          onLoadingChange={setSkillsLoading}
-          onInstalled={onSkillInstalled}
         />
       )}
       {tab === 'connections' && (
@@ -434,7 +411,6 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
           onBack={() => setBrowsing(false)}
           onInstallPlugin={requestInstall}
           onOpenPlugin={(item) => setOpenKey(item.key)}
-          onSkillInstalled={() => void loadSkills(chatId)}
           onConnectionInstalled={quietReload}
         />
       ) : (
@@ -551,7 +527,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
               <p className="font-sans text-xs text-neutral-500 dark:text-zinc-400">
                 {query.trim() ? t('pluginsView.noMatches') : t(`pluginsView.empty.${filter}`)}
               </p>
-              {!query.trim() && (
+              {!query.trim() && filter !== 'skill' && (
                 <BrutalButton
                   size="sm"
                   surface="flat"

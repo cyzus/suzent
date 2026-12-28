@@ -5,6 +5,7 @@ Handles configuration endpoints that provide frontend-consumable
 application settings including user preferences, API keys, and provider management.
 """
 
+import copy
 import json
 import os
 import traceback
@@ -1258,7 +1259,11 @@ async def save_social_config(request: Request) -> JSONResponse:
                 existing_config = json.load(f)
 
         # Merge incoming into existing (handling masks)
+        previous_config = copy.deepcopy(existing_config)
         _merge_social_config(existing_config, incoming_config)
+        # Restarting the chat apps drops messages that arrive meanwhile.
+        if existing_config == previous_config:
+            return JSONResponse({"success": True})
 
         config_path.parent.mkdir(parents=True, exist_ok=True)
         with open(config_path, "w", encoding="utf-8") as f:

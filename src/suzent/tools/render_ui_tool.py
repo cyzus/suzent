@@ -19,6 +19,7 @@ from suzent.a2ui.schema import (
     component_tool_schema,
 )
 from suzent.core.agent_deps import AgentDeps
+from suzent.core.regent_todos import note_surface
 from suzent.logger import get_logger
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 
@@ -122,6 +123,12 @@ class RenderUITool(Tool):
     tool_name = "render_ui"
     group = ToolGroup.INTERACTION
     requires_approval = False
+    session_guidance = (
+        "When you stop for a decision that is easier to make by looking, such as "
+        "choosing between layouts or reading a trend, show it with render_ui "
+        "without buttons before you ask: Regent's to-do list shows that surface "
+        "beside your question."
+    )
 
     async def forward(
         self,
@@ -240,6 +247,7 @@ class RenderUITool(Tool):
         payload["rev"] = time.time_ns() // 1_000_000
 
         if ctx.deps.a2ui_queue is not None:
+            note_surface(getattr(ctx.deps, "chat_id", None), payload["component"])
             await ctx.deps.a2ui_queue.put({"event": "a2ui.render", **payload})
             location = "inline in chat" if target_value == "inline" else "canvas"
             return ToolResult.success_result(

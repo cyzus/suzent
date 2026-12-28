@@ -52,7 +52,13 @@ class ChatRequest(BaseModel):
     chat_id: str = Field(min_length=1, max_length=200, pattern=r"^[^/]+$")
 
 
-class SendRequest(ChatRequest):
+class PhoneMessage(ChatRequest):
+    """What a phone app says about itself with each message the user sends."""
+
+    time_zone: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class SendRequest(PhoneMessage):
     message: str = Field(default="", max_length=100000)
     model: str | None = Field(default=None, min_length=1, max_length=300)
     client_message_id: str | None = Field(default=None, min_length=1, max_length=100)
@@ -67,7 +73,7 @@ class SendRequest(ChatRequest):
         return self
 
 
-class SteerRequest(ChatRequest):
+class SteerRequest(PhoneMessage):
     message: str = Field(min_length=1, max_length=100000, pattern=r"\S")
     model: str | None = Field(default=None, min_length=1, max_length=300)
 
@@ -77,7 +83,7 @@ class ManageRequest(ChatRequest):
     value: str | None = Field(default=None, min_length=1, max_length=200)
 
 
-class MessageActionRequest(ChatRequest):
+class MessageActionRequest(PhoneMessage):
     action: Literal["retry", "edit", "fork"]
     message_index: Annotated[StrictInt, Field(ge=0)]
     text: str | None = Field(default=None, min_length=1, max_length=100000)

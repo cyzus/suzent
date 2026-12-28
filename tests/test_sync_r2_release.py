@@ -246,7 +246,9 @@ def test_collect_and_prune_helpers(tmp_path: Path):
             "desktop/SHA256SUMS",
             "Suzent-0.26.0-mac-arm64.dmg",
             "other/Suzent-0.26.0-mac-arm64.dmg",
+            "desktop/Suzent-0.26.0-mac-arm64.zip.blockmap",
             "desktop/Suzent-0.27.0-mac-arm64.dmg",
+            "desktop/Suzent-0.27.0-mac-arm64.dmg.blockmap",
             "desktop/Suzent-0.28.0-mac-arm64.dmg",
             "desktop/Suzent-0.29.0-mac-arm64.dmg",
             "desktop/Suzent-0.29.1-mac-arm64.dmg",
@@ -258,3 +260,17 @@ def test_collect_and_prune_helpers(tmp_path: Path):
         "desktop/Suzent-0.27.0-mac-arm64.dmg",
         "desktop/Suzent-0.28.0-mac-arm64.dmg",
     ]
+
+
+def test_blockmap_only_versions_do_not_use_up_a_kept_version():
+    pruned = select_keys_to_prune(
+        [
+            "desktop/Suzent-0.28.0-win-x64.exe",
+            "desktop/Suzent-0.29.0-win-x64.exe",
+            "desktop/Suzent-0.30.0-win-x64.exe.blockmap",
+            "desktop/Suzent-0.31.0-win-x64.exe",
+        ],
+        prefix="desktop",
+        keep_versions=2,
+    )
+    assert pruned == ["desktop/Suzent-0.28.0-win-x64.exe"]

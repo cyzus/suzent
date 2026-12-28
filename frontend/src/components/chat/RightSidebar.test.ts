@@ -6,6 +6,7 @@ import { useChatBackgroundTasks } from '../../hooks/useBackgroundTasks';
 import { ChatProvider } from '../../hooks/useChatStore';
 import { ProjectProvider } from '../../hooks/useProjects';
 import { I18nProvider } from '../../i18n';
+import { FOCAL_CHAT_ID } from '../../lib/focalAgent';
 import type { Task } from '../../types/api';
 import {
   evaluateSidebarAutoOpen,
@@ -243,18 +244,17 @@ describe('evaluateSidebarAutoOpen', () => {
     });
   });
 
-  it('auto-switches to plan when tasks genuinely rise within an already-resolved chat', () => {
-    const beforeTask = baseFlags({
-      chatId: 'chat-b',
-      goal: false,
-      goalResolved: true,
+  it('leaves the sidebar alone when a chat gets its first tasks', () => {
+    const before = baseFlags({ chatId: 'chat-b', activeTab: 'files' });
+    expect(evaluateSidebarAutoOpen(before, { ...before, goal: true })).toEqual({
+      nextTab: null,
+      shouldOpen: false,
     });
-    const afterTaskCreated = baseFlags({
-      chatId: 'chat-b',
-      goal: true,
-      goalResolved: true,
-    });
-    expect(evaluateSidebarAutoOpen(beforeTask, afterTaskCreated)).toEqual({
+  });
+
+  it("opens Regent's board when its first tasks arrive", () => {
+    const before = baseFlags({ chatId: FOCAL_CHAT_ID });
+    expect(evaluateSidebarAutoOpen(before, { ...before, goal: true })).toEqual({
       nextTab: 'plan',
       shouldOpen: true,
     });

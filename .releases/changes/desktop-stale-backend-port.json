@@ -1,1 +1,0 @@
-{"products": {"desktop": "patch"}, "summary": "Reopening Suzent right after quitting it no longer gets stuck on the previous backend or silently does nothing: the window waits for the new backend, and a launch made while the app is still closing opens it again once it has closed."}

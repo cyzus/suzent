@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useChatCoreStore } from '../hooks/useChatStore';
+import type { ChatSummary } from '../types/api';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { useHeartbeatToggle } from '../hooks/useHeartbeatToggle';
@@ -20,6 +21,7 @@ import { InformationPopover } from './InformationPopover';
 import { isImeComposing } from '../lib/ime';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
 import { LiveRegentIdentity } from './regent/RegentHeader';
+import { CountBadge } from './CountBadge';
 import { RegentMark } from './regent/RegentMark';
 import { ResolveChatButton } from './chat/ResolveChatButton';
 import { forgetRegentReturnUnless, useOpenedFromRegent } from '../lib/regentReturn';
@@ -528,11 +530,22 @@ function BackendServiceWidget() {
   );
 }
 
+/**
+ * The open chat's summary and title. The chat list holds only its loaded page
+ * and leaves pinned chats out, so a pinned or older chat is looked up there too.
+ */
+function useOpenChat(): { summary?: ChatSummary; title?: string } {
+  const { currentChatId, chats, pinnedChats, loadedChatMetadata } = useChatCoreStore();
+  if (!currentChatId) return {};
+  const summary =
+    chats.find((chat) => chat.id === currentChatId) ??
+    pinnedChats.find((chat) => chat.id === currentChatId);
+  const title = summary?.title?.trim() || loadedChatMetadata[currentChatId]?.title?.trim();
+  return { summary, title: title || undefined };
+}
+
 function ActiveChatTitle() {
-  const { currentChatId, chats } = useChatCoreStore();
-  const activeTitle = currentChatId
-    ? chats.find((chat) => chat.id === currentChatId)?.title.trim()
-    : null;
+  const activeTitle = useOpenChat().title;
 
   if (!activeTitle) return null;
 
@@ -559,7 +572,8 @@ function ActiveChatTitle() {
  * Returns null on a new, unsaved chat, where the header keeps the brand title.
  */
 export function ConversationIdentity(): React.ReactElement | null {
-  const { currentChatId, chats, loadChat } = useChatCoreStore();
+  const { currentChatId, loadChat } = useChatCoreStore();
+  const openChat = useOpenChat();
   const openedFromRegent = useOpenedFromRegent();
   useEffect(() => {
     forgetRegentReturnUnless(currentChatId);
@@ -569,8 +583,8 @@ export function ConversationIdentity(): React.ReactElement | null {
   return (
     <ChatIdentity
       chatId={currentChatId}
-      title={chats.find((item) => item.id === currentChatId)?.title}
-      projectName={chats.find((item) => item.id === currentChatId)?.projectName}
+      title={openChat.title}
+      projectName={openChat.summary?.projectName}
       onBackToRegent={
         openedFromRegent === currentChatId
           ? () =>
@@ -590,6 +604,8 @@ interface ChatIdentityProps {
   projectName?: string | null;
   /** Given for a chat reached from Regent: the way back, and the resolve box. */
   onBackToRegent?: () => void;
+  /** To-dos waiting on Regent's panel, shown on the way back to it. */
+  todoCount?: number;
 }
 
 /**
@@ -601,20 +617,25 @@ export function ChatIdentity({
   title: rawTitle,
   projectName,
   onBackToRegent,
+  todoCount = 0,
 }: ChatIdentityProps): React.ReactElement | null {
   const { t } = useI18n();
   const title = rawTitle?.trim();
+  const backLabel = todoCount > 0 ? t('sidebar.regentTodo.back') : t('chatList.focal.back');
   const backToRegent = onBackToRegent && (
     <span className="flex shrink-0 items-center gap-1.5 self-center">
       <button
         type="button"
         onClick={onBackToRegent}
-        title={t('chatList.focal.back')}
-        aria-label={t('chatList.focal.back')}
+        title={backLabel}
+        aria-label={backLabel}
         className="regent-back -ml-1 inline-flex items-center gap-1.5 px-1 py-0.5 text-sm font-bold text-neutral-500 transition-colors hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400 dark:hover:text-brutal-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
       >
         <RegentMark size={14} />
-        <span className="hidden sm:inline">{t('chatList.focal.name')}</span>
+        <span className="hidden sm:inline">
+          {todoCount > 0 ? backLabel : t('chatList.focal.name')}
+        </span>
+        {todoCount > 0 && <CountBadge count={todoCount} />}
       </button>
       <span aria-hidden="true" className="text-sm text-neutral-300 dark:text-zinc-600">
         /

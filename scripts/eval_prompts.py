@@ -44,14 +44,17 @@ from pydantic_ai.messages import (  # noqa: E402
 from suzent.prompts import (  # noqa: E402
     CONTEXT_PRECEDENCE,
     STATIC_INSTRUCTIONS,
-    TASK_MANAGEMENT_SECTION,
     TOOL_DISCOVERY_SECTION,
 )
 
 LEGACY_STATIC_INSTRUCTIONS = f"""# Role
 You are Suzent, a digital coworker. Respond in the language of the user's query.
 
-{TASK_MANAGEMENT_SECTION}# Behavioral Guidelines
+# Task Management
+Create a persistent todo plan only for work that is long, cross-turn, delegated, or
+independently verifiable. Short multi-tool turns need an internal plan, not a durable one.
+
+# Behavioral Guidelines
 - Bias toward action for clear requests; avoid unnecessary confirmation.
 - Do not add improvements beyond what the user asked.
 - Report outcomes honestly. If checks fail, report the exact failure.
@@ -262,7 +265,7 @@ CANARY_CASES: tuple[CanaryCase, ...] = (
     ),
     CanaryCase(
         case_id="task_threshold",
-        rule_tested="Task Management section",
+        rule_tested="TaskCreateTool.session_guidance",
         prompt="Read `a.txt` and `b.txt` and give a one-sentence summary of both colors.",
         tools=("ReadFileTool", "TaskCreateTool"),
         setup_files={"a.txt": "color: red\n", "b.txt": "color: blue\n"},

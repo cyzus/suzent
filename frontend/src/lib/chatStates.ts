@@ -1,5 +1,6 @@
 import { resourcePaths } from './resourceAPI.generated';
 import { getApiBase } from './api';
+import type { A2UIComponent } from '../types/a2ui';
 
 export type ChatState = 'waiting' | 'running' | 'idle' | 'resolved';
 /** What a waiting chat waits on: an open question, a tool approval, a stuck task, or its last reply. */
@@ -16,6 +17,18 @@ export interface ChatStatePr {
   state: string;
   isDraft?: boolean;
   url?: string;
+}
+
+/** What a chat left for the user to do, as Regent's to-do panel shows it. */
+export interface ChatTodo {
+  id: number;
+  /** `decide`: stopped until answered. `review`: finished work to look at. */
+  kind: 'decide' | 'review';
+  title: string;
+  outcome: string | null;
+  /** Answers one click can send; the recommended one comes first. */
+  options: string[];
+  body: A2UIComponent | null;
 }
 
 export interface ChatStateRow {
@@ -37,9 +50,20 @@ export interface ChatStateRow {
   hasWorktree?: boolean;
   blockedTaskId?: number | null;
   pr?: ChatStatePr | null;
+  todo?: ChatTodo;
+}
+
+/** Work Regent suggests; nothing begins until the user starts it. */
+export interface NextStep {
+  id: number;
+  title: string;
+  why: string;
+  projectId: string | null;
+  projectName: string | null;
 }
 
 export interface ChatStates {
+  nextSteps?: NextStep[];
   approvalChatIds?: string[];
   questionChatIds?: string[];
   chats: ChatStateRow[];
@@ -116,6 +140,7 @@ export function withResolved(row: ChatStateRow, resolved: boolean, now: Date): C
         state: 'resolved',
         waitingKind: null,
         waitingReason: null,
+        todo: undefined,
         resolvedAt: now.toISOString(),
       }
     : { ...row, state: 'idle', resolvedAt: null };
@@ -136,6 +161,40 @@ export async function setChatResolved(chatId: string, resolved: boolean): Promis
   if (!response.ok) throw new Error(`Failed to update chat: ${response.status}`);
 }
 
+/** Send one of a to-do's answers to its chat. Rejects when the chat did not take it. */
+export async function answerTodo(todoId: number, option: number): Promise<void> {
+  const response = await fetch(`${getApiBase()}/focal/todos/${todoId}/answer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ option }),
+  });
+  if (!response.ok) throw new Error(`Failed to answer: ${response.status}`);
+}
+
+export async function dismissTodo(todoId: number): Promise<void> {
+  const response = await fetch(`${getApiBase()}/focal/todos/${todoId}/dismiss`, {
+    method: 'POST',
+  });
+  if (!response.ok) throw new Error(`Failed to dismiss: ${response.status}`);
+}
+
+async function postNextStep(stepId: number, action: 'start' | 'dismiss'): Promise<void> {
+  const response = await fetch(`${getApiBase()}/focal/next-steps/${stepId}/${action}`, {
+    method: 'POST',
+  });
+  if (!response.ok) throw new Error(`Failed to ${action} next step: ${response.status}`);
+}
+
+/** Hand a suggested next step to Regent. Rejects when Regent did not take it. */
+export const startNextStep = (stepId: number): Promise<void> => postNextStep(stepId, 'start');
+
+export const dismissNextStep = (stepId: number): Promise<void> => postNextStep(stepId, 'dismiss');
+
+/** Whether the chat has something on the to-do panel. */
+export function needsUser(row: ChatStateRow): boolean {
+  return row.state === 'waiting' || row.todo?.kind === 'review';
+}
+
 /** Projects that have chats on the board, by name. */
 export function chatProjects(rows: ChatStateRow[]): { id: string; label: string }[] {
   const projects = new Map<string, string>();
@@ -143,4 +202,24 @@ export function chatProjects(rows: ChatStateRow[]): { id: string; label: string 
   return [...projects]
     .map(([id, label]) => ({ id, label }))
     .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** What a waiting chat needs, in one line: its own reason, else what kind of wait it is. */
+export function chatWaitReason(
+  row: Pick<ChatStateRow, 'waitingKind' | 'waitingReason' | 'summary'>,
+  t: (key: string) => string
+): string {
+  const fallback = t(`chatBoard.reason.${row.waitingKind ?? 'reply'}`);
+  // An ordinary reply wait says little by itself, so its summary comes first.
+  const said = row.waitingReason ?? ((row.waitingKind ?? 'reply') === 'reply' ? row.summary : null);
+  return said ? plainSummary(said) || fallback : fallback;
+}
+
+/** Model-written one-liners without their Markdown marks. */
+export function plainSummary(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

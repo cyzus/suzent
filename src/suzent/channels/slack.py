@@ -46,6 +46,7 @@ class SlackChannel(SocialChannel):
         self._reactions: dict[tuple[str, str], str] = {}
         self.app_token = config.get("app_token")
         self.bot_token = config.get("bot_token")
+        self._connected = False
 
         if not self.app_token or not self.bot_token:
             logger.warning("Slack tokens missing. Channel disabled.")
@@ -60,7 +61,10 @@ class SlackChannel(SocialChannel):
         self.socket_client = SocketModeClient(
             app_token=self.app_token, web_client=self.web_client
         )
-        self._connected = False
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connected
 
     async def connect(self):
         """Start Slack Socket Mode."""

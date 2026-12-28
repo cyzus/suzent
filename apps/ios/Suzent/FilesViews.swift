@@ -9,7 +9,7 @@ struct FilesTabView: View {
     let openChat: (Chat) -> Void
     @State private var filter: DesktopFileFilter = .all
     @State private var previewing: DesktopFile?
-    @State private var viewingImage: DesktopFile?
+    @State private var viewing: DesktopFile?
 
     private var shown: [DesktopFile] { model.desktopFiles.filter(filter.includes) }
 
@@ -22,23 +22,26 @@ struct FilesTabView: View {
                     Text(desktop.name).suzentFont(11).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 6)
-            if !model.desktopFiles.isEmpty {
+            // Shown while loading too, so the list doesn't jump down when the files arrive.
+            if !model.desktopFilesLoaded || !model.desktopFiles.isEmpty {
                 SuzentTextTabs(options: DesktopFileFilter.allCases, selection: $filter) { title($0) }
                     .padding(.horizontal, 8)
             }
             ScrollView {
-                if shown.isEmpty {
+                if !model.desktopFilesLoaded {
+                    FilesLoading(filter: filter)
+                } else if shown.isEmpty {
                     empty.frame(maxWidth: .infinity).padding(.top, 80)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        // Each day shows its pictures as thumbnails first, then its documents as rows.
+                        // Each day shows its pictures and videos as thumbnails first, then its documents as rows.
                         ForEach(fileDayGroups(shown)) { group in
                             Text(fileDayHeading(group.day)).suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
                                 .padding(.leading, 4).padding(.top, 16).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
-                            if !group.images.isEmpty {
+                            if !group.visuals.isEmpty {
                                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 0) {
-                                    ForEach(group.images) { file in
-                                        ImageTile(file: file, model: model) { viewingImage = file }
+                                    ForEach(group.visuals) { file in
+                                        VisualTile(file: file, model: model) { viewing = file }
                                     }
                                 }
                             }
@@ -56,15 +59,14 @@ struct FilesTabView: View {
         .sheet(item: $previewing) { file in
             DocumentPreviewSheet(file: file, model: model, openChat: open)
         }
-        .fullScreenCover(item: $viewingImage) { file in
-            ImagePreview(file: file, model: model, openChat: open)
+        .fullScreenCover(item: $viewing) { file in
+            if file.isVideo { VideoPreview(file: file, model: model, openChat: open) }
+            else { ImagePreview(file: file, model: model, openChat: open) }
         }
     }
 
     @ViewBuilder private var empty: some View {
-        if !model.desktopFilesLoaded {
-            ProgressView()
-        } else if model.desktopFilesFailed {
+        if model.desktopFilesFailed {
             ContentUnavailableView("Couldn't load files", systemImage: "exclamationmark.triangle",
                                    description: Text("Pull down to try again."))
         } else if !model.artifactsSupported {
@@ -74,9 +76,24 @@ struct FilesTabView: View {
             ContentUnavailableView("No files yet", systemImage: "doc.on.doc",
                                    description: Text("Images, documents and other files Suzent makes will appear here."))
         } else {
-            ContentUnavailableView(filter == .images ? "No images" : "No documents",
-                                   systemImage: filter == .images ? "photo" : "doc",
+            ContentUnavailableView(emptyTitle, systemImage: emptySymbol,
                                    description: Text("Try another filter."))
+        }
+    }
+
+    private var emptyTitle: LocalizedStringKey {
+        switch filter {
+        case .images: "No images"
+        case .media: "No video or audio"
+        case .all, .files: "No files"
+        }
+    }
+
+    private var emptySymbol: String {
+        switch filter {
+        case .images: "photo"
+        case .media: "film"
+        case .all, .files: "doc"
         }
     }
 
@@ -84,15 +101,56 @@ struct FilesTabView: View {
         switch filter {
         case .all: "All"
         case .images: "Images"
-        case .documents: "Documents"
+        case .media: "Video and audio"
+        case .files: "Files"
         }
     }
 
     private func open(_ file: DesktopFile) {
         guard let id = file.chatId else { return }
         previewing = nil
-        viewingImage = nil
+        viewing = nil
         openChat(Chat(id: id, title: file.chatTitle ?? ""))
+    }
+}
+
+/// A placeholder day while the first list loads, shaped like the real one for the chosen filter.
+private struct FilesLoading: View {
+    let filter: DesktopFileFilter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line(64, 12).padding(.leading, 4).padding(.top, 18).padding(.bottom, 10)
+            if filter != .files {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 0) {
+                    ForEach(0..<(filter == .images ? 6 : 2), id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 0) {
+                            SuzentShimmer(shape: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                                .aspectRatio(1.2, contentMode: .fit)
+                            line(110, 11).padding(.top, 10)
+                            line(76, 9).padding(.top, 7)
+                        }.padding(.bottom, 15)
+                    }
+                }
+            }
+            if filter != .images {
+                ForEach(0..<(filter == .files ? 7 : 4), id: \.self) { index in
+                    HStack(spacing: 12) {
+                        line(22, 22)
+                        VStack(alignment: .leading, spacing: 8) {
+                            line(index.isMultiple(of: 2) ? 210 : 165, 13)
+                            line(index.isMultiple(of: 2) ? 120 : 135, 10)
+                        }
+                    }.padding(.leading, 4).padding(.vertical, 13)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Loading files")
+    }
+
+    private func line(_ width: CGFloat, _ height: CGFloat) -> some View {
+        SuzentShimmer(shape: RoundedRectangle(cornerRadius: 4)).frame(width: width, height: height)
     }
 }
 
@@ -104,10 +162,10 @@ private func fileMeta(_ file: DesktopFile) -> String {
     [fileDetail(file), file.chatTitle].compactMap { $0 }.joined(separator: " · ")
 }
 
-/// A day's files, pictures split from documents so each lays out its own way.
+/// A day's files, pictures and videos split from documents so each lays out its own way.
 private struct FileDayGroup: Identifiable {
     let day: Date
-    var images: [DesktopFile] = []
+    var visuals: [DesktopFile] = []
     var documents: [DesktopFile] = []
     var id: Date { day }
 }
@@ -122,7 +180,7 @@ private func fileDayGroups(_ files: [DesktopFile], calendar: Calendar = .current
             index[day] = groups.count - 1
             return groups.count - 1
         }()
-        if file.isImage { groups[at].images.append(file) } else { groups[at].documents.append(file) }
+        if file.isImage || file.isVideo { groups[at].visuals.append(file) } else { groups[at].documents.append(file) }
     }
     return groups
 }
@@ -137,7 +195,7 @@ private func fileDayHeading(_ day: Date, calendar: Calendar = .current) -> Strin
 }
 
 /// A type's cover colour as ink: the pale cover itself on dark, deepened to stay readable on light.
-private func fileTypeTint(_ ext: String) -> Color {
+func fileTypeTint(_ ext: String) -> Color {
     let cover = (PresentationTokens.fileCovers[ext] ?? PresentationTokens.fileCovers["default"]!).light
     return Color(uiColor: UIColor { traits in
         let scale: CGFloat = traits.userInterfaceStyle == .dark ? 1 : 0.45
@@ -146,7 +204,7 @@ private func fileTypeTint(_ ext: String) -> Color {
     })
 }
 
-private func documentSymbol(_ ext: String) -> String {
+func documentSymbol(_ ext: String) -> String {
     switch ext {
     case "pdf": "doc.richtext"
     case "csv", "xls", "xlsx", "tsv": "tablecells"
@@ -159,12 +217,13 @@ private func documentSymbol(_ ext: String) -> String {
     }
 }
 
-/// One picture: its thumbnail in a hairline frame, then its name and the chat that made it.
-private struct ImageTile: View {
+/// One picture or video: its thumbnail in a hairline frame, then its name and the chat that made it.
+private struct VisualTile: View {
     let file: DesktopFile
     let model: MobileModel
     let open: () -> Void
     @State private var thumbnail: UIImage?
+    @State private var video: VideoCover?
     @State private var failed = false
 
     var body: some View {
@@ -173,6 +232,7 @@ private struct ImageTile: View {
             VStack(alignment: .leading, spacing: 2) {
                 Color.suzentSurface.aspectRatio(1.2, contentMode: .fit)
                     .overlay { cover }
+                    .overlay { if file.isVideo { VideoBadges(duration: video?.duration) } }
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(Color.suzentHairline, lineWidth: 1))
                 Text(file.name).suzentFont(PresentationTokens.typeCaption, weight: .medium)
@@ -190,7 +250,16 @@ private struct ImageTile: View {
         .accessibilityValue(Text(verbatim: fileMeta(file)))
         .accessibilityAddTraits(.isButton)
         .task(id: file.id) {
-            guard thumbnail == nil else { return }
+            guard thumbnail == nil, video == nil else { return }
+            if file.isVideo {
+                let loaded = await model.desktopVideoCover(file)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    video = loaded
+                    failed = loaded == nil
+                }
+                return
+            }
             let loaded = await model.desktopThumbnail(file, maxSide: 480)
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.22)) {
@@ -201,12 +270,15 @@ private struct ImageTile: View {
     }
 
     @ViewBuilder private var cover: some View {
-        if let thumbnail {
+        if let video {
+            VideoCoverImage(cover: video).transition(.opacity)
+        } else if let thumbnail {
             Image(uiImage: thumbnail).resizable().scaledToFill()
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .transition(.opacity)
         } else if failed {
-            Image(systemName: "photo").font(.system(size: 24, weight: .light)).foregroundStyle(Color.suzentMuted)
+            // The play mark already stands in for a video without a cover.
+            Image(systemName: "photo").opacity(file.isVideo ? 0 : 1).font(.system(size: 24, weight: .light)).foregroundStyle(Color.suzentMuted)
                 .transition(.opacity)
         } else {
             SuzentShimmer(shape: Rectangle()).transition(.opacity)
@@ -273,16 +345,14 @@ private struct DocumentStamp: View {
 private struct PreviewActions: View {
     let file: DesktopFile
     let url: URL?
+    /// Gets the file when sharing is the first to need it whole.
+    var fetch: (@MainActor () async -> URL?)?
     let dark: Bool
     let openChat: (DesktopFile) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            if let url {
-                ShareLink(item: url) { action("Share", "square.and.arrow.up") }
-            } else {
-                action("Share", "square.and.arrow.up").opacity(PresentationTokens.disabledAlpha)
-            }
+            ShareFileButton(name: file.name, file: url, fetch: fetch) { action("Share", "square.and.arrow.up") }
             if file.chatId != nil {
                 Button { openChat(file) } label: { action("Open conversation", "bubble.left") }
             }
@@ -306,40 +376,55 @@ private struct ImagePreview: View {
     let file: DesktopFile
     let model: MobileModel
     let openChat: (DesktopFile) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var url: URL?
     @State private var failed = false
+    @State private var zoomed = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Color.black
-                if let url {
-                    ImageViewer(file: url, name: file.name, caption: file.name)
-                } else {
-                    VStack {
-                        HStack {
-                            Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                                .accessibilityLabel(Text("Close"))
-                            Spacer()
-                        }.padding(.horizontal, 8)
-                        Spacer()
-                        if failed {
-                            Text("\(file.name) can't be opened. It may have been moved or deleted on your computer.")
-                                .suzentFont(PresentationTokens.typeCaption).multilineTextAlignment(.center).padding(24)
-                        } else {
-                            ProgressView().tint(.white)
-                        }
-                        Spacer()
-                    }.foregroundStyle(.white)
-                }
+        ImmersiveViewer(canDrag: !zoomed) {
+            if let url {
+                ZoomableImage(file: url, name: file.name, zoomed: $zoomed)
+            } else if failed {
+                Text("\(file.name) can't be opened. It may have been moved or deleted on your computer.")
+                    .suzentFont(PresentationTokens.typeCaption).multilineTextAlignment(.center)
+                    .foregroundStyle(.white).padding(24)
+            } else {
+                ProgressView().tint(.white)
             }
-            PreviewActions(file: file, url: url, dark: true, openChat: openChat).background(Color.black)
+        } toolbar: { saveNote in
+            ViewerToolbar(caption: file.name, name: file.name, file: url, saveNote: saveNote)
+        } footer: {
+            PreviewActions(file: file, url: url, dark: true, openChat: openChat)
         }
-        .background(Color.black.ignoresSafeArea())
         .task(id: file.id) {
             url = await model.desktopFileURL(file)
             failed = url == nil
+        }
+    }
+}
+
+/// A video full screen, played from the computer.
+private struct VideoPreview: View {
+    let file: DesktopFile
+    let model: MobileModel
+    let openChat: (DesktopFile) -> Void
+    @State private var source: VideoSource?
+    @State private var cover: VideoCover?
+
+    var body: some View {
+        ImmersiveViewer(canDrag: true) {
+            Group {
+                if let source { VideoStage(source: source, name: file.name, cover: cover, autoplay: true) }
+                else { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }.padding(.top, ViewerToolbar.height)
+        } toolbar: { saveNote in
+            ViewerToolbar(caption: file.name, name: file.name, file: nil, fetch: { await model.desktopFileURL(file) }, saveNote: saveNote)
+        } footer: {
+            PreviewActions(file: file, url: nil, fetch: { await model.desktopFileURL(file) }, dark: true, openChat: openChat)
+        }
+        .task(id: file.id) {
+            source = model.desktopVideo(file)
+            cover = await model.desktopVideoCover(file)
         }
     }
 }
@@ -358,7 +443,7 @@ private struct DocumentPreviewSheet: View {
             VStack(spacing: 0) {
                 Rectangle().fill(Color.suzentLine).frame(height: 1)
                 Group {
-                    if let url, url.pathExtension.lowercased() == "pdf" {
+                    if let url, file.media.fileExtension == "pdf" {
                         PDFPreview(url: url).accessibilityLabel(Text(file.name))
                     } else if let url {
                         QuickLookPreview(url: url).accessibilityLabel(Text(file.name))
@@ -403,7 +488,7 @@ private struct DocumentPreviewSheet: View {
 }
 
 /// PDFKit draws PDFs in place; Quick Look embedded in a sheet leaves them blank.
-private struct PDFPreview: UIViewRepresentable {
+struct PDFPreview: UIViewRepresentable {
     let url: URL
 
     func makeUIView(context: Context) -> PDFView {

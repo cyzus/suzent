@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from pydantic import ValidationError
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -21,6 +22,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from suzent.relay.peer_client import peer_base, peer_client
 from suzent.config import CONFIG
 from suzent.logger import get_logger
+from suzent.mobile.pairing import ClientGrant
 from suzent.nodes.base import NodeCapability
 from suzent.nodes.manager import PENDING_TTL_SECONDS
 from suzent.nodes.peer_files import PeerFileRegistry
@@ -35,6 +37,7 @@ from suzent.nodes.models import (
     PendingResponse,
 )
 from suzent.nodes.ws_node import WebSocketNode
+from suzent.routes.mobile_routes import get_mobile_store
 
 logger = get_logger(__name__)
 
@@ -93,6 +96,16 @@ async def _authorize_node(
         return True, str(outcome)
     await _reject(websocket, "Connection denied by operator")
     return False, ""
+
+
+def _paired_phone(websocket: WebSocket, token: str) -> ClientGrant | None:
+    """The phone app this credential belongs to, or None for any other node."""
+    if not token:
+        return None
+    try:
+        return get_mobile_store(websocket).verify(token)
+    except HTTPException:  # The phone store is unavailable; other nodes still work.
+        return None
 
 
 async def _reject(websocket: WebSocket, message: str) -> None:
@@ -231,7 +244,7 @@ async def node_websocket_endpoint(websocket: WebSocket):
         return
 
     await websocket.accept()
-    node = None
+    node: WebSocketNode | None = None
 
     try:
         # Wait for the connect handshake
@@ -258,6 +271,7 @@ async def node_websocket_endpoint(websocket: WebSocket):
                 name=cap.name,
                 description=cap.description,
                 params_schema=cap.params_schema,
+                timeout=cap.timeout,
             )
             for cap in connect_msg.capabilities
         ]
@@ -265,20 +279,29 @@ async def node_websocket_endpoint(websocket: WebSocket):
         # Gate the connection before registering. A new device blocks here
         # until an operator approves/denies (or the request times out); an
         # already-approved device reconnects on its durable token.
-        authorized, device_token = await _authorize_node(
-            websocket, node_manager, connect_msg, capabilities
-        )
-        if not authorized:
-            return
+        # A phone app is already paired, so its client credential is enough.
+        phone = _paired_phone(websocket, connect_msg.device_token)
+        device_token = ""
+        if phone is None:
+            authorized, device_token = await _authorize_node(
+                websocket, node_manager, connect_msg, capabilities
+            )
+            if not authorized:
+                return
 
         # Create node
         node_id = str(uuid.uuid4())
         node = WebSocketNode(
             websocket=websocket,
             node_id=node_id,
-            display_name=connect_msg.display_name,
-            platform=connect_msg.platform,
+            display_name=phone.display_name if phone else connect_msg.display_name,
+            platform=phone.platform if phone else connect_msg.platform,
             capabilities=capabilities,
+            still_paired=(
+                lambda: _paired_phone(websocket, connect_msg.device_token) is not None
+            )
+            if phone
+            else None,
         )
 
         node_manager.register_node(node)
@@ -288,8 +311,8 @@ async def node_websocket_endpoint(websocket: WebSocket):
         await websocket.send_json(resp.model_dump())
 
         logger.info(
-            f"Node '{connect_msg.display_name}' connected "
-            f"({connect_msg.platform}, {len(capabilities)} capabilities)"
+            f"Node '{node.display_name}' connected "
+            f"({node.platform}, {len(capabilities)} capabilities)"
         )
 
         # Message loop
@@ -305,6 +328,7 @@ async def node_websocket_endpoint(websocket: WebSocket):
         logger.error(f"Node WebSocket error: {e}")
     finally:
         if node and node_manager:
+            node.fail_pending()
             node_manager.unregister_node(node.node_id)
 
 

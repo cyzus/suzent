@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "patch"
-  },
-  "summary": "Make grep_search respect .gitignore in both ripgrep and Python fallback to avoid timing out on cache directories."
-}

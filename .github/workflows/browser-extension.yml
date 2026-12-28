@@ -1,6 +1,6 @@
 name: Release Browser Extension
 
-# Code PRs declare browser impact. Only a merged release/browser plan publishes
+# Code PRs publish nothing. Only a merged release/browser plan publishes
 # its exact source; manual runs retry that merge commit or its browser-v tag.
 on:
   pull_request:

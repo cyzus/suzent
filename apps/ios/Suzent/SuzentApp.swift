@@ -696,6 +696,9 @@ struct ContentView: View {
             showSettings = false; path = []; detailPath = []; tab = .chats; showModelPicker = false; showProjectPicker = false; composing = false
         }
         .onChange(of: model.sentVersion) { _, _ in composing = false }
+        .sheet(isPresented: $pickingDesktop) {
+            DesktopPickerSheet(model: model) { startPairing() }
+        }
         .fullScreenCover(isPresented: $repairScanner) { PairingScanner(model: model) }
     }
 
@@ -785,9 +788,6 @@ struct ContentView: View {
                         .frame(minHeight: 44).buttonStyle(.plain)
                 }.padding(.horizontal, 24).padding(.bottom, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .sheet(isPresented: $pickingDesktop) {
-                        DesktopPickerSheet(model: model) { startPairing() }
-                    }
                     .confirmationDialog("Connection help", isPresented: $showConnectionHelp, titleVisibility: .visible) {
                         Button("Pair again") { model.beginPairing(repairActive: true); repairScanner = true }.disabled(model.busy || model.streaming)
                         Button("Forget connection", role: .destructive) { model.forget() }.disabled(model.busy)
@@ -970,7 +970,7 @@ struct ContentView: View {
             }.frame(minHeight: 44).padding(.leading, 20).padding(.trailing, home ? 20 : 14).padding(.top, 4).padding(.bottom, home ? 0 : 4)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             if let desktop = model.activeDesktop, !model.isDemo {
-                activeDesktopLine(desktop).padding(.horizontal, 20).padding(.bottom, 4)
+                desktopSwitcher(desktop).padding(.horizontal, 20)
             }
             // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
             if !home, let regent = model.chats.first(where: { $0.isRegent }) {
@@ -1550,14 +1550,16 @@ struct ContentView: View {
                     }.background(Color.suzentBackground)
                         .navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
                 } label: { Text("Permissions") }.disabled(model.device == nil)
-                Toggle(isOn: Binding(get: { model.nodeEnabled }, set: { model.toggleNode($0) })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Enable foreground Node")
-                        if model.nodeEnabled {
-                            Text(model.nodeStatus).font(.caption).foregroundStyle(Color.suzentMuted)
+                if !model.nodeAutomatic {
+                    Toggle(isOn: Binding(get: { model.nodeEnabled }, set: { model.toggleNode($0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Enable foreground Node")
+                            if model.nodeEnabled {
+                                Text(model.nodeStatus).font(.caption).foregroundStyle(Color.suzentMuted)
+                            }
                         }
-                    }
-                }.tint(Color.suzentYellow)
+                    }.tint(Color.suzentYellow)
+                }
                 if model.pushAlertsSupported {
                     Toggle(isOn: Binding(get: { model.alertsEnabled }, set: { enabled in Task { await model.setAlerts(enabled) } })) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -1637,15 +1639,34 @@ struct ContentView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func activeDesktopLine(_ desktop: SavedDesktop) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "desktopcomputer").font(.system(size: 11, weight: .medium))
-            Text(desktop.name).lineLimit(1).truncationMode(.tail)
-            if model.connectionStalled { Text("· \(String(localized: "Reconnecting…"))").lineLimit(1).fixedSize() }
-        }.suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).foregroundStyle(Color.suzentMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Desktop: \(desktop.name)"))
+    /// The chat list's desktop button: names the computer in use, and opens the picker to move to another one.
+    private func desktopSwitcher(_ desktop: SavedDesktop) -> some View {
+        let target = model.desktops.first { $0.id == model.checkingDesktopId }
+        return Button { pickingDesktop = true } label: {
+            HStack(spacing: 8) {
+                if let target {
+                    ProgressView().controlSize(.small)
+                    Text("Switching to \(target.name)…").lineLimit(1).truncationMode(.tail)
+                } else {
+                    Image(systemName: "desktopcomputer").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.suzentMuted)
+                    Text(desktop.name).lineLimit(1).truncationMode(.tail)
+                    if model.connectionStalled {
+                        Text("· \(String(localized: "Reconnecting…"))").suzentFont(PresentationTokens.typeLabel)
+                            .foregroundStyle(Color.suzentMuted).lineLimit(1).fixedSize()
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                }
+            }.suzentFont(PresentationTokens.typeControl, weight: .medium).foregroundStyle(Color.suzentText)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(target != nil)
+        .accessibilityLabel(target.map { Text("Switching to \($0.name)…") } ?? Text("Desktop: \(desktop.name)"))
+        .accessibilityHint(Text("Switch desktop"))
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tabHeader(_ title: LocalizedStringKey) -> some View {
@@ -1727,7 +1748,9 @@ struct ContentView: View {
                                    dismissKeyboard: { composing = false; attachmentsExpanded = false }) {
                     LazyVStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                         if chat.id.isEmpty { startPage(chat) }
-                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: liveParts) : savedMessages
+                        let continued = chat.isRegent ? nil : continuedReply(savedMessages, live: liveParts)
+                        let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: liveParts)
+                            : continued == nil ? savedMessages : Array(savedMessages.dropLast())
                         if loadingHistory { HistoryLoadingIndicator() }
                         if chat.hasOlderMessages && !loadingHistory {
                             HStack {
@@ -1793,7 +1816,11 @@ struct ContentView: View {
                                         ActivityTurn(parts: regentDisplayParts(liveParts, live: liveNow, suppressQuietPrefix: !isUserTurn), live: liveNow, regent: true, citationSources: model.liveCitationSources)
                                     }
                                 } else {
-                                    ActivityTurn(parts: liveParts, live: liveNow, regent: false, citationSources: model.liveCitationSources)
+                                    let sources = (continued?.citationSources ?? []) + model.liveCitationSources.filter { source in
+                                        continued?.citationSources.contains { $0.id == source.id } != true
+                                    }
+                                    if let triggers = continued?.triggers, !triggers.isEmpty { TriggerReferenceView(entries: triggers, citationSources: sources) }
+                                    ActivityTurn(parts: continued.map { normalizeParts($0.parts + liveParts) } ?? liveParts, live: liveNow, regent: false, citationSources: sources)
                                 }
                             }
                             .modifier(SmoothGrowth())
@@ -1803,7 +1830,9 @@ struct ContentView: View {
                     }.padding(16).readingWidth()
                     .environment(\.surfaceHandler, surfaceHandler(chat))
             }.id(chat.id).environment(\.railChoices, railChoices)
-                .environment(\.mediaLoader, MediaLoader { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) })
+                .environment(\.mediaLoader, MediaLoader(
+                    load: { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) },
+                    video: { [model, chatID = chat.id] item in model.mediaVideo(chatID, item: item) }))
                 .environment(\.railSheet, railSheet)
                 .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })
                 .sheet(item: Binding(get: { railSheet.target }, set: { railSheet.target = $0 })) { target in
@@ -1896,25 +1925,16 @@ struct ContentView: View {
             .onDisappear { model.voice.stop() }
     }
 
-    /// Question forms the user has replied to since, which are not offered again (desktop `isAnsweredQuestion`).
-    private func answeredQuestions(_ chat: Chat) -> Set<String> {
-        let messages = chat.messages ?? []
-        guard let lastUser = messages.lastIndex(where: { $0.role == "user" }) else { return [] }
-        return Set(messages.prefix(lastUser).flatMap(\.parts).compactMap { part -> String? in
-            guard let surface = part.surface, case .form(_, _, "submit_question", _) = surface.component else { return nil }
-            return surface.id
-        })
-    }
-
     private func surfaceHandler(_ chat: Chat) -> SurfaceHandler {
-        let answered = answeredQuestions(chat)
+        let answered = answeredQuestions(chat.messages ?? [])
         let idle = !model.busy && !model.streaming && chat.isRunning != true
         let canSend = model.device?.permissions.send == true && !chat.id.isEmpty
         return SurfaceHandler(
             // A blocked question is answered while the run waits; anything else starts a new turn.
             interactive: { surface in
-                canSend && (surface.isDeferred ? model.surfacesSupported : idle && !answered.contains(surface.id))
+                canSend && (surface.isDeferred ? model.surfacesSupported : idle && !(surface.asking.map(answered.contains) ?? false))
             },
+            answered: { surface in surface.asking.map(answered.contains) ?? false },
             act: { surface, action, context in await model.act(on: surface, action: action, context: context) })
     }
 

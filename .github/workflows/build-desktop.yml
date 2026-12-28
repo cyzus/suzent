@@ -513,7 +513,7 @@ jobs:
             --bucket "$R2_BUCKET" \
             --account-id "$R2_ACCOUNT_ID" \
             --prefix desktop \
-            --keep-versions 3
+            --keep-versions 2
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

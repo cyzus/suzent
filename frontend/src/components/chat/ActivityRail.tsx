@@ -1,3 +1,5 @@
+import { ShieldCheckIcon } from '@heroicons/react/24/outline';
+import { NoteLine } from './NoteLine';
 import { RailImageThumbnails } from './RailImageThumbnails';
 import {
   ToolGroupIcon,
@@ -311,13 +313,9 @@ const APPROVAL_PAUSE_KEYS: Record<ApprovalPause, string> = {
 export const ApprovalPauseNote: React.FC<{ pause: ApprovalPause }> = ({ pause }) => {
   const { t } = useI18n();
   return (
-    <p
-      role="status"
-      data-approval-pause={pause}
-      className="px-1 py-1 text-xs font-mono text-neutral-500 dark:text-neutral-400"
-    >
+    <NoteLine icon={ShieldCheckIcon} role="status" data-approval-pause={pause} className="py-1">
       {t(APPROVAL_PAUSE_KEYS[pause])}
-    </p>
+    </NoteLine>
   );
 };
 

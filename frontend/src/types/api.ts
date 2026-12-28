@@ -192,6 +192,18 @@ export interface ChatSummary {
   acpAgentId?: string | null;
   acpAgentName?: string | null;
   acpSessionId?: string | null;
+  /** Who started a chat that came from outside; absent for the user's own chats. */
+  source?: ChatSource | null;
+}
+
+export type ChatSourceKind = 'chat_app' | 'circle' | 'editor' | 'suzent' | 'a2a';
+
+export interface ChatSource {
+  kind: ChatSourceKind;
+  /** The circle, the ACP client or the chat app; empty for other Suzents and A2A. */
+  group: string;
+  /** Stable key for the group when its name can change (a circle's id). */
+  group_id?: string;
 }
 
 export interface ChatKindCounts {
@@ -239,6 +251,8 @@ export interface Task {
   id: number;
   projectId: string;
   chatId?: string | null;
+  /** `step` is an item on one chat's own checklist; `task` is durable project work. */
+  kind?: 'step' | 'task';
   title: string;
   description: string;
   activeForm?: string | null;

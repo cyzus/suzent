@@ -39,6 +39,10 @@ public struct ClientSession: Decodable, Sendable {
     public var chatStates: Int? = nil
     public var surfaces: Int? = nil
     public var steer: Int? = nil
+    /// Sends may say the phone's time zone.
+    public var timeZone: Int? = nil
+    /// The Node connection accepts this phone's own credential, with no second approval.
+    public var phoneNode: Int? = nil
     public var toolDetail: Int? = nil
     public var artifacts: Int? = nil
     public var desktopName: String? = nil
@@ -46,6 +50,8 @@ public struct ClientSession: Decodable, Sendable {
     public var deviceKey: String? = nil
     /// The desktop's current relay, so a phone paired before the relay was set up learns it.
     public var relay: RelayRoute? = nil
+    /// Where the desktop answers directly right now, so the phone follows it to a new address.
+    public var direct: DirectRoute? = nil
     /// The desktop serves individual mailbox item payloads on demand.
     public var mailboxItem: Int? = nil
     /// Live unread inbox notification count included in session polls.
@@ -59,6 +65,7 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsChatStates: Bool { chatStates == 1 }
     public var supportsSurfaces: Bool { surfaces == 1 }
     public var supportsSteer: Bool { steer == 1 }
+    public var supportsPhoneNode: Bool { phoneNode == 1 }
     public var supportsToolDetail: Bool { toolDetail == 1 }
     public var supportsArtifacts: Bool { artifacts == 1 }
     public var supportsMessagePagination: Bool { messagePagination == 1 }

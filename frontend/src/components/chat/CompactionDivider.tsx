@@ -108,7 +108,7 @@ export const CompactionDivider: React.FC<{
   const rule = failed && !resolved ? 'bg-brutal-red/50' : 'bg-neutral-200 dark:bg-zinc-700';
 
   return (
-    <div className="w-full max-w-3xl py-1 pl-2 md:pl-6" role="separator" aria-label={title}>
+    <div className="w-full max-w-3xl py-1" role="separator" aria-label={title}>
       <div className={`flex items-center gap-3 ${tone}`}>
         <div className={`h-px flex-1 ${rule}`} />
         <span
@@ -117,7 +117,7 @@ export const CompactionDivider: React.FC<{
         >
           {animate ? <CompactionCube size={16} /> : failed ? <AlertIcon /> : <LinesIcon />}
           <span
-            className={`font-semibold ${failed && !resolved ? '' : 'text-brutal-black dark:text-neutral-100'}`}
+            className={`font-medium ${failed && !resolved ? '' : 'text-neutral-700 dark:text-zinc-200'}`}
           >
             {title}
           </span>

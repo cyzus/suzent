@@ -106,6 +106,11 @@ GIT_ARCHIVES = {
 }
 
 
+# uv picks wheels for the machine it runs on, so a recent build runner would ship
+# some that do not load on older distributions. This covers RHEL 8, Debian 10
+# and Ubuntu 20.04 onwards.
+LINUX_WHEELS = "manylinux_2_28"
+
 # Every installed file costs a Windows Defender scan at install and first start,
 # so pure-Python packages (tens of thousands of files) ship as one zip that
 # zipimport reads. Only packages whose files are all code qualify: anything
@@ -157,6 +162,15 @@ def copy_runtime(target: Path) -> Path:
     return python_in(target)
 
 
+def wheel_platform() -> list[str]:
+    """uv's option for the wheels to install; empty means this machine's own."""
+    if not sys.platform.startswith("linux"):
+        return []
+    machine = platform.machine().lower()
+    arch = "aarch64" if machine in ("arm64", "aarch64") else "x86_64"
+    return ["--python-platform", f"{arch}-{LINUX_WHEELS}"]
+
+
 def install_suzent(python: Path, extras: tuple[str, ...]) -> None:
     requirements = OUT / "requirements.txt"
     args = ["uv", "export", "--frozen", "--no-dev", "--no-editable", "--no-hashes"]
@@ -164,7 +178,8 @@ def install_suzent(python: Path, extras: tuple[str, ...]) -> None:
     for extra in extras:
         args += ["--extra", extra]
     run(*args)
-    run("uv", "pip", "install", "--python", python, "-r", requirements)
+    install = ["uv", "pip", "install", "--python", python, *wheel_platform()]
+    run(*install, "-r", requirements)
     run("uv", "pip", "install", "--python", python, "--no-deps", ".")
     requirements.unlink()
 
@@ -189,14 +204,18 @@ def precompile(python: Path, runtime: Path) -> None:
     # The install dir may be read-only (macOS app bundle, Store package), so
     # every .pyc must exist up front. Unchecked hashes keep them valid after
     # an installer resets file times, which would otherwise make Python
-    # recompile every module in memory on each start. A few third-party files
-    # are Python 2 and fail to compile; that is expected.
+    # recompile every module in memory on each start. -f rewrites the
+    # timestamp .pyc files the build's own Python runs already left: compileall
+    # keeps any it finds current, and once an installer resets file times
+    # Python rewrites them inside the signed app, which breaks its macOS seal.
+    # A few third-party files are Python 2 and fail to compile; that is expected.
     subprocess.run(
         [
             str(python),
             "-m",
             "compileall",
             "-q",
+            "-f",
             "-j",
             "0",
             "--invalidation-mode",

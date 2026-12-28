@@ -21,7 +21,7 @@ export {
   ChatLoadSlow,
   LoadingIndicator,
   SystemTriggeredMessage,
-  TriggerRow,
+  TriggerBlock,
   TriggerReference,
   NoticeMessage,
 } from './StatusMessages';

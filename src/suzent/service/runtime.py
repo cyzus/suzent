@@ -4,6 +4,15 @@ from __future__ import annotations
 
 import os
 import runpy
+import sys
+
+from suzent.config.paths import bundled_resources_dir
+
+# An installed app ships every .pyc. Writing more would change the signed app
+# bundle on macOS and break its code seal; service definitions written by
+# older versions start Python without -B, so this has to happen here.
+if bundled_resources_dir():
+    sys.dont_write_bytecode = True
 
 from suzent.config import DEFAULT_PORT, SERVICE_LOG_PATH
 from suzent.logger import logger

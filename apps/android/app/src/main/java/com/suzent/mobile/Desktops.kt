@@ -80,6 +80,39 @@ fun parseConnection(json: JSONObject) = Connection(json.getString("origin"), jso
     json.optJSONObject("tls")?.let { DeviceTrust.parse(it) }, json.optJSONObject("previousTLS")?.let { DeviceTrust.parse(it) },
     strings(json.optJSONArray("previousOrigins")), RelayRoute.parse(json.optJSONObject("relay"), allowHttp = true))
 
+/** The addresses a desktop answers on now, and the CA that signs its certificate for them. */
+data class DirectRoute(val origins: List<String>, val tls: DeviceTrust) {
+    companion object {
+        /** Null when absent or malformed: the phone then keeps the addresses it has. */
+        fun parse(json: JSONObject?): DirectRoute? = json?.let {
+            runCatching {
+                val origins = strings(it.getJSONArray("origins"))
+                    .filter { origin -> runCatching { Backend.parse(origin, allowHttp = false) }.isSuccess }
+                DirectRoute(origins, DeviceTrust.parse(it.getJSONObject("tls")))
+            }.getOrNull()
+        }
+    }
+}
+
+private const val MAX_ORIGINS = 6
+
+/**
+ * Takes over the desktop's current addresses, ahead of the ones already known. They only count under
+ * the CA this phone pinned. Pairing through the relay never sees that CA, so a phone without one
+ * accepts it over the relay, whose end-to-end key the QR code pinned.
+ */
+fun Connection.following(route: DirectRoute, viaRelay: Boolean): Connection {
+    val trust = tls ?: route.tls.takeIf { viaRelay && (listOf(origin) + origins).all(::isLocalOrigin) }
+    if (trust?.fingerprint != route.tls.fingerprint) return this
+    return copy(tls = trust, origins = (route.origins + origins).distinct().take(MAX_ORIGINS))
+}
+
+/** No public CA vouches for an IP address or a .local name, so pinning the device CA loses nothing. */
+private fun isLocalOrigin(raw: String): Boolean = runCatching {
+    val host = Backend.parse(raw, allowHttp = true).origin.host
+    host.endsWith(".local") || ':' in host || host.matches(Regex("[0-9.]+"))
+}.getOrDefault(false)
+
 /** The scheme is noise in a narrow row and pushes the host and port out of view. */
 fun displayOrigin(origin: String): String = origin.removePrefix("https://").removePrefix("http://").removeSuffix("/")
 

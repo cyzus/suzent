@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/locales";
+import type { PlateName } from "./plate-scenes";
 
 export interface WorkspaceScreen {
   id: string;
@@ -7,11 +8,7 @@ export interface WorkspaceScreen {
   description: string;
   href: string;
   linkLabel: string;
-  kind: "video" | "mobile-bridge";
-  imageLight: string;
-  imageDark: string;
-  videoLight?: string;
-  videoDark?: string;
+  kind: "recording" | "mobile-bridge";
   imageAlt: string;
 }
 
@@ -42,9 +39,8 @@ export interface EditorialFeature {
   title: string;
   description: string;
   href: string;
-  imageLight: string;
-  imageDark: string;
-  imageAlt: string;
+  plate: PlateName;
+  plateAlt: string;
 }
 
 export interface LandingShowcaseCopy {
@@ -58,32 +54,32 @@ export interface LandingShowcaseCopy {
 const PREVIEW_EN: ProductPreviewCopy = {
   eyebrow: "INSIDE SUZENT",
   heading: "Built for real work on your machine.",
-  meta: "DESKTOP & MOBILE · LIVE WORKSPACE",
+  meta: "THE REAL APP · DESKTOP & MOBILE",
   mobileBridge: {
     desktopLabel: "SUZENT DESKTOP",
     protocolLabel: "E2EE · QR PAIRED",
-    protocolSub: "Direct relay · Zero cloud DB",
+    protocolSub: "Your devices only",
     phoneTabs: [
       {
         id: "home",
         label: "Home",
         srcLight: "/img/landing/preview-mobile-home-light.webp",
         srcDark: "/img/landing/preview-mobile-home-dark.webp",
-        alt: "Suzent native mobile app home screen with Regent alerts and recent conversations",
+        alt: "The Suzent phone app's chat list, with Regent on top and the chats waiting for an answer first",
       },
       {
         id: "chat",
-        label: "Catch-up",
+        label: "Approve",
         srcLight: "/img/landing/preview-mobile-chat-light.webp",
         srcDark: "/img/landing/preview-mobile-chat-dark.webp",
-        alt: "Suzent native mobile app project catch-up with collapsible tool steps and summary table",
+        alt: "The Suzent phone app asking before it moves 14 receipts on the computer, with Reject and Allow once buttons",
       },
       {
         id: "regent",
         label: "Regent",
         srcLight: "/img/landing/preview-mobile-regent-light.webp",
         srcDark: "/img/landing/preview-mobile-regent-dark.webp",
-        alt: "Suzent native mobile app Regent attention alerts",
+        alt: "Regent on the phone, listing a pull request to review and a flight check-in",
       },
     ],
   },
@@ -93,78 +89,84 @@ const PREVIEW_EN: ProductPreviewCopy = {
       index: "01",
       title: "Session",
       description:
-        "Inspectable tool calls, live diffs, task boards, and workspace files side by side inside every project chat.",
+        "Watch the work, not a spinner. Every tool call opens up, and the task list stays pinned above the composer until the last step is done.",
       href: "/docs/features/tools",
       linkLabel: "Tools docs",
-      kind: "video",
-      imageLight: "/img/landing/preview-session-light.webp",
-      imageDark: "/img/landing/preview-session-dark.webp",
-      videoLight: "/img/landing/preview-session-light.mp4",
-      videoDark: "/img/landing/preview-session-dark.mp4",
+      kind: "recording",
       imageAlt:
-        "Suzent project conversation showing collapsible tool calls, verified test output, and live right-hand tasks and files panels",
+        "A Suzent session fixing a time zone bug, with a live four-step task list pinned above the message box",
+    },
+    {
+      id: "canvas",
+      index: "02",
+      title: "Canvas",
+      description:
+        "Some answers are better as a page. Suzent puts pictures, charts, and forms right in its reply, and you answer by clicking.",
+      href: "/docs/features/tools/interaction",
+      linkLabel: "Canvas docs",
+      kind: "recording",
+      imageAlt:
+        "Three travel plans in the chat as picture cards, each with a price and a button to choose it",
     },
     {
       id: "regent",
-      index: "02",
+      index: "03",
       title: "Regent",
       description:
-        "One calm thread watches every project and brings back only the decisions and blockers waiting on you.",
+        "One calm thread watches every project and brings back only the decisions waiting on you. Answer once, and it carries your word to each session.",
       href: "/docs/using/regent",
       linkLabel: "Regent docs",
-      kind: "video",
-      imageLight: "/img/landing/preview-regent-light.webp",
-      imageDark: "/img/landing/preview-regent-dark.webp",
-      videoLight: "/img/landing/preview-regent-light.mp4",
-      videoDark: "/img/landing/preview-regent-dark.mp4",
+      kind: "recording",
       imageAlt:
-        "Suzent Regent workspace showing the waiting-on-you sidebar and morning briefing conversation",
+        "Regent sending one reply on to three sessions, with running work listed on the left",
     },
     {
       id: "inbox",
-      index: "03",
+      index: "04",
       title: "Inbox",
       description:
-        "Email, webhooks, and scheduled triggers arrive in one triage inbox and auto-route to the right project.",
-      href: "/docs/features/automation",
-      linkLabel: "Automation docs",
-      kind: "video",
-      imageLight: "/img/landing/preview-inbox-light.webp",
-      imageDark: "/img/landing/preview-inbox-dark.webp",
-      videoLight: "/img/landing/preview-inbox-light.mp4",
-      videoDark: "/img/landing/preview-inbox-dark.mp4",
+        "Webhooks, new mail, and scheduled runs land in one place. Rules send each to the right project, where the work starts by itself.",
+      href: "/docs/features/mailbox",
+      linkLabel: "Mailbox docs",
+      kind: "recording",
       imageAlt:
-        "Suzent Mailbox view displaying incoming GitHub, Sentry, Stripe, and flight alerts routed to projects",
+        "The Mailbox with a failed test run routed straight to the Weather app project",
     },
     {
       id: "memory",
-      index: "04",
+      index: "05",
       title: "Memory",
       description:
-        "Core blocks, daily logs, and archival facts stay inspectable as plain Markdown files on your disk.",
+        "What Suzent learns becomes linked notes in a folder you choose. Read them, edit them, or open them in Obsidian.",
       href: "/docs/features/memory",
       linkLabel: "Memory docs",
-      kind: "video",
-      imageLight: "/img/landing/preview-memory-light.webp",
-      imageDark: "/img/landing/preview-memory-dark.webp",
-      videoLight: "/img/landing/preview-memory-light.mp4",
-      videoDark: "/img/landing/preview-memory-dark.mp4",
+      kind: "recording",
       imageAlt:
-        "Suzent Memory dashboard showing recall statistics, core Markdown blocks, weekly diff, and daily logs",
+        "A memory note about a trip to Kyoto, opened from the notes folder in Suzent",
+    },
+    {
+      id: "identity",
+      index: "06",
+      title: "Identity",
+      description:
+        "No account to sign up for. Your identity is a key you hold, and each of your devices orbits it with the control you grant.",
+      href: "/docs/features/identity",
+      linkLabel: "Identity docs",
+      kind: "recording",
+      imageAlt:
+        "The Identity page, a star chart with four devices in orbit around one key",
     },
     {
       id: "mobile",
-      index: "05",
+      index: "07",
       title: "Mobile",
       description:
-        "Native iOS and Android apps pair with your desktop via QR code for live catch-ups, Regent alerts, and remote approvals.",
+        "Scan a code to pair the iOS or Android app. Work started at your desk goes with you, and so do the questions that need an answer.",
       href: "/docs/features/mobile",
       linkLabel: "Mobile docs",
       kind: "mobile-bridge",
-      imageLight: "/img/landing/preview-regent-light.webp",
-      imageDark: "/img/landing/preview-regent-dark.webp",
       imageAlt:
-        "Suzent desktop paired with the native iOS app over an encrypted bridge",
+        "Suzent on a computer and a phone, with a hand passing the cube from one to the other",
     },
   ],
 };
@@ -172,32 +174,32 @@ const PREVIEW_EN: ProductPreviewCopy = {
 const PREVIEW_ZH: ProductPreviewCopy = {
   eyebrow: "产品实景",
   heading: "运行在本机的完整工作台",
-  meta: "桌面端与移动端 · 实时工作台",
+  meta: "真实界面 · 桌面端与移动端",
   mobileBridge: {
     desktopLabel: "SUZENT 桌面端",
-    protocolLabel: "端到端加密 · 扫码直连",
-    protocolSub: "本地常驻 · 零云端存储",
+    protocolLabel: "端到端加密 · 扫码配对",
+    protocolSub: "只在你的设备之间",
     phoneTabs: [
       {
         id: "home",
         label: "会话主页",
         srcLight: "/img/landing/preview-mobile-home-light.webp",
         srcDark: "/img/landing/preview-mobile-home-dark.webp",
-        alt: "Suzent 原生移动端会话主页与 Regent 守望入口",
+        alt: "Suzent 手机端的会话列表，顶部是 Regent，等你回复的会话排在最前",
       },
       {
         id: "chat",
-        label: "进展汇总",
+        label: "批准",
         srcLight: "/img/landing/preview-mobile-chat-light.webp",
         srcDark: "/img/landing/preview-mobile-chat-dark.webp",
-        alt: "Suzent 原生移动端项目进展汇总表与工具步骤",
+        alt: "Suzent 手机端在移动电脑上的 14 张收据前征求同意，下方是拒绝和允许一次两个按钮",
       },
       {
         id: "regent",
         label: "Regent",
         srcLight: "/img/landing/preview-mobile-regent-light.webp",
         srcDark: "/img/landing/preview-mobile-regent-dark.webp",
-        alt: "Suzent 原生移动端 Regent 提醒视图",
+        alt: "手机上的 Regent，列出待评审的 PR 和航班值机提醒",
       },
     ],
   },
@@ -205,75 +207,79 @@ const PREVIEW_ZH: ProductPreviewCopy = {
     {
       id: "session",
       index: "01",
-      title: "Session 会话",
+      title: "会话",
       description:
-        "每个项目会话内实时展开工具调用、测试输出、右侧任务看板与本机文件树，每一步清晰可查。",
+        "过程全程可见。每次工具调用都能展开，任务清单一直停在输入框上方，直到最后一步做完。",
       href: "/docs/features/tools",
       linkLabel: "查看工具文档",
-      kind: "video",
-      imageLight: "/img/landing/preview-session-light.webp",
-      imageDark: "/img/landing/preview-session-dark.webp",
-      videoLight: "/img/landing/preview-session-light.mp4",
-      videoDark: "/img/landing/preview-session-dark.mp4",
-      imageAlt: "Suzent 普通项目会话界面：可展开工具调用、测试输出与右侧任务/文件工作台",
+      kind: "recording",
+      imageAlt: "Suzent 会话正在修复一个时区问题，输入框上方有四步任务清单",
+    },
+    {
+      id: "canvas",
+      index: "02",
+      title: "画布",
+      description:
+        "有些回答更适合做成页面。Suzent 把图片、图表和表单直接放进回复里，你点一下就能作答。",
+      href: "/docs/features/tools/interaction",
+      linkLabel: "查看画布文档",
+      kind: "recording",
+      imageAlt: "对话里用三张配图卡片对比旅行方案，每张都有价格和选择按钮",
     },
     {
       id: "regent",
-      index: "02",
-      title: "Regent 统筹",
+      index: "03",
+      title: "Regent",
       description:
-        "一条安静的主对话看护全部项目，过滤过程噪音，只把需要你拍板的决策与阻塞项带回。",
+        "一条安静的主对话看着所有项目，只把等你决定的事带回来。你答一次，它替你转达到每个会话。",
       href: "/docs/using/regent",
       linkLabel: "了解 Regent",
-      kind: "video",
-      imageLight: "/img/landing/preview-regent-light.webp",
-      imageDark: "/img/landing/preview-regent-dark.webp",
-      videoLight: "/img/landing/preview-regent-light.mp4",
-      videoDark: "/img/landing/preview-regent-dark.mp4",
-      imageAlt: "Suzent Regent 桌面界面：左侧待办守望栏与中间晨间决策汇总对话",
+      kind: "recording",
+      imageAlt: "Regent 把一句回复分别转给三个会话，左侧列出正在进行的工作",
     },
     {
       id: "inbox",
-      index: "03",
-      title: "Inbox 收件箱",
+      index: "04",
+      title: "收件箱",
       description:
-        "邮件、Webhook 与定时触发汇聚在同一收件箱，按规则自动分流到对应项目会话。",
-      href: "/docs/features/automation",
-      linkLabel: "查看自动化文档",
-      kind: "video",
-      imageLight: "/img/landing/preview-inbox-light.webp",
-      imageDark: "/img/landing/preview-inbox-dark.webp",
-      videoLight: "/img/landing/preview-inbox-light.mp4",
-      videoDark: "/img/landing/preview-inbox-dark.mp4",
-      imageAlt: "Suzent Mailbox 收件箱界面：GitHub、Sentry、账单邮件与定时摘要自动分流到项目",
+        "Webhook、新邮件和定时任务都送到同一处，按规则分给对应的项目，工作随即自动开始。",
+      href: "/docs/features/mailbox",
+      linkLabel: "查看收件箱文档",
+      kind: "recording",
+      imageAlt: "收件箱把一次失败的测试直接分给了 Weather app 项目",
     },
     {
       id: "memory",
-      index: "04",
-      title: "Memory 记忆",
+      index: "05",
+      title: "记忆",
       description:
-        "核心记忆块、每日日志与归档事实全部留存在本机 Markdown 文件中，可视化检索与编辑。",
+        "Suzent 学到的东西会写成互相链接的笔记，存在你选的文件夹里。可以直接读、直接改，也能用 Obsidian 打开。",
       href: "/docs/features/memory",
-      linkLabel: "了解记忆架构",
-      kind: "video",
-      imageLight: "/img/landing/preview-memory-light.webp",
-      imageDark: "/img/landing/preview-memory-dark.webp",
-      videoLight: "/img/landing/preview-memory-light.mp4",
-      videoDark: "/img/landing/preview-memory-dark.mp4",
-      imageAlt: "Suzent Memory 视图：记忆统计分布、本周变更展开与本机每日 Markdown 日志",
+      linkLabel: "了解记忆",
+      kind: "recording",
+      imageAlt: "在 Suzent 里打开的一篇京都旅行笔记，左侧是笔记文件夹",
+    },
+    {
+      id: "identity",
+      index: "06",
+      title: "身份",
+      description:
+        "不用注册账号。身份是你自己持有的一把密钥，每台设备围着它运行，权限由你决定。",
+      href: "/docs/features/identity",
+      linkLabel: "了解身份",
+      kind: "recording",
+      imageAlt: "身份页的星图，四台设备围绕同一把密钥运行",
     },
     {
       id: "mobile",
-      index: "05",
-      title: "Mobile 移动端",
+      index: "07",
+      title: "移动端",
       description:
-        "原生 iOS 与 Android 客户端扫码直连桌面端，随时同步项目进展、接收提醒并远程审批。",
+        "扫码就能配对 iOS 或 Android 应用。在电脑上开始的工作随身带着走，需要你回答的问题也会跟过来。",
       href: "/docs/features/mobile",
       linkLabel: "查看移动端文档",
       kind: "mobile-bridge",
-      imageLight: "/img/landing/preview-regent-light.webp",
-      imageDark: "/img/landing/preview-regent-dark.webp",
-      imageAlt: "Suzent 桌面端与原生 iOS 客户端通过加密通道实时同步",
+      imageAlt: "电脑和手机上的 Suzent，一只手把方块从一边递到另一边",
     },
   ],
 };
@@ -291,10 +297,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "One calm thread orchestrates isolated project sessions, recurring schedules, and ACP coding agents—bringing back only what needs your call.",
       href: "/docs/using/regent",
-      imageLight: "/img/landing/feature-regent-light.webp",
-      imageDark: "/img/landing/feature-regent-dark.webp",
-      imageAlt:
-        "Monochrome stipple architectural monolith gathering orbital filaments into a single vertical beam",
+      plate: "regent",
+      plateAlt:
+        "Engraved open palm holding the Suzent cube while project blocks orbit it and drop in one at a time",
     },
     {
       id: "memory",
@@ -303,10 +308,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Daily archives, failure lessons, and an Obsidian-ready notebook stay as plain Markdown on disk—indexed locally for recall across sessions.",
       href: "/docs/features/memory",
-      imageLight: "/img/landing/feature-memory-light.webp",
-      imageDark: "/img/landing/feature-memory-dark.webp",
-      imageAlt:
-        "Monochrome stipple stack of translucent stone folios crystallizing from fine particles into orderly layers",
+      plate: "memory",
+      plateAlt:
+        "Engraved hand drawing one page out of a stack while the Suzent cube looks on from the top",
     },
     {
       id: "workbench",
@@ -315,10 +319,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Act inside your signed-in Chrome tabs, render interactive forms and charts inline, or isolate runs in Docker sandboxes and git worktrees.",
       href: "/docs/features/tools",
-      imageLight: "/img/landing/feature-workbench-light.webp",
-      imageDark: "/img/landing/feature-workbench-dark.webp",
-      imageAlt:
-        "Monochrome stipple precision aperture lens and drafting geometry branching cleanly into parallel paths",
+      plate: "workbench",
+      plateAlt:
+        "Engraved finger tapping a floating app window beside the Suzent cube",
     },
     {
       id: "governance",
@@ -327,10 +330,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Approve actions manually, let a second reviewer model vet risky calls, lock sensitive tools off completely, and roll back any turn.",
       href: "/docs/features/tools/human-in-the-loop",
-      imageLight: "/img/landing/feature-governance-light.webp",
-      imageDark: "/img/landing/feature-governance-dark.webp",
-      imageAlt:
-        "Monochrome stipple sculptural balance beam resting in quiet equilibrium atop a geometric fulcrum",
+      plate: "governance",
+      plateAlt:
+        "Engraved raised hand stopping the Suzent cube, then letting it pass",
     },
     {
       id: "models",
@@ -339,10 +341,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Connect 26+ cloud providers or local runtimes and assign separate models to chat, memory, vision, and review—extendable via Skills and MCP.",
       href: "/docs/models",
-      imageLight: "/img/landing/feature-models-light.webp",
-      imageDark: "/img/landing/feature-models-dark.webp",
-      imageAlt:
-        "Monochrome stipple faceted prism refracting one beam into three serene parallel rays",
+      plate: "models",
+      plateAlt:
+        "Engraved finger turning a carousel of shapes around the Suzent cube, which stays put",
     },
     {
       id: "surfaces",
@@ -351,10 +352,9 @@ const EN: LandingShowcaseCopy = {
       description:
         "Desktop, web, iOS, Android, paired machines, and Telegram, Slack, Discord, Feishu, or WeChat—one memory, allowlisted access, local keys.",
       href: "/docs/features/mobile",
-      imageLight: "/img/landing/feature-everywhere-light.webp",
-      imageDark: "/img/landing/feature-everywhere-dark.webp",
-      imageAlt:
-        "Monochrome stipple sphere rising above concentric halftone ripples and orbiting satellites",
+      plate: "everywhere",
+      plateAlt:
+        "Engraved globe spinning on a fingertip with the Suzent cube riding on top",
     },
   ],
 };
@@ -372,9 +372,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "一条安静的主对话统筹各项目会话、定时巡检与 ACP 编程代理，只把需要你拍板的决策带回。",
       href: "/docs/using/regent",
-      imageLight: "/img/landing/feature-regent-light.webp",
-      imageDark: "/img/landing/feature-regent-dark.webp",
-      imageAlt: "黑白点刻几何立方体将多条轨道信号汇聚为一道向上的光束",
+      plate: "regent",
+      plateAlt:
+        "版画风格：张开的手掌托着 Suzent 方块，环绕的项目小方块逐个落入",
     },
     {
       id: "memory",
@@ -383,9 +383,8 @@ const ZH: LandingShowcaseCopy = {
       description:
         "每日归档、经验教训与 Obsidian 笔记本全存为本机 Markdown，经本地混合索引跨会话持续成长。",
       href: "/docs/features/memory",
-      imageLight: "/img/landing/feature-memory-light.webp",
-      imageDark: "/img/landing/feature-memory-dark.webp",
-      imageAlt: "黑白点刻层叠石板与书页从细密粒子沉淀为有序地层",
+      plate: "memory",
+      plateAlt: "版画风格：一只手从纸页堆中抽出一页，Suzent 方块在顶上看着",
     },
     {
       id: "workbench",
@@ -394,9 +393,8 @@ const ZH: LandingShowcaseCopy = {
       description:
         "直接操作已登录 Chrome，在对话内渲染表单与图表，或用沙盒与 worktree 独立运行代码。",
       href: "/docs/features/tools",
-      imageLight: "/img/landing/feature-workbench-light.webp",
-      imageDark: "/img/landing/feature-workbench-dark.webp",
-      imageAlt: "黑白点刻精密光圈透镜与建筑制图网格延伸出两条平行光路",
+      plate: "workbench",
+      plateAlt: "版画风格：手指轻点悬浮的应用窗口，Suzent 方块在一旁抬头看",
     },
     {
       id: "governance",
@@ -405,9 +403,8 @@ const ZH: LandingShowcaseCopy = {
       description:
         "支持逐次确认、独立安全模型审查高风险调用、彻底封禁敏感工具，并在任意回合一键回滚文件。",
       href: "/docs/features/tools/human-in-the-loop",
-      imageLight: "/img/landing/feature-governance-light.webp",
-      imageDark: "/img/landing/feature-governance-dark.webp",
-      imageAlt: "黑白点刻极简雕塑天平在几何支点上保持沉静平衡",
+      plate: "governance",
+      plateAlt: "版画风格：竖起的手掌拦下 Suzent 方块，随后放行",
     },
     {
       id: "models",
@@ -416,9 +413,9 @@ const ZH: LandingShowcaseCopy = {
       description:
         "接入 26+ 云端或本地算力，为对话、记忆、视觉与审查各配模型，并按需扩展技能与 MCP。",
       href: "/docs/models",
-      imageLight: "/img/landing/feature-models-light.webp",
-      imageDark: "/img/landing/feature-models-dark.webp",
-      imageAlt: "黑白点刻几何棱镜将一道光线平静折射为三束平行光柱",
+      plate: "models",
+      plateAlt:
+        "版画风格：手指拨动一圈不同形状的引擎，中间的 Suzent 方块始终不动",
     },
     {
       id: "surfaces",
@@ -427,9 +424,8 @@ const ZH: LandingShowcaseCopy = {
       description:
         "桌面、网页、手机、多机节点与 Telegram、Slack、飞书、微信共用同一记忆，密钥留本地。",
       href: "/docs/features/mobile",
-      imageLight: "/img/landing/feature-everywhere-light.webp",
-      imageDark: "/img/landing/feature-everywhere-dark.webp",
-      imageAlt: "黑白点刻球体升起于同心半调波纹与环绕卫星之上",
+      plate: "everywhere",
+      plateAlt: "版画风格：地球在指尖上旋转，Suzent 方块站在顶端",
     },
   ],
 };

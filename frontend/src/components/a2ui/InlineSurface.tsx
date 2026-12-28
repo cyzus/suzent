@@ -15,7 +15,12 @@ import { ViewColumnsIcon } from '@heroicons/react/24/outline';
 import type { A2UISurface } from '../../types/a2ui';
 import { useI18n } from '../../i18n';
 import { A2UIRenderer } from './A2UIRenderer';
-import { isAnsweredQuestion, isQuestionSurface } from '../../lib/questionAnswer';
+import {
+  isAnsweredQuestion,
+  isQuestionSurface,
+  questionLabel,
+  surfaceRendererKey,
+} from '../../lib/questionAnswer';
 import { WorkspacePanel } from '../WorkspacePanel';
 import { SaveSurfaceButton } from './SaveSurfaceButton';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
@@ -88,9 +93,16 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
     [sharedFullscreen]
   );
   const title = surface.title || surface.id;
+  // When no explicit human-readable title was set (only the technical surface_id slug),
+  // omit the permanent header row so the visual blends seamlessly into surrounding prose,
+  // revealing pop-out/save/fullscreen actions in a floating toolbar on hover or focus.
+  const hasExplicitTitle = Boolean(
+    surface.title?.trim() && surface.title.trim().toLowerCase() !== surface.id.trim().toLowerCase()
+  );
 
   const body = (
     <A2UIRenderer
+      key={surfaceRendererKey(surface)}
       component={surface.component}
       onAction={onAction}
       unboxRoot={interactive}
@@ -106,7 +118,9 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
     return (
       <div className="my-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={labelClass}>{title}</span>
+          <span className="truncate text-xs font-medium text-neutral-600 dark:text-neutral-300">
+            {hasExplicitTitle ? title : (questionLabel(surface) ?? title)}
+          </span>
           <span className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500 shrink-0">
             {t('a2uiSurface.answered')}
           </span>
@@ -187,28 +201,40 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
     </div>
   );
 
+  const toolbarActions = (
+    <>
+      {ctx && !questionSurface && (
+        <BrutalIconButton
+          type="button"
+          className="shrink-0"
+          onClick={() => ctx.openInCanvas(surface)}
+          label={t('a2uiSurface.openInSidePanel')}
+        >
+          <ViewColumnsIcon className="w-4 h-4 stroke-2" />
+        </BrutalIconButton>
+      )}
+      {!questionSurface && <SaveSurfaceButton surface={surface} />}
+      {!questionSurface && <FullscreenButton onClick={() => setFullscreen(true)} />}
+    </>
+  );
+
   return (
-    <div className="group/surface my-2 min-w-0">
+    <div className="group/surface relative my-2 min-w-0">
       {inCanvas ? (
         sidePanelPointer
-      ) : (
+      ) : hasExplicitTitle ? (
         <div className="flex items-center gap-2 min-w-0 py-1">
-          <span className={`${labelClass} flex-1 min-h-8 flex items-center`}>{title}</span>
-          <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover/surface:opacity-100 focus-within:opacity-100">
-            {ctx && !questionSurface && (
-              <BrutalIconButton
-                type="button"
-                className="shrink-0"
-                onClick={() => ctx.openInCanvas(surface)}
-                label={t('a2uiSurface.openInSidePanel')}
-              >
-                <ViewColumnsIcon className="w-4 h-4 stroke-2" />
-              </BrutalIconButton>
-            )}
-            {!questionSurface && <SaveSurfaceButton surface={surface} />}
-            {!questionSurface && <FullscreenButton onClick={() => setFullscreen(true)} />}
+          <span className={`${labelClass} flex-1 min-h-7 flex items-center`}>{title}</span>
+          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/surface:opacity-100 focus-within:opacity-100">
+            {toolbarActions}
           </div>
         </div>
+      ) : (
+        !questionSurface && (
+          <div className="absolute -top-3 right-2 z-10 flex shrink-0 items-center gap-0.5 border border-neutral-200 bg-white/95 p-0.5 shadow-sm backdrop-blur-xs opacity-0 transition-opacity group-hover/surface:opacity-100 focus-within:opacity-100 dark:border-zinc-700 dark:bg-zinc-900/95">
+            {toolbarActions}
+          </div>
+        )
       )}
       <div ref={attachInline} className={inCanvas ? 'hidden' : undefined} />
       {!shared && host && createPortal(body, host)}

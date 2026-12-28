@@ -1,6 +1,0 @@
-{
-  "products": {
-    "desktop": "minor"
-  },
-  "summary": "Add Freefall-style post-action CUA verification (adaptive UI settle, [NO_CHANGE] & changed-region diagnostics, repeated-step stuck guard, and desktop_check / action='check' verifier) plus draggable 3D voxel overlay micro-controls (Stop, Captions toggle, Dismiss, selective hit-testing, and Ctrl+Shift+. emergency stop)."
-}

@@ -38,6 +38,7 @@ FOCAL_TOOL_NAMES = (
     "MemoryUpdateTool",
     "AskQuestionTool",
     "ReadFileTool",
+    "SendFileTool",
     "FocalBoardTool",
     "FocalScheduleTool",
     "FocalNotesTool",
@@ -52,6 +53,8 @@ FOCAL_HEARTBEAT_INTERVAL_MINUTES = 30
 STALL_AFTER = timedelta(minutes=30)
 # A blocker the user was already told about is raised again only after this.
 REMIND_BLOCKED_AFTER = timedelta(hours=2)
+# Finished work the user has not looked at is brought up after this long.
+REMIND_REVIEW_AFTER = timedelta(hours=3)
 _FOCAL_HEARTBEAT_V1 = """# Regent check-in
 - Sessions idle with open tasks: nudge them with agent_dispatch if the next step is clear, otherwise tell the user what is stuck.
 - Tasks that have waited on the user for a long time: remind the user once, in one line.
@@ -62,6 +65,25 @@ DEFAULT_FOCAL_HEARTBEAT = (
     "tell the user in one message only what matters to them, and sum the rest "
     "up in one line by kind.\n"
 )
+# Asked for by a check-in that finds them, whatever heartbeat.md says: that file
+# is the user's. Keyed by the kind of finding in `_heartbeat_findings`.
+_CHECK_IN_GUIDANCE = {
+    "review": (
+        "- Finished work the user has not looked at (LEFT TO REVIEW on the board): "
+        "bring up what still matters once, in one line. Skip what is no longer "
+        "relevant."
+    ),
+    "next-steps": (
+        "- No next steps on the user's panel, and work has moved on since you last "
+        "looked: if the board or the user's own words point to work worth starting, put it on their panel with manage_board "
+        "(action='suggest_next_steps'), without a message about it."
+    ),
+}
+_NEXT_STEPS_FINDING = "next-steps"
+_NEXT_STEPS_LOOKED_KEY = "focal_next_steps_looked_at"
+# When the check-in now running was asked for next steps, if it was. Work that
+# moves on while it runs must still count as new afterwards.
+_next_steps_asked_at: Optional[datetime] = None
 # New unread Mailbox notifications that make a check-in worth a summary.
 UNREAD_SUMMARY_AT = 5
 _MAX_UNREAD_LISTED = 20
@@ -121,10 +143,9 @@ def is_focal_chat_id(chat_id: Optional[str]) -> bool:
 def apply_focal_tool_policy(config: dict[str, Any], chat_id: Optional[str]) -> None:
     """Pin a Focal Agent turn to its orchestration tools, overriding request config.
 
-    Unchecked tools stay discoverable through ToolSearch, so everything outside
-    the set is denied rather than merely left unequipped. MCP servers are off,
-    and no working directory or mounted folder is granted: project sessions
-    carry their own.
+    `exact_tools` keeps out the builtin tools every other chat gets, which
+    `denied_tools` can't remove. MCP servers are off, and no working directory
+    or mounted folder is granted: project sessions carry their own.
     """
     if not is_focal_chat_id(chat_id):
         return
@@ -133,6 +154,7 @@ def apply_focal_tool_policy(config: dict[str, Any], chat_id: Optional[str]) -> N
     # The fixed orchestration tool set runs without interactive approval.
     config["permission_mode"] = "full_access"
     config["tools"] = list(FOCAL_TOOL_NAMES)
+    config["exact_tools"] = True
     config["denied_tools"] = [
         name for name in list_available_tools() if name not in FOCAL_TOOL_NAMES
     ]
@@ -388,6 +410,7 @@ def focal_rules() -> str:
 def build_focal_board() -> str:
     """Render the projects, live sessions, the user's words in them and open tasks."""
     from suzent.core.chat_status import list_chat_states
+    from suzent.core.regent_todos import attach_todos
 
     db = get_database()
     running = running_chat_ids()
@@ -406,7 +429,7 @@ def build_focal_board() -> str:
     ]
     # Chats the user works in directly show too, whether or not they keep tasks.
     try:
-        states = {row["chatId"]: row for row in list_chat_states()}
+        states = {row["chatId"]: row for row in attach_todos(list_chat_states())}
     except Exception as exc:
         logger.warning("Could not read chat states for Regent: {}", exc)
         states = {}
@@ -473,6 +496,9 @@ def build_focal_board() -> str:
                 f"{_session_state(chat_id, row, running)}{runtime}"
                 + (f" — {summary}" if summary else "")
             )
+            todo = (row or {}).get("todo")
+            if todo and todo["kind"] == "review":
+                lines.append(f"    - LEFT TO REVIEW: {todo['title']}")
             status = statuses.get(chat_id)
             if status is not None and status.user_words:
                 lines.append(
@@ -489,6 +515,7 @@ def build_focal_board() -> str:
         if unbound:
             lines.append("  - Unassigned tasks:")
             lines.extend(f"    - {_format_task(task)}" for task in unbound)
+    lines.extend(_next_steps_section())
     lines.extend(_mailbox_section())
     return "\n".join(lines)
 
@@ -546,6 +573,15 @@ def forget_focal_board(chat_id: str) -> None:
     """Re-pin the board after Regent's history was rewritten, as by compaction."""
     if is_focal_chat_id(chat_id):
         focal_board_pins.forget(chat_id)
+
+
+def _next_steps_section() -> list[str]:
+    """What Regent has suggested, and what the user turned down."""
+    from suzent.core.regent_next_steps import dismissed_titles, open_next_steps
+
+    lines = [f"- On the panel: {step['title']}" for step in open_next_steps()]
+    lines += [f"- Turned down: {title}" for title in dismissed_titles()[:10]]
+    return ["", "## Suggested next steps", *lines] if lines else []
 
 
 def _mailbox_section() -> list[str]:
@@ -704,10 +740,22 @@ def _as_utc(moment: Optional[datetime]) -> Optional[datetime]:
 
 
 def _heartbeat_findings(now: datetime) -> list[str]:
-    """What a check-in would be about: stalled sessions and long-unanswered blockers."""
+    """What a check-in would be about: anything stuck, unanswered, unseen or worth starting."""
+    from suzent.core.chat_status import list_chat_states
+    from suzent.core.regent_next_steps import suggestions_due
+    from suzent.core.regent_todos import reviews_left_since
+
     db = get_database()
     running = running_chat_ids()
-    findings: list[str] = []
+    findings = [
+        f"review:{todo_id}" for todo_id in reviews_left_since(now - REMIND_REVIEW_AFTER)
+    ]
+    chat = db.get_chat(FOCAL_CHAT_ID)
+    looked = (chat.config or {}).get(_NEXT_STEPS_LOOKED_KEY) if chat else None
+    if suggestions_due(
+        now, list_chat_states(), datetime.fromisoformat(looked) if looked else None
+    ):
+        findings.append(_NEXT_STEPS_FINDING)
     for project in db.list_projects(include_archived=False):
         by_chat: dict[str, list[Any]] = {}
         for task in db.list_tasks(project_id=project.id):
@@ -782,6 +830,39 @@ def _findings_signature(findings: list[str]) -> str:
     return hashlib.sha256("\n".join(findings).encode()).hexdigest()
 
 
+def _guided_findings(findings: list[str]) -> list[str]:
+    return [f for f in findings if f.split(":", 1)[0] in _CHECK_IN_GUIDANCE]
+
+
+def focal_check_in_guidance() -> str:
+    """What Suzent itself asks of this check-in, beside the user's checklist.
+
+    Only findings no earlier check-in was given: an edited checklist runs every
+    time, and would otherwise be asked the same thing at each one.
+    """
+    global _next_steps_asked_at
+    now = datetime.now(timezone.utc)
+    findings = _heartbeat_findings(now)
+    _next_steps_asked_at = now if _NEXT_STEPS_FINDING in findings else None
+    chat = get_database().get_chat(FOCAL_CHAT_ID)
+    raised = (chat.config or {}).get("focal_heartbeat_raised") or [] if chat else []
+    kinds = {
+        finding.split(":", 1)[0]
+        for finding in _guided_findings(findings)
+        if finding not in raised
+    }
+    lines = [text for kind, text in _CHECK_IN_GUIDANCE.items() if kind in kinds]
+    if not lines:
+        return ""
+    return "\n".join(
+        [
+            "Also look at these. The user's own checklist, if one follows, wins "
+            "where it says otherwise:",
+            *lines,
+        ]
+    )
+
+
 def record_focal_heartbeat_done(chat_id: str) -> None:
     """Mark the current findings as raised once a Focal check-in has finished.
 
@@ -791,10 +872,19 @@ def record_focal_heartbeat_done(chat_id: str) -> None:
     """
     if not is_focal_chat_id(chat_id):
         return
-    findings = _heartbeat_findings(datetime.now(timezone.utc))
+    # The recorded time answers for next steps. Left in the signature, their
+    # absence next time would read as something new to raise.
+    findings = [
+        finding
+        for finding in _heartbeat_findings(datetime.now(timezone.utc))
+        if finding != _NEXT_STEPS_FINDING
+    ]
     update: dict[str, Any] = {
-        "focal_heartbeat_signature": _findings_signature(findings)
+        "focal_heartbeat_signature": _findings_signature(findings),
+        "focal_heartbeat_raised": _guided_findings(findings),
     }
+    if _next_steps_asked_at:
+        update[_NEXT_STEPS_LOOKED_KEY] = _next_steps_asked_at.isoformat()
     summarized = [f for f in findings if f.startswith("mailbox:")]
     if summarized:
         update["focal_mailbox_summarized_id"] = int(summarized[0].split(":", 1)[1])

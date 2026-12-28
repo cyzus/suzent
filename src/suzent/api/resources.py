@@ -44,6 +44,7 @@ from suzent.api.contracts import (
     MessageActionRequest,
     SurfaceAnswerRequest,
     ObserveRequest,
+    PhoneMessage,
     ChatPageRequest,
     ChatStatusRequest,
     StarModelRequest,
@@ -218,11 +219,16 @@ async def session(request: Request) -> JSONResponse:
         # /voice without chat_id creates the call's chat and drops it if unused.
         "voice_new_chat": 1,
         "steer": 1,
+        # Sends may carry the phone's time zone.
+        "time_zone": 1,
+        # /ws/node accepts this phone's own credential, with no second approval.
+        "phone_node": 1,
         "media": 1,
         "tool_detail": 1,
         "artifacts": 1,
         "artifact_thumbs": 1,
         **relay_field(request),
+        **direct_field(request),
         **device_key_field(),
     }
     if unread_count is not None:
@@ -243,6 +249,13 @@ def relay_field(request: Request) -> dict[str, object]:
     relay = getattr(request.app.state, "relay", None)
     descriptor = relay.phone_descriptor() if relay is not None else None
     return {"relay": descriptor} if descriptor else {}
+
+
+def direct_field(request: Request) -> dict[str, object]:
+    """Lets a paired phone follow this desktop when its network address changes."""
+    service = getattr(request.app.state, "mobile_tls", None)
+    descriptor = service.phone_descriptor() if service is not None else None
+    return {"direct": descriptor} if descriptor else {}
 
 
 def regent_summary() -> dict[str, object]:
@@ -891,6 +904,7 @@ async def overview(request: Request) -> JSONResponse:
             chat_id=chat_id,
             include_completed=True,
             include_cancelled=True,
+            steps_for_chat=chat_id,
         )
         if project_id
         else []
@@ -1618,6 +1632,16 @@ def remember_model(chat_id: str, config: dict, native: bool) -> None:
         get_database().merge_chat_config(chat_id, {"model": config["model"]})
 
 
+def _sent_from(sender: Principal, body: PhoneMessage) -> dict[str, object] | None:
+    """Where the paired device sent this from, or None for the desktop itself."""
+    if sender.grant is None:
+        return None
+    return {
+        "platform": sender.grant.platform,
+        "time_zone": body.time_zone,
+    }
+
+
 async def send(request: Request) -> JSONResponse:
     body = await parse(request, SendRequest)
     grant = authorize(request, body.chat_id, "send")
@@ -1627,7 +1651,10 @@ async def send(request: Request) -> JSONResponse:
 
     db = get_database()
     config, native = turn_config(body.chat_id, body.model)
-    payload = body.model_dump(exclude={"model", "attachments"}, exclude_none=True)
+    payload = body.model_dump(
+        exclude={"model", "attachments", "time_zone"},
+        exclude_none=True,
+    )
     if body.attachments:
         files = attachment_registry.resolve(
             grant.device_id, body.chat_id, body.attachments
@@ -1636,6 +1663,7 @@ async def send(request: Request) -> JSONResponse:
             raise HTTPException(400, "Attachment expired; attach it again")
         payload["files"] = files
     payload["config"] = config
+    payload["sent_from"] = _sent_from(grant, body)
     already_sent = body.client_message_id is not None and db.has_client_message(
         body.chat_id, body.client_message_id
     )
@@ -1648,7 +1676,7 @@ async def send(request: Request) -> JSONResponse:
 async def steer(request: Request) -> JSONResponse:
     """Interrupt the running turn and continue it with a new message, like Enter mid-turn on desktop."""
     body = await parse(request, SteerRequest)
-    authorize(request, body.chat_id, "send")
+    device = authorize(request, body.chat_id, "send")
     authorize(request, body.chat_id, "stop")
     if body.message.lstrip().startswith("/"):
         raise HTTPException(403, "Desktop commands are not available to mobile clients")
@@ -1656,7 +1684,12 @@ async def steer(request: Request) -> JSONResponse:
     from suzent.routes.chat_routes import chat_send, steer_chat_send
 
     config, native = turn_config(body.chat_id, body.model)
-    payload = {"chat_id": body.chat_id, "message": body.message, "config": config}
+    payload = {
+        "chat_id": body.chat_id,
+        "message": body.message,
+        "config": config,
+        "sent_from": _sent_from(device, body),
+    }
     # The turn may have ended while the phone was deciding; then the message
     # simply starts the next one.
     route = steer_chat_send if is_background_streaming(body.chat_id) else chat_send
@@ -1782,6 +1815,7 @@ async def message_action(request: Request) -> JSONResponse:
                 if body.action == "edit"
                 else "/retry",
                 "config": config,
+                "sent_from": _sent_from(grant, body),
             },
         )
     )

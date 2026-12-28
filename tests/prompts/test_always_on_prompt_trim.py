@@ -11,6 +11,7 @@ from suzent.prompts import (
     build_citation_section,
     build_enabled_models_section,
 )
+from suzent.tools.tasks.task_create_tool import TaskCreateTool, TaskInput
 
 MODELS = ["openai/gpt-4.1-mini", "gemini/gemini-3.1-pro-preview"]
 
@@ -18,16 +19,18 @@ MODELS = ["openai/gpt-4.1-mini", "gemini/gemini-3.1-pro-preview"]
 # --- P2-1: the todo trigger --------------------------------------------------
 
 
-def test_a_short_multi_tool_turn_does_not_demand_a_todo():
+def test_only_lasting_work_is_asked_to_become_a_durable_task():
     """ "Multiple steps or tools" fires on "read two files and summarise", so an
-    ordinary question left a durable task behind for the user to tidy up."""
-    section = STATIC_INSTRUCTIONS[
-        STATIC_INSTRUCTIONS.index("# Task Management") :
-    ].split("#", 2)[1]
+    ordinary question left a durable task behind for the user to tidy up. Steps
+    clean up after themselves, so only they may be asked for that freely."""
+    guidance = TaskCreateTool.session_guidance
+    kind = TaskInput.model_fields["kind"]
 
-    assert "Multiple steps or tools" not in section
-    for signal in ("long", "cross-turn", "delegated", "independently verifiable"):
-        assert signal in section, signal
+    assert "Multiple steps or tools" not in guidance
+    assert "a small job" in guidance
+    assert kind.default == "step"
+    for signal in ("spans turns", "delegated", "dependencies", "waits on someone"):
+        assert signal in (kind.description or ""), signal
 
 
 # --- P2-2: the output rule ---------------------------------------------------

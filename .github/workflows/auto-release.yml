@@ -1,0 +1,44 @@
+name: Auto Release
+
+# Merges the open release PR when it is a patch, contains the latest main and
+# has passed every check. Minor and major versions wait for a person. Desktop
+# goes first: its merge makes the mobile PR stale until a refresh and new checks.
+on:
+  schedule:
+    - cron: '7 8 * * *'
+    - cron: '7 10 * * 1'
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Product to release now if its PR is ready
+        type: choice
+        options: [desktop, mobile]
+        default: desktop
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_REPO: ${{ github.repository }}
+      # Merges made with the built-in token start no workflows, so nothing
+      # would be tagged or built.
+      GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+      PRODUCT: ${{ inputs.product || (github.event.schedule == '7 10 * * 1' && 'mobile' || 'desktop') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Merge the release PR if it is ready
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo '::error::RELEASE_BOT_TOKEN is not set'; exit 1; }
+          python scripts/auto_release.py --product "$PRODUCT"

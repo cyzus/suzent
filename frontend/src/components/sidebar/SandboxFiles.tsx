@@ -861,7 +861,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
       {/* Tree */}
       <div
         data-file-tree=""
-        className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900 py-1 scrollbar-thin"
+        className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900 py-1 scrollbar-thin scrollbar-stable"
       >
         {isRootLoading && !dirContents.has(activeRoot) ? (
           <div className="flex h-full flex-col items-center justify-center gap-2.5 text-neutral-400 dark:text-zinc-500">

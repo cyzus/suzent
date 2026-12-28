@@ -62,7 +62,7 @@ internal object RunningSurfaceLayout {
 }
 
 /**
- * Row-wide ambient surfaces (`generic` sweep, `browser` top bar) stay on the row background;
+ * Row-wide ambient surfaces (`generic` sweep, `browser` bottom bar) stay on the row background;
  * all other tool sketches live in an in-flow trailing slot so they never collide with text.
  */
 internal fun runningSurfaceIsRowOverlay(kind: String): Boolean = kind == "generic" || kind == "browser"
@@ -198,7 +198,7 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
         "browser" -> {
             val u = cycle(elapsed, 1.8)
             val grow = if (u < .7) .85 * (1 - (1 - u / .7).pow(2)) else if (u < .9) .85 + .15 * ramp(u, .7, .9) else 1.0
-            marks += RunningMark.Rect(0.0, 0.0, width * grow, 3.0, .85 * (if (u > .9) 1 - ramp(u, .9, 1.0) else 1.0), 0.0)
+            marks += RunningMark.Rect(0.0, height - 3, width * grow, 3.0, .85 * (if (u > .9) 1 - ramp(u, .9, 1.0) else 1.0), 0.0)
         }
         "image" -> {
             // A line-drawn landscape paints itself: the ridge draws left to right, then the sun pops in.

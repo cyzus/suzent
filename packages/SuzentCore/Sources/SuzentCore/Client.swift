@@ -43,8 +43,13 @@ private actor NavigationCapability {
 private final class ResourceRouting: @unchecked Sendable {
     private let lock = NSLock()
     private var shared = false
+    private var zone = false
     var enabled: Bool { lock.withLock { shared } }
-    func update(_ enabled: Bool) { lock.withLock { shared = enabled } }
+    /// Sends may name the phone's time zone; an older desktop rejects the field.
+    var timeZone: Bool { lock.withLock { zone } }
+    func update(_ enabled: Bool, timeZone: Bool = false) {
+        lock.withLock { shared = enabled; zone = timeZone }
+    }
 }
 
 /// A desktop WebSocket: a URLSessionWebSocketTask, or one carried through a relay tunnel.
@@ -64,6 +69,7 @@ let maxWebSocketMessageSize = 64 * 1024 * 1024
 public final class SuzentClient: Sendable {
     private let navigationCapability = NavigationCapability()
     private let resourceRouting = ResourceRouting()
+    private var timeZone: String? { resourceRouting.timeZone ? String(TimeZone.current.identifier.prefix(64)) : nil }
     public let backend: Backend
     private let token: String
     private let session: URLSession
@@ -213,7 +219,7 @@ public final class SuzentClient: Sendable {
         let result = try mobileDecode(ClientSession.self, await data(ResourceRequests.session()))
         try result.validate()
         await navigationCapability.update(result.chatPagination == 1, messagePagination: result.supportsMessagePagination)
-        resourceRouting.update(result.resourceApi == 1)
+        resourceRouting.update(result.resourceApi == 1, timeZone: result.timeZone == 1)
         return result
     }
 
@@ -428,7 +434,7 @@ public final class SuzentClient: Sendable {
 
     public func messageAction(_ id: String, index: Int, action: String, text: String? = nil, model: String? = nil) async throws -> String {
         struct Result: Decodable { let chat_id: String }
-        return try JSONDecoder().decode(Result.self, from: await data(ResourceRequests.messageAction(body: .init(chatId: id, action: action, messageIndex: index, text: text, model: model)))).chat_id
+        return try JSONDecoder().decode(Result.self, from: await data(ResourceRequests.messageAction(body: .init(chatId: id, timeZone: timeZone, action: action, messageIndex: index, text: text, model: model)))).chat_id
     }
 
     public func projects() async throws -> [Project] {
@@ -579,6 +585,29 @@ public final class SuzentClient: Sendable {
         progress(1)
     }
 
+    public func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> FilePart {
+        guard MediaItem(id: id, kind: "file", name: "").isValid else { throw ClientError.invalidResponse }
+        return try await range(ResourceRequests.artifactFile(artifactId: id), offset: offset, length: length)
+    }
+
+    public func mediaRange(_ chatID: String, mediaID: String, offset: Int, length: Int) async throws -> FilePart {
+        guard !chatID.contains("/"), chatID != ".", chatID != "..",
+              MediaItem(id: mediaID, kind: "video", name: "").isValid else { throw ClientError.invalidResponse }
+        return try await range(ResourceRequests.media(chatId: chatID, mediaId: mediaID), offset: offset, length: length)
+    }
+
+    private func range(_ resource: ResourceRequest, offset: Int, length: Int) async throws -> FilePart {
+        var request = try request(resource)
+        request.setValue("bytes=\(offset)-\(offset + length - 1)", forHTTPHeaderField: "Range")
+        let (data, response) = try await session.data(for: request)
+        try validate(response)
+        // A plain 200 would be the whole file, which is what asking for a range avoids.
+        guard let http = response as? HTTPURLResponse, http.statusCode == 206,
+              let total = http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap({ Int($0) })
+        else { throw ClientError.invalidResponse }
+        return FilePart(data: data, total: total)
+    }
+
     /// Uploads files for one conversation and returns the ids the backend issued for them.
     public func upload(_ attachments: [PendingAttachment], chatID: String) async throws -> [String] {
         guard !chatID.contains("/"), chatID != ".", chatID != ".." else { throw ClientError.invalidResponse }
@@ -606,7 +635,7 @@ public final class SuzentClient: Sendable {
     }
 
     public func send(_ text: String, chatID: String, model: String? = nil, attachments: [String] = []) async throws {
-        let call = try ResourceRequests.send(body: .init(chatId: chatID, message: text, model: model, clientMessageId: UUID().uuidString, attachments: attachments))
+        let call = try ResourceRequests.send(body: .init(chatId: chatID, timeZone: timeZone, message: text, model: model, clientMessageId: UUID().uuidString, attachments: attachments))
         do { _ = try await data(call) }
         catch let error as URLError {
             guard error.code != .cancelled else { throw error }
@@ -619,7 +648,7 @@ public final class SuzentClient: Sendable {
     }
 
     public func steer(_ text: String, chatID: String, model: String? = nil) async throws {
-        _ = try await data(ResourceRequests.steer(body: .init(chatId: chatID, message: text, model: model)))
+        _ = try await data(ResourceRequests.steer(body: .init(chatId: chatID, timeZone: timeZone, message: text, model: model)))
     }
 
     public func observe(_ chatID: String, onEvent: @Sendable (StreamEvent) async -> Void) async throws {

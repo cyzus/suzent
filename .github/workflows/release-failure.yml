@@ -1,0 +1,45 @@
+name: Report Release Failure
+
+# Release workflows are started by a bot, so GitHub emails nobody when they
+# fail. An issue assigned to the owner does.
+on:
+  workflow_run:
+    workflows:
+      - Auto Release
+      - Refresh Release PRs
+      - Start Release After Merge
+      - Start Mobile Release After Merge
+      - Release Browser Extension
+      - Build and Publish Desktop Release
+      - Release mobile
+      - MSIX
+    types: [completed]
+
+permissions:
+  issues: write
+
+jobs:
+  report:
+    # MSIX also builds pull requests; only its release runs matter here.
+    if: >-
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) &&
+      (github.event.workflow_run.name != 'MSIX' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      OWNER: ${{ github.repository_owner }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      TITLE: 'Release failed: ${{ github.event.workflow_run.name }}'
+    steps:
+      - name: Open or update the issue
+        run: |
+          set -euo pipefail
+          number="$(gh issue list --state open --limit 200 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --assignee "$OWNER" \
+              --body "$RUN_URL"$'\n\nSee docs/08-developing/contributing/releasing.md#permissions-and-recovery. Close this once the release is out.'
+          fi

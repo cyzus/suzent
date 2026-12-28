@@ -68,6 +68,7 @@ def build_agent_deps(
     workspace_root = _get_config_value(config, "workspace_root", CONFIG.workspace_root)
     cwd = _get_config_value(config, "cwd", None)
     extra_shell_env = dict(_get_config_value(config, "extra_shell_env", None) or {})
+    subagent_tools = _get_config_value(config, "subagent_tools", None)
     # Layer 1 (lowest): global config from CONFIG / permissions.yaml
     # Layer 2 (middle): per-chat session rules persisted in DB
     # Layer 3 (highest): runtime config sent by client this request
@@ -305,6 +306,7 @@ def build_agent_deps(
         workspace_root=workspace_root,
         cwd=cwd,
         extra_shell_env=extra_shell_env,
+        subagent_tools=None if subagent_tools is None else frozenset(subagent_tools),
         custom_volumes=custom_volumes,
         custom_volume_metadata=custom_volume_metadata,
         path_resolver=path_resolver,

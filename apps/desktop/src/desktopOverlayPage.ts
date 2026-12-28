@@ -753,6 +753,7 @@ export function buildOverlayHtml(): string {
   let voxelLightPolarity = null;
   let isDraggingHud = false;
   let isPointerCaptured = false;
+  let cancelHudDrag = () => {};
   let customAnchor = null; // { rightRatio, bottomRatio } when user drags HUD
   let currentInset = { right: 20, bottom: 20 };
 
@@ -972,6 +973,13 @@ export function buildOverlayHtml(): string {
     const x1 = Math.max(a.x + a.width, b.x + b.width);
     const y1 = Math.max(a.y + a.height, b.y + b.height);
     return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  }
+
+  function hideHudContainer() {
+    // A hidden native window can miss pointerup and lostpointercapture.
+    hudVisible = false;
+    cancelHudDrag();
+    reportInteractiveRects();
   }
 
   function reportInteractiveRects() {
@@ -1209,8 +1217,7 @@ export function buildOverlayHtml(): string {
         }
         if (appForeground) {
           hudEl.classList.remove('visible', 'dodged', 'target-dodged');
-          hudVisible = false;
-          reportInteractiveRects();
+          hideHudContainer();
           return;
         }
         syncCardVisibility(false);
@@ -1225,8 +1232,7 @@ export function buildOverlayHtml(): string {
       voxelColumn.classList.remove('hovered');
       clearTransientPointerVisuals();
       hudEl.classList.remove('visible', 'dodged', 'target-dodged');
-      hudVisible = false;
-      reportInteractiveRects();
+      hideHudContainer();
       notifyTimer = setTimeout(() => {
         if (
           forSeq === activeSeq &&
@@ -1262,12 +1268,9 @@ export function buildOverlayHtml(): string {
     hudWatchPill.classList.remove('visible');
     hudCard.classList.add('quiet-rest');
     voxelColumn.classList.remove('hovered');
-    voxelWrap.classList.remove('dragging');
-    isDraggingHud = false;
     clearTransientPointerVisuals();
     hudEl.classList.remove('visible', 'dodged', 'target-dodged');
-    hudVisible = false;
-    reportInteractiveRects();
+    hideHudContainer();
   }
 
   function applyTargetBounds(bounds, badge, kind, isLocating) {
@@ -2096,7 +2099,6 @@ export function buildOverlayHtml(): string {
     let dragStartY = 0;
     let startRight = 20;
     let startBottom = 20;
-    let pointerDown = false;
     let activePointerId = null;
     let activeDragEl = null;
 
@@ -2105,7 +2107,6 @@ export function buildOverlayHtml(): string {
       if (handleEl === hudCard && isCompanionAllowed()) return;
       if (ev.target && ev.target.closest && ev.target.closest('#hud-controls')) return;
       ev.preventDefault();
-      pointerDown = true;
       isPointerCaptured = true;
       activeDragEl = handleEl;
       dragStartX = ev.clientX;
@@ -2130,7 +2131,7 @@ export function buildOverlayHtml(): string {
     };
 
     const onMove = (ev) => {
-      if (!pointerDown) return;
+      if (!isPointerCaptured) return;
       const dx = ev.clientX - dragStartX;
       const dy = ev.clientY - dragStartY;
       if (!isDraggingHud && Math.hypot(dx, dy) >= 3) {
@@ -2152,9 +2153,8 @@ export function buildOverlayHtml(): string {
       reportInteractiveRects();
     };
 
-    const onUp = (ev) => {
-      if (!pointerDown && !isPointerCaptured) return;
-      pointerDown = false;
+    cancelHudDrag = () => {
+      if (!isPointerCaptured) return;
       isPointerCaptured = false;
       if (
         activePointerId !== null &&
@@ -2175,6 +2175,11 @@ export function buildOverlayHtml(): string {
         if (hudCard) hudCard.classList.remove('dragging');
         updateDodgeClass();
       }
+    };
+
+    const onUp = () => {
+      if (!isPointerCaptured) return;
+      cancelHudDrag();
       reportInteractiveRects();
     };
 
@@ -2182,7 +2187,7 @@ export function buildOverlayHtml(): string {
       if (!handle || typeof handle.addEventListener !== 'function') continue;
       handle.addEventListener('pointerdown', (ev) => beginDrag(ev, handle));
       handle.addEventListener('mousedown', (ev) => {
-        if (!pointerDown) beginDrag(ev, handle);
+        if (!isPointerCaptured) beginDrag(ev, handle);
       });
       handle.addEventListener('lostpointercapture', onUp);
       handle.addEventListener('dblclick', (ev) => {
@@ -2310,8 +2315,7 @@ export function buildOverlayHtml(): string {
       if (sessionPinned) {
         if (appForeground && !hasActivePhysicalCua()) {
           hudEl.classList.remove('visible', 'dodged', 'target-dodged');
-          hudVisible = false;
-          reportInteractiveRects();
+          hideHudContainer();
         } else if (!appForeground) {
           showHudContainer();
           syncCardVisibility(false);
@@ -2442,8 +2446,7 @@ export function buildOverlayHtml(): string {
           };
         }
         hudEl.classList.remove('visible', 'dodged', 'target-dodged');
-        hudVisible = false;
-        reportInteractiveRects();
+        hideHudContainer();
         return;
       }
 

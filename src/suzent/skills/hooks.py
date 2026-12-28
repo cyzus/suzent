@@ -30,21 +30,6 @@ _MARKER_LINE_RE = re.compile(
 _NEWLINES_RE = re.compile(r"[\r\n]+")
 
 
-def _get_history_text(deps: Any) -> str:
-    from pydantic_ai.messages import ModelRequest, UserPromptPart
-
-    parts = []
-    for msg in getattr(deps, "last_messages", None) or []:
-        if not isinstance(msg, ModelRequest):
-            continue
-        for part in msg.parts:
-            if isinstance(part, UserPromptPart):
-                content = part.content if isinstance(part.content, str) else ""
-                if content:
-                    parts.append(content)
-    return "\n".join(parts)
-
-
 def _one_line(text: str) -> str:
     """Fold a rendered entry onto a single line.
 
@@ -72,7 +57,7 @@ def catalog_revision(lines: Iterable[str]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
-def latest_advertised_revision(history_text: str) -> Optional[str]:
+def latest_advertised_revision(fragments: Iterable[str]) -> Optional[str]:
     """The revision from the most recent catalog block, or None if never sent.
 
     Only the last one counts. Matching *any* marker meant a catalog that changed
@@ -86,7 +71,7 @@ def latest_advertised_revision(history_text: str) -> Optional[str]:
     pair there would be read as the current revision, never match, and re-inject
     the catalog every turn.
 
-    Block and fragment structure comes from ``iter_reminder_fragments`` rather
+    Block and fragment structure comes from ``sent_fragments`` rather
     than line heuristics here. Deriving it locally went wrong twice: once by
     keeping only the last wrapper in a run of concatenated turns, which lost the
     catalog marker whenever a plan-only turn followed, and once by missing the
@@ -100,17 +85,14 @@ def latest_advertised_revision(history_text: str) -> Optional[str]:
     block, leaving the model with neither the old catalog nor a new one.
     Re-advertising once per restart is the intended behaviour.
     """
-    from suzent.core.system_reminder import iter_reminder_fragments
-
     found = None
-    for fragments in iter_reminder_fragments(history_text, authenticated_only=True):
-        for fragment in fragments:
-            lines = [line.strip() for line in fragment.splitlines() if line.strip()]
-            if len(lines) < 2 or lines[0] != CATALOG_HEADER:
-                continue
-            match = _MARKER_LINE_RE.match(lines[1])
-            if match:
-                found = match.group(1)
+    for fragment in fragments:
+        lines = [line.strip() for line in fragment.splitlines() if line.strip()]
+        if len(lines) < 2 or lines[0] != CATALOG_HEADER:
+            continue
+        match = _MARKER_LINE_RE.match(lines[1])
+        if match:
+            found = match.group(1)
     return found
 
 
@@ -156,15 +138,17 @@ async def skills_reminder_hook(chat_id: str, deps: Any) -> Optional[str]:
                 )
             else:
                 location = str(skill.path.resolve())
+            # The id usually ends in the name; only a differing name says more.
+            alias = "" if skill.id.split(":")[-1] == name else f"Name: {name}; "
             rendered.append(
                 _one_line(
                     f"- {skill.id}: {skill.metadata.description} "
-                    f"(Name: {name}; Location: {location})"
+                    f"({alias}Location: {location})"
                 )
             )
         return rendered
 
-    from suzent.core.system_reminder import run_provider_blocking
+    from suzent.core.system_reminder import run_provider_blocking, sent_fragments
 
     lines = await run_provider_blocking(_render)
 
@@ -172,7 +156,7 @@ async def skills_reminder_hook(chat_id: str, deps: Any) -> Optional[str]:
         return None
 
     revision = catalog_revision(lines)
-    if latest_advertised_revision(_get_history_text(deps)) == revision:
+    if latest_advertised_revision(sent_fragments(deps)) == revision:
         return None
 
     return f"{CATALOG_HEADER}\n[{CATALOG_MARKER_PREFIX}{revision}]\n\n" + "\n".join(

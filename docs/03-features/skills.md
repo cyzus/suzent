@@ -35,9 +35,10 @@ a skill yourself, type `/skill <name>` followed by your task; see
 Open **Plugins** in the app's navigation and pick the **Skills** tab to see
 every skill Suzent found. Click a skill to read it, and use its switch to turn
 it on or off. The same page lists the connections (MCP servers) and plugins you
-have installed. **Browse** finds new plugins, skills and connections to
-install, with the ones built into Suzent listed first. After adding or editing
-skill files, click the refresh button, or choose **Add → Local skill**.
+have installed. **Browse** finds new plugins and connections to install.
+It doesn't list skills; see [Adding skills](#adding-skills) for how to get new
+ones. After adding or editing skill files, click the refresh button, or choose
+**Add → Local skill**.
 
 Built-in skills and skills in the project you are working in start switched on.
 Skills Suzent finds in your home folder, such as `~/.claude/skills/` or
@@ -108,6 +109,17 @@ requires:
 the computer's `PATH`. On a computer that doesn't meet them, the skill stays
 in the list, greyed out, with the reason, such as "This computer is missing
 himalaya", and the agent doesn't see it.
+
+## Drafts from your lessons
+
+When several lessons in your notebook add up to a procedure the agent would
+follow again, such as how releases are made in one tool, the memory
+[organizer](./memory/README.md) can write a skill from them. It arrives as a
+draft that is switched off, and the agent doesn't see it until you turn it on.
+New drafts wait at the top of the Memory page's **Organize** tab, where you can read,
+turn on or delete each one. They are also marked **Draft from your lessons** in
+the **Skills** tab. If you delete one, the organizer won't draft from the same page again. It never
+changes a skill you already have.
 
 ## Your skills sync with your memory
 

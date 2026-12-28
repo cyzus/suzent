@@ -1,0 +1,259 @@
+/* Ink on paper, one yellow. Data is printed as halftone dots, like the art on the home page. */
+.iui {
+  --paper: #fbfaf7;
+  --wash: #f1efe9;
+  --rule: #dcd9d0;
+  --ink: #111110;
+  --mid: #66645e;
+  --hot: #ffe666;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --wide: min(100vw - 40px, 1000px);
+  margin: 40px calc((100% - var(--wide)) / 2) 44px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+.dark .iui {
+  --paper: #191b17;
+  --wash: #22251f;
+  --rule: #363b31;
+  --ink: #f4f3ef;
+  --mid: #a4a69c;
+}
+.iui p, .iui ul, .iui ol { margin: 0; padding: 0; list-style: none; }
+.iui li { margin: 0; padding: 0; }
+.iui strong { font-weight: 600; color: inherit; }
+.iui button { font: inherit; color: inherit; cursor: pointer; }
+.iui button:focus-visible, .iui input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* Frame */
+.iui-tabs { display: flex; gap: clamp(16px, 3vw, 32px); padding: 0 clamp(18px, 3.4vw, 36px); border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; }
+.iui-tabs button { flex: none; padding: 15px 0 13px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--mid); font-size: 14px; font-weight: 500; transition: color 0.18s; }
+.iui-tabs button:hover { color: var(--ink); }
+.iui-tabs button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); }
+.iui-tabs button:focus-visible { outline-offset: -3px; }
+.iui figcaption { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; margin: 0; padding: 10px clamp(18px, 3.4vw, 36px); border-top: 1px solid var(--rule); color: var(--mid); font-size: 13px; }
+.iui figcaption button { flex: none; padding: 5px 14px; border: 1px solid var(--rule); border-radius: 7px; background: none; color: var(--ink); font-size: 13px; font-weight: 500; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+.iui figcaption button:hover { border-color: var(--hot); background: var(--hot); color: #111110; }
+.iui-stage { display: flex; flex-direction: column; gap: 22px; min-width: 0; padding: clamp(22px, 3.6vw, 38px) clamp(18px, 3.4vw, 36px); }
+.iui-duo { display: grid; grid-template-columns: minmax(0, 1fr) 264px; }
+.iui-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.iui-side { border-left: 1px solid var(--rule); background: var(--wash); }
+.iui-overlay { display: grid; min-width: 0; }
+.iui-overlay > * { grid-area: 1 / 1; min-width: 0; }
+.iui-ghost { visibility: hidden; }
+
+/* Conversation */
+.iui-ask { font-size: clamp(22px, 2.7vw, 29px); font-weight: 500; line-height: 1.18; letter-spacing: -0.025em; text-wrap: balance; }
+.iui-side .iui-ask, .iui-split .iui-ask { font-size: 21px; }
+.iui-split .iui-ask:not(:first-child) { margin-top: 14px; }
+.iui-answer { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 16px; }
+.iui-face { width: 30px; height: 30px; }
+.iui-face > rect { fill: #111110; }
+.iui-face g rect { fill: #fbfaf7; }
+.dark .iui-face > rect { fill: #f4f3ef; }
+.dark .iui-face g rect { fill: #191b17; }
+.iui-face g { transform-origin: 12px 10.5px; animation: iui-blink 5s infinite; }
+.iui-face.busy g { animation: iui-read 1.7s ease-in-out infinite; }
+.iui-reply, .iui-stack { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+.iui-text { font-size: 16px; line-height: 1.55; }
+.iui-answer > .iui-text { padding-top: 3px; }
+.iui-say { font-size: clamp(18px, 2.1vw, 22px); font-weight: 500; line-height: 1.3; letter-spacing: -0.015em; }
+
+/* The raw stream */
+.iui-wire { display: flex; flex-direction: column; gap: 14px; padding: 24px 22px; background: #111110; color: #8d8b84; font-size: 13px; }
+.dark .iui-wire { background: #0c0d0b; }
+.iui-wire > code { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; padding: 0; border: 0; background: none; color: inherit; font: 11.5px/1.7 var(--mono); mask-image: linear-gradient(transparent, #000 34%); }
+.iui-wire > code > span { position: absolute; inset: auto 0 0; overflow-wrap: anywhere; }
+.iui-wire mark { background: none; color: #ffe666; }
+.iui-wire i { display: inline-block; width: 7px; height: 13px; margin-left: 2px; background: #ffe666; vertical-align: -2px; animation: iui-caret 0.9s steps(2) infinite; }
+
+/* Figures */
+.iui-columns { display: flex; flex-wrap: wrap; gap: 22px clamp(16px, 2.6vw, 28px); }
+.iui-metric { flex: 1 1 130px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--ink); }
+.iui-label, .iui-metric small { display: block; color: var(--mid); font-size: 13px; }
+.iui-metric > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.iui-metric b { font-size: clamp(32px, 4vw, 42px); font-weight: 500; line-height: 1.25; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.iui-spark { flex: 0 1 76px; min-width: 40px; }
+.iui-spark polyline { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.iui-spark circle { fill: var(--hot); stroke: var(--ink); stroke-width: 1.6; }
+
+/* Halftone charts */
+.iui-plot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-size: 14px; }
+.iui-plot-head span { flex: none; color: var(--mid); font-variant-numeric: tabular-nums; }
+.iui-plot-head b { color: var(--ink); font-weight: 600; }
+.iui-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.iui-plot line { stroke: var(--ink); stroke-width: 1; }
+.iui-plot g { transition: opacity 0.18s; }
+.iui-plot circle { fill: var(--ink); transform-box: fill-box; transform-origin: center; animation: iui-dot 0.32s ease-out both; }
+.iui-plot .iui-field { fill: var(--hot); transform-box: fill-box; transform-origin: bottom; animation: iui-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.iui-plot .hot circle { fill: #111110; }
+.iui-plot polyline { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.iui-plot.line g circle { opacity: 0.5; }
+.iui-plot circle.end { fill: var(--hot); stroke: var(--ink); stroke-width: 2.2; transition: cx 0.2s ease, cy 0.2s ease; }
+.iui-axis { display: flex; margin-top: 8px; color: var(--mid); font-size: 12px; }
+.iui-axis span { flex: 1; min-width: 0; text-align: center; }
+.iui-axis .on { color: var(--ink); font-weight: 600; }
+.iui-ring { display: flex; flex-wrap: wrap; align-items: center; gap: 20px clamp(24px, 4vw, 44px); }
+.iui-ring > svg { flex: 0 0 auto; width: 210px; height: 210px; }
+.iui-ring g { transition: opacity 0.18s; }
+.iui-ring g circle { transform-box: fill-box; transform-origin: center; animation: iui-dot 0.35s ease-out both; }
+.iui-ring text { fill: var(--ink); font-size: 27px; font-weight: 500; letter-spacing: -0.04em; }
+.iui-tone-0, .iui-tone-0 circle { fill: var(--ink); }
+.iui-tone-1, .iui-tone-1 circle { fill: color-mix(in srgb, var(--ink) 55%, var(--paper)); }
+.iui-tone-2, .iui-tone-2 circle { fill: color-mix(in srgb, var(--ink) 30%, var(--paper)); }
+.iui-tone-3, .iui-tone-3 circle { fill: var(--paper); stroke: var(--ink); stroke-width: 1; }
+.iui-tone-hot, .iui-tone-hot circle { fill: var(--hot); stroke: var(--ink); stroke-width: 1; }
+.iui-ring ul { flex: 1 1 190px; }
+.iui-ring li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 15px; }
+.iui-ring li:first-child { border-top: 0; }
+.iui-ring li svg { width: 12px; height: 12px; }
+.iui-ring li b { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
+.iui-progress span { display: flex; align-items: baseline; justify-content: space-between; font-size: 15px; }
+.iui-progress b { font-size: 30px; font-weight: 500; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.iui-progress svg { display: block; width: 100%; margin-top: 8px; }
+.iui-progress circle { fill: var(--rule); transition: fill 0.25s; }
+.iui-progress circle.on { fill: var(--ink); }
+
+/* Text parts */
+.iui-callout { display: flex; flex-direction: column; gap: 2px; padding: 16px 20px 17px; border-radius: 8px; background: var(--hot); color: #111110; }
+.iui-callout strong { font-size: 17px; letter-spacing: -0.01em; }
+.iui-timeline li { position: relative; display: grid; grid-template-columns: 13px minmax(0, 1fr); gap: 0 16px; padding-bottom: 20px !important; }
+.iui-timeline li:last-child { padding-bottom: 0 !important; }
+.iui-timeline.timed li { grid-template-columns: 64px 13px minmax(0, 1fr); }
+.iui-timeline time { font-size: 21px; font-weight: 500; line-height: 24px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.iui-timeline li > i { position: relative; z-index: 1; width: 13px; height: 13px; margin-top: 5px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--ink); transition: background 0.3s; }
+.iui-timeline .active > i { background: var(--hot); animation: iui-pulse 1.6s ease-in-out infinite; }
+.iui-timeline .pending > i { background: var(--paper); }
+.iui-timeline li:not(:last-child) > i::after { content: ""; position: absolute; left: 4.25px; top: 15px; width: 1.5px; height: 200px; background: repeating-linear-gradient(var(--ink) 0 1.5px, transparent 1.5px 6px); }
+.iui-timeline li { overflow: hidden; }
+.iui-timeline p { color: var(--mid); font-size: 14px; }
+.iui-side .iui-timeline li { min-height: 62px; }
+.iui-side .iui-timeline .pending { color: var(--mid); }
+
+/* Tables and controls */
+.iui-table { overflow-x: auto; }
+.iui-table table { display: table; width: 100%; margin: 0; border-collapse: collapse; border: 0; background: none; font-size: 16px; font-variant-numeric: tabular-nums; }
+.iui-table th { padding: 0; border: 0; border-bottom: 1px solid var(--ink); background: none; text-align: left; }
+.iui-table th button { width: 100%; padding: 8px 12px 8px 0; border: 0; background: none; color: var(--mid); font-size: 13px; font-weight: 500; text-align: left; white-space: nowrap; }
+.iui-table th button:hover, .iui-table [aria-sort="ascending"] button, .iui-table [aria-sort="descending"] button { color: var(--ink); }
+.iui-table td { padding: 11px 12px 11px 0; border: 0; border-bottom: 1px solid var(--rule); background: none; }
+.iui-table tr { background: none; }
+.iui-table tbody tr { transition: background 0.15s; }
+.iui-table tbody tr:hover { background: var(--wash); }
+.iui-filter { width: 100%; margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--rule); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 16px; }
+.iui-filter::placeholder { color: var(--mid); }
+.iui .iui-button { padding: 11px 20px; border: 1px solid var(--ink); border-radius: 8px; background: var(--ink); color: var(--paper); font-size: 15px; font-weight: 500; transition: background 0.15s, color 0.15s, border-color 0.15s; }
+.iui .iui-button.secondary { background: none; color: var(--ink); }
+.iui .iui-button:hover { border-color: #111110; background: var(--hot); color: #111110; }
+
+/* Where a click goes */
+.iui-lanes { border-top: 1px solid var(--ink); }
+.iui-lane { display: grid; grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 16px; min-height: 78px; border-bottom: 1px solid var(--rule); }
+.iui-lane > b { font-size: 46px; font-weight: 500; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.iui-lane span { display: block; color: var(--mid); font-size: 14px; }
+.iui-path { position: relative; display: flex; justify-content: flex-end; align-items: center; height: 30px; container-type: inline-size; background: radial-gradient(circle, var(--ink) 1.1px, transparent 1.4px) 0 50% / 9px 9px repeat-x; }
+.iui-path.short { width: 63px; background-position: 0 50%; }
+.iui-path > i { position: absolute; left: 0; top: 8px; width: 14px; height: 14px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--hot); animation: iui-travel 0.75s cubic-bezier(0.5, 0, 0.2, 1) both; }
+.iui-path.short > i { animation: iui-return 0.45s ease-in-out both; }
+.iui-path .iui-face { position: relative; box-shadow: 0 0 0 6px var(--paper); border-radius: 5px; background: var(--paper); }
+.iui-exchange { display: flex; flex-direction: column; gap: 14px; }
+.iui code { font-family: var(--mono); }
+.iui-exchange code { padding: 12px 16px; border: 0; border-radius: 8px; background: var(--wash); color: inherit; font-size: 13px; overflow-wrap: anywhere; }
+.iui iframe { display: block; width: 100%; border: 0; background: transparent; }
+.iui-heard code { margin-left: 4px; padding: 3px 7px; border: 0; border-radius: 5px; background: var(--hot); color: #111110; font-size: 12px; overflow-wrap: anywhere; }
+
+/* History */
+.iui-eras { --p: clamp(8px, 2vw, 20px); position: relative; display: flex; padding: 26px var(--p) 14px; border-bottom: 1px solid var(--rule); }
+.iui-track { position: absolute; inset: 32px calc(var(--p) + (100% - 2 * var(--p)) / 16) auto; height: 3px; background: radial-gradient(circle, var(--mid) 1.1px, transparent 1.4px) 0 50% / 8px 3px repeat-x; }
+.iui-track i { display: block; height: 2px; background: var(--ink); transition: width 0.55s cubic-bezier(0.5, 0, 0.2, 1); }
+.iui-eras button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; color: var(--mid); font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.iui-eras button > i { flex: none; width: 14px; height: 14px; margin: 0 0 10px; border: 1.5px solid var(--mid); border-radius: 50%; background: var(--paper); transition: background 0.3s, transform 0.3s; }
+.iui-eras small { display: block; color: var(--mid); font-size: 12px; font-weight: 400; }
+.iui-eras .past > i { border-color: var(--ink); background: var(--ink); }
+.iui-eras [aria-selected="true"] { color: var(--ink); font-weight: 600; }
+.iui-eras [aria-selected="true"] > i { background: var(--hot); transform: scale(1.5); }
+.iui-era { display: grid; grid-template-columns: minmax(0, 0.42fr) minmax(0, 1fr); }
+.iui-era-text { align-content: start; padding: clamp(22px, 3.6vw, 38px) 8px clamp(22px, 3.6vw, 38px) clamp(18px, 3.4vw, 36px); }
+.iui-era-text time { display: block; margin-bottom: 10px; color: var(--mid); font-size: 14px; }
+.iui-era-text strong { display: block; margin-bottom: 14px; font-size: clamp(25px, 3vw, 33px); font-weight: 500; line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
+.iui-era-text p { color: var(--mid); font-size: 15px; }
+.iui-era-view { align-items: start; padding: clamp(18px, 3.4vw, 36px); }
+.iui-window { border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); box-shadow: 0 18px 40px -22px rgb(30 26 16 / 0.35); overflow: hidden; }
+.iui-chrome { display: flex; gap: 6px; padding: 11px 13px; border-bottom: 1px solid var(--rule); }
+.iui-chrome i { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); }
+.iui-panes { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); }
+.iui-pane { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 20px; }
+.iui-pane .iui-text, .iui-phone .iui-text { font-size: 14.5px; }
+.iui-pane-side { border-left: 1px solid var(--rule); background: var(--wash); }
+.iui-bubble { align-self: flex-end; max-width: 90%; padding: 8px 13px; background: var(--wash); font-size: 14px; }
+.iui-title { font-size: 14px; }
+.iui-window .iui-stack, .iui-phone .iui-stack { gap: 18px; }
+.iui-window .iui-table td, .iui-phone .iui-table td { padding-block: 7px; font-size: 14.5px; }
+.iui-window .iui-metric b { font-size: 29px; }
+.iui-window .iui-spark { display: none; }
+.iui-window .iui-progress b, .iui-phone .iui-progress b { font-size: 20px; }
+.iui-window.plain { border-radius: 0; box-shadow: none; }
+.iui-window.plain .iui-bubble { align-self: stretch; max-width: none; border-radius: 6px; }
+.iui-window.app .iui-bubble { border-radius: 14px; }
+.iui-window.brutal { border: 2px solid var(--ink); border-radius: 0; box-shadow: 6px 6px 0 var(--ink); margin-right: 6px; }
+.iui-window.brutal .iui-chrome { border-bottom: 2px solid var(--ink); background: var(--hot); }
+.iui-window.brutal .iui-chrome i { background: #111110; }
+.iui-window.brutal .iui-pane-side { border-left: 2px solid var(--ink); background: var(--paper); }
+.iui-window.brutal .iui-bubble { border: 2px solid var(--ink); background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
+.iui-choice { display: flex; flex-direction: column; gap: 9px; padding: 16px; border: 2px solid var(--ink); }
+.iui-choice button { padding: 9px 13px; border: 2px solid var(--ink); background: none; font-size: 14.5px; text-align: left; }
+.iui-choice button:hover, .iui-choice button[aria-pressed="true"] { background: var(--hot); color: #111110; }
+.iui-choice small { color: var(--mid); font-size: 13px; }
+.iui-framed { padding: 14px; border: 2px solid var(--ink); }
+.iui-framed > .iui-title { display: block; margin: -14px -14px 14px; padding: 8px 14px; border-bottom: 2px solid var(--ink); }
+.iui-phone { display: flex; flex-direction: column; gap: 18px; width: min(100%, 290px); margin: 0 auto; padding: 34px 20px 28px; border: 7px solid var(--ink); border-radius: 38px; background: var(--paper); }
+.iui-phone .iui-bubble { border-radius: 14px; }
+
+.prose img[src*="intelligent-ui"] { padding: 18px; border: 1px solid #dcd9d0; border-radius: 14px; background: #fff; }
+
+/* Motion */
+.iui-in { animation: iui-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.iui-late { animation-delay: 0.8s; }
+@keyframes iui-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes iui-rise { from { transform: scaleY(0); } }
+@keyframes iui-dot { from { transform: scale(0); } }
+@keyframes iui-caret { to { opacity: 0; } }
+@keyframes iui-pulse { 50% { box-shadow: 0 0 0 5px rgb(255 230 102 / 0.55); } }
+@keyframes iui-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.1); } }
+@keyframes iui-read { 0%, 100% { transform: translate(-2.5px, 3px); } 50% { transform: translate(2.5px, 3px); } }
+@keyframes iui-travel { to { left: calc(100% - 50px); } }
+@keyframes iui-return { 50% { left: 49px; } }
+
+@media (max-width: 760px) {
+  .iui-duo, .iui-split, .iui-era { grid-template-columns: minmax(0, 1fr); }
+  .iui-wire { padding: 16px 18px; gap: 8px; }
+  .iui-wire > code { flex: none; height: 78px; }
+  .iui-side { border-left: 0; border-top: 1px solid var(--rule); }
+  .iui-stage > .iui-answer { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .iui-era-text { padding: 24px 18px 0; }
+}
+@media (max-width: 520px) {
+  .iui-eras button { min-height: 32px; }
+  .iui-eras button span { display: none; }
+  .iui-window .iui-metric { flex-basis: 56px; }
+  .iui-window .iui-metric small { display: none; }
+  .iui-window .iui-metric b { font-size: 22px; }
+  .iui-panes { grid-template-columns: minmax(0, 1fr); }
+  .iui-pane-side, .iui-window.brutal .iui-pane-side { border-left: 0; border-top: 1px solid var(--ink); }
+  .iui-window .iui-answer { grid-template-columns: minmax(0, 1fr); }
+  .iui-lane { grid-template-columns: 44px minmax(0, 1fr) 96px; gap: 12px; }
+  .iui-lane > b { font-size: 36px; }
+  .iui-axis { font-size: 10px; }
+  .iui-table table { font-size: 14.5px; }
+  .iui-ring > svg { margin: 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iui *, .iui *::after { animation: none !important; transition: none !important; }
+  .iui-path > i { left: calc(100% - 50px); }
+  .iui-path.short > i { left: 0; }
+}

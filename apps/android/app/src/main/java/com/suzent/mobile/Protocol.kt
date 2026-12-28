@@ -304,7 +304,12 @@ object NodeProtocol {
         .put("type", "connect").put("display_name", name).put("platform", platform)
         .put("device_token", token).put("capabilities", JSONArray().put(JSONObject()
             .put("name", "device.status").put("description", "Foreground device availability")
-            .put("params_schema", JSONObject())))
+            .put("params_schema", JSONObject()))
+            .put(JSONObject().put("name", "location.get")
+                .put("description", "Ask the user to share where this phone is, once. They see the reason and may decline.")
+                .put("params_schema", JSONObject().put("reason", "str, required: why, in the user's language")
+                    .put("precise", "bool: exact position; otherwise about 1 km"))
+                .put("timeout", LocationRequest.TIMEOUT_SECONDS)))
 
     fun reply(message: JSONObject, platform: String): JSONObject? = when (message.optString("type")) {
         "ping" -> JSONObject().put("type", "pong")

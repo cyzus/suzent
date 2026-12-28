@@ -9,13 +9,13 @@ from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
-from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.messages import ImageUrl, ModelRequest, UserPromptPart
 
 from suzent.skills.hooks import (
     CATALOG_HEADER,
     CATALOG_MARKER_PREFIX,
     catalog_revision,
-    latest_advertised_revision,
+    latest_advertised_revision as _latest_in_fragments,
     skills_reminder_hook,
 )
 
@@ -65,6 +65,15 @@ async def _run(
 ) -> Optional[str]:
     return await skills_reminder_hook(
         "chat-1", _deps(manager, history_text, sandbox_enabled)
+    )
+
+
+def latest_advertised_revision(history_text: str) -> Optional[str]:
+    """The revision found the way the hook finds it, from stored history."""
+    from suzent.core.system_reminder import sent_fragments
+
+    return _latest_in_fragments(
+        sent_fragments(_deps(_Manager([]), history_text=history_text))
     )
 
 
@@ -625,3 +634,28 @@ def test_build_agent_deps_keeps_skills_when_skill_tool_is_enabled() -> None:
         },
     )
     assert deps_exact_without.skill_manager is None
+
+
+@pytest.mark.asyncio
+async def test_a_catalog_sent_alongside_an_image_is_not_repeated() -> None:
+    """An image turn is stored as [text, *media], which was not searched."""
+    manager = _Manager([_skill("docx")])
+    first = await _run(manager)
+    deps = _deps(manager)
+    deps.last_messages = [
+        ModelRequest(
+            parts=[UserPromptPart(content=[_as_history(first), ImageUrl(url="x")])]
+        )
+    ]
+
+    assert await skills_reminder_hook("chat-1", deps) is None
+
+
+@pytest.mark.asyncio
+async def test_the_name_is_listed_only_when_the_id_does_not_say_it() -> None:
+    out = await _run(
+        _Manager([_skill("official:docx", name="docx"), _skill("a:b", name="other")])
+    )
+
+    assert "Name: docx" not in out
+    assert "Name: other" in out

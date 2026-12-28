@@ -425,6 +425,37 @@ async def test_repository_agent_files_use_custom_mount_paths(tmp_path: Path):
     assert str(repository) not in reminder
 
 
+async def test_repository_agents_are_sent_again_only_when_the_list_changes(
+    tmp_path: Path,
+):
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    from suzent.core.system_reminder import wrap_in_system_reminder
+
+    agent = SimpleNamespace(path=tmp_path / "reviewer.md", source="working")
+    other = SimpleNamespace(path=tmp_path / "tester.md", source="working")
+    deps = SimpleNamespace(
+        repository_agent_files=[agent], sandbox_enabled=False, last_messages=[]
+    )
+
+    async def turn() -> str | None:
+        reminder = await repository_agents_reminder_hook("chat", deps)
+        if reminder:
+            content = "hi" + wrap_in_system_reminder(reminder)
+            deps.last_messages.append(
+                ModelRequest(parts=[UserPromptPart(content=content)])
+            )
+        return reminder
+
+    assert "reviewer" in await turn()
+    assert await turn() is None
+    deps.repository_agent_files = [agent, other]
+    assert "tester" in await turn()
+    deps.repository_agent_files = []
+    assert "no longer available" in await turn()
+    assert await turn() is None
+
+
 @posix_only
 async def test_history_from_an_earlier_working_folder_still_runs(tmp_path: Path):
     """A project's working folder can change between turns of one chat."""

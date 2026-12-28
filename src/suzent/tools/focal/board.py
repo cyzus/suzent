@@ -1,4 +1,4 @@
-"""Regent's board governance: tidy stale tasks, session states, and projects.
+"""Regent's board governance: stale tasks, session states, projects and next steps.
 
 Only Regent is equipped with this tool, and it refuses any other chat. It
 provides reversible, non-destructive governance actions across visible user
@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 
 from suzent.core.agent_deps import AgentDeps
@@ -26,7 +26,9 @@ from suzent.core.focal_agent import (
     is_focal_chat,
     is_focal_chat_id,
 )
+from suzent.core.regent_next_steps import MAX_NEXT_STEPS, dismissed_titles
 from suzent.database import ChatModel, ProjectModel, get_database
+from suzent.database.models import NextStepModel
 from suzent.logger import get_logger
 from suzent.tools.agents.agent_lifecycle_tools import (
     _accessible_agent,
@@ -44,9 +46,28 @@ BoardAction = Literal[
     "archive_session",
     "create_project",
     "move_session",
+    "suggest_next_steps",
 ]
 TaskStatus = Literal["pending", "in_progress", "blocked", "completed", "cancelled"]
 WaitingKind = Literal["user", "dependency", "paused", "error"]
+
+
+class NextStep(BaseModel):
+    title: str = Field(
+        min_length=1,
+        max_length=80,
+        description=(
+            "The work, as an instruction the user would give you, in their "
+            "language: 'Run the full iOS build for the approval fix'."
+        ),
+    )
+    why: str = Field(
+        min_length=1,
+        max_length=160,
+        description="One sentence on why now, naming what it is based on.",
+    )
+    project: str = Field(default="", description="Id or slug of its project, if any.")
+
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _MAX_PROJECT_NAME_CHARS = 120
@@ -153,7 +174,7 @@ def _resolve_governable_session(
 
 
 class FocalBoardTool(Tool):
-    """Govern the cross-project board: tidy stale tasks, resolve/archive sessions, create projects, and move sessions.
+    """Govern the cross-project board: tidy stale tasks, resolve/archive sessions, create projects, move sessions, and suggest next steps.
 
     Only Regent is equipped with it, and it refuses any other chat. All actions
     are non-destructive and reversible — nothing is hard-deleted.
@@ -173,7 +194,15 @@ class FocalBoardTool(Tool):
         "finished idle session with action='archive_session', create a new project "
         "with action='create_project', or move a session to another project with "
         "action='move_session'. Never resolve or archive a session that is still "
-        "running or holding a live tool approval or user question."
+        "running or holding a live tool approval or user question. "
+        "Use action='suggest_next_steps' for work nobody has started that clearly "
+        "follows from what is on the board or in the user's own words: a check that "
+        "was skipped, a follow-up a finished session left, something the user said "
+        "they would do. Look before suggesting: read the session when its summary "
+        "is not enough. Suggest nothing rather than something generic, never what "
+        "a session is already doing or already asks the user, and do not announce "
+        "suggestions in chat: the panel shows them. When the user starts one, its "
+        "text arrives as their message; dispatch it like any other request."
     )
 
     def forward(
@@ -188,7 +217,9 @@ class FocalBoardTool(Tool):
                     "'reopen_session': undo resolve or archive on a session. "
                     "'archive_session': archive an idle session with no open tasks. "
                     "'create_project': create a new project. "
-                    "'move_session': move an idle session to another project."
+                    "'move_session': move an idle session to another project. "
+                    "'suggest_next_steps': replace the work suggested on the user's "
+                    "to-do panel; nothing begins until they press Start."
                 )
             ),
         ],
@@ -272,6 +303,16 @@ class FocalBoardTool(Tool):
                 )
             ),
         ] = None,
+        next_steps: Annotated[
+            Optional[list[NextStep]],
+            Field(
+                max_length=MAX_NEXT_STEPS,
+                description=(
+                    "For 'suggest_next_steps': most useful first. An empty list "
+                    "clears the suggestions."
+                ),
+            ),
+        ] = None,
     ) -> ToolResult:
         current_chat_id = ctx.deps.chat_id or ""
         if not is_focal_chat_id(current_chat_id):
@@ -300,10 +341,53 @@ class FocalBoardTool(Tool):
             return self._create_project(name, slug, working_directory)
         if action == "move_session":
             return self._move_session(agent_id, project_id, current_chat_id)
+        if action == "suggest_next_steps":
+            return self._suggest_next_steps(next_steps, current_chat_id)
 
         return ToolResult.error_result(
             ToolErrorCode.INVALID_ARGUMENT,
             f"Unknown action {action!r}.",
+        )
+
+    @staticmethod
+    def _suggest_next_steps(
+        steps: Optional[list[NextStep]], current_chat_id: str
+    ) -> ToolResult:
+        if steps is None:
+            return ToolResult.error_result(
+                ToolErrorCode.INVALID_ARGUMENT,
+                "next_steps is required for action='suggest_next_steps'.",
+            )
+        dismissed = {title.casefold() for title in dismissed_titles()}
+        rows: list[NextStepModel] = []
+        for step in steps:
+            title = " ".join(step.title.split())
+            if title.casefold() in dismissed:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    f"The user already turned down '{title}'. Leave it out.",
+                )
+            project_id = None
+            if ref := step.project.strip():
+                project = _resolve_visible_project(ref)
+                if project is None:
+                    return ToolResult.error_result(
+                        ToolErrorCode.NOT_FOUND, f"Project '{ref}' not found."
+                    )
+                project_id = project.id
+            rows.append(
+                NextStepModel(
+                    title=title, why=" ".join(step.why.split()), project_id=project_id
+                )
+            )
+        get_database().replace_next_steps(rows)
+        notify_chat_status_changed(current_chat_id)
+        logger.info("Regent suggested {} next steps", len(rows))
+        return ToolResult.success_result(
+            f"{len(rows)} next steps are on the user's to-do panel."
+            if rows
+            else "The user's to-do panel has no suggestions now.",
+            metadata={"action": "suggest_next_steps", "count": len(rows)},
         )
 
     @staticmethod

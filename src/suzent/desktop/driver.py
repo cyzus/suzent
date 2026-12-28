@@ -6,6 +6,7 @@ import asyncio
 import base64
 import ctypes
 import importlib
+import inspect
 import io
 import json
 import math
@@ -18,7 +19,7 @@ import sys
 import time
 import weakref
 import webbrowser
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Collection, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -44,6 +45,9 @@ from suzent.tools.desktop_overlay import emit_desktop_overlay
 logger = get_logger(__name__)
 
 _APP_CATALOG_TTL_SECONDS = 120.0
+# After waiting for a window's accessibility tree to fill in changed nothing, how
+# long to go without waiting again. Later observations still read the tree.
+_WAKEUP_RETRY_SECONDS = 5.0
 _UNINSTALL_WORDS = ("uninstall", "uninst", "卸载", "移除")
 _HELPER_EXE_WORDS = (
     "crashhandler",
@@ -500,6 +504,89 @@ def _inspect_win32_focused_control(
                 ole32.CoUninitialize()
     except Exception:
         return None
+
+
+def _macos_focused_window_frame(pid: int) -> tuple[float, float, float, float] | None:
+    """Frame of the window that receives ``pid``'s keystrokes, in screen points."""
+    if sys.platform != "darwin":
+        return None
+    ax = ctypes.CDLL(
+        "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+    )
+    cf = ctypes.CDLL(
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+    )
+    ref = ctypes.c_void_p
+    cf.CFStringCreateWithCString.restype = ref
+    cf.CFStringCreateWithCString.argtypes = [ref, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFRelease.argtypes = [ref]
+    ax.AXUIElementCreateApplication.restype = ref
+    ax.AXUIElementCreateApplication.argtypes = [ctypes.c_int32]
+    ax.AXUIElementSetMessagingTimeout.argtypes = [ref, ctypes.c_float]
+    ax.AXUIElementCopyAttributeValue.argtypes = [ref, ref, ctypes.POINTER(ref)]
+    ax.AXValueGetValue.restype = ctypes.c_bool
+    ax.AXValueGetValue.argtypes = [ref, ctypes.c_uint32, ref]
+
+    owned: list[int] = []
+
+    def _copy(element: int, name: bytes) -> int | None:
+        key = cf.CFStringCreateWithCString(None, name, 0x08000100)  # UTF-8
+        owned.append(key)
+        out = ref()
+        if ax.AXUIElementCopyAttributeValue(element, key, ctypes.byref(out)) != 0:
+            return None
+        if out.value:
+            owned.append(out.value)
+        return out.value
+
+    def _pair(value: int | None, kind: int) -> tuple[float, float] | None:
+        pair = (ctypes.c_double * 2)()
+        if not value or not ax.AXValueGetValue(value, kind, pair):
+            return None
+        return pair[0], pair[1]
+
+    try:
+        app = ax.AXUIElementCreateApplication(pid)
+        if not app:
+            return None
+        owned.append(app)
+        ax.AXUIElementSetMessagingTimeout(app, 0.5)
+        window = _copy(app, b"AXFocusedWindow")
+        if not window:
+            return None
+        ax.AXUIElementSetMessagingTimeout(window, 0.5)
+        origin = _pair(_copy(window, b"AXPosition"), 1)
+        size = _pair(_copy(window, b"AXSize"), 2)
+        return (*origin, *size) if origin and size else None
+    finally:
+        for item in reversed(owned):
+            cf.CFRelease(item)
+
+
+def _win32_active_window_of_thread(window_id: int) -> int | None:
+    """The active window on the UI thread that owns ``window_id``."""
+    if os.name != "nt":
+        return None
+    from ctypes import wintypes
+
+    class _GuiThreadInfo(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("hwndActive", wintypes.HWND),
+            ("hwndOthers", wintypes.HWND * 5),
+            ("rcCaret", wintypes.RECT),
+        ]
+
+    user32 = ctypes.WinDLL("user32")
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.c_void_p]
+    thread = user32.GetWindowThreadProcessId(window_id, None)
+    info = _GuiThreadInfo(cbSize=ctypes.sizeof(_GuiThreadInfo))
+    if not thread or not user32.GetGUIThreadInfo(thread, ctypes.byref(info)):
+        return None
+    return info.hwndActive
 
 
 def _inspect_macos_focused_control() -> FocusedControlInfo | None:
@@ -1306,7 +1393,7 @@ def encode_screenshot_jpeg_and_thumb(
         width, height = rgb.size
         thumb = rgb.convert("L").resize((THUMB_WIDTH, THUMB_HEIGHT)).tobytes()
         out = io.BytesIO()
-        rgb.save(out, format="JPEG", quality=quality, optimize=True)
+        rgb.save(out, format="JPEG", quality=quality)
         return out.getvalue(), width, height, thumb
 
 
@@ -1890,6 +1977,8 @@ class CuaDesktopDriver:
         # Maps (pid, window_id) -> (consecutive_empty_streak, next_uia_recheck_monotonic)
         # so transient splash/loading windows revalidate UIA once controls finish mounting.
         self._zero_uia_recheck_at: dict[tuple[int, int], tuple[int, float]] = {}
+        # Maps (pid, window_id) -> (title, monotonic time until which not to wait again).
+        self._fruitless_wakeups: dict[tuple[int, int], tuple[str, float]] = {}
         self._cursor_initialized = False
         # Screen Watch captures without DesktopSession._lock, so its first call can
         # race an action's; one lock keeps them from spawning two native drivers.
@@ -1898,6 +1987,7 @@ class CuaDesktopDriver:
         self._last_click_foregrounded: bool = True
         self._launch_window_timeout_s = 8.0
         self._app_catalog: tuple[float, list[InstalledAppSpec]] | None = None
+        self._skippable_wait_tools: frozenset[str] | None = None
 
     def _load_cua_module(self) -> Any:
         try:
@@ -1967,6 +2057,76 @@ class CuaDesktopDriver:
             "error_code": getattr(res, "error_code", None),
             "data": parsed,
         }
+
+    async def can_skip_action_wait(self, tool_name: str) -> bool:
+        """Whether ``tool_name`` can return without waiting for a window change.
+
+        macOS holds every action for up to 300 ms to see whether a window opens. The
+        driver advertises the opt-out per tool, and only on macOS.
+        """
+        if self._skippable_wait_tools is None:
+            found: frozenset[str] = frozenset()
+            try:
+                drv = await self.ensure_driver()
+                raw = drv.list_tools_json()
+                if inspect.isawaitable(raw):
+                    raw = await raw
+                found = frozenset(
+                    str(tool["name"])
+                    for tool in json.loads(raw)["tools"]
+                    if "post_action_wait"
+                    in ((tool.get("inputSchema") or {}).get("properties") or {})
+                )
+            except Exception as exc:
+                logger.debug(
+                    "Driver does not list post_action_wait support ({})",
+                    type(exc).__name__,
+                )
+            self._skippable_wait_tools = found
+        return tool_name in self._skippable_wait_tools
+
+    async def _act_without_wait(self, tool_name: str, payload: dict[str, Any]) -> Any:
+        """Run an action with the post-action wait off; the typed inputs lack that field."""
+        drv = await self.ensure_driver()
+        res = await drv.call_tool(
+            tool_name,
+            json.dumps(
+                {
+                    **payload,
+                    "session": self._session_name,
+                    "post_action_wait": "none",
+                },
+                ensure_ascii=False,
+            ),
+        )
+        if getattr(res, "is_error", False):
+            raise DesktopToolError(
+                str(getattr(res, "text", "") or f"{tool_name} failed"),
+                tool=tool_name,
+                error_code=getattr(res, "error_code", None),
+            )
+        return getattr(res, "action", None) or res
+
+    async def is_frontmost(self, win: WindowSummary) -> bool:
+        """Whether ``win`` is the top window of the app that receives keystrokes.
+
+        Both halves matter: the top window can belong to an app that is not active
+        (for example after a click on the desktop), and keys go to the active app.
+        """
+        if win.minimized:
+            return False
+        try:
+            top = await self.find_window(None, include_minimized=False)
+            if top is None or (top.pid, top.window_id) != (win.pid, win.window_id):
+                return False
+            res = await self._call_tool_json("list_apps", {})
+        except Exception:
+            return False
+        apps = res["data"].get("apps") if res["ok"] else None
+        return any(
+            isinstance(app, dict) and app.get("active") and app.get("pid") == win.pid
+            for app in apps or []
+        )
 
     async def installed_apps(self) -> list[InstalledAppSpec]:
         """Installed and running apps from ``list_apps``, cached for a short while."""
@@ -2113,6 +2273,26 @@ class CuaDesktopDriver:
         include_minimized: bool = True,
         exclude_suzent: bool = False,
     ) -> WindowSummary | None:
+        if include_minimized and (window_id is not None or (query and query.strip())):
+            # Listing every window, on any Space or minimized, is slow, and the one
+            # wanted is nearly always on screen.
+            on_screen = await self.list_windows(exclude_suzent=exclude_suzent)
+            if window_id is not None:
+                hit = next((w for w in on_screen if w.window_id == window_id), None)
+            else:
+                key = _norm_key(_strip_app_ext((query or "").strip()))
+                hit = next(
+                    (
+                        w
+                        for w in on_screen
+                        if key
+                        and key == _norm_key(_strip_app_ext(w.app_name))
+                        and not _is_suzent_webui_window_title(w.title)
+                    ),
+                    None,
+                )
+            if hit is not None:
+                return hit
         windows = await self.list_windows(
             include_minimized=include_minimized, exclude_suzent=exclude_suzent
         )
@@ -2168,6 +2348,53 @@ class CuaDesktopDriver:
                 iter(owned), None
             )
         return hit
+
+    async def find_opened_window(
+        self,
+        pid: int,
+        known_ids: Collection[int],
+        windows: list[WindowSummary] | None = None,
+    ) -> WindowSummary | None:
+        """The window ``pid`` opened since ``known_ids`` was read, if it took the keyboard.
+
+        Suggestion lists, tooltips and menus are windows too. They leave the keyboard
+        where it was, so they are not returned. ``windows`` is a list the caller has
+        just read; without it a new one is read.
+        """
+        if windows is None:
+            windows = await self.list_windows()
+        opened = [
+            w
+            for w in windows
+            if w.pid == pid and w.window_id not in known_ids and w.is_visible_geometry
+        ]
+        if not opened:
+            return None
+        if sys.platform == "darwin":
+            frame = await asyncio.to_thread(_macos_focused_window_frame, pid)
+            if frame is None:
+                return None
+            return next(
+                (
+                    w
+                    for w in opened
+                    if all(
+                        abs(a - b) <= 2.0
+                        for a, b in zip((w.x, w.y, w.width, w.height), frame)
+                    )
+                ),
+                None,
+            )
+        if os.name == "nt":
+            return next(
+                (
+                    w
+                    for w in opened
+                    if _win32_active_window_of_thread(w.window_id) == w.window_id
+                ),
+                None,
+            )
+        return next((w for w in opened if w.title), None)
 
     async def _focus_window_handle(
         self, pid: int, window_id: int, *, restore: bool = False
@@ -2503,7 +2730,11 @@ class CuaDesktopDriver:
         needs_wakeup = (not known_canvas and len(els) <= 5) or (
             is_browser and not has_web_dom and not _window_hosts_suzent_active_tab(els)
         )
+        waited_title, no_wait_until = self._fruitless_wakeups.get(win_key, ("", 0.0))
+        if waited_title == win.title and time.monotonic() < no_wait_until:
+            needs_wakeup = False
         if needs_wakeup and win.is_visible_geometry:
+            tree_grew = False
             # First UIA query wakes Chromium/Electron renderer accessibility asynchronously.
             # Desktop browsers have 20-40 native tab/toolbar controls even before the active
             # tab's web DOM tree populates, so check in_web_content rather than len(els)<=5 alone.
@@ -2527,6 +2758,7 @@ class CuaDesktopDriver:
                 els2 = getattr(ws2, "elements", None) or []
                 has_web2 = any(getattr(e, "in_web_content", None) is True for e in els2)
                 if len(els2) > len(els) or (has_web2 and not has_web_dom):
+                    tree_grew = True
                     if include_screenshot and getattr(ws, "images", None):
                         ws2_images = getattr(ws, "images", [])
                         ws = _MergedWindowState(ws2, ws, ws2_images)
@@ -2536,6 +2768,14 @@ class CuaDesktopDriver:
                     has_web_dom = has_web2
                     if not is_browser or has_web_dom:
                         break
+            self._fruitless_wakeups.pop(win_key, None)
+            if not tree_grew:
+                self._fruitless_wakeups[win_key] = (
+                    win.title,
+                    time.monotonic() + _WAKEUP_RETRY_SECONDS,
+                )
+                if len(self._fruitless_wakeups) > 32:
+                    self._fruitless_wakeups.pop(next(iter(self._fruitless_wakeups)))
         return ws
 
     def _build_element_table(
@@ -3467,6 +3707,7 @@ class CuaDesktopDriver:
         count: int = 1,
         button: str = "left",
         for_typing: bool = False,
+        skip_wait: bool = False,
     ) -> str:
         """Click/double-click/right-click ``el`` preferring independent background delivery."""
         px, py = el.click_phys_point()
@@ -3503,6 +3744,7 @@ class CuaDesktopDriver:
             window_target=(el.pid, el.window_id),
             element_token=token,
             force_foreground=needs_caret,
+            skip_wait=skip_wait,
         )
 
     async def _deliver_win32_canvas_click(
@@ -3578,6 +3820,7 @@ class CuaDesktopDriver:
         window_target: tuple[int, int] | None = None,
         element_token: str | None = None,
         force_foreground: bool = False,
+        skip_wait: bool = False,
     ) -> str:
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
@@ -3655,16 +3898,36 @@ class CuaDesktopDriver:
 
             for is_coord_pos, pos in bg_positions:
                 try:
-                    bg_res = await drv.click(
-                        cd.ClickInput(
-                            target=cd.ActionTarget.WINDOW(pid=w_pid, window_id=w_id),
-                            position=pos,
-                            delivery_mode=bg_mode,
-                            session=self._session_name,
-                            button=btn_enum,
-                            count=count,
+                    if (
+                        skip_wait
+                        and not is_coord_pos
+                        and await self.can_skip_action_wait("click")
+                    ):
+                        bg_res = await self._act_without_wait(
+                            "click",
+                            {
+                                "target": {
+                                    "kind": "window",
+                                    "pid": w_pid,
+                                    "window_id": w_id,
+                                },
+                                "element_token": element_token,
+                                "delivery_mode": "background",
+                            },
                         )
-                    )
+                    else:
+                        bg_res = await drv.click(
+                            cd.ClickInput(
+                                target=cd.ActionTarget.WINDOW(
+                                    pid=w_pid, window_id=w_id
+                                ),
+                                position=pos,
+                                delivery_mode=bg_mode,
+                                session=self._session_name,
+                                button=btn_enum,
+                                count=count,
+                            )
+                        )
                 except Exception as bg_exc:
                     if is_coord_pos and _is_missing_window_screenshot_context(
                         None, bg_exc
@@ -4128,11 +4391,20 @@ class CuaDesktopDriver:
             return f"ok: typed into #{element.num} ({element.describe()})"
         return "ok: typed text"
 
-    async def press_combo(self, combo: str, *, win: WindowSummary | None = None) -> str:
+    async def press_combo(
+        self,
+        combo: str,
+        *,
+        win: WindowSummary | None = None,
+    ) -> str:
         # Only call bring_to_front when the target window does NOT already own foreground focus!
         # Calling SetForegroundWindow on an already-focused browser resets focus out of iframes
         # (such as PDF viewer inputs) and closes active dropdowns/popups.
-        if win is not None and not _is_win32_hwnd_foreground(win.window_id):
+        # macOS spends about a second on bring_to_front even when nothing has to move.
+        if win is not None and not (
+            _is_win32_hwnd_foreground(win.window_id)
+            or (sys.platform == "darwin" and await self.is_frontmost(win))
+        ):
             await self.bring_to_front(win)
         await emit_desktop_overlay(
             "key",

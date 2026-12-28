@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.34.4] - 2026-12-25
+
+### Release notes
+- Connect Feishu or Lark by scanning a QR code
+- Set up Telegram, Discord and Slack bots in fewer steps
+- Set up in two steps and create your identity along the way
+- Run Suzent on Linux servers and in containers from one download, and save what a run did with `suzent run --atif`
+- Use less context in long chats by not repeating unchanged goals, tasks and memories
+- Show the turn number, such as 31/48, in the chat minimap preview
+- Make GitHub and Notion icons visible in dark mode, and remove duplicate back arrows
+
+## [v0.34.3] - 2026-12-24
+
+### Release notes
+- Ask what Suzent is doing during a voice call, or turn on live commentary
+- Faster clicks and key presses in desktop control, especially on macOS
+- Remove online skill search and install from the Plugins page
+
+## [v0.34.2] - 2026-12-23
+
+### Release notes
+- Intelligent UI primitives, strict HTML CSP/themes, and inline a2ui streaming
+- Prevent narrow-column kv overflow and metric clipping on long CJK values
+- Fix voice settings saves by excluding read-only dictation metadata
+- Tighten bullet lists and code block line height in replies
+- Group chats started from outside under Inbound (来访), by source
+- Send Qwen Omni screen frames through DashScope only during explicit voice sharing
+- Show the header title for pinned and older chats
+- Make /clear empty the model's history and trim the desktop menu
+- Smooth out slash commands typed in the desktop app
+- Show a picked slash command as a chip
+- Approve tool requests with ⌘+Enter on Mac
+- Fix the floating voice companion getting stuck when hidden during a drag
+- Connect directly on the same Wi-Fi after your computer's address changes
+- Prepare macOS and Linux for the move to the desktop app
+
 ## [v0.34.1] - 2026-12-22
 
 ### Release notes

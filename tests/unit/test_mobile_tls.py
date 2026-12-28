@@ -94,9 +94,10 @@ async def test_tls_gateway_validates_identity_and_limits_routes(tmp_path: Path) 
         routes=[Route("/mobile/capabilities", response), Route("/admin", response)]
     )
     service = MobileTLS(app, tmp_path / "device")
+    assert service.phone_descriptor() is None
     try:
         results = await asyncio.gather(service.start(), service.start())
-        assert results[0] == results[1]
+        assert results[0] == results[1] == service.phone_descriptor()
         identity = service.identity
         assert identity is not None
         context = ssl.create_default_context(
@@ -164,3 +165,31 @@ def test_secure_invite_is_operator_only_and_keeps_legacy_bootstrap(
         )
         assert remote.get("/mobile/capabilities").json()["local_tls"] == 1
     assert app.state.mobile_tls.start.await_count == 1
+
+
+def test_session_carries_the_current_addresses(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from suzent.api.resources import direct_field
+
+    service = MobileTLS(Starlette(), tmp_path / "device")
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(mobile_tls=service))
+    )
+    assert direct_field(request) == {}  # type: ignore[arg-type]
+
+    service.identity = DeviceIdentity(tmp_path / "device")
+    service.server = SimpleNamespace()  # type: ignore[assignment]
+    service.port = 25443
+    service.hosts = ["192.168.1.2", "127.0.0.1"]
+    before = direct_field(request)["direct"]  # type: ignore[arg-type]
+    service.hosts = ["10.0.0.7", "100.64.0.2", "127.0.0.1"]
+    after = direct_field(request)["direct"]  # type: ignore[arg-type]
+    assert before["origins"] == ["https://192.168.1.2:25443"]  # type: ignore[index]
+    assert after == {
+        "tls": service.identity.descriptor(),
+        "origins": ["https://10.0.0.7:25443", "https://100.64.0.2:25443"],
+    }
+
+    bare = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    assert direct_field(bare) == {}  # type: ignore[arg-type]

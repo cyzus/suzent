@@ -68,6 +68,7 @@ class FeishuChannel(SocialChannel):
         self.app_secret = config.get("app_secret")
         self.verification_token = config.get("verification_token")
         self.encrypt_key = config.get("encrypt_key")
+        self.domain = (config.get("domain") or "").strip().rstrip("/")
 
         if not self.app_id or not self.app_secret:
             raise ValueError("FeishuChannel requires 'app_id' and 'app_secret'.")
@@ -81,17 +82,22 @@ class FeishuChannel(SocialChannel):
             )
             raise ImportError("lark-oapi package missing")
 
+        self.domain = self.domain or lark.FEISHU_DOMAIN
+
         # HTTP Client for API calls (Sending messages)
         self.client = (
             lark.Client.builder()
             .app_id(self.app_id)
             .app_secret(self.app_secret)
+            .domain(self.domain)
             .log_level(lark.LogLevel.INFO)
             .build()
         )
 
         # WebSocket Client for Events (Receiving messages)
         self.ws_client = None
+        self._ws_loop: asyncio.AbstractEventLoop | None = None
+        self._stopping = False
         self.main_loop = None  # Capture main loop for thread-safe dispatch
 
     async def connect(self):
@@ -127,10 +133,11 @@ class FeishuChannel(SocialChannel):
             .build()
         )
 
+        loop = self._ws_loop = asyncio.new_event_loop()
+        self._stopping = False
+
         def run_ws_client():
             """Run WS client in a dedicated event loop in this thread."""
-            # Create a new loop for this thread's WS client
-            loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
 
             # CRITICAL FIX: lark-oapi uses a global 'loop' variable captured at import time.
@@ -149,14 +156,17 @@ class FeishuChannel(SocialChannel):
                 self.app_secret,
                 event_handler=event_handler,
                 log_level=lark.LogLevel.INFO,
+                domain=self.domain,
             )
             self.ws_client = client
 
             # This blocks until disconnected
             try:
-                client.start()
+                if not self._stopping:
+                    client.start()
             except Exception as e:
-                logger.error(f"Feishu WS Client error: {e}")
+                if not self._stopping:
+                    logger.error(f"Feishu WS Client error: {e}")
             finally:
                 loop.close()
 
@@ -168,12 +178,24 @@ class FeishuChannel(SocialChannel):
         logger.info("Feishu WebSocket client started in isolated background thread.")
 
     async def disconnect(self):
-        """Stop the client."""
-        if self.ws_client:
-            # There isn't a clean 'stop' method in public docs easily found,
-            # usually just closing the process or relying on daemon thread.
-            logger.info("Disconnecting Feishu (Daemon thread will close with app).")
-            pass
+        """Close the long connection and end its thread.
+
+        The SDK has no public stop. A connection left open keeps receiving a
+        share of the app's messages, which the replaced channel then drops.
+        """
+        self._stopping = True
+        client, loop = self.ws_client, self._ws_loop
+        if client is None or loop is None or loop.is_closed():
+            return
+        client._auto_reconnect = False
+        try:
+            closing = asyncio.run_coroutine_threadsafe(client._disconnect(), loop)
+            await asyncio.wait_for(asyncio.wrap_future(closing), timeout=5)
+        except Exception as e:
+            logger.warning(f"Feishu connection did not close cleanly: {e}")
+        if not loop.is_closed():
+            loop.call_soon_threadsafe(loop.stop)
+        logger.info("Feishu disconnected.")
 
     def set_callback(self, callback: Callable[[UnifiedMessage], Any]):
         self.on_message = callback
@@ -197,6 +219,7 @@ class FeishuChannel(SocialChannel):
             )
 
             sender_id = u_id or o_id or us_id
+            sender_ids = tuple(i for i in (u_id, o_id, us_id) if i)
 
             # Name unavailable in event usually, need to fetch user info or use ID
             # For now use ID or "Feishu User"
@@ -266,6 +289,7 @@ class FeishuChannel(SocialChannel):
                 id=msg.message_id,
                 content=text_content,
                 sender_id=sender_id,
+                sender_aliases=sender_ids,
                 sender_name=sender_name,
                 platform="feishu",
                 timestamp=float(msg.create_time) / 1000.0,

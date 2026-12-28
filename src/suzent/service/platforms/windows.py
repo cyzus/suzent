@@ -53,7 +53,7 @@ class WindowsServiceManager(PlatformServiceManager):
             ]
             if (
                 len(values) == 1
-                and Path(values[0]).resolve() == self.python_executable
+                and Path(values[0]).resolve() == self.python_executable.resolve()
                 and registered
                 in (
                     None,

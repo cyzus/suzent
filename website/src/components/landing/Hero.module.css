@@ -1,0 +1,128 @@
+/* Hero: a heavy title beside the logo cube, engraved in type and dither. */
+.hero {
+  --hero-field: var(--h-bg);
+  --hero-ink: var(--h-text);
+
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: calc(100svh - 56px);
+  background-color: var(--hero-field);
+  color: var(--hero-ink);
+}
+
+/* Paper grain over the field. */
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: var(--h-dirty-texture);
+  background-size: 180px 180px;
+  opacity: 0.5;
+}
+
+.art {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+}
+
+.art canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  max-width: 1200px;
+  min-height: calc(100svh - 56px);
+  margin: 0 auto;
+  padding: 3rem;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.4rem;
+  max-width: 560px;
+  pointer-events: auto;
+}
+
+.titleArea {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.title {
+  margin: 0;
+}
+
+/* Beats the shared title sizes so the word fills the left column. */
+.title > span {
+  font-size: clamp(4rem, 9.6vw, 9rem);
+}
+
+.kicker {
+  margin: 0.9rem 0 0 0.3rem;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--h-text-mid);
+}
+
+.tagline {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.65;
+  color: var(--hero-ink);
+  text-shadow:
+    0 0 0.4em var(--hero-field),
+    0 0 0.8em var(--hero-field);
+}
+
+@media (max-width: 996px) {
+  .inner {
+    padding: 2rem 1.5rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .hero {
+    min-height: 0;
+  }
+  .art {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: min(50svh, 420px);
+  }
+  .inner {
+    min-height: 0;
+    padding: 0 1.5rem 2.5rem;
+  }
+  .copy {
+    align-items: center;
+    max-width: none;
+    width: 100%;
+  }
+  .titleArea {
+    align-items: center;
+  }
+  .title > span {
+    font-size: clamp(3.5rem, 17vw, 6rem);
+  }
+  .tagline {
+    text-align: center;
+  }
+}

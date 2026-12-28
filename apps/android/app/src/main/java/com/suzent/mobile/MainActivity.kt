@@ -86,6 +86,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -149,6 +150,7 @@ private fun MobileScreen(model: MobileModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var repairScanner by remember { mutableStateOf(false) }
     if (repairScanner) PairingScanner(model) { repairScanner = false }
+    model.locationRequest?.let { LocationPrompt(it, model::replyLocation, model::closeLocation) }
     var showHome by rememberSaveable { mutableStateOf(true) }
     var returnToRegent by rememberSaveable { mutableStateOf(false) }
     var mailboxWide by rememberSaveable { mutableStateOf(false) }
@@ -543,7 +545,7 @@ private fun DesktopPickerSheet(model: MobileModel, dismiss: () -> Unit, pair: ()
                         val checking = model.checkingDesktop == desktop.id
                         // Picking one abandons the attempt in progress, so rows stay tappable while it runs.
                         DesktopCard(desktop, active = active, checking = checking,
-                            enabled = !active && (model.reconnecting || !model.busy),
+                            enabled = !active && !model.streaming && (model.reconnecting || !model.busy),
                             onClick = { dismiss(); model.switchDesktop(desktop.id) },
                             onClickLabel = if (active) null else stringResource(R.string.switch_to_desktop, desktop.name),
                             framed = false,
@@ -558,7 +560,7 @@ private fun DesktopPickerSheet(model: MobileModel, dismiss: () -> Unit, pair: ()
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .drawBehind { drawLine(hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1f) }
-                .clickable(role = Role.Button, onClick = pair), verticalAlignment = Alignment.CenterVertically) {
+                .clickable(enabled = !model.streaming && (model.reconnecting || !model.busy), role = Role.Button, onClick = pair), verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_attach), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(end = 12.dp).size(18.dp))
                 Text(stringResource(R.string.pair_another_desktop), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
@@ -737,7 +739,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
             }
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
-        ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
+        DesktopSwitcher(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
         // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
         val phone = openSearch != null
         if (!phone) {
@@ -1469,14 +1471,16 @@ private fun DesktopSettingsView(model: MobileModel, back: () -> Unit) {
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp, vertical = PresentationTokens.spaceSmall.dp)) { ClientPermissionsView(it, model.origin) }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            ListItem(headlineContent = { Text(stringResource(R.string.enable_node), fontWeight = FontWeight.SemiBold) },
-                supportingContent = if (model.nodeEnabled) { { Text(model.nodeStatus) } } else null,
-                trailingContent = { Switch(checked = model.nodeEnabled, onCheckedChange = null, colors = SwitchDefaults.colors(
-                    checkedTrackColor = suzentYellow(), checkedThumbColor = Color.Black, checkedBorderColor = Color.Transparent,
-                    uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    uncheckedBorderColor = Color.Transparent)) },
-                modifier = Modifier.toggleable(value = model.nodeEnabled, role = Role.Switch, onValueChange = model::toggleNode))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (!model.nodeAutomatic) {
+                ListItem(headlineContent = { Text(stringResource(R.string.enable_node), fontWeight = FontWeight.SemiBold) },
+                    supportingContent = if (model.nodeEnabled) { { Text(model.nodeStatus) } } else null,
+                    trailingContent = { Switch(checked = model.nodeEnabled, onCheckedChange = null, colors = SwitchDefaults.colors(
+                        checkedTrackColor = suzentYellow(), checkedThumbColor = Color.Black, checkedBorderColor = Color.Transparent,
+                        uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedBorderColor = Color.Transparent)) },
+                    modifier = Modifier.toggleable(value = model.nodeEnabled, role = Role.Switch, onValueChange = model::toggleNode))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             if (model.pushAlertsSupported) {
                 PushAlertsRow(model)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1641,22 +1645,14 @@ private fun SettingsFooter(text: String) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Question forms the user has replied to since, which are not offered again (desktop `isAnsweredQuestion`). */
-private fun answeredQuestions(chat: Chat): Set<String> {
-    val lastUser = chat.messages.indexOfLast { it.role == "user" }
-    if (lastUser < 0) return emptySet()
-    return chat.messages.take(lastUser).flatMap { it.parts }.mapNotNull { part ->
-        part.surface?.takeIf { (it.component as? A2UIComponent.Form)?.action == "submit_question" }?.id
-    }.toSet()
-}
-
 private fun surfaceHandler(model: MobileModel, chat: Chat): SurfaceHandler {
-    val answered = answeredQuestions(chat)
+    val answered = answeredQuestions(chat.messages)
     val idle = !model.busy && !model.streaming && !chat.running
     val canSend = model.device?.permissions?.send == true && chat.id.isNotEmpty()
     // A blocked question is answered while the run waits; anything else starts a new turn.
     return SurfaceHandler(
-        interactive = { surface -> canSend && if (surface.deferred) model.surfacesSupported else idle && surface.id !in answered },
+        interactive = { surface -> canSend && if (surface.deferred) model.surfacesSupported else idle && surface.asking !in answered },
+        answered = { surface -> surface.asking in answered },
         act = { surface, action, context, done -> model.act(surface, action, context, done) })
 }
 
@@ -1777,9 +1773,10 @@ private fun ColumnScope.Conversation(
         }
     }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }
+    val videoSources: (MediaItem) -> VideoSource? = remember(chat.id) { { item -> model.mediaVideo(chat.id, item) } }
     val railSheet = remember(chat.id) { RailSheetState() }
     val toolDetails: suspend (String) -> ToolDetail? = remember(chat.id) { { id -> model.toolDetail(chat.id, id) } }
-    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader,
+    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader, LocalVideoSources provides videoSources,
         LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
     RailSheet(railSheet)
     // A plain Box: BoxWithConstraints recomposed the whole conversation on every frame of the keyboard
@@ -1802,7 +1799,11 @@ private fun ColumnScope.Conversation(
         kotlinx.coroutines.delay(1200)
         handoff.foldIndex = -1
     }
-    val messages = remember(savedMessages, chat.isRegent, liveParts) { if (chat.isRegent) regentMessages(savedMessages, liveParts) else savedMessages }
+    val continued = remember(savedMessages, chat.isRegent, liveParts) { if (chat.isRegent) null else continuedReply(savedMessages, liveParts) }
+    val messages = remember(savedMessages, chat.isRegent, liveParts) {
+        if (chat.isRegent) regentMessages(savedMessages, liveParts) else if (continued != null) savedMessages.dropLast(1) else savedMessages
+    }
+    val turnParts = remember(continued, liveParts) { if (continued != null) normalizeParts(continued.parts + liveParts) else liveParts }
     val live = model.streaming && !model.attaching || liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
         (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
@@ -1907,10 +1908,12 @@ private fun ColumnScope.Conversation(
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
                 val isUserTurn = messages.lastOrNull()?.role == "user"
+                val turnSources = (continued?.citationSources.orEmpty() + model.liveCitationSources).distinctBy { it.id }
                 val liveTurn = @Composable {
-                    ActivityTurn(if (chat.isRegent) regentDisplayParts(liveParts, model.streaming || handoffHolding, suppressQuietPrefix = !isUserTurn) else liveParts,
-                        live = model.streaming || handoffHolding, regent = chat.isRegent, citationSources = model.liveCitationSources)
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(liveParts, model.streaming || handoffHolding, suppressQuietPrefix = !isUserTurn) else turnParts,
+                        live = model.streaming || handoffHolding, regent = chat.isRegent, citationSources = turnSources)
                 }
+                continued?.triggers?.takeIf { it.isNotEmpty() }?.let { TriggerReferenceView(it, turnSources) }
                 if (chat.isRegent) RegentReplyRow(live = model.streaming || handoffHolding, showHeader = true, content = liveTurn) else liveTurn()
                 }
             }
@@ -2244,6 +2247,37 @@ internal fun TabTitle(title: String, model: MobileModel? = null, subtleDivider: 
     }
     HorizontalDivider(thickness = if (subtleDivider) 1.dp else PresentationTokens.borderWidth.dp,
         color = if (subtleDivider) suzentLine else MaterialTheme.colorScheme.outline)
+}
+
+/** The chat list's desktop button: names the computer in use, and opens the picker to move to another one. */
+@Composable
+private fun DesktopSwitcher(model: MobileModel, modifier: Modifier = Modifier) {
+    if (model.isDemo) return
+    var picking by remember { mutableStateOf(false) }
+    var scanner by remember { mutableStateOf(false) }
+    val desktop = model.desktops.active ?: return
+    val target = model.checkingDesktop?.let(model.desktops::desktop)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
+    Row(modifier.padding(vertical = 4.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        .clickable(enabled = target == null, role = Role.Button, onClickLabel = stringResource(R.string.switch_desktop)) { picking = true }
+        .heightIn(min = 44.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (target != null) CircularProgressIndicator(Modifier.size(18.dp), color = muted, strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
+        Text(if (target != null) stringResource(R.string.switching_to_desktop, target.name) else desktop.name,
+            Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (target == null) {
+            if (model.connectionStalled) Text("· " + stringResource(R.string.connection_retrying),
+                fontSize = PresentationTokens.typeLabel.sp, color = muted, maxLines = 1)
+            Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+        }
+    }
+    if (picking) DesktopPickerSheet(model, dismiss = { picking = false },
+        pair = { picking = false; model.error = null; model.beginPairing(repairActive = false); scanner = true })
+    if (scanner) PairingScanner(model) { scanner = false }
 }
 
 @Composable

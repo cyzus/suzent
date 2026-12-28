@@ -61,6 +61,10 @@ class DiscordChannel(SocialChannel):
         self.client = SuzentDiscordClient(self, intents=intents)
         self._connected = False
 
+    @property
+    def is_connected(self) -> bool:
+        return self._connected
+
     async def connect(self):
         """Start the Discord client."""
         if not self.token:

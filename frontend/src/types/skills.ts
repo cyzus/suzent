@@ -8,6 +8,8 @@ export interface Skill {
   id: string;
   name: string;
   enabled: boolean;
+  /** Written by the memory organizer, for the user to read and turn on. */
+  draft?: boolean;
   description?: string;
   body?: string;
   hostPath?: string;

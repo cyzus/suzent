@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from suzent.config import CONFIG
 from suzent.database.chat_log import ChatEventLog
 from suzent.memory import experience
 from suzent.memory.experience import Lesson, LessonResponse
@@ -150,8 +151,13 @@ class _Recorder:
         return []
 
 
-async def test_scheduled_turns_reach_experience_capture_only(tmp_path, monkeypatch):
+@pytest.mark.parametrize("dream_on", [False, True])
+async def test_lessons_are_captured_here_only_without_the_dream(
+    tmp_path, monkeypatch, dream_on
+):
+    """A scheduled turn never reaches user facts; its lessons go to one place."""
     recorder = _Recorder()
+    monkeypatch.setattr(CONFIG, "memory_consolidation_enabled", dream_on)
     monkeypatch.setattr("suzent.memory.lifecycle.get_memory_manager", lambda: recorder)
     monkeypatch.setattr("suzent.config.DATA_DIR", tmp_path / "data")
     log = ChatEventLog(tmp_path)
@@ -177,7 +183,10 @@ async def test_scheduled_turns_reach_experience_capture_only(tmp_path, monkeypat
     await queue.flush("c1", "u1")
 
     assert recorder.facts == []
-    assert len(recorder.lessons) == 1 and "Push failed" in recorder.lessons[0]
+    assert ["Push failed" in batch for batch in recorder.lessons] == (
+        [] if dream_on else [True]
+    )
+    assert queue.spans.read()["c1"][0].signal
 
 
 # --- manager ---

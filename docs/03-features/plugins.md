@@ -21,8 +21,8 @@ unless you turn it on.
 
 Open **Plugins** in the main sidebar for the unified view of everything
 extending your agent: filter by **Skills**, **Connections** (MCP servers), and
-**Plugins**, click **Browse** to discover and install built-in or community
-items, or click **Add** to add a custom connection or reload a local skill.
+**Plugins**, click **Browse** to discover and install plugins and
+connections, or click **Add** to add a custom connection or reload a local skill.
 
 You can also manage plugins in **Settings → Plugins** (and install or configure
 connected services under **Settings → Services** and chat apps under **Settings

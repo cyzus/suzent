@@ -172,7 +172,7 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
         )}
         <div
           ref={attachCanvas}
-          className={`min-h-0 flex-1 ${fixedHtml ? 'overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}
+          className={`min-h-0 flex-1 ${fixedHtml ? 'overflow-hidden' : 'scrollbar-thin scrollbar-stable overflow-y-auto'}`}
         />
       </div>
       {!workspace && createPortal(content, host)}
@@ -196,7 +196,7 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
         >
           <div
             ref={attachFullscreen}
-            className={`min-h-0 flex-1 ${fixedHtml ? 'overflow-hidden' : 'scrollbar-thin overflow-y-auto'}`}
+            className={`min-h-0 flex-1 ${fixedHtml ? 'overflow-hidden' : 'scrollbar-thin scrollbar-stable overflow-y-auto'}`}
           />
         </ExpandedSurfaceCard>
       </WorkspacePanel>

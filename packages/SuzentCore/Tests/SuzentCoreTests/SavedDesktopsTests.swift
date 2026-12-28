@@ -66,3 +66,50 @@ private func connection(_ origin: String, origins: [String]? = nil, tls: DeviceT
     let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(list.active!.connection)) as! [String: Any]
     #expect(Set(encoded.keys) == ["origin", "hostToken", "nodeToken", "clientProtocol"])
 }
+
+@Test func followsThePinnedDesktopToItsCurrentAddresses() {
+    let saved = connection("https://192.168.1.4:25314/", origins: ["https://192.168.1.4:25314", "https://100.64.0.1:25314"], tls: trust("aa"))
+    var followed = saved
+    followed.follow(DirectRoute(origins: ["https://10.0.0.9:25314", "http://10.0.0.9:25314", "https://100.64.0.1:25314"], tls: trust("aa")), viaRelay: false)
+    #expect(followed.origins == ["https://10.0.0.9:25314", "https://100.64.0.1:25314", "https://192.168.1.4:25314"])
+    #expect(followed.origin == saved.origin)
+
+    let many = (1...6).map { "https://10.0.0.\($0):25314" }
+    var full = saved
+    full.follow(DirectRoute(origins: many, tls: trust("aa")), viaRelay: false)
+    #expect(full.origins == many)
+
+    // Another computer's addresses never replace the paired one's.
+    var other = saved
+    other.follow(DirectRoute(origins: many, tls: trust("bb")), viaRelay: true)
+    #expect(other == saved)
+}
+
+@Test func adoptsTheDesktopCertificateOnlyOverTheRelay() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("mobile-contract/tls-fixture.json"))) as! [String: Any]
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let route = try decoder.decode(DirectRoute.self, from: JSONSerialization.data(withJSONObject: [
+        "origins": ["https://10.0.0.9:25314"], "tls": fixture["trust"]!,
+    ]))
+    let local = connection("https://192.168.1.4:25314", origins: ["https://desk.local:25314"])
+    var adopted = local
+    adopted.follow(route, viaRelay: true)
+    #expect(adopted.tls == route.tls && adopted.origins?.first == "https://10.0.0.9:25314")
+
+    var direct = local
+    direct.follow(route, viaRelay: false)
+    #expect(direct == local)
+
+    let tampered = DirectRoute(origins: route.origins, tls: trust("aa"))
+    var refused = local
+    refused.follow(tampered, viaRelay: true)
+    #expect(refused == local)
+
+    let reachable = connection("https://desk.example", origins: ["https://192.168.1.4:25314"])
+    var kept = reachable
+    kept.follow(route, viaRelay: true)
+    #expect(kept == reachable)
+}

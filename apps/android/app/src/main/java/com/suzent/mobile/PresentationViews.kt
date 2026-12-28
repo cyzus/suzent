@@ -614,7 +614,10 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
     var menuAnchor by remember { mutableStateOf<Offset?>(null) }
     var menuBottom by remember { mutableStateOf<Float?>(null) }
     val actionsLabel = stringResource(R.string.message_actions)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // An older reply that is only work is one line: its time sits beside the work, not alone on a line below.
+    val stampBesideWork = !isLatest && !regent && isWorkOnly(message) && message.citationSources.isEmpty()
+    // The parts below the message bring their own gap, so one with nothing to show takes no space.
+    Column(Modifier.fillMaxWidth()) {
     if (message.role in listOf("system_triggered", "trigger")) {
         val entries = message.triggers.ifEmpty { listOf(TriggerEntry(parseTrigger(message.text), message.timestamp)) }
         if (entries.any { it.trigger.source.isNotEmpty() || it.trigger.body.isNotEmpty() || it.trigger.kind != TriggerKind.Other })
@@ -671,7 +674,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         // Regent's replies open actions on long press, like the user's own messages.
         val turn = @Composable {
             ActivityTurn(message.parts, regent = regent, compact = !isLatest, workedSeconds = message.workedSeconds, citationSources = message.citationSources,
-                foldOnAppear = foldOnAppear, onBubbleLongPress = { point -> menuAnchor = point; menuBottom = null; view.suzentHaptic(SuzentHaptic.LongPress); menu = true })
+                timestamp = message.timestamp.takeIf { stampBesideWork }, foldOnAppear = foldOnAppear, onBubbleLongPress = { point -> menuAnchor = point; menuBottom = null; view.suzentHaptic(SuzentHaptic.LongPress); menu = true })
         }
         if (regent) {
             val dispatched = remember(message.parts) { linkedChatsFromParts(message.parts) }
@@ -686,7 +689,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         val dark = isSystemInDarkTheme()
         // Tucked over the bubble's bottom edge like the desktop tapback, using warm tokens.json paper tones.
         Text(reaction, fontSize = PresentationTokens.typeCaption.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.align(androidx.compose.ui.Alignment.End).padding(end = 12.dp)
+            modifier = Modifier.align(androidx.compose.ui.Alignment.End).padding(top = 10.dp, end = 12.dp)
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 val overlap = 18.dp.roundToPx()
@@ -697,7 +700,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
             .widthIn(min = 28.dp).heightIn(min = 24.dp).padding(horizontal = 6.dp, vertical = 2.dp)
             .semantics { contentDescription = label })
     }
-    if (message.role in listOf("user", "assistant")) MessageFooter(message, fallbackModel, canRetry, canEdit, canFork,
+    if (message.role in listOf("user", "assistant")) MessageFooter(message, message.timestamp.takeUnless { stampBesideWork }, fallbackModel, canRetry, canEdit, canFork,
         showActions = isLatest, showBot = message.role == "assistant" && botPlacement(message.parts, false, isLatest, regent) == BotPlacement.Footer, menu = menu, menuAnchor = menuAnchor, menuBottom = menuBottom, onMenu = { menu = it },
         onAnchor = { menuAnchor = it; menuBottom = null }, onAction = onAction)
     }
@@ -872,7 +875,7 @@ private fun TriggerLine(entries: List<TriggerEntry>, sources: List<CitationSourc
 
 /** The trigger a reply answers, as one line at the top of that reply. */
 @Composable
-private fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<CitationSource>) {
+fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<CitationSource>) {
     val last = entries.last()
     var open by remember(entries) { mutableStateOf(false) }
     val hasDetails = entries.any { it.trigger.body.isNotEmpty() }
@@ -895,7 +898,7 @@ private fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<Cita
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRetry: Boolean, canEdit: Boolean,
+private fun MessageFooter(message: DisplayMessage, timestamp: String?, fallbackModel: String?, canRetry: Boolean, canEdit: Boolean,
                           canFork: Boolean, showActions: Boolean, showBot: Boolean, menu: Boolean, menuAnchor: Offset?, menuBottom: Float?,
                           onMenu: (Boolean) -> Unit, onAnchor: (Offset?) -> Unit,
                           onAction: (String, String?) -> Unit) {
@@ -919,7 +922,8 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("", message.text)); copied = true
         view.suzentHaptic(SuzentHaptic.Light)
     }
-    Box(Modifier.fillMaxWidth()) {
+    val visible = timestamp != null || showActions || showBot || hasSources
+    Box(Modifier.fillMaxWidth().padding(top = if (visible) 10.dp else 0.dp)) {
         var footerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val footerCoordsState = rememberUpdatedState(footerCoords)
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -927,7 +931,7 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
             if (showBot) Box(Modifier.width(48.dp).heightIn(min = 48.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
                 RobotBadge(message.parts, streaming = false, size = 40.dp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp),
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (showActions || hasSources) 2.dp else 0.dp),
                 horizontalAlignment = androidx.compose.ui.Alignment.End) {
             Row(Modifier.fillMaxWidth()
                 .onGloballyPositioned { footerCoords = it }
@@ -973,7 +977,7 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
                             fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                message.timestamp?.let { raw ->
+                timestamp?.let { raw ->
                     Text(formattedTimestamp(raw), Modifier.widthIn(max = 120.dp), fontSize = PresentationTokens.typeMeta.sp, color = ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

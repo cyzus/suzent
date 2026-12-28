@@ -339,7 +339,7 @@ function UpdateButton(): React.ReactElement | null {
 function AppInner(): React.ReactElement {
   const [mainView, setMainView] = useState<MainView>('chat');
   const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
-  const [memoryInitialTab, setMemoryInitialTab] = useState<MemoryTab | undefined>(undefined);
+  const [memoryEntry, setMemoryEntry] = useState<{ tab?: MemoryTab; note?: string }>({});
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsNavigationHost, setSettingsNavigationHost] = useState<HTMLDivElement | null>(null);
   const sidebarOpenBeforeSettings = React.useRef(false);
@@ -1087,7 +1087,7 @@ function AppInner(): React.ReactElement {
                       mainView === 'chat' && !isSettingsOpen && (!mobile || mobileNavigation.detail)
                     }
                     onOpenView={(view) => {
-                      setMemoryInitialTab(undefined);
+                      setMemoryEntry({});
                       setMainView(view);
                       handleSidebarNavigate();
                     }}
@@ -1182,27 +1182,34 @@ function AppInner(): React.ReactElement {
                   <HeaderTitle text={t('settings.title')} />
                 ) : mainView !== 'chat' ? (
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setMainView('chat')}
-                      className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
-                      aria-label={
-                        currentChatId === FOCAL_CHAT_ID
-                          ? t('chatList.focal.back')
-                          : t('sidebar.backToChats')
-                      }
-                    >
-                      <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
-                      <span>
-                        {currentChatId === FOCAL_CHAT_ID
-                          ? t('chatList.focal.back')
-                          : t('sidebar.backToChats')}
-                      </span>
-                    </button>
-                    <span
-                      aria-hidden="true"
-                      className="h-3.5 w-px shrink-0 bg-neutral-200 dark:bg-zinc-700"
-                    />
+                    {!mobile && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setMainView('chat')}
+                          className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
+                          aria-label={
+                            currentChatId === FOCAL_CHAT_ID
+                              ? t('chatList.focal.back')
+                              : t('sidebar.backToChats')
+                          }
+                        >
+                          <ArrowLeftIcon
+                            className="h-3.5 w-3.5 shrink-0 stroke-2"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {currentChatId === FOCAL_CHAT_ID
+                              ? t('chatList.focal.back')
+                              : t('sidebar.backToChats')}
+                          </span>
+                        </button>
+                        <span
+                          aria-hidden="true"
+                          className="h-3.5 w-px shrink-0 bg-neutral-200 dark:bg-zinc-700"
+                        />
+                      </>
+                    )}
                     <span className="truncate text-xs font-semibold text-neutral-500 dark:text-zinc-400">
                       {mainView === 'artifacts'
                         ? t('nav.artifacts')
@@ -1230,7 +1237,7 @@ function AppInner(): React.ReactElement {
                 <StatusBar
                   inline
                   onOpenMemorySettings={() => {
-                    setMemoryInitialTab('organize');
+                    setMemoryEntry({ tab: 'organize' });
                     setMainView('memory');
                   }}
                 />
@@ -1260,6 +1267,10 @@ function AppInner(): React.ReactElement {
                 className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
               >
                 <ChatWindow
+                  onOpenNote={(note) => {
+                    setMemoryEntry({ note });
+                    setMainView('memory');
+                  }}
                   isRightSidebarOpen={isRightSidebarOpen}
                   rightSidebarHeaderSlot={rightSidebarHeaderSlot}
                   onRightSidebarToggle={handleRightSidebarToggle}
@@ -1294,7 +1305,7 @@ function AppInner(): React.ReactElement {
                 key="memory"
                 className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
               >
-                <MemoryView initialTab={memoryInitialTab} />
+                <MemoryView initialTab={memoryEntry.tab} initialNote={memoryEntry.note} />
               </div>
             )}
             {mainView === 'skills' && (
@@ -1357,7 +1368,7 @@ function AppInner(): React.ReactElement {
             handleSidebarNavigate();
           }}
           onOpenView={(view) => {
-            setMemoryInitialTab(undefined);
+            setMemoryEntry({});
             setMainView(view);
             handleSidebarNavigate();
           }}

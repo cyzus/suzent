@@ -36,7 +36,8 @@ import {
   ownsComposerInsert,
 } from '../lib/composerInsert';
 import { useI18n } from '../i18n';
-import { useSlashCommands } from '../hooks/useSlashCommands';
+import { useKnownCommands, usePreloadCommands, useSlashCommands } from '../hooks/useSlashCommands';
+import { leadingCommand } from '../lib/leadingCommand';
 import {
   getApiBase,
   type RefreshProviderModelsResponse,
@@ -75,6 +76,8 @@ import { StreamingPeekButton } from './chat/StreamingPeekButton';
 import { ComposerEnginePicker } from './chat/ComposerEnginePicker';
 import { QuoteCard } from './chat/QuoteCard';
 
+export type ComposerFocusHandle = Pick<MentionTextAreaHandle, 'focus'>;
+
 interface ChatInputPanelProps {
   input: string;
   setInput: React.Dispatch<React.SetStateAction<string>>;
@@ -92,6 +95,8 @@ interface ChatInputPanelProps {
   backendConfig: ConfigOptions | null;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** Lets the owner focus the message editor. */
+  focusRef?: React.Ref<ComposerFocusHandle>;
   configReady: boolean;
   streamingForCurrentChat: boolean;
   stopStreaming?: () => void; // Optional because only used in footer sometimes
@@ -223,6 +228,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   stopStreaming,
   stopInFlight = false,
   modelSelectDropUp = true,
+  focusRef,
   modelValue,
   onModelChange,
   onRequestForkToEngine,
@@ -285,12 +291,19 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     null
   );
   const editorRef = React.useRef<MentionTextAreaHandle | null>(null);
+  React.useImperativeHandle(focusRef, () => ({ focus: () => editorRef.current?.focus() }), []);
   const editorMaxHeight = useComposerEditorMaxHeight();
   const isComposingRef = React.useRef(false);
   const mentionActive = mentionQuery !== null;
   const isAcpRuntime = Boolean(config.acp_agent_id);
   const rawSuggestions = useSlashCommands(input, currentChatId);
   const suggestions = isAcpRuntime ? [] : rawSuggestions;
+  usePreloadCommands();
+  const knownCommands = useKnownCommands();
+  const findCommand = React.useCallback(
+    (value: string) => (isAcpRuntime ? null : leadingCommand(value, knownCommands)),
+    [isAcpRuntime, knownCommands]
+  );
   const ghostOverlayRef = React.useRef<HTMLDivElement | null>(null);
   const [dismissedSuggestion, setDismissedSuggestion] = React.useState<string | null>(null);
   // Every new turn clears the suggestion before predicting again, so an Esc
@@ -998,7 +1011,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                           cmd.isOption && cmd.parentCmd
                             ? `${cmd.parentCmd} ${cmd.aliases[0]} `
                             : `${cmd.aliases?.[0] || cmd.usage} `;
-                        setInput(textToInsert);
+                        editorRef.current?.insertCommand(textToInsert);
                       }
                     }}
                   >
@@ -1152,6 +1165,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             value={input}
             onChange={setInput}
             onQueryChange={setMentionQuery}
+            findCommand={findCommand}
             onScroll={(e) => {
               if (ghostOverlayRef.current) {
                 ghostOverlayRef.current.scrollTop = e.currentTarget.scrollTop;
@@ -1259,7 +1273,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                         send();
                       }
                     } else {
-                      setInput(textToInsert);
+                      editorRef.current?.insertCommand(textToInsert);
                     }
                   }
                   return;

@@ -35,3 +35,23 @@ def test_outline_keeps_an_opening_assistant_message() -> None:
     outline = _build_earlier_outline([{"role": "assistant", "content": "Hello"}])
 
     assert outline == [{"index": 1, "text": "Hello", "role": "assistant"}]
+
+
+def test_outline_dates_an_undated_user_turn_by_its_reply():
+    outline = _build_earlier_outline(
+        [
+            {"role": "user", "content": "ship it"},
+            {
+                "role": "assistant",
+                "content": "done",
+                "timestamp": "2026-12-24T09:00:00Z",
+            },
+            {
+                "role": "assistant",
+                "content": "all green",
+                "timestamp": "2026-12-24T09:05:00Z",
+            },
+        ]
+    )
+
+    assert outline[0]["timestamp"] == "2026-12-24T09:00:00Z"

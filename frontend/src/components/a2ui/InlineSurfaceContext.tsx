@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom';
 import type { A2UISurface } from '../../types/a2ui';
 import { SurfaceWorkspace, type SurfaceEntry } from '../../lib/surfaceWorkspace';
 import { htmlContentHeight } from '../../lib/a2uiHtml';
+import { surfaceRendererKey } from '../../lib/questionAnswer';
 import { A2UIRenderer } from './A2UIRenderer';
 import { A2UIHtmlComponent } from './components/A2UIHtmlComponent';
 
@@ -56,6 +57,7 @@ export class SurfaceRevisions {
 
 interface InlineSurfaceContextValue {
   openInCanvas: (surface: A2UISurface, expanded?: boolean) => void;
+  onAction: (surfaceId: string, action: string, context: Record<string, unknown>) => void;
   revisions: SurfaceRevisions;
   workspace: SurfaceWorkspace;
 }
@@ -84,10 +86,11 @@ export const InlineSurfaceProvider: React.FC<{
         workspace.place(surface.id, 'canvas', Boolean(expanded) && fromChat);
         openInCanvas(surface, expanded);
       },
+      onAction,
       revisions,
       workspace,
     }),
-    [openInCanvas, revisions, workspace]
+    [openInCanvas, onAction, revisions, workspace]
   );
   return (
     <InlineSurfaceContext.Provider value={value}>
@@ -123,6 +126,7 @@ function SharedSurfaceBody({
         <A2UIHtmlComponent component={surface.component} onAction={dispatch} framed={false} />
       ) : (
         <A2UIRenderer
+          key={surfaceRendererKey(surface)}
           component={surface.component}
           onAction={dispatch}
           unboxRoot
