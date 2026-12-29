@@ -2799,6 +2799,7 @@ def test_chat_states_are_scoped_to_shared_chats(
         body = client.get("/mobile/client/chat-states").json()
         assert [row["chatId"] for row in body["chats"]] == expected
         assert sum(body["counts"].values()) == len(expected)
+        assert body.get("stepActions", False) == bool(permissions.get("all_chats"))
         assert lookups[-1] == expected
         assert [row["todo"]["title"] for row in body["chats"]] == expected
         assert body.get("nextSteps") == (
@@ -2838,3 +2839,68 @@ def test_resolving_a_chat_needs_management_and_scope(
         == 200
     )
     assert calls == [("shared", True), ("shared", False)]
+
+
+def test_regent_step_permissions_and_delivery(
+    setup_client: tuple[TestClient, PairingStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, store = setup_client
+    start = "/mobile/client/regent/steps/start"
+    dismiss = "/mobile/client/regent/steps/dismiss"
+    body = {"step_id": 42}
+    for permissions in [
+        dict(chat_ids=["focal-suzent"], send=True, manage_chats=True),
+        dict(all_chats=True),
+    ]:
+        device = grant(store, **permissions)
+        client.headers["Authorization"] = f"Bearer {device['token']}"
+        for path in (start, dismiss):
+            assert client.post(path, json=body).status_code == 403
+
+    sent: list[dict] = []
+    closed: dict[int, str] = {}
+
+    async def deliver(request: Request) -> JSONResponse:
+        sent.append(await request.json())
+        return JSONResponse({}, status_code=202)
+
+    def close(step_id: int, status: str) -> bool:
+        if step_id in closed:
+            return False
+        closed[step_id] = status
+        return True
+
+    step = SimpleNamespace(title="/command", why="A reason", project_id=None)
+    db = SimpleNamespace(
+        get_next_step=lambda _: step,
+        close_next_step=close,
+        reopen_next_step=closed.pop,
+    )
+    monkeypatch.setattr("suzent.routes.chat_routes.get_database", lambda: db)
+    monkeypatch.setattr("suzent.routes.chat_routes.chat_send", deliver)
+    monkeypatch.setattr(
+        "suzent.core.focal_agent.get_or_create_focal_chat", lambda: None
+    )
+    monkeypatch.setattr("suzent.api.resources.turn_config", lambda *_: ({}, True))
+    monkeypatch.setattr(
+        "suzent.core.chat_status.notify_chat_status_changed", lambda _: None
+    )
+    device = grant(store, all_chats=True, send=True)
+    client.headers["Authorization"] = f"Bearer {device['token']}"
+    assert client.post(dismiss, json=body).status_code == 403
+    assert client.post(start, json={"step_id": True}).status_code == 400
+    assert client.post(start, json=body).status_code == 403
+    assert not closed and not sent
+    step.title = "Check progress"
+    assert client.post(start, json=body).status_code == 202
+    assert client.post(start, json=body).status_code == 410
+    assert len(sent) == 1
+    assert sent[0]["sent_from"] == FROM_PHONE
+    assert sent[0]["chat_id"] == "focal-suzent"
+    assert sent[0]["message"] == "Check progress\n\n> A reason"
+
+    manager = grant(store, all_chats=True, manage_chats=True)
+    client.headers["Authorization"] = f"Bearer {manager['token']}"
+    assert client.post(start, json=body).status_code == 403
+    assert client.post(dismiss, json={"step_id": 43}).status_code == 200
+    assert closed == {42: "started", 43: "dismissed"}

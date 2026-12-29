@@ -121,26 +121,45 @@ public struct RegentTodo: Decodable, Sendable, Equatable {
     }
 }
 
-public struct RegentStep: Decodable, Sendable, Identifiable {
+public struct RegentStep: Decodable, Sendable, Identifiable, Equatable {
     public let id: Int
     public let title: String
     public let why: String
     public let projectName: String?
+
+    /// Keep the editable draft in sync with the message Regent starts on the computer.
+    public var message: String {
+        let reason = projectName.flatMap { $0.isEmpty ? nil : "\($0): \(why)" } ?? why
+        return "\(title)\n\n> \(reason)"
+    }
+
+    public func draft(after text: String) -> String {
+        if text.isEmpty || text == message { return message }
+        if text.hasSuffix("\n\n" + message) { return text }
+        return text + "\n\n" + message
+    }
 }
 
 public struct RegentBoard: Decodable, Sendable {
     public var chats: [ChatBoardRow]
-    public let nextSteps: [RegentStep]?
+    public var nextSteps: [RegentStep]?
+    public let stepActions: Bool?
 
     public init(chats: [ChatBoardRow] = []) {
         self.chats = chats
         nextSteps = nil
+        stepActions = nil
     }
 }
 
 /// One chat on Regent's board: where it stands for the user, as the desktop's left board shows it.
 public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
     public private(set) var todo: RegentTodo?
+    public private(set) var resolvedAt: String?
+    public struct PullRequest: Decodable, Sendable, Equatable {
+        public let number: Int?
+    }
+    public private(set) var pr: PullRequest?
     public enum State: String, Decodable, Sendable { case waiting, running, idle, resolved }
     public let chatId: String
     public let title: String

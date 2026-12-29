@@ -750,6 +750,16 @@ public struct WireRegentHeartbeatRequest: Codable, Sendable {
     }
 }
 
+public struct WireRegentStepRequest: Codable, Sendable {
+    public var stepId: Int
+    public init(stepId: Int) {
+        self.stepId = stepId
+    }
+    enum CodingKeys: String, CodingKey {
+        case stepId = "step_id"
+    }
+}
+
 public struct WireRegentWakeupCancelRequest: Codable, Sendable {
     public var jobId: Int
     public init(jobId: Int) {
@@ -999,6 +1009,12 @@ public enum ResourceRequests {
     public static func chatStates() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chat-states", [:]), legacyPath: try path("mobile/client/chat-states", [:]), method: "GET", body: nil, readOnly: true)
     }
+    public static func startRegentStep(body: WireRegentStepRequest) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/regent/steps/start", [:]), legacyPath: try path("mobile/client/regent/steps/start", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
+    }
+    public static func dismissRegentStep(body: WireRegentStepRequest) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/regent/steps/dismiss", [:]), legacyPath: try path("mobile/client/regent/steps/dismiss", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
+    }
     public static func setRegentHeartbeat(body: WireRegentHeartbeatRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/regent/heartbeat", [:]), legacyPath: try path("mobile/client/regent/heartbeat", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
     }
@@ -1148,6 +1164,12 @@ public struct ResourceClient: Sendable {
     }
     public func chatStates() async throws -> WireApiChatStates {
         try JSONDecoder().decode(WireApiChatStates.self, from: await transport(ResourceRequests.chatStates()))
+    }
+    public func startRegentStep(body: WireRegentStepRequest) async throws -> WireApiResult {
+        try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.startRegentStep(body: body)))
+    }
+    public func dismissRegentStep(body: WireRegentStepRequest) async throws -> WireApiResult {
+        try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.dismissRegentStep(body: body)))
     }
     public func setRegentHeartbeat(body: WireRegentHeartbeatRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.setRegentHeartbeat(body: body)))
