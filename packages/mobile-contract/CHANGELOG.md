@@ -4,6 +4,7 @@
 
 ### Release notes
 - Edit suggested replies below the conversation and see Regent’s next steps on your phone
+- Read Regent’s daily brief and edit suggested next steps before sending
 
 ## [mobile-v0.16.3] - 2026-12-26
 
