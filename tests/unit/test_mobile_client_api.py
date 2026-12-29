@@ -2780,6 +2780,15 @@ def test_chat_states_are_scoped_to_shared_chats(
     monkeypatch.setattr(
         "suzent.core.chat_status.list_chat_states", lambda *args: list(rows)
     )
+    lookups: list[list[str]] = []
+
+    def attach(visible: list[dict]) -> list[dict]:
+        lookups.append([row["chatId"] for row in visible])
+        return [dict(row, todo={"title": row["title"]}) for row in visible]
+
+    monkeypatch.setattr("suzent.core.regent_todos.attach_todos", attach)
+    steps = [{"title": "Private project"}]
+    monkeypatch.setattr("suzent.core.regent_next_steps.open_next_steps", lambda: steps)
     for permissions, expected in [
         ({"chat_ids": ["shared"]}, ["shared"]),
         ({"all_chats": True}, ["shared", "private"]),
@@ -2790,6 +2799,11 @@ def test_chat_states_are_scoped_to_shared_chats(
         body = client.get("/mobile/client/chat-states").json()
         assert [row["chatId"] for row in body["chats"]] == expected
         assert sum(body["counts"].values()) == len(expected)
+        assert lookups[-1] == expected
+        assert [row["todo"]["title"] for row in body["chats"]] == expected
+        assert body.get("nextSteps") == (
+            steps if permissions.get("all_chats") else None
+        )
     assert client.get("/mobile/client/session").json()["chat_states"] == 1
     store.revoke(result["device"]["device_id"])
     assert client.get("/mobile/client/chat-states").status_code == 401

@@ -620,4 +620,7 @@
     <string name="demo_short">离线演示</string>
     <string name="privacy_short">隐私</string>
     <string name="trigger_stack">%1$d 条提醒</string>
+    <string name="regent_reviews">待查看</string>
+    <string name="regent_next_steps">下一步建议</string>
+    <string name="regent_add_draft">填入草稿</string>
 </resources>

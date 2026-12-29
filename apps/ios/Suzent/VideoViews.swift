@@ -80,7 +80,8 @@ private func videoCover(_ asset: AVURLAsset, folder: URL) async -> VideoCover? {
     generator.maximumSize = CGSize(width: 720, height: 720)
     var frame: CGImage?
     // Near the start, then further in for a video that opens on black.
-    for (index, time) in (duration > 0 ? [min(1, duration / 10), duration / 4, duration / 2] : [0]).enumerated() {
+    let times: [Double] = duration > 0 ? [min(1, duration / 10), duration / 4, duration / 2] : [0]
+    for (index, time) in times.enumerated() {
         // The nearest keyframe is quickest, but a short video may have only its first.
         let tolerance = index == 0 ? CMTime.positiveInfinity : CMTime(seconds: 0.5, preferredTimescale: 600)
         generator.requestedTimeToleranceBefore = tolerance

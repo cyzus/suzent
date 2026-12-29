@@ -237,3 +237,14 @@ import Testing
     let times = listed.compactMap(\.updatedAt).compactMap { parser.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
     #expect(times == times.sorted(by: >))
 }
+
+@Test func regentBoardKeepsSuggestionsAndDrafts() throws {
+    let data = Data(#"{"chats":[{"chatId":"c","title":"Work","state":"idle","openTasks":0,"doneTasks":1,"todo":{"kind":"review","id":2,"title":"Which?","options":["Plan A","Plan B"]}}],"nextSteps":[{"id":3,"title":"Ship","why":"Done"}]}"#.utf8)
+    let board = try JSONDecoder().decode(RegentBoard.self, from: data)
+    let todo = try #require(board.chats.first?.todo)
+    #expect(todo.draft(todo.options[1], after: "Old") == "Old\n\n> Which?\n\nPlan B")
+    #expect(todo.draft(todo.options[0], after: "") == "> Which?\n\nPlan A")
+    #expect(todo.draft("Plan B", after: "Old\n\n> Which?\n\nPlan A") == "Old\n\n> Which?\n\nPlan B")
+    #expect(board.nextSteps?.first?.title == "Ship")
+    #expect(try JSONDecoder().decode(RegentBoard.self, from: Data(#"{"chats":[]}"#.utf8)).nextSteps == nil)
+}
