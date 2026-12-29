@@ -1299,7 +1299,8 @@ fun SuzentConfirmDialog(title: String, message: String, confirmLabel: String, on
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SuzentInputSheet(title: String, value: String, onValueChange: (String) -> Unit, placeholder: String, saveLabel: String,
-                     saveEnabled: Boolean, dismiss: () -> Unit, save: () -> Unit, multiline: Boolean = false) {
+                     saveEnabled: Boolean, dismiss: () -> Unit, save: () -> Unit, multiline: Boolean = false,
+                     errorMessage: String? = null) {
     val focus = remember { FocusRequester() }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = suzentSheetShape(), dragHandle = { SuzentSheetHandle() }, containerColor = MaterialTheme.colorScheme.surface) {
@@ -1308,6 +1309,7 @@ fun SuzentInputSheet(title: String, value: String, onValueChange: (String) -> Un
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             SuzentTextInput(value, onValueChange, placeholder, Modifier.focusRequester(focus), multiline = multiline)
+            if (errorMessage != null) Text(errorMessage, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 SuzentTextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
                 SuzentTextButton(onClick = save, enabled = saveEnabled) { Text(saveLabel, fontWeight = FontWeight.SemiBold) }

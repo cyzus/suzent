@@ -22,6 +22,8 @@ import { setRegentConsoleProjectFilter, useRegentConsoleNav } from '../../lib/re
 import { A2UIRenderer } from '../a2ui/A2UIRenderer';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { DailyBriefItems } from '../chat/RegentDailyBrief';
+import { ContextMenu } from '../ContextMenu';
+import { itemBase, itemDefault } from '../contextMenuStyles';
 import { ChatStatusMark } from '../ChatStatusMark';
 import { ChatPrStatus } from './ChatPrStatus';
 
@@ -512,19 +514,19 @@ function TodoOptions({
   );
 }
 
-export function todoReplyDraft(draft: string, todo: ChatTodo, option: string): string {
-  const quote = '> ' + todo.title + '\n\n';
-  for (const previous of todo.options) {
-    const reply = quote + previous;
-    if (draft === reply || draft.endsWith('\n\n' + reply)) {
-      return draft.slice(0, -reply.length) + quote + option;
-    }
-  }
-  return (draft ? draft + '\n\n' : '') + quote + option;
-}
-
-function ReplyOption({ label, onPick }: { label: string; onPick: () => void }): React.ReactElement {
+function ReplyOption({
+  label,
+  busy,
+  onPick,
+  onEdit,
+}: {
+  label: string;
+  busy: boolean;
+  onPick: () => void;
+  onEdit: () => void;
+}): React.ReactElement {
   const { t } = useI18n();
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const text = React.useRef<HTMLSpanElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -540,7 +542,13 @@ function ReplyOption({ label, onPick }: { label: string; onPick: () => void }): 
       <BrutalButton
         variant="ghost"
         className="min-w-0 max-w-[30rem] text-left text-neutral-600 dark:text-zinc-300"
+        disabled={busy}
         onClick={onPick}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setMenu({ x: event.clientX, y: event.clientY });
+        }}
       >
         <span aria-hidden="true" className="self-start text-neutral-400">
           ↗
@@ -549,6 +557,21 @@ function ReplyOption({ label, onPick }: { label: string; onPick: () => void }): 
           {label}
         </span>
       </BrutalButton>
+      {menu && !busy && (
+        <ContextMenu anchor={menu} label={label} onClose={() => setMenu(null)}>
+          <button
+            type="button"
+            role="menuitem"
+            className={`${itemBase} ${itemDefault}`}
+            onClick={() => {
+              setMenu(null);
+              onEdit();
+            }}
+          >
+            {t('sidebar.regentTodo.editBeforeSending')}
+          </button>
+        </ContextMenu>
+      )}
       {(clipped || expanded) && (
         <BrutalButton
           variant="ghost"
@@ -564,27 +587,31 @@ function ReplyOption({ label, onPick }: { label: string; onPick: () => void }): 
   );
 }
 
-type PickReply = (todo: ChatTodo, option: string) => void;
-
 export function ChatTodoPrompt({
   chatId,
-  onPick,
+  onEdit,
 }: {
   chatId: string;
-  onPick: PickReply;
+  onEdit: (option: string) => void;
 }): React.ReactElement | null {
   const { states } = useChatStates();
-  const todo = states?.chats.find((row) => row.chatId === chatId)?.todo;
-  return todo ? <ChatTodoChoices key={todo.id} todo={todo} onPick={onPick} /> : null;
+  const todo = states?.chats.find((row) => row.chatId === chatId)?.todo ?? null;
+  const answer = useTodoAnswer(todo);
+  return todo ? (
+    <ChatTodoChoices key={todo.id} todo={todo} answer={answer} onEdit={onEdit} />
+  ) : null;
 }
 
 export function ChatTodoChoices({
   todo,
-  onPick,
+  answer,
+  onEdit,
 }: {
   todo: ChatTodo;
-  onPick: PickReply;
+  answer: TodoAnswer;
+  onEdit: (option: string) => void;
 }): React.ReactElement | null {
+  const { t } = useI18n();
   if (!todo.options.length) return null;
   return (
     <section
@@ -597,9 +624,20 @@ export function ChatTodoChoices({
       )}
       <div className="flex flex-wrap items-start gap-2">
         {todo.options.map((label, index) => (
-          <ReplyOption key={index + label} label={label} onPick={() => onPick(todo, label)} />
+          <ReplyOption
+            key={index + label}
+            label={label}
+            busy={answer.busy}
+            onPick={() => answer.send(index)}
+            onEdit={() => onEdit(label)}
+          />
         ))}
       </div>
+      {answer.failed && (
+        <p role="alert" className="text-xs text-brutal-red">
+          {t('sidebar.regentTodo.sendFailed')}
+        </p>
+      )}
     </section>
   );
 }

@@ -1542,6 +1542,41 @@
         }
       }
     },
+    "/api/v1/regent/todos/answer": {
+      "post": {
+        "operationId": "answerRegentTodo",
+        "x-legacy-path": "/mobile/client/regent/todos/answer",
+        "x-actions": [
+          "send"
+        ],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegentTodoRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/regent/steps/start": {
       "post": {
         "operationId": "startRegentStep",
@@ -3566,6 +3601,27 @@
           "counts"
         ],
         "title": "ApiChatStates",
+        "type": "object"
+      },
+      "RegentTodoRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "todo_id": {
+            "exclusiveMinimum": 0,
+            "title": "Todo Id",
+            "type": "integer"
+          },
+          "option": {
+            "minimum": 0,
+            "title": "Option",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "todo_id",
+          "option"
+        ],
+        "title": "RegentTodoRequest",
         "type": "object"
       },
       "RegentStepRequest": {

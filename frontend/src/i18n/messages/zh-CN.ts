@@ -1120,6 +1120,7 @@ export const zhCN = {
       clearProjectFilter: '全部项目',
     },
     regentTodo: {
+      editBeforeSending: '编辑后发送',
       expand: '展开',
       collapse: '收起',
       answer: '等你回答',

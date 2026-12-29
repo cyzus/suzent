@@ -48,20 +48,12 @@ class RegentPresentationTest {
         assertNull(regentBrief(turns, listOf(old, row("live", "running")), morning))
     }
 
-    @Test fun stepDraftMatchesServerAndPreservesEarlierTextWithoutDuplicates() {
+    @Test fun stepMessageMatchesServerWithOptionalProject() {
         val step = RegentStep(42, "Book tickets", "Seats are limited.", "Travel")
         val plain = "Book tickets\n\n> Travel: Seats are limited."
-        assertEquals(plain, step.appendTo(""))
+        assertEquals(plain, step.message)
         assertEquals("Book tickets\n\n> Seats are limited.", step.copy(projectName = null).message)
         assertEquals("Book tickets\n\n> Seats are limited.", step.copy(projectName = "").message)
-        val merged = step.appendTo("My draft")
-        assertEquals("My draft\n\n$plain", merged)
-        assertEquals(merged, step.appendTo(merged))
-        assertEquals("$merged\n\nLater", step.appendTo("$merged\n\nLater"))
-        assertTrue(step.matchesDraft(plain, hasAttachments = false))
-        assertFalse(step.matchesDraft(plain, hasAttachments = true))
-        assertFalse(step.matchesDraft(merged, hasAttachments = false))
-        assertFalse(step.matchesDraft("$plain ", hasAttachments = false))
     }
 
     @Test fun projectCountsIncludeStepsEvenWithoutAnActiveChat() {

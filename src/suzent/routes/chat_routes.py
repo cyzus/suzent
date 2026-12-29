@@ -1969,36 +1969,49 @@ async def answer_todo(request: Request) -> JSONResponse:
     The to-do closes before the message goes out, so a second click cannot
     answer twice, and opens again if the chat did not take the message.
     """
-    from suzent.api.access import forwarded
-    from suzent.api.resources import turn_config
-    from suzent.core.regent_todos import answer_message
-
     try:
-        option = (await request.json()).get("option")
-    except Exception:
-        option = None
-    todo_id = int(request.path_params["todo_id"])
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "Unknown option"}, status_code=400)
+    if not isinstance(body, dict) or type(body.get("option")) is not int:
+        return JSONResponse({"error": "Unknown option"}, status_code=400)
+    return await send_todo_answer(
+        request, int(request.path_params["todo_id"]), body["option"], mobile=False
+    )
+
+
+async def send_todo_answer(
+    request: Request, todo_id: int, option: int, *, mobile: bool
+) -> JSONResponse:
+    from suzent.api.access import authorize, forwarded
+    from suzent.api.resources import send, turn_config
+
     db = get_database()
     item = await asyncio.to_thread(db.get_todo, todo_id)
     if item is None:
         return JSONResponse({"error": "To-do not found"}, status_code=404)
-    if type(option) is not int or not 0 <= option < len(item.options):
+    if mobile:
+        authorize(request, item.chat_id, "send")
+    if not 0 <= option < len(item.options):
         return JSONResponse({"error": "Unknown option"}, status_code=400)
     chosen = item.options[option]
-    config, _native = await asyncio.to_thread(turn_config, item.chat_id, None)
-    if not await asyncio.to_thread(db.close_todo, todo_id, "answered", chosen):
-        return JSONResponse({"error": "Already answered"}, status_code=409)
-    try:
-        response = await chat_send(
-            forwarded(
-                request,
-                {
-                    "chat_id": item.chat_id,
-                    "message": answer_message(item, chosen),
-                    "config": config,
-                },
-            )
+    if chosen.lstrip().startswith("/"):
+        return JSONResponse(
+            {"error": "Cannot send a command as a reply"}, status_code=400
         )
+    if not await asyncio.to_thread(db.close_todo, todo_id, "answered", chosen):
+        return JSONResponse(
+            {"error": "Already answered"}, status_code=410 if mobile else 409
+        )
+    try:
+        payload: dict[str, Any] = {"chat_id": item.chat_id, "message": chosen}
+        if mobile:
+            response = await send(forwarded(request, payload))
+        else:
+            payload["config"], _ = await asyncio.to_thread(
+                turn_config, item.chat_id, None
+            )
+            response = await chat_send(forwarded(request, payload))
     except Exception:
         await asyncio.to_thread(db.reopen_todo, todo_id)
         raise

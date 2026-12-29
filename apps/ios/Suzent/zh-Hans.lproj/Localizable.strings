@@ -659,7 +659,7 @@
 
 "Ready for review" = "待查看";
 "Suggested next steps" = "下一步建议";
-"Add to draft" = "填入草稿";
+"Reply sent" = "回复已发送";
 "Daily brief" = "每日简报";
 "Since %@" = "自 %@ 起";
 "Start" = "开始";
@@ -667,3 +667,6 @@
 "Couldn’t update this suggestion" = "未能更新这条建议";
 "Check the latest suggestions and try again." = "请查看最新建议后重试。";
 "This suggestion is no longer available. Your draft is still here." = "这条建议已失效，草稿已保留。";
+"Edit before sending" = "编辑后发送";
+"Send now" = "立即发送";
+"Couldn’t send. Your edits are still here." = "发送失败，已保留你的修改。";

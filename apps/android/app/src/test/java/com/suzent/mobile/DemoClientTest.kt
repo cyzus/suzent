@@ -9,12 +9,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DemoClientTest {
-    @Test fun regentBoardKeepsSuggestionsAndDrafts() {
+    @Test fun regentBoardKeepsOriginalReplyTextAndIndexes() {
         val board = RegentBoard.parse(org.json.JSONObject("""{"chats":[{"chatId":"c","title":"Work","state":"idle","openTasks":0,"doneTasks":1,"todo":{"kind":"review","id":2,"title":"Which?","options":["Plan A","Plan B"]}}],"nextSteps":[{"id":3,"title":"Ship","why":"Done"}]}"""))
         val todo = requireNotNull(board.chats.single().todo)
-        assertEquals("Old\n\n> Which?\n\nPlan B", todo.draft(todo.options[1], "Old"))
-        assertEquals("> Which?\n\nPlan A", todo.draft(todo.options[0], ""))
-        assertEquals("Old\n\n> Which?\n\nPlan B", todo.draft("Plan B", "Old\n\n> Which?\n\nPlan A"))
+        assertFalse(board.todoActions)
+        assertEquals(RegentAnswer(2, 1, "Plan B", true), todo.answer(1))
+        assertEquals(RegentAnswer(2, 0, "Plan A", true), todo.answer(0, "Plan A"))
+        assertEquals(RegentAnswer(2, 0, "New reply", false), todo.answer(0, "New reply"))
+        assertNull(todo.answer(2))
+        assertNull(todo.answer(1, "   /command"))
+        assertNull(todo.answer(1, ""))
+        assertNull(todo.copy(options = listOf(" /command")).answer(0))
+        assertTrue(RegentBoard.parse(org.json.JSONObject().put("todoActions", true)).todoActions)
+        val call = ResourceRequests.answerRegentTodo(WireRegentTodoRequest(todo.id, 1))
+        assertEquals("POST", call.method)
+        assertEquals(2, call.body?.getInt("todo_id"))
+        assertEquals(1, call.body?.getInt("option"))
         assertEquals("Ship", board.nextSteps.single().title)
         assertTrue(RegentBoard.parse(org.json.JSONObject()).nextSteps.isEmpty())
     }

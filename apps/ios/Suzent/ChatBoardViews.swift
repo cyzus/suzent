@@ -246,7 +246,6 @@ func chatListStamp(_ date: Date, calendar: Calendar = .current, now: Date = .now
 /// ahead; resolved chats fold away at the end.
 struct RegentBoardPage: View {
     let model: MobileModel
-    let onDraft: () -> Void
     let open: (ChatBoardRow) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -254,6 +253,8 @@ struct RegentBoardPage: View {
     @State private var resolvedOpen = false
     @State private var briefOpen = false
     @State private var actionFailed = false
+    @State private var sentReply: Int?
+    @State private var editing: ReplyEdit?
 
     var body: some View {
         let rows = model.board.filter { $0.state != .idle || $0.todo?.kind == "review" }
@@ -298,9 +299,14 @@ struct RegentBoardPage: View {
                         .accessibilityAddTraits(.isHeader)
                         .padding(.leading, ChatRowLead.edge).padding(.top, 16).sidebarListRow()
                     ForEach(steps) { step in
-                        RegentStepCard(model: model, step: step, showProject: active == nil, onDraft: onDraft) { start in
+                        RegentStepCard(model: model, step: step, showProject: active == nil, onEdit: {
+                            editing = ReplyEdit(text: step.message) { text in
+                                await model.sendStep(step, text: text)
+                            }
+                        }) { start in
                             Task {
-                                if await model.actOnStep(step, start: start) {
+                                let ok = start ? await model.sendStep(step, text: step.message) : await model.dismissStep(step)
+                                if ok {
                                     if start { dismiss() }
                                 } else { actionFailed = true }
                             }
@@ -345,7 +351,19 @@ struct RegentBoardPage: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color.suzentBackground)
+            .overlay(alignment: .bottom) {
+                if sentReply != nil {
+                    SuzentToast(message: String(localized: "Reply sent"), systemImage: "checkmark")
+                        .padding(16).allowsHitTesting(false)
+                }
+            }
+            .task(id: sentReply) {
+                guard sentReply != nil else { return }
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { sentReply = nil }
+            }
             .navigationTitle("Tasks")
+            .sheet(item: $editing) { ReplyEditor(edit: $0) }
             .alert("Couldn’t update this suggestion", isPresented: $actionFailed) {
                 Button("OK", role: .cancel) {}
             } message: { Text("Check the latest suggestions and try again.") }
@@ -366,10 +384,8 @@ struct RegentBoardPage: View {
                 open(row)
             }.sidebarListRow(2)
             if let todo = row.todo {
-                RegentTodoCard(todo: todo, canReply: !model.busy && model.device?.permissions.send == true) { option in
-                    model.prepareReply(row, option: option)
-                    open(row)
-                }.padding(.horizontal, 16).padding(.bottom, 12).sidebarListRow()
+                RegentTodoCard(model: model, row: row, todo: todo, editing: $editing, onSent: { sentReply = todo.id }) { actionFailed = true }
+                    .padding(.horizontal, 16).padding(.bottom, 12).sidebarListRow()
             }
         }
     }
@@ -396,10 +412,63 @@ struct RegentFilterChip: View {
     }
 }
 
+struct ReplyEdit: Identifiable {
+    let id = UUID()
+    let text: String
+    let send: @MainActor (String) async -> Bool
+}
+
+struct ReplyEditor: View {
+    let edit: ReplyEdit
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var sending = false
+    @State private var failed = false
+    @FocusState private var focused: Bool
+
+    init(edit: ReplyEdit) {
+        self.edit = edit
+        _text = State(initialValue: edit.text)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack {
+                TextEditor(text: $text).suzentFont(PresentationTokens.typeChat)
+                    .focused($focused).disabled(sending)
+                if failed { Text("Couldn’t send. Your edits are still here.").foregroundStyle(Color.suzentDanger) }
+            }
+            .padding(16).navigationTitle("Edit before sending").navigationBarTitleDisplayMode(.inline)
+            .onAppear { focused = true }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(sending) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") {
+                        sending = true
+                        Task {
+                            if await edit.send(text.trimmingCharacters(in: .whitespacesAndNewlines)) { dismiss() }
+                            else { failed = true; sending = false }
+                        }
+                    }.disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }.interactiveDismissDisabled(sending).presentationDetents([.medium, .large])
+    }
+}
+
 struct RegentTodoCard: View {
+    let model: MobileModel
+    let row: ChatBoardRow
     let todo: RegentTodo
-    var canReply = true
-    let choose: (String) -> Void
+    @Binding var editing: ReplyEdit?
+    var onSent: () -> Void = {}
+    let onFailure: () -> Void
+
+    private func send(_ index: Int, text: String) async -> Bool {
+        guard await model.answerTodo(row, option: index, text: text) else { return false }
+        onSent()
+        return true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -407,10 +476,18 @@ struct RegentTodoCard: View {
             if let outcome = todo.outcome, !outcome.isEmpty {
                 Text(outcome).suzentFont(13).foregroundStyle(Color.suzentMuted)
             }
-            if canReply {
+            if model.canReply(to: row) {
                 WrapLayout(spacing: 8) {
-                    ForEach(Array(todo.options.enumerated()), id: \.offset) { _, option in
-                        RegentReplyOption(option: option) { choose(option) }
+                    ForEach(Array(todo.options.enumerated()), id: \.offset) { index, option in
+                        RegentReplyOption(option: option, edit: {
+                            editing = ReplyEdit(text: option) { text in
+                                await send(index, text: text)
+                            }
+                        }) {
+                            Task {
+                                if !(await send(index, text: option)) { onFailure() }
+                            }
+                        }.disabled(model.busy)
                     }
                 }
             }
@@ -420,6 +497,7 @@ struct RegentTodoCard: View {
 
 private struct RegentReplyOption: View {
     let option: String
+    let edit: () -> Void
     let choose: () -> Void
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
@@ -439,7 +517,10 @@ private struct RegentReplyOption: View {
                         }
                 }.multilineTextAlignment(.leading).padding(12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
-            }.accessibilityHint("Add to draft")
+            }
+            .accessibilityHint("Send now")
+            .contextMenu { Button("Edit before sending", action: edit) }
+            .accessibilityAction(named: Text("Edit before sending"), edit)
             if expanded || (visibleHeight > 0 && fullHeight > visibleHeight + 0.5) {
                 Button { expanded.toggle() } label: {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").frame(width: 44, height: 44)
@@ -455,7 +536,7 @@ private struct RegentStepCard: View {
     let model: MobileModel
     let step: RegentStep
     let showProject: Bool
-    let onDraft: () -> Void
+    let onEdit: () -> Void
     let act: (Bool) -> Void
 
     private var content: some View {
@@ -475,16 +556,16 @@ private struct RegentStepCard: View {
     var body: some View {
         Group {
             if model.canStartStep {
-                Button {
-                    if model.prepareStep(step) { onDraft() }
-                } label: { content }
-                .buttonStyle(.plain)
-                .accessibilityHint("Add to draft")
+                Button { act(true) } label: { content }
+                    .buttonStyle(.plain)
+                    .disabled(model.streaming || model.selected?.isRunning == true)
+                    .accessibilityHint("Start")
+                    .accessibilityAction(named: Text("Edit before sending"), onEdit)
             } else { content }
         }
         .contextMenu {
             if model.canStartStep {
-                Button("Start") { act(true) }
+                Button("Edit before sending", action: onEdit)
                     .disabled(model.streaming || model.selected?.isRunning == true)
             }
             if model.canDismissStep { Button("Not this one") { act(false) } }

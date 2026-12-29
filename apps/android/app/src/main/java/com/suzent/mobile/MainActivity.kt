@@ -1667,6 +1667,8 @@ private fun ColumnScope.Conversation(
 ) {
     DisposableEffect(model) { onDispose { model.voice.stop() } }
     val chat = model.selected ?: return
+    var regentEdit by remember(chat.id) { mutableStateOf<RegentEdit?>(null) }
+    regentEdit?.let { RegentEditSheet(model, it) { regentEdit = null } }
     val railChoices = remember(chat.id) { RailChoices() }
     var streamGeneration by remember(chat.id) { mutableIntStateOf(0) }
     var sawStreaming by remember(chat.id) { mutableStateOf(false) }
@@ -1911,7 +1913,7 @@ private fun ColumnScope.Conversation(
         }
         suggested?.todo?.let { todo ->
             item(key = "todo:${todo.id}") {
-                RegentTodoCard(todo, !model.busy, Modifier.padding(bottom = 8.dp)) { model.prepareReply(suggested, it) }
+                RegentTodoCard(model, suggested, Modifier.padding(bottom = 8.dp), edit = { regentEdit = it })
             }
         }
         if (live) item(key = "live") {

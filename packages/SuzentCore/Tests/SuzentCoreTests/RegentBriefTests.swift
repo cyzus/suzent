@@ -43,14 +43,9 @@ import Testing
     #expect(try JSONDecoder().decode(RegentBoard.self, from: Data(#"{"chats":[]}"#.utf8)).stepActions == nil)
 }
 
-@Test func stepDraftMatchesRegentAndPreservesNotes() throws {
+@Test func stepMessageMatchesRegent() throws {
     let data = Data(#"[{"id":1,"title":"Review","projectName":"App","why":"Build done"},{"id":2,"title":"Check","why":"Ready"}]"#.utf8)
     let steps = try JSONDecoder().decode([RegentStep].self, from: data)
     #expect(steps[0].message == "Review\n\n> App: Build done")
     #expect(steps[1].message == "Check\n\n> Ready")
-    #expect(steps[0].draft(after: "") == steps[0].message)
-    let draft = steps[0].draft(after: "Keep this")
-    #expect(draft == "Keep this\n\nReview\n\n> App: Build done")
-    #expect(steps[0].draft(after: draft) == draft)
-    #expect(steps[1].draft(after: draft).hasPrefix(draft))
 }
