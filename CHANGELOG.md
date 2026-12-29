@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Edit suggested replies below the conversation and see Regent’s next steps on your phone
 - Remove legacy yellow-and-black borders from approvals, activity rail, and chat chrome
 - Read Regent’s daily brief and edit suggested next steps before sending
+- Send suggested replies with one click or tap and edit them on right-click or long press
 
 ## [v0.34.4] - 2026-12-25
 
