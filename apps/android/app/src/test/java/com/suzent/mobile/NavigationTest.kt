@@ -28,4 +28,25 @@ class NavigationTest {
         assertEquals("New", merged.chats.first { it.id == "a" }.title)
         assertNull(merged.nextOffset)
     }
+    @Test fun localChatPagePreservesParentChildTreesAcrossBoundaries() {
+        val chats = listOf(
+            Chat("deep-sub", "Deep worker needle", false, emptyList(), projectId = "p1", platform = "subagent", parentChatId = "recent-fork"),
+            Chat("recent-fork", "Recent fork", false, emptyList(), projectId = "p1", forkedFromId = "old-parent"),
+            Chat("pinned-child", "Child of pinned", false, emptyList(), projectId = "p1", platform = "subagent", parentChatId = "pinned-parent"),
+            Chat("filler-1", "Filler 1", false, emptyList(), projectId = "p1"),
+            Chat("filler-2", "Filler 2", false, emptyList(), projectId = "p1"),
+            Chat("old-parent", "Old parent", false, emptyList(), projectId = "p1"),
+            Chat("pinned-parent", "Pinned parent", false, emptyList(), projectId = "p1", pinned = true),
+        )
+        val recent = localChatPage(chats, ChatPageQuery(), offset = 0, limit = 2)
+        val recentIds = recent.chats.map { it.id }.toSet()
+        assertTrue(setOf("old-parent", "recent-fork", "deep-sub").all { it in recentIds })
+        assertEquals(2, recent.nextOffset)
+
+        val pinned = localChatPage(chats, ChatPageQuery("pinned"), offset = 0, limit = 10)
+        assertEquals(setOf("pinned-parent", "pinned-child"), pinned.chats.map { it.id }.toSet())
+
+        val search = localChatPage(chats, ChatPageQuery("search", "needle"), offset = 0, limit = 10)
+        assertEquals(setOf("deep-sub", "recent-fork", "old-parent"), search.chats.map { it.id }.toSet())
+    }
 }

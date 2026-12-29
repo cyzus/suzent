@@ -44,7 +44,75 @@ public func localChatPage(_ chats: [Chat], query: ChatPageQuery, offset: Int, li
     }
     let page = Array(rows.dropFirst(offset).prefix(limit))
     let next = offset + page.count
-    return ChatPage(chats: page, total: rows.count, nextOffset: next < rows.count ? next : nil)
+    let expanded = expandLocalPageTrees(page, from: chats, kind: query.kind)
+    return ChatPage(chats: expanded, total: rows.count, nextOffset: next < rows.count ? next : nil)
+}
+
+private func expandLocalPageTrees(_ primary: [Chat], from allChats: [Chat], kind: String) -> [Chat] {
+    guard !primary.isEmpty else { return primary }
+    let pool = allChats.filter { chat in
+        !chat.isRegent && (kind == "search" || !chat.isScheduled)
+    }
+    let byID = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let order = Dictionary(pool.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    let scheduledIDs = scheduledChatIDs(pool)
+
+    func parentID(of chat: Chat) -> String? {
+        if chat.isSubagent {
+            guard let pid = chat.parentChatId, pid != chat.id, byID[pid] != nil else { return nil }
+            return pid
+        }
+        if chat.isFork {
+            guard let pid = chat.forkedFromChatId, pid != chat.id,
+                  let parent = byID[pid], !scheduledIDs.contains(pid),
+                  chat.projectId == nil || parent.projectId == nil || chat.projectId == parent.projectId
+            else { return nil }
+            return pid
+        }
+        return nil
+    }
+
+    var included = Set(primary.map(\.id))
+    // 1. Walk upward so children keep their parent chain.
+    for chat in primary {
+        var chain: [String] = []
+        var curr = parentID(of: chat)
+        var seen: Set<String> = [chat.id]
+        while let pid = curr, seen.insert(pid).inserted, let parent = byID[pid] {
+            chain.append(pid)
+            if kind == "pinned" {
+                if parent.pinned == true {
+                    included.formUnion(chain)
+                    break
+                }
+            } else {
+                included.insert(pid)
+            }
+            curr = parentID(of: parent)
+        }
+    }
+
+    // 2. Walk downward so parents include their descendants.
+    if kind != "search" {
+        var childrenByParent: [String: [String]] = [:]
+        for chat in pool {
+            if let pid = parentID(of: chat) {
+                childrenByParent[pid, default: []].append(chat.id)
+            }
+        }
+        var queue = Array(included)
+        var head = 0
+        while head < queue.count {
+            let pid = queue[head]
+            head += 1
+            for cid in childrenByParent[pid] ?? [] where included.insert(cid).inserted {
+                queue.append(cid)
+            }
+        }
+    }
+
+    guard included.count > primary.count else { return primary }
+    return included.compactMap { byID[$0] }.sorted { order[$0.id, default: Int.max] < order[$1.id, default: Int.max] }
 }
 
 public extension MobileClient {

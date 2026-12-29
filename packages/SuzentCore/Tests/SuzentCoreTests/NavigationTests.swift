@@ -39,3 +39,30 @@ import Testing
     let page = try JSONDecoder().decode(ChatPage.self, from: Data(#"{"chats":[],"total":1005,"nextOffset":30}"#.utf8))
     #expect(page.nextOffset == 30)
 }
+
+@Test func localChatPagePreservesParentChildTreesAcrossBoundaries() throws {
+    let json = #"""
+    [
+      {"id":"deep-sub","title":"Deep worker needle","platform":"subagent","parentChatId":"recent-fork","projectId":"p1"},
+      {"id":"recent-fork","title":"Recent fork","forkedFromChatId":"old-parent","projectId":"p1"},
+      {"id":"pinned-child","title":"Child of pinned","platform":"subagent","parentChatId":"pinned-parent","projectId":"p1"},
+      {"id":"filler-1","title":"Filler 1","projectId":"p1"},
+      {"id":"filler-2","title":"Filler 2","projectId":"p1"},
+      {"id":"old-parent","title":"Old parent","projectId":"p1"},
+      {"id":"pinned-parent","title":"Pinned parent","pinned":true,"projectId":"p1"}
+    ]
+    """#
+    let chats = try JSONDecoder().decode([Chat].self, from: Data(json.utf8))
+    let recent = localChatPage(chats, query: ChatPageQuery(), offset: 0, limit: 2)
+    let recentIDs = Set(recent.chats.map(\.id))
+    #expect(recentIDs.contains("old-parent"))
+    #expect(recentIDs.contains("recent-fork"))
+    #expect(recentIDs.contains("deep-sub"))
+    #expect(recent.nextOffset == 2)
+
+    let pinned = localChatPage(chats, query: ChatPageQuery("pinned"), offset: 0, limit: 10)
+    #expect(Set(pinned.chats.map(\.id)) == ["pinned-parent", "pinned-child"])
+
+    let search = localChatPage(chats, query: ChatPageQuery("search", value: "needle"), offset: 0, limit: 10)
+    #expect(Set(search.chats.map(\.id)) == ["deep-sub", "recent-fork", "old-parent"])
+}
