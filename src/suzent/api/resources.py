@@ -358,12 +358,18 @@ def chat_summaries(
 async def chat_states(request: Request) -> JSONResponse:
     """Regent's board, limited to the chats shared with this phone."""
     from suzent.core.chat_status import count_states, list_chat_states
+    from suzent.core.regent_next_steps import open_next_steps
+    from suzent.core.regent_todos import attach_todos
 
     grant = authorize(request)
     # Polled with every chat list refresh: keep its queries off the event loop.
     rows = await asyncio.to_thread(list_chat_states)
     rows = [row for row in rows if grant.permissions.permits_chat(row["chatId"])]
-    return reply({"chats": rows, "counts": count_states(rows)})
+    rows = await asyncio.to_thread(attach_todos, rows)
+    payload = {"chats": rows, "counts": count_states(rows)}
+    if grant.permissions.all_chats:
+        payload["nextSteps"] = await asyncio.to_thread(open_next_steps)
+    return reply(payload)
 
 
 async def chat_page(request: Request) -> JSONResponse:

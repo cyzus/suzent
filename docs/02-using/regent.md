@@ -108,7 +108,8 @@ you what to do next. It has two tabs:
   suggested one first. Clicking one sends it to that chat as your reply and the
   work goes on; replying in the chat yourself does the same. **Already handled**
   and **Seen it** take an item off without a reply. In the session itself, the
-  same question waits right above the message box.
+  question appears below the latest reply. Pick an option to add it to your
+  draft, then edit and send it when ready. Expand a long option to read it in full.
 
   Below them, **Suggested next** holds up to three things Regent thinks are
   worth starting, each with its reason. Nothing begins until you press
@@ -262,6 +263,15 @@ appear in the conversation, alongside expandable activity and tool approvals.
 Animations pause in the background and respect reduced-motion settings. The
 chats Regent's board tracks lead the phone's **Recent** list, under **Waiting on
 you** and **Running**, with **Resolved** folded at the end of the list.
+
+On the phone’s Regent board, **Ready for review** lists finished work that
+needs your attention. **Suggested next steps** shows what Regent recommends
+and why. Start or dismiss these suggestions on your computer.
+
+When a conversation offers replies, tap one below the last message or on
+the board to add it to the conversation’s draft. You can edit it before
+sending. Phones with access to selected conversations can use reply cards
+inside those conversations if they have permission to send.
 
 Phones restricted to selected conversations cannot open Regent, because Regent
 can read and coordinate work across projects. Sending, stopping and approving

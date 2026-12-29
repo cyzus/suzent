@@ -512,31 +512,94 @@ function TodoOptions({
   );
 }
 
-/** A chat's open to-do, kept right above its message box. */
-export function ChatTodoPrompt({ chatId }: { chatId: string }): React.ReactElement | null {
+export function todoReplyDraft(draft: string, todo: ChatTodo, option: string): string {
+  const quote = '> ' + todo.title + '\n\n';
+  for (const previous of todo.options) {
+    const reply = quote + previous;
+    if (draft === reply || draft.endsWith('\n\n' + reply)) {
+      return draft.slice(0, -reply.length) + quote + option;
+    }
+  }
+  return (draft ? draft + '\n\n' : '') + quote + option;
+}
+
+function ReplyOption({ label, onPick }: { label: string; onPick: () => void }): React.ReactElement {
+  const { t } = useI18n();
+  const text = React.useRef<HTMLSpanElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  React.useEffect(() => {
+    const node = text.current;
+    if (!node || expanded) return;
+    const observer = new ResizeObserver(() => setClipped(node.scrollHeight > node.clientHeight));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [expanded, label]);
+  return (
+    <div className="flex items-center max-w-full rounded-xl border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:border-neutral-300">
+      <BrutalButton
+        variant="ghost"
+        className="min-w-0 max-w-[30rem] text-left text-neutral-600 dark:text-zinc-300"
+        onClick={onPick}
+      >
+        <span aria-hidden="true" className="self-start text-neutral-400">
+          ↗
+        </span>
+        <span ref={text} className={expanded ? 'font-normal' : 'font-normal line-clamp-2'}>
+          {label}
+        </span>
+      </BrutalButton>
+      {(clipped || expanded) && (
+        <BrutalButton
+          variant="ghost"
+          size="xs"
+          className="shrink-0 self-end text-neutral-500"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {t(expanded ? 'sidebar.regentTodo.collapse' : 'sidebar.regentTodo.expand')}
+        </BrutalButton>
+      )}
+    </div>
+  );
+}
+
+type PickReply = (todo: ChatTodo, option: string) => void;
+
+export function ChatTodoPrompt({
+  chatId,
+  onPick,
+}: {
+  chatId: string;
+  onPick: PickReply;
+}): React.ReactElement | null {
   const { states } = useChatStates();
-  const todo = states?.chats.find((row) => row.chatId === chatId)?.todo ?? null;
-  const answer = useTodoAnswer(todo);
-  if (!todo || todo.options.length === 0) return null;
+  const todo = states?.chats.find((row) => row.chatId === chatId)?.todo;
+  return todo ? <ChatTodoChoices key={todo.id} todo={todo} onPick={onPick} /> : null;
+}
+
+export function ChatTodoChoices({
+  todo,
+  onPick,
+}: {
+  todo: ChatTodo;
+  onPick: PickReply;
+}): React.ReactElement | null {
+  if (!todo.options.length) return null;
   return (
     <section
       aria-label={todo.title}
-      className="space-y-2.5 border border-neutral-300 bg-white px-3.5 py-3 dark:border-zinc-700 dark:bg-zinc-800"
+      className="chat-transcript-column mx-auto mt-4 space-y-2 text-sm [overflow-wrap:anywhere]"
     >
-      <div>
-        <p className="flex items-start gap-2 text-[13px] font-semibold leading-snug text-neutral-900 dark:text-white">
-          <span className="flex h-[1.3em] items-center">
-            <ChatStatusMark status={todo.kind === 'review' ? 'resolved' : 'reply'} decorative />
-          </span>
-          {todo.title}
-        </p>
-        {todo.outcome && (
-          <p className="mt-1 pl-4 text-[11.5px] leading-relaxed text-neutral-500 dark:text-zinc-400">
-            {todo.outcome}
-          </p>
-        )}
+      <p className="font-semibold">{todo.title}</p>
+      {todo.outcome && (
+        <p className="text-xs text-neutral-500 dark:text-zinc-400">{todo.outcome}</p>
+      )}
+      <div className="flex flex-wrap items-start gap-2">
+        {todo.options.map((label, index) => (
+          <ReplyOption key={index + label} label={label} onPick={() => onPick(todo, label)} />
+        ))}
       </div>
-      <TodoOptions options={todo.options} answer={answer} />
     </section>
   );
 }

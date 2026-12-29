@@ -70,7 +70,7 @@ import {
   useApprovalRestore,
 } from '../hooks/chat/useApprovalRestore';
 import { NewChatView } from './NewChatView';
-import { ChatTodoPrompt } from './sidebar/RegentTodo';
+import { ChatTodoPrompt, todoReplyDraft } from './sidebar/RegentTodo';
 import { FocalBriefing } from './chat/FocalBriefing';
 import { RegentDailyBrief } from './chat/RegentDailyBrief';
 import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
@@ -4887,6 +4887,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             />
                           )}
                           <TurnMemoriesList onOpenNote={onOpenNote} />
+                          {currentChatId &&
+                            currentChatId !== FOCAL_CHAT_ID &&
+                            !childTaskId &&
+                            !streamingForCurrentChat && (
+                              <ChatTodoPrompt
+                                key={currentChatId}
+                                chatId={currentChatId}
+                                onPick={(todo, option) => {
+                                  setInput((draft) => todoReplyDraft(draft, todo, option));
+                                  composerFocusRef.current?.focus();
+                                }}
+                              />
+                            )}
                           {currentChatId === FOCAL_CHAT_ID && !isStreaming && (
                             <div className="chat-transcript-column mx-auto mt-6">
                               <RegentDailyBrief turns={[...unloadedOutline, ...safeMessages]} />
@@ -4950,9 +4963,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               onAnswer={() => composerFocusRef.current?.focus()}
                             />
                           )}
-                        {currentChatId && currentChatId !== FOCAL_CHAT_ID && !childTaskId && (
-                          <ChatTodoPrompt key={`todo-${currentChatId}`} chatId={currentChatId} />
-                        )}
                         {currentQueue && currentQueue.length > 0 && (
                           <QueuedMessages
                             items={currentQueue}
