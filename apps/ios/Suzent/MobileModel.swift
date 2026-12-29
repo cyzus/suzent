@@ -136,9 +136,12 @@ private actor DownloadGate {
             if Date().timeIntervalSince(lastNavigationRefresh) >= 60 {
                 let recentIDs = chatPages[ChatPageQuery()]?.chats.map(\.id)
                 let pinnedIDs = chatPages[ChatPageQuery("pinned")]?.chats.map(\.id)
-                let recent = chatPages[ChatPageQuery()].map { $0.chats.count <= 30 } == true
+                let isSinglePage: (ChatPage?) -> Bool = { page in
+                    page.map { $0.nextOffset == 30 || ($0.nextOffset == nil && $0.total <= 30) } ?? true
+                }
+                let recent = chatPages[ChatPageQuery()] != nil && isSinglePage(chatPages[ChatPageQuery()])
                     ? try await client.chatPage(ChatPageQuery(), offset: 0, limit: 30) : nil
-                let pinned = (chatPages[ChatPageQuery("pinned")]?.chats.count ?? 0) <= 30
+                let pinned = isSinglePage(chatPages[ChatPageQuery("pinned")])
                     ? try await client.chatPage(ChatPageQuery("pinned"), offset: 0, limit: 30) : nil
                 guard current == generation, revision == navigationRevision else { return }
                 if let recent, !loadingPages.contains(ChatPageQuery()), chatPages[ChatPageQuery()]?.chats.map(\.id) == recentIDs {

@@ -33,7 +33,64 @@ fun localChatPage(chats: List<Chat>, query: ChatPageQuery, offset: Int, limit: I
     }
     val page = rows.drop(offset).take(limit)
     val next = offset + page.size
-    return ChatPage(page, rows.size, next.takeIf { it < rows.size })
+    val expanded = expandLocalPageTrees(page, chats, query.kind)
+    return ChatPage(expanded, rows.size, next.takeIf { it < rows.size })
+}
+
+private fun expandLocalPageTrees(primary: List<Chat>, allChats: List<Chat>, kind: String): List<Chat> {
+    if (primary.isEmpty()) return primary
+    val pool = allChats.filter { !it.isRegent && (kind == "search" || !it.isScheduled) }
+    val byId = pool.associateBy { it.id }
+    val order = pool.mapIndexed { index, chat -> chat.id to index }.toMap()
+    val scheduledIds = scheduledChatIds(pool)
+
+    fun parentIdOf(chat: Chat): String? = when {
+        chat.isSubagent -> chat.parentChatId?.takeIf { it != chat.id && it in byId }
+        chat.isFork -> chat.forkedFromId?.takeIf { pid ->
+            val parent = byId[pid] ?: return@takeIf false
+            pid != chat.id && pid !in scheduledIds &&
+                (chat.projectId == null || parent.projectId == null || chat.projectId == parent.projectId)
+        }
+        else -> null
+    }
+
+    val included = primary.map { it.id }.toMutableSet()
+    for (chat in primary) {
+        val chain = mutableListOf<String>()
+        var curr = parentIdOf(chat)
+        val seen = mutableSetOf(chat.id)
+        while (curr != null && seen.add(curr)) {
+            val parent = byId[curr] ?: break
+            chain.add(curr)
+            if (kind == "pinned") {
+                if (parent.pinned) {
+                    included.addAll(chain)
+                    break
+                }
+            } else {
+                included.add(curr)
+            }
+            curr = parentIdOf(parent)
+        }
+    }
+
+    if (kind != "search") {
+        val childrenByParent = mutableMapOf<String, MutableList<String>>()
+        for (chat in pool) {
+            val pid = parentIdOf(chat) ?: continue
+            childrenByParent.getOrPut(pid) { mutableListOf() }.add(chat.id)
+        }
+        val queue = ArrayDeque(included)
+        while (queue.isNotEmpty()) {
+            val pid = queue.removeFirst()
+            for (cid in childrenByParent[pid].orEmpty()) {
+                if (included.add(cid)) queue.addLast(cid)
+            }
+        }
+    }
+
+    if (included.size == primary.size) return primary
+    return included.mapNotNull { byId[it] }.sortedBy { order[it.id] ?: Int.MAX_VALUE }
 }
 suspend fun MobileClient.initialNavigation(): InitialNavigation = coroutineScope {
     val metadata = async { navigationMetadata() }
