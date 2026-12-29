@@ -51,11 +51,12 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from suzent.logger import get_logger
-from suzent.relay.agent import PROTOCOL, _Tunnel
+from suzent.relay.agent import _Tunnel
 
 logger = get_logger(__name__)
 
 E2E_PATH = "/__suzent_e2e__"
+PHONE_PROTOCOL = 2  # Inner frames are independent of agent/relay negotiation.
 PROTOCOL_NAME = b"suzent-e2e/1"
 PROTOCOL_NAME_V2 = b"suzent-e2e/2"
 E2E_VERSION = 2
@@ -397,7 +398,7 @@ class E2EEndpoint:
             )
             await send({"type": "websocket.send", "bytes": reply})
             channel = _EncryptedSocket(receive, send, session)
-            await _Tunnel(channel, self.app, PROTOCOL).serve()  # type: ignore[arg-type]
+            await _Tunnel(channel, self.app, PHONE_PROTOCOL).serve()  # type: ignore[arg-type]
         except (E2EError, TimeoutError) as exc:
             logger.info("Relay E2E session ended: {}", exc)
         if channel is None or not channel.closed:

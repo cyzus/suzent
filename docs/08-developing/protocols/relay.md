@@ -23,10 +23,15 @@ Suzent (RelayAgent) ──WSS /agent?th=<sha256(token)>──▶ relay ◀──
   256-bit random token (`new_channel_token()`, `[A-Za-z0-9_-]{16,128}`). The
   relay only ever sees `sha256(token)` from the desktop; callers present the
   token itself in the URL.
-- The first frame is `{t:'register', tokenHash, name, ver, proto: 2, key?}`.
+- The first frame is `{t:'register', tokenHash, name, ver, proto: 3, resume: [...], key?}`.
   `key` is the relay's `RELAY_REGISTRATION_KEY` or a minted relay token.
-- Protocol 2 is offered and used when the relay answers with `proto >= 2`;
-  older relays fall back to protocol 1 (base64 JSON bodies).
+- Protocol 3 adds a per-stream byte window. Each response or WebSocket waits
+  for `ack {id, n}` when outstanding payload bytes reach the advertised window.
+  Older relays select protocol 2 or omit the version for protocol 1 (base64).
+  Frames inside encrypted phone sessions stay on protocol 2.
+- On disconnect, HTTP requests end. Accepted WebSockets wait up to 30 seconds.
+  The desktop offers their IDs in `resume` (empty initially). Only IDs returned
+  in `resumed` survive, each with fresh credit. In-flight messages can be lost.
 
 ## Serving requests
 
@@ -51,7 +56,7 @@ mistaken for a loopback client:
 | `wclose` | `websocket.disconnect`. |
 
 Responses go back as `hres` (repeated headers such as `set-cookie` as a list),
-body chunks of at most 1 MiB (`HCHUNK` binary frames in protocol 2), then
+body chunks of at most 256 KiB (`HCHUNK` binary frames in protocols 2 and 3), then
 `hend`. An exception before the response starts becomes `herr`.
 
 ## Connection lifecycle

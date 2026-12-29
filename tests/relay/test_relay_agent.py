@@ -104,6 +104,7 @@ class FakeRelay:
 
     def __init__(self, *, proto: int = 2, reject: int | None = None) -> None:
         self.proto = proto
+        self.resumed: list[str] = []
         self.reject = reject
         self.registrations: list[dict[str, Any]] = []
         self.agent: ServerConnection | None = None
@@ -135,6 +136,8 @@ class FakeRelay:
         reply: dict[str, Any] = {"t": "registered"}
         if self.proto >= 2:
             reply["proto"] = self.proto
+        if self.proto == 3:
+            reply.update(window=65536, resumed=self.resumed)
         await ws.send(json.dumps(reply))
         self.agent = ws
         th = register["tokenHash"]
@@ -272,7 +275,8 @@ async def test_registers_with_hash_key_and_protocol(token: str) -> None:
             assert register["tokenHash"] == token_hash(token)
             assert register["key"] == "reg-key"
             assert register["name"] == "Desk"
-            assert register["proto"] == 2
+            assert register["proto"] == 3
+            assert register["resume"] == []
             assert relay.paths[0] == f"/agent?th={token_hash(token)}"
             assert agent.status.state == RelayState.CONNECTED
             assert agent.status.protocol == 2
@@ -612,5 +616,76 @@ async def test_backoff_resets_after_a_registered_session(
                 await relay.agent.close(1012, "restart")
                 await asyncio.wait_for(relay.registered.wait(), 5)
             assert delays[:3] == [1, 1, 1]
+        finally:
+            await agent.stop()
+
+
+async def test_credit_is_per_stream_and_cancel_interrupts_wait(token: str) -> None:
+    async with FakeRelay(proto=3) as relay:
+        agent = await connected(relay, token)
+        try:
+            assert agent.status.protocol == 3
+            await relay.send(
+                {"t": "hreq", "id": "a", "method": "GET", "path": "/hooks/large"}
+            )
+            assert (await relay.next())["t"] == "hres"
+            first = await relay.next()
+            assert len(first["data"]) >= 65536
+            await relay.send({"t": "ack", "id": "a", "n": 1})
+            await relay.send(
+                {"t": "hreq", "id": "b", "method": "GET", "path": "/hooks/events"}
+            )
+            assert (await relay.next())["id"] == "b"
+            _, events = await relay.response("b")
+            assert b"data: 2" in events
+            await relay.send({"t": "ack", "id": "a", "n": len(first["data"])})
+            assert (await relay.next())["id"] == "a"
+            await relay.send({"t": "hcancel", "id": "a"})
+        finally:
+            await agent.stop()
+
+
+async def test_resume_preserves_only_confirmed_sockets_and_resets_credit(
+    token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("suzent.relay.agent.random.uniform", lambda a, b: 0.01)
+    async with FakeRelay(proto=3) as relay:
+        agent = await connected(relay, token)
+        try:
+            for key in ("keep", "gone"):
+                await relay.send({"t": "wopen", "id": key, "path": "/ws/echo"})
+                assert (await relay.next())["t"] == "wopened"
+            await relay.send({"t": "wmsg", "id": "keep", "s": "x" * 65536})
+            assert (await relay.next())["data"].startswith(b"echo:")
+            relay.resumed = ["keep"]
+            relay.registered.clear()
+            assert relay.agent
+            await relay.agent.close(1012, "restart")
+            await asyncio.wait_for(relay.registered.wait(), 5)
+            assert set(relay.registrations[-1]["resume"]) == {"keep", "gone"}
+            assert (await relay.next())["data"] == b"x" * 65536
+            await relay.send({"t": "ack", "id": "keep", "n": 65536})
+            for key in ("gone", "keep"):
+                await relay.send({"t": "wmsg", "id": key, "s": "ok"})
+            assert (await relay.next())["id"] == "keep"
+            assert (await relay.next())["data"] == b"ko"
+        finally:
+            await agent.stop()
+
+
+async def test_resume_expires_while_waiting_for_redial(
+    token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("suzent.relay.agent.RESUME_TIMEOUT_S", 0.01)
+    async with FakeRelay(proto=3) as relay:
+        agent = await connected(relay, token)
+        try:
+            await relay.send({"t": "wopen", "id": "expired", "path": "/ws/echo"})
+            assert (await relay.next())["t"] == "wopened"
+            relay.registered.clear()
+            assert relay.agent is not None
+            await relay.agent.close(1012, "restart")
+            await asyncio.wait_for(relay.registered.wait(), 5)
+            assert relay.registrations[-1]["resume"] == []
         finally:
             await agent.stop()
