@@ -2904,3 +2904,52 @@ def test_regent_step_permissions_and_delivery(
     assert client.post(start, json=body).status_code == 403
     assert client.post(dismiss, json={"step_id": 43}).status_code == 200
     assert closed == {42: "started", 43: "dismissed"}
+
+
+def test_mobile_todo_sends_only_the_chosen_reply_in_the_shared_chat(
+    setup_client: tuple[TestClient, PairingStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, store = setup_client
+    path = "/mobile/client/regent/todos/answer"
+    body = {"todo_id": 12, "option": 1}
+    item = SimpleNamespace(
+        chat_id="shared", title="Try A?", options=["A", "B", "/reset"]
+    )
+    sent: list[dict] = []
+    closed: dict[int, str] = {}
+
+    def close(todo_id: int, status: str, chosen: str) -> bool:
+        if todo_id in closed:
+            return False
+        closed[todo_id] = chosen
+        return True
+
+    async def deliver(request: Request) -> JSONResponse:
+        sent.append(await request.json())
+        return JSONResponse({}, status_code=409 if len(sent) == 1 else 202)
+
+    db = SimpleNamespace(
+        get_todo=lambda _: item, close_todo=close, reopen_todo=closed.pop
+    )
+    monkeypatch.setattr("suzent.routes.chat_routes.get_database", lambda: db)
+    monkeypatch.setattr("suzent.routes.chat_routes.chat_send", deliver)
+    for permissions in [dict(chat_ids=["private"], send=True), dict(all_chats=True)]:
+        device = grant(store, **permissions)
+        client.headers["Authorization"] = f"Bearer {device['token']}"
+        assert client.post(path, json=body).status_code == 403
+    assert not sent and not closed
+    device = grant(store, chat_ids=["shared"], send=True)
+    client.headers["Authorization"] = f"Bearer {device['token']}"
+    for invalid in (True, -1, 2, 99, "1"):
+        assert client.post(path, json=dict(body, option=invalid)).status_code == 400
+    assert client.post(path, json=dict(body, chat_id="private")).status_code == 400
+    assert not sent and not closed
+    assert client.post(path, json=body).status_code == 409
+    assert not closed
+    assert client.post(path, json=body).status_code == 202
+    assert client.post(path, json=body).status_code == 410
+    assert closed == {12: "B"}
+    assert len(sent) == 2
+    assert sent[-1]["message"] == "B"
+    assert sent[-1]["chat_id"] == "shared"
+    assert sent[-1]["sent_from"] == FROM_PHONE

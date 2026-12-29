@@ -238,6 +238,11 @@ export interface WireRegentStepRequest {
   step_id: number;
 }
 
+export interface WireRegentTodoRequest {
+  todo_id: number;
+  option: number;
+}
+
 export interface WireRegentWakeupCancelRequest {
   job_id: number;
 }
@@ -328,6 +333,7 @@ export const resourceRequests = {
   answerSurface: (body: WireSurfaceAnswerRequest): ResourceRequest => ({path: resourcePath("/api/v1/surface-answer", {}), method: "POST", readOnly: false, body}),
   voice: (): ResourceRequest => ({path: resourcePath("/api/v1/voice", {}), method: "GET", readOnly: true}),
   chatStates: (): ResourceRequest => ({path: resourcePath("/api/v1/chat-states", {}), method: "GET", readOnly: true}),
+  answerRegentTodo: (body: WireRegentTodoRequest): ResourceRequest => ({path: resourcePath("/api/v1/regent/todos/answer", {}), method: "POST", readOnly: false, body}),
   startRegentStep: (body: WireRegentStepRequest): ResourceRequest => ({path: resourcePath("/api/v1/regent/steps/start", {}), method: "POST", readOnly: false, body}),
   dismissRegentStep: (body: WireRegentStepRequest): ResourceRequest => ({path: resourcePath("/api/v1/regent/steps/dismiss", {}), method: "POST", readOnly: false, body}),
   setRegentHeartbeat: (body: WireRegentHeartbeatRequest): ResourceRequest => ({path: resourcePath("/api/v1/regent/heartbeat", {}), method: "POST", readOnly: false, body}),
@@ -385,6 +391,7 @@ export const resourcePaths = {
   answerSurface: (): string => resourcePath("/api/v1/surface-answer", {}),
   voice: (): string => resourcePath("/api/v1/voice", {}),
   chatStates: (): string => resourcePath("/api/v1/chat-states", {}),
+  answerRegentTodo: (): string => resourcePath("/api/v1/regent/todos/answer", {}),
   startRegentStep: (): string => resourcePath("/api/v1/regent/steps/start", {}),
   dismissRegentStep: (): string => resourcePath("/api/v1/regent/steps/dismiss", {}),
   setRegentHeartbeat: (): string => resourcePath("/api/v1/regent/heartbeat", {}),
@@ -446,6 +453,7 @@ export class ResourceClient {
   decideApprovals(body: WireApprovalBatch): Promise<WireApiResult> { return this.json(resourceRequests.decideApprovals(body)); }
   answerSurface(body: WireSurfaceAnswerRequest): Promise<WireApiResult> { return this.json(resourceRequests.answerSurface(body)); }
   chatStates(): Promise<WireApiChatStates> { return this.json(resourceRequests.chatStates()); }
+  answerRegentTodo(body: WireRegentTodoRequest): Promise<WireApiResult> { return this.json(resourceRequests.answerRegentTodo(body)); }
   startRegentStep(body: WireRegentStepRequest): Promise<WireApiResult> { return this.json(resourceRequests.startRegentStep(body)); }
   dismissRegentStep(body: WireRegentStepRequest): Promise<WireApiResult> { return this.json(resourceRequests.dismissRegentStep(body)); }
   setRegentHeartbeat(body: WireRegentHeartbeatRequest): Promise<WireApiResult> { return this.json(resourceRequests.setRegentHeartbeat(body)); }

@@ -134,6 +134,12 @@ class RegentHeartbeatRequest(BaseModel):
     enabled: StrictBool
 
 
+class RegentTodoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    todo_id: Annotated[StrictInt, Field(gt=0)]
+    option: Annotated[StrictInt, Field(ge=0)]
+
+
 class RegentStepRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     step_id: Annotated[StrictInt, Field(gt=0)]

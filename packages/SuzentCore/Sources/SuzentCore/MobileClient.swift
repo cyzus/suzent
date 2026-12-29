@@ -29,6 +29,7 @@ public protocol MobileClient: Sendable {
     /// Regent's board: the shared chats that are waiting, running or recently active, newest first.
     func chatBoard() async throws -> [ChatBoardRow]
     func regentBoard() async throws -> RegentBoard
+    func answerRegentTodo(_ id: Int, option: Int) async throws
     func startRegentStep(_ id: Int) async throws
     func dismissRegentStep(_ id: Int) async throws
     func setRegentHeartbeat(_ enabled: Bool) async throws
@@ -98,6 +99,7 @@ public extension MobileClient {
     func mailboxItemPayload(_ id: Int) async throws -> String { throw ClientError.invalidResponse }
     @discardableResult func readMailbox(ids: [Int]?, all: Bool) async throws -> Int? { throw ClientError.invalidResponse }
     @discardableResult func unreadMailbox(ids: [Int]) async throws -> Int? { throw ClientError.invalidResponse }
+    func answerRegentTodo(_ id: Int, option: Int) async throws { throw ClientError.invalidResponse }
     func startRegentStep(_ id: Int) async throws { throw ClientError.invalidResponse }
     func dismissRegentStep(_ id: Int) async throws { throw ClientError.invalidResponse }
     func setRegentHeartbeat(_ enabled: Bool) async throws { throw ClientError.invalidResponse }
