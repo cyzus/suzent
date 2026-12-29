@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.34.5] - 2026-12-28
+## [v0.34.5] - 2026-12-29
 
 ### Release notes
 - Follow long jobs as a step-by-step checklist in the chat
@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web page loading bar now runs along the bottom of the tool row
 - The side panel no longer shifts when something in it unfolds
 - Question cards no longer look unanswered or mix up answers
+- Keep phone connections alive through brief relay outages and isolate slow streams
 
 ## [v0.34.4] - 2026-12-25
 
