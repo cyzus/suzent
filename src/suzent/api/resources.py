@@ -373,7 +373,7 @@ async def chat_page(request: Request) -> JSONResponse:
         None if grant.permissions.all_chats else grant.permissions.chat_ids,
         **query.model_dump(),
     )
-    next_offset = query.offset + len(records)
+    next_offset = query.offset + query.limit
     return reply(
         {
             "chats": chat_summaries(records, grant),

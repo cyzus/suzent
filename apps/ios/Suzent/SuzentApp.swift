@@ -940,10 +940,12 @@ struct ContentView: View {
         let boardStatuses = sidebarBoardStatuses(model.board)
         // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
         let boardIDs = Set(model.board.filter { $0.state != .idle }.map(\.chatId))
-        let recentRows = sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: boardIDs)
         // A pinned chat shows once: under Waiting while it needs you, otherwise in its pinned place.
         let waitingIDs = Set(model.board.filter { $0.state == .waiting }.map(\.chatId))
-        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: waitingIDs)
+        let pinnedPage = model.pageChats(ChatPageQuery("pinned"))
+        let pinnedRows = sidebarChats(pinnedPage, search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: waitingIDs)
+        let pinnedOwnedIDs = Set(pinnedPage.map(\.id)).subtracting(waitingIDs)
+        let recentRows = sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents, boardStatuses: boardStatuses, hiding: boardIDs.union(pinnedOwnedIDs))
         let board = model.board.filter { row in row.state == .waiting || !pinnedRows.contains { $0.id == row.chatId } }
         let mode = listMode
         return VStack(alignment: .leading, spacing: 0) {
