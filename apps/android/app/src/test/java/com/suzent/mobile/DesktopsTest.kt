@@ -23,8 +23,8 @@ class DesktopsTest {
     }
 
     @Test fun roundTripsThroughJson() {
-        val first = SavedDesktop.create("Home", connection("https://home.example/"))
-        val second = SavedDesktop.create("Work", connection("https://work.example/", listOf("https://10.0.0.3/")))
+        val first = SavedDesktop.create("Home", connection("https://home.example/").copy(lastRoute = PreferredRoute.DIRECT))
+        val second = SavedDesktop.create("Work", connection("https://work.example/", listOf("https://10.0.0.3/")).copy(lastRoute = PreferredRoute.RELAY))
         val saved = SavedDesktops(second.id, listOf(first, second))
         assertEquals(saved, SavedDesktops.parse(JSONObject(saved.json().toString())))
     }

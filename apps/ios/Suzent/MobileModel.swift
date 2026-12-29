@@ -66,6 +66,10 @@ private actor DownloadGate {
     var reconnectStage = 0
     var reconnectStatus: String?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored private var reconnectDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var reconnectGeneration: UInt64 = 0
+    @ObservationIgnored private let reconnectBackoff = ReconnectBackoff()
+    @ObservationIgnored private let networkObserver = NetworkPathObserver()
     private var pairingTask: Task<Void, Never>?
     var chatPages: [ChatPageQuery: ChatPage] = [:]
     var loadingPages: Set<ChatPageQuery> = []
@@ -726,6 +730,15 @@ private actor DownloadGate {
         RemoteNotifications.shared.onOpen = { [weak self] subscriptionID in
             Task { await self?.openAlert(subscriptionID) }
         }
+        networkObserver.start { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleNetworkChange()
+            }
+        }
+    }
+
+    deinit {
+        networkObserver.stop()
     }
 
     private var allowsHTTP: Bool {
@@ -808,12 +821,13 @@ private actor DownloadGate {
         pairingPreview = nil
         pairingViaRelay = false
         error = nil
+        cancelReconnect()
         busy = true
         let current = generation
         let allowHTTP = allowsHTTP
         pairingStatus = String(localized: "QR code recognized. Connecting to your desktop…")
         pairingTask = Task {
-            defer { if generation == current { busy = false; pairingStatus = nil } }
+            defer { if generation == current { busy = false; pairingStatus = nil; pairingTask = nil } }
             do {
                 let selected: (invitation: PairingInvitation, value: (DeviceTrust?, PairingPreview?))
                 var viaRelay = false
@@ -905,9 +919,10 @@ private actor DownloadGate {
         let existing = target?.connection
         let previewName = pairingPreview?.desktopName
         let viaRelay = pairingViaRelay
+        cancelReconnect()
         pairingTask = Task {
             var savedID = target?.id
-            defer { if generation == current { busy = false; awaitingDesktop = false; pairingStatus = nil } }
+            defer { if generation == current { busy = false; awaitingDesktop = false; pairingStatus = nil; pairingTask = nil } }
             pairingStatus = String(localized: "Sending connection request…")
             do {
                 let backend = try Backend(invitation.origin, allowHTTP: allowsHTTP)
@@ -947,7 +962,8 @@ private actor DownloadGate {
                         let saved = Connection(origins: invitation.origins, tls: invitation.tls, previousOrigins: existing?.origins, previousTLS: existing?.tls, origin: backend.url.absoluteString, hostToken: token, nodeToken: recognized ? existing?.nodeToken ?? "" : "", clientProtocol: 1,
                                                previousToken: recognized && result.reused != true ? previous : nil,
                                                previousOrigin: recognized && result.reused != true ? existing?.origin : nil,
-                                               relay: invitation.relay)
+                                               relay: invitation.relay,
+                                               lastRoute: viaRelay ? .relay : .direct)
                         let id = target?.id ?? UUID().uuidString
                         var next = store
                         next.upsert(SavedDesktop(id: id, name: previewName ?? target?.name ?? saved.host, connection: saved))
@@ -957,6 +973,9 @@ private actor DownloadGate {
                         store = next
                         savedID = id
                         if store.activeId == id { origin = saved.origin; canReconnect = true }
+                        let pendingReconnect = reconnectTask
+                        cancelReconnect()
+                        await pendingReconnect?.value
                         try await activate(id, saved)
                         repairActive = false
                         busy = false; awaitingDesktop = false; pairingStatus = nil
@@ -989,7 +1008,10 @@ private actor DownloadGate {
         let relay = saved.relay
         let allowHTTP = allowsHTTP
         let route = try await resolveConnectionRoute(
-            origins: [saved.origin] + (saved.origins ?? []), hasRelay: relay != nil
+            origins: [saved.origin] + (saved.origins ?? []),
+            hasRelay: relay != nil,
+            preferred: saved.lastRoute,
+            probeTimeout: ReconnectTimeouts.probe
         ) { route in
             let probe: SuzentClient
             switch route {
@@ -1003,8 +1025,12 @@ private actor DownloadGate {
             _ = try await probe.capabilities()
         }
         switch route {
-        case .direct(let origin): saved.origin = origin
-        case .relay: throughRelay = relay
+        case .direct(let origin):
+            saved.origin = origin
+            saved.lastRoute = .direct
+        case .relay:
+            throughRelay = relay
+            saved.lastRoute = .relay
         }
         guard saved.clientProtocol == 1 else { throw PairingError.incompatible }
         reconnectStage = 2
@@ -1018,10 +1044,10 @@ private actor DownloadGate {
         do {
             if let previous = saved.previousToken {
                 var restored = saved
-                do { try await candidate.confirmPairing() }
+                do { try await withConnectionTimeout(ReconnectTimeouts.sessionCheck) { try await candidate.confirmPairing() } }
                 catch ClientError.http(401) {
                     try Task.checkCancellation()
-                    restored = Connection(origins: saved.previousOrigins, tls: saved.previousTLS, origin: saved.previousOrigin ?? saved.origin, hostToken: previous, nodeToken: saved.nodeToken, clientProtocol: 1, relay: saved.relay)
+                    restored = Connection(origins: saved.previousOrigins, tls: saved.previousTLS, origin: saved.previousOrigin ?? saved.origin, hostToken: previous, nodeToken: saved.nodeToken, clientProtocol: 1, relay: saved.relay, lastRoute: saved.lastRoute)
                     try storeConnection(id, restored)
                     if store.activeId == id { origin = restored.origin }
                     candidate.close(); try await activate(id, restored); return
@@ -1036,12 +1062,15 @@ private actor DownloadGate {
             } else {
                 // A grant replacing a forgotten one stays provisional until confirmed, so activation
                 // must not succeed without it. Confirming a finalized grant is a no-op.
-                try await candidate.confirmPairing()
+                try await withConnectionTimeout(ReconnectTimeouts.sessionCheck) { try await candidate.confirmPairing() }
             }
-            let capabilities = try await candidate.capabilities()
+            let (capabilities, session) = try await withConnectionTimeout(ReconnectTimeouts.sessionCheck) {
+                let caps = try await candidate.capabilities()
+                let sess = try await candidate.clientSession()
+                return (caps, sess)
+            }
             let identitySupported = capabilities.identity == 1
             let pqKeySupported = capabilities.pqKey == 1
-            let session = try await candidate.clientSession()
             reconnectStage = 3
             reconnectStatus = String(localized: "Syncing desktop")
             async let navigationTask = candidate.initialNavigation()
@@ -1068,6 +1097,7 @@ private actor DownloadGate {
             retiredClients = []
             client?.close()
             client = candidate
+            connectionStalled = false
             mailboxSupported = session.mailbox == 1
             mailboxUnreadSupported = session.supportsMailboxUnread
             mailboxItemSupported = session.supportsMailboxItem
@@ -1214,6 +1244,7 @@ private actor DownloadGate {
             install: { [weak self] direct in
                 guard let self, var latest = store.desktop(id)?.connection else { throw CancellationError() }
                 latest.origin = direct.backend.url.absoluteString
+                latest.lastRoute = .direct
                 try storeConnection(id, latest)
                 origin = latest.origin
                 retiredClients.append(relayed)
@@ -1231,19 +1262,50 @@ private actor DownloadGate {
     }
 
     func connect(keepingError: Bool = false) async {
-        guard !isDemo else { return }
-        guard let id = store.activeId, let connection, canReconnect, !busy else { return }
+        guard !isDemo, !connected else { return }
+        guard let id = store.activeId, connection != nil, canReconnect else { return }
+        guard checkingDesktopId == nil, !(busy && !reconnecting) else { return }
+        reconnectDebounceTask?.cancel()
+        reconnectDebounceTask = nil
+        reconnectGeneration += 1
+        let gen = reconnectGeneration
+        let previous = reconnectTask
+        previous?.cancel()
+        await previous?.value
+        guard !Task.isCancelled, reconnectGeneration == gen, !isDemo, !connected,
+              store.activeId == id, canReconnect, checkingDesktopId == nil, !(busy && !reconnecting) else { return }
         busy = true
         reconnecting = true
         if !keepingError { error = nil }
         let attempt = Task {
-            do {
-                try await withConnectionTimeout { try await self.activate(id, connection) }
-            } catch {
-                guard !Task.isCancelled else { return }
-                if let network = error as? URLError, [.timedOut, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .networkConnectionLost].contains(network.code) {
-                    self.error = String(localized: "Could not reach your desktop. Check Wi-Fi or Tailscale and make sure Suzent is running, then retry or pair again.")
-                } else { handle(error) }
+            var retryAttempt = 0
+            while !Task.isCancelled && self.foreground && !self.connected && self.reconnectGeneration == gen {
+                guard let currentConnection = self.store.desktop(id)?.connection, self.store.activeId == id else { return }
+                do {
+                    try await withConnectionTimeout(ReconnectTimeouts.activate) {
+                        try await self.activate(id, currentConnection)
+                    }
+                    return
+                } catch {
+                    guard !Task.isCancelled, self.reconnectGeneration == gen else { return }
+                    switch classifyReconnectError(error) {
+                    case .cancelled:
+                        return
+                    case .authRevoked:
+                        self.revoke(id)
+                        return
+                    case .authForbidden, .nonRetryable:
+                        self.handle(error)
+                        return
+                    case .retryable:
+                        guard self.foreground else { return }
+                        self.reconnectStage = 0
+                        self.reconnectStatus = String(localized: "Reconnecting…")
+                        let wait = self.reconnectBackoff.delay(forAttempt: retryAttempt)
+                        retryAttempt += 1
+                        do { try await Task.sleep(for: wait) } catch { return }
+                    }
+                }
             }
         }
         reconnectTask = attempt
@@ -1251,6 +1313,220 @@ private actor DownloadGate {
             await attempt.value
         } onCancel: { attempt.cancel() }
         releaseReconnect(attempt)
+    }
+
+    private func scheduleReconnect() {
+        guard !isDemo, foreground, let id = store.activeId, canReconnect else { return }
+        guard pairingTask == nil, checkingDesktopId == nil else { return }
+        reconnectDebounceTask?.cancel()
+        reconnectDebounceTask = nil
+        reconnectGeneration += 1
+        let gen = reconnectGeneration
+        let previous = reconnectTask
+        previous?.cancel()
+        reconnectDebounceTask = Task { [weak self] in
+            do { try await Task.sleep(for: ReconnectTimeouts.debounce) } catch { return }
+            guard let self, !Task.isCancelled, self.foreground, self.reconnectGeneration == gen else { return }
+            await previous?.value
+            guard !Task.isCancelled, self.foreground, self.reconnectGeneration == gen,
+                  !self.isDemo, self.pairingTask == nil, self.checkingDesktopId == nil,
+                  self.store.activeId == id, self.canReconnect else { return }
+            self.reconnectDebounceTask = nil
+            if !self.connected {
+                await self.connect(keepingError: false)
+            } else {
+                await self.recoverConnectedSession(id: id)
+            }
+        }
+    }
+
+    private func handleNetworkChange() {
+        guard foreground, !isDemo, store.activeId != nil, canReconnect else { return }
+        client?.dropIdleConnections()
+        scheduleReconnect()
+    }
+
+    /// Checks and recovers an already-open session without resetting the open chat, drafts, or queue.
+    /// Falls back across direct/relay routes and retries with exponential backoff while in the foreground.
+    private func recoverConnectedSession(id: String) async {
+        guard !isDemo, foreground, connected, store.activeId == id,
+              pairingTask == nil, checkingDesktopId == nil else { return }
+        reconnectDebounceTask?.cancel()
+        reconnectDebounceTask = nil
+        reconnectGeneration += 1
+        let gen = reconnectGeneration
+        let previous = reconnectTask
+        previous?.cancel()
+        let attempt = Task { [weak self] in
+            guard let self else { return }
+            await previous?.value
+            guard !Task.isCancelled, self.foreground, self.connected, !self.isDemo,
+                  self.reconnectGeneration == gen, self.store.activeId == id else { return }
+            guard let activeClient = self.client as? SuzentClient else { return }
+            let currentGen = self.generation
+            activeClient.dropIdleConnections()
+            do {
+                _ = try await withConnectionTimeout(ReconnectTimeouts.sessionCheck) {
+                    try await activeClient.clientSession()
+                }
+                guard !Task.isCancelled, self.foreground, self.connected, self.generation == currentGen,
+                      self.reconnectGeneration == gen, self.store.activeId == id else { return }
+                self.connectionStalled = false
+                try await self.refreshOnce(activeClient, current: currentGen, poll: false)
+                guard !Task.isCancelled, self.foreground, self.connected, self.generation == currentGen,
+                      self.reconnectGeneration == gen else { return }
+                if let chat = self.selected, chat.isRunning == true, !self.streaming {
+                    self.observe(chat.id, client: activeClient)
+                }
+                self.resumeNode()
+                if activeClient.relay != nil, let saved = self.store.desktop(id)?.connection {
+                    self.startDirectUpgrade(id, saved, activeClient)
+                }
+                return
+            } catch {
+                guard !Task.isCancelled, self.reconnectGeneration == gen else { return }
+                switch classifyReconnectError(error) {
+                case .cancelled:
+                    return
+                case .authRevoked:
+                    self.revoke(id)
+                    return
+                case .authForbidden:
+                    self.error = String(localized: "Couldn't refresh: this phone is no longer allowed to see some of it.")
+                    return
+                case .nonRetryable:
+                    self.handle(error)
+                    return
+                case .retryable:
+                    self.connectionStalled = true
+                }
+            }
+
+            let failedWasDirect = activeClient.relay == nil
+            var retryAttempt = 0
+            while !Task.isCancelled && self.foreground && self.connected && !self.isDemo
+                    && self.reconnectGeneration == gen && self.store.activeId == id {
+                guard let saved = self.store.desktop(id)?.connection else { return }
+                let preferred: PreferredRoute? = (retryAttempt == 0 && failedWasDirect && saved.relay != nil)
+                    ? .relay : saved.lastRoute
+                do {
+                    try await self.rebindConnectedClient(id: id, preferredRoute: preferred)
+                    return
+                } catch {
+                    guard !Task.isCancelled, self.reconnectGeneration == gen else { return }
+                    switch classifyReconnectError(error) {
+                    case .cancelled:
+                        return
+                    case .authRevoked:
+                        self.revoke(id)
+                        return
+                    case .authForbidden:
+                        self.error = String(localized: "Couldn't refresh: this phone is no longer allowed to see some of it.")
+                        return
+                    case .nonRetryable:
+                        self.handle(error)
+                        return
+                    case .retryable:
+                        guard self.foreground else { return }
+                        self.connectionStalled = true
+                        let wait = self.reconnectBackoff.delay(forAttempt: retryAttempt)
+                        retryAttempt += 1
+                        do { try await Task.sleep(for: wait) } catch { return }
+                    }
+                }
+            }
+        }
+        reconnectTask = attempt
+        await withTaskCancellationHandler {
+            await attempt.value
+        } onCancel: { attempt.cancel() }
+        if reconnectTask == attempt { reconnectTask = nil }
+    }
+
+    private func rebindConnectedClient(id: String, preferredRoute: PreferredRoute?) async throws {
+        guard var saved = store.desktop(id)?.connection else { throw CancellationError() }
+        var throughRelay: RelayRoute?
+        let trust = saved.tls
+        let relay = saved.relay
+        let allowHTTP = allowsHTTP
+        let route = try await resolveConnectionRoute(
+            origins: [saved.origin] + (saved.origins ?? []),
+            hasRelay: relay != nil,
+            preferred: preferredRoute,
+            probeTimeout: ReconnectTimeouts.probe
+        ) { route in
+            let probe: SuzentClient
+            switch route {
+            case .direct(let origin):
+                probe = try SuzentClient(backend: try Backend(origin, allowHTTP: allowHTTP), token: "", probeOnly: true, deviceTrust: trust)
+            case .relay:
+                guard let relay else { throw PairingError.unreachable }
+                probe = try SuzentClient(relay: relay, token: "", probeOnly: true)
+            }
+            defer { probe.close() }
+            _ = try await probe.capabilities()
+        }
+        switch route {
+        case .direct(let origin):
+            saved.origin = origin
+            saved.lastRoute = .direct
+        case .relay:
+            throughRelay = relay
+            saved.lastRoute = .relay
+        }
+        let candidate: SuzentClient
+        if let throughRelay {
+            candidate = try SuzentClient(relay: throughRelay, token: saved.hostToken)
+        } else {
+            candidate = try SuzentClient(backend: try Backend(saved.origin, allowHTTP: allowsHTTP), token: saved.hostToken, deviceTrust: saved.tls)
+        }
+        var installed = false
+        do {
+            let (capabilities, session) = try await withConnectionTimeout(ReconnectTimeouts.sessionCheck) {
+                let caps = try await candidate.capabilities()
+                let sess = try await candidate.clientSession()
+                return (caps, sess)
+            }
+            if let expectedDeviceID = device?.deviceId, session.device.deviceId != expectedDeviceID {
+                throw ClientError.invalidResponse
+            }
+            // Do not swap the transport underneath an active send/approval/voice call.
+            while !Task.isCancelled && (busy || voice.active || approvalBusy || stopInFlight || checkingDesktopId != nil) {
+                try await Task.sleep(for: .milliseconds(150))
+            }
+            try Task.checkCancellation()
+            guard foreground, connected, !isDemo, store.activeId == id, store.desktop(id) != nil else {
+                throw CancellationError()
+            }
+            if let updatedRelay = session.relay?.validated(allowHTTP: allowsHTTP) { saved.relay = updatedRelay }
+            if let direct = session.direct { saved.follow(direct, viaRelay: throughRelay != nil) }
+            try storeConnection(id, saved)
+            origin = saved.origin
+            if streaming {
+                streamTask?.cancel()
+                streaming = false
+                liveParts = []
+            }
+            if let previousClient = client as? SuzentClient { retiredClients.append(previousClient) }
+            client = candidate
+            installed = true
+            connectionStalled = false
+            identitySupported = capabilities.identity == 1
+            pqKeySupported = capabilities.pqKey == 1
+            pushAlertsSupported = capabilities.supportsPushAlerts
+            alertCategoriesSupported = capabilities.supportsAlertCategories
+            let currentGen = generation
+            try await refreshOnce(candidate, current: currentGen, poll: false)
+            guard !Task.isCancelled, foreground, connected, generation == currentGen else { return }
+            if let chat = selected, chat.isRunning == true, !streaming {
+                observe(chat.id, client: candidate)
+            }
+            resumeNode()
+            if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
+        } catch {
+            if !installed { candidate.close() }
+            throw error
+        }
     }
 
     /// A switch to another desktop may have cancelled this attempt and taken over; the newer attempt keeps the busy state.
@@ -1264,6 +1540,9 @@ private actor DownloadGate {
         guard !isDemo, let target = store.desktop(id) else { return }
         if connected && id == store.activeId { return }
         let idle = !connected
+        reconnectDebounceTask?.cancel()
+        reconnectDebounceTask = nil
+        reconnectGeneration += 1
         if idle, reconnecting, let pending = reconnectTask {
             guard checkingDesktopId != id else { return }
             // Nothing open to protect: abandon the attempt in progress and try this desktop instead.
@@ -1272,6 +1551,10 @@ private actor DownloadGate {
             // A later tap may already have taken over while this one waited.
             guard !connected, reconnectTask == nil || reconnectTask == pending else { return }
         } else {
+            if let pending = reconnectTask {
+                pending.cancel()
+                await pending.value
+            }
             guard checkingDesktopId == nil, !busy else { return }
         }
         checkingDesktopId = id
@@ -1279,7 +1562,7 @@ private actor DownloadGate {
         error = nil
         let attempt = Task {
             do {
-                try await withConnectionTimeout { try await self.activate(id, target.connection) }
+                try await withConnectionTimeout(ReconnectTimeouts.activate) { try await self.activate(id, target.connection) }
             } catch {
                 guard !Task.isCancelled else { return }
                 if case ClientError.http(401) = error {
@@ -1300,7 +1583,12 @@ private actor DownloadGate {
         if idle { releaseReconnect(attempt) } else { reconnectTask = nil }
     }
 
-    func cancelReconnect() { reconnectTask?.cancel() }
+    func cancelReconnect() {
+        reconnectGeneration += 1
+        reconnectDebounceTask?.cancel()
+        reconnectDebounceTask = nil
+        reconnectTask?.cancel()
+    }
 
     private func handle(_ failure: Error) {
         if case ClientError.http(401) = failure { revoke(store.activeId) }
@@ -1314,50 +1602,41 @@ private actor DownloadGate {
 
     func watchNavigation() async {
         while !Task.isCancelled && connected {
-            if foreground && !busy {
+            if foreground && !busy && reconnectTask == nil {
                 await refresh(poll: true)
             }
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
         }
     }
 
-    /// A poll runs once and stays quiet; other refreshes retry a dropped connection twice, because
-    /// right after the app resumes the network or relay link often fails the first try. A dropped
-    /// connection only shows on the desktop line unless `quiet` is false; refusals still raise an error.
+    /// Syncs the open session; retryable network/5xx errors mark the connection stalled and hand off
+    /// to foreground recovery with exponential backoff, while 401/403 and other 4xx stop immediately.
     func refresh(poll: Bool = false, quiet: Bool? = nil) async {
         guard let client else { return }
         let current = generation
-        let attempts = poll ? 1 : 3
-        for attempt in 0..<attempts {
-            do {
-                try await refreshOnce(client, current: current, poll: poll)
-                if generation == current { connectionStalled = false }
+        do {
+            try await refreshOnce(client, current: current, poll: poll)
+            if generation == current { connectionStalled = false }
+        } catch {
+            guard generation == current, !Task.isCancelled else { return }
+            switch classifyReconnectError(error) {
+            case .cancelled:
                 return
-            } catch {
-                guard generation == current, !Task.isCancelled else { return }
-                guard Self.isDroppedConnection(error) else {
-                    if case ClientError.http(403) = error { self.error = String(localized: "Couldn't refresh: this phone is no longer allowed to see some of it.") }
-                    else { handle(error) }
-                    return
+            case .authRevoked:
+                revoke(store.activeId)
+            case .authForbidden:
+                self.error = String(localized: "Couldn't refresh: this phone is no longer allowed to see some of it.")
+            case .nonRetryable:
+                handle(error)
+            case .retryable:
+                connectionStalled = true
+                if !(quiet ?? poll) {
+                    self.error = String(localized: "Can't reach your computer right now. Suzent keeps trying in the background.")
                 }
-                if attempt == attempts - 1 {
-                    connectionStalled = true
-                    if !(quiet ?? poll) { self.error = String(localized: "Can't reach your computer right now. Suzent keeps trying in the background.") }
-                    return
+                if foreground && !isDemo, let id = store.activeId, reconnectTask == nil {
+                    Task { [weak self] in await self?.recoverConnectedSession(id: id) }
                 }
-                do { try await Task.sleep(for: .seconds(1 + 2 * attempt)) } catch { return }
             }
-        }
-    }
-
-    /// A failure that retrying can fix, as opposed to the computer refusing the request.
-    private static func isDroppedConnection(_ failure: Error) -> Bool {
-        switch failure {
-        case ClientError.http(let code): return code >= 500 || code == 408 || code == 429
-        case let failure as URLError:
-            return ![.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
-                     .serverCertificateHasUnknownRoot, .clientCertificateRejected, .userCancelledAuthentication].contains(failure.code)
-        default: return false
         }
     }
 
@@ -2357,7 +2636,7 @@ private actor DownloadGate {
         catch { handle(error) }
     }
 
-    func setForeground(_ active: Bool) async {
+    func setForeground(_ active: Bool) {
         foreground = active
         if !active {
             connectionUpgrade.cancel()
@@ -2368,18 +2647,21 @@ private actor DownloadGate {
             // iOS asks for location access over the app, which is not a reason to hang up on the agent.
             if !locationPrompt.active { disconnectNode() }
         } else {
-            if let relayed = client as? SuzentClient, relayed.relay != nil,
-               let id = store.activeId, let saved = connection {
-                startDirectUpgrade(id, saved, relayed)
+            if isDemo {
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.refresh(quiet: true)
+                    if let chat = self.selected, chat.isRunning == true, let client = self.client {
+                        self.observe(chat.id, client: client)
+                    }
+                }
+                return
             }
             // Connections idle while the app was suspended may be dead without knowing it yet.
             client?.dropIdleConnections()
-            if !connected && canReconnect { await connect() }
-            await refresh(quiet: true)
-            if let chat = selected, chat.isRunning == true, let client {
-                observe(chat.id, client: client)
+            if store.activeId != nil && canReconnect {
+                scheduleReconnect()
             }
-            resumeNode()
         }
     }
 
@@ -2670,7 +2952,7 @@ private actor DownloadGate {
 
     private func clearSession() {
         pairingTask?.cancel()
-        reconnectTask?.cancel()
+        cancelReconnect()
         resetSessionState()
         client?.close()
         client = nil

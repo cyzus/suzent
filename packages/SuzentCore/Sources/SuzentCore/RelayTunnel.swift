@@ -167,16 +167,17 @@ public final class RelayTunnel: @unchecked Sendable {
     public let backend: Backend
     private let host: String
     private let dialer: @Sendable () -> RelayTransport
+    private let handshakeTimeout: Duration
     private let lock = NSLock()
     private var link: RelayLink?
     private var closed = false
     private var counter: UInt64 = 0
     private static let registry = RelayRegistry()
 
-    public convenience init(route: RelayRoute) throws {
+    public convenience init(route: RelayRoute, handshakeTimeout: Duration = .seconds(15)) throws {
         let session = URLSession(configuration: .ephemeral)
         guard let url = route.socketURL else { throw ClientError.invalidAddress }
-        try self.init(route: route) {
+        try self.init(route: route, handshakeTimeout: handshakeTimeout) {
             let task = session.webSocketTask(with: url)
             task.maximumMessageSize = maxWebSocketMessageSize
             task.resume()
@@ -184,9 +185,10 @@ public final class RelayTunnel: @unchecked Sendable {
         }
     }
 
-    init(route: RelayRoute, dialer: @escaping @Sendable () -> RelayTransport) throws {
+    init(route: RelayRoute, handshakeTimeout: Duration = .seconds(15), dialer: @escaping @Sendable () -> RelayTransport) throws {
         guard let key = route.staticKey, (try? RelayCrypto.publicKey(key)) != nil else { throw ClientError.invalidAddress }
         self.route = route
+        self.handshakeTimeout = handshakeTimeout
         self.dialer = dialer
         host = "\(UUID().uuidString.lowercased()).relay.suzent.invalid"
         backend = try Backend("https://\(host)")
@@ -232,7 +234,7 @@ public final class RelayTunnel: @unchecked Sendable {
             if closed { throw URLError(.cancelled) }
             let chosen: RelayLink
             if let link, !link.failed { chosen = link } else {
-                chosen = RelayLink(route: route, transport: dialer())
+                chosen = RelayLink(route: route, transport: dialer(), handshakeTimeout: handshakeTimeout)
                 link = chosen
             }
             chosen.reserve()
@@ -303,6 +305,7 @@ final class RelayLink: @unchecked Sendable {
     private let route: RelayRoute
     private let transport: RelayTransport
     private let handshake: RelayHandshake
+    private let handshakeTimeout: Duration
     private let lock = NSLock()
     private var started = false
     private var session: RelaySession?
@@ -313,9 +316,10 @@ final class RelayLink: @unchecked Sendable {
     private var sockets: [String: RelayWebSocket] = [:]
     private var users = 0
 
-    init(route: RelayRoute, transport: RelayTransport) {
+    init(route: RelayRoute, transport: RelayTransport, handshakeTimeout: Duration = .seconds(15)) {
         self.route = route
         self.transport = transport
+        self.handshakeTimeout = handshakeTimeout
         handshake = .start(hybrid: (route.e2e ?? 1) >= 2)
     }
 
@@ -333,8 +337,9 @@ final class RelayLink: @unchecked Sendable {
             if let error { self?.shutdown(error) }
         }
         Task { await self.receiveLoop() }
+        let timeout = handshakeTimeout
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(15))
+            try? await Task.sleep(for: timeout)
             guard let self, self.lock.withLock({ self.session == nil }) else { return }
             self.shutdown(URLError(.timedOut))
         }

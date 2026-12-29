@@ -66,7 +66,11 @@ data class RelayRoute(val url: String, val channel: String, val key: String, val
  * the relay's part of the relay frame protocol: it sends `hreq`/`wopen` and the desktop answers
  * with `hres`, body chunks and `wopened`, exactly as over the relay's own agent socket.
  */
-class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpClient) {
+class RelayTunnel(
+    private val route: RelayRoute,
+    private val transport: OkHttpClient,
+    private val handshakeTimeoutMillis: Long = 15_000L,
+) {
     private val ids = AtomicLong()
     private val lock = Any()
     @Volatile private var link: Link? = null
@@ -79,12 +83,12 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
      * handshake starts a fresh session. [register] runs under the lock, before the handshake
      * wait, so [dropIdleLink] never retires a link a caller is still waiting on.
      */
-    private fun connect(timeoutMillis: Long = 15_000, register: (Link) -> Unit): Link {
+    private fun connect(call: Call? = null, timeoutMillis: Long = handshakeTimeoutMillis, register: (Link) -> Unit): Link {
         val current = synchronized(lock) {
             if (closed) throw IOException("Relay connection closed")
             (link?.takeUnless { it.failed } ?: Link().also { link = it; it.dial() }).also(register)
         }
-        current.await(timeoutMillis)
+        current.await(timeoutMillis, call)
         return current
     }
 
@@ -112,9 +116,16 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
 
         fun dial() { socket = transport.newWebSocket(Request.Builder().url(route.socketUrl).build(), this) }
 
-        fun await(timeoutMillis: Long) {
-            if (!opened.await(timeoutMillis, TimeUnit.MILLISECONDS)) {
-                shutdown(IOException("Relay did not answer"))
+        fun await(timeoutMillis: Long, call: Call? = null) {
+            val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
+            while (true) {
+                if (call?.isCanceled() == true) throw IOException("Canceled")
+                val remainingMs = (deadline - System.nanoTime()) / 1_000_000L
+                if (remainingMs <= 0L) {
+                    shutdown(IOException("Relay did not answer"))
+                    break
+                }
+                if (opened.await(minOf(remainingMs, 100L), TimeUnit.MILLISECONDS)) break
             }
             failure?.let { throw it }
         }
@@ -217,7 +228,16 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
     fun execute(call: Call, request: Request, readTimeoutMillis: Long = 0): Response {
         val id = "h${ids.incrementAndGet()}"
         lateinit var exchange: HttpExchange
-        val link = connect { link -> exchange = HttpExchange(link, id, call, readTimeoutMillis).also { link.http[id] = it } }
+        var registered: Link? = null
+        val link = try {
+            connect(call = call) { link ->
+                registered = link
+                exchange = HttpExchange(link, id, call, readTimeoutMillis).also { link.http[id] = it }
+            }
+        } catch (error: IOException) {
+            registered?.http?.remove(id)
+            throw error
+        }
         val body = request.body?.let { body -> Buffer().also { body.writeTo(it) }.readByteArray() }
         val headers = JSONObject()
         request.headers.forEach { (name, value) -> headers.put(name.lowercase(), value) }

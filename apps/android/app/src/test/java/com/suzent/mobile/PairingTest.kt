@@ -118,4 +118,48 @@ class PairingTest {
         attempt.join()
         assertTrue(attempt.isCancelled)
     }
+
+    @Test fun preferredRelayProbesRelayFirstAndFallsBackToDirectOnTimeout() = kotlinx.coroutines.runBlocking {
+        val probed = mutableListOf<ConnectionRoute>()
+        val wonRelay = resolveConnectionRoute(listOf("https://lan.example"), true, preferred = PreferredRoute.RELAY) { route ->
+            probed += route
+        }
+        assertEquals(ConnectionRoute.Relay, wonRelay)
+        assertEquals(listOf(ConnectionRoute.Relay), probed)
+
+        val fallbackProbed = mutableListOf<ConnectionRoute>()
+        val fellBack = resolveConnectionRoute(
+            listOf("https://lan.example"),
+            true,
+            preferred = PreferredRoute.RELAY,
+            probeTimeoutMs = 80L,
+        ) { route ->
+            fallbackProbed += route
+            if (route == ConnectionRoute.Relay) kotlinx.coroutines.delay(5_000)
+        }
+        assertEquals(ConnectionRoute.Direct("https://lan.example"), fellBack)
+        assertEquals(listOf(ConnectionRoute.Relay, ConnectionRoute.Direct("https://lan.example")), fallbackProbed)
+    }
+
+    @Test fun preferredDirectProbesDirectFirstAndFallsBackToRelayOnTimeout() = kotlinx.coroutines.runBlocking {
+        val probed = mutableListOf<ConnectionRoute>()
+        val wonDirect = resolveConnectionRoute(listOf("https://lan.example"), true, preferred = PreferredRoute.DIRECT) { route ->
+            probed += route
+        }
+        assertEquals(ConnectionRoute.Direct("https://lan.example"), wonDirect)
+        assertEquals(listOf(ConnectionRoute.Direct("https://lan.example")), probed)
+
+        val fallbackProbed = mutableListOf<ConnectionRoute>()
+        val fellBack = resolveConnectionRoute(
+            listOf("https://lan.example"),
+            true,
+            preferred = PreferredRoute.DIRECT,
+            probeTimeoutMs = 80L,
+        ) { route ->
+            fallbackProbed += route
+            if (route != ConnectionRoute.Relay) kotlinx.coroutines.delay(5_000)
+        }
+        assertEquals(ConnectionRoute.Relay, fellBack)
+        assertEquals(listOf(ConnectionRoute.Direct("https://lan.example"), ConnectionRoute.Relay), fallbackProbed)
+    }
 }

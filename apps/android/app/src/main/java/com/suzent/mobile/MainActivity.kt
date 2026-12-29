@@ -23,6 +23,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
@@ -129,6 +131,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState == null) openAlert(intent)
+        lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> model.setForeground(true)
+                Lifecycle.Event.ON_STOP -> model.setForeground(false)
+                else -> Unit
+            }
+        })
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); openAlert(intent) }
     private fun openAlert(intent: Intent?) {
@@ -136,8 +145,6 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(AlertNotifications.EXTRA_SUBSCRIPTION)
         model.openAlert(subscription)
     }
-    override fun onStart() { super.onStart(); model.setForeground(true) }
-    override fun onStop() { model.setForeground(false); super.onStop() }
 }
 
 /** Window width at which the chat list and the conversation sit side by side. */
