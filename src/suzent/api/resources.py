@@ -50,6 +50,7 @@ from suzent.api.contracts import (
     StarModelRequest,
     RegentHeartbeatRequest,
     RegentWakeupCancelRequest,
+    RegentStepRequest,
 )
 from suzent.core.artifact_index import (
     ARTIFACT_INDEX_TTL_S,
@@ -368,6 +369,7 @@ async def chat_states(request: Request) -> JSONResponse:
     rows = await asyncio.to_thread(attach_todos, rows)
     payload = {"chats": rows, "counts": count_states(rows)}
     if grant.permissions.all_chats:
+        payload["stepActions"] = True
         payload["nextSteps"] = await asyncio.to_thread(open_next_steps)
     return reply(payload)
 
@@ -1116,6 +1118,22 @@ async def mailbox_unread(request: Request) -> JSONResponse:
             "unread": db.count_unread_mailbox_notifications(chat_ids=scope),
         }
     )
+
+
+async def start_regent_step(request: Request) -> JSONResponse:
+    from suzent.routes.chat_routes import start_step
+
+    authorize(request, FOCAL_CHAT_ID, "send")
+    body = await parse(request, RegentStepRequest)
+    return await start_step(request, body.step_id, mobile=True)
+
+
+async def dismiss_regent_step(request: Request) -> JSONResponse:
+    from suzent.routes.chat_routes import dismiss_step
+
+    authorize(request, FOCAL_CHAT_ID, "manage_chats")
+    body = await parse(request, RegentStepRequest)
+    return await dismiss_step(body.step_id)
 
 
 async def set_regent_heartbeat(request: Request) -> JSONResponse:

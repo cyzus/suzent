@@ -134,6 +134,11 @@ class RegentHeartbeatRequest(BaseModel):
     enabled: StrictBool
 
 
+class RegentStepRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    step_id: Annotated[StrictInt, Field(gt=0)]
+
+
 class RegentWakeupCancelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     job_id: Annotated[StrictInt, Field(gt=0)]

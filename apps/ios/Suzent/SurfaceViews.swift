@@ -951,6 +951,10 @@ private struct FlowChips: View {
 struct WrapLayout: Layout {
     let spacing: CGFloat
 
+    private func itemProposal(_ view: LayoutSubview, width: CGFloat) -> ProposedViewSize {
+        view.sizeThatFits(.unspecified).width > width ? ProposedViewSize(width: width, height: nil) : .unspecified
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 320
         return CGSize(width: width, height: rows(width, subviews).last.map { $0.y + $0.height } ?? 0)
@@ -958,7 +962,7 @@ struct WrapLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for row in rows(bounds.width, subviews) {
-            for (index, x) in row.items { subviews[index].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + row.y), proposal: .unspecified) }
+            for (index, x) in row.items { subviews[index].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + row.y), proposal: itemProposal(subviews[index], width: bounds.width)) }
         }
     }
 
@@ -967,7 +971,7 @@ struct WrapLayout: Layout {
         var x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0
         var items: [(Int, CGFloat)] = []
         for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(itemProposal(subview, width: width))
             if x > 0, x + size.width > width {
                 rows.append((y, height, items)); y += height + spacing; x = 0; height = 0; items = []
             }

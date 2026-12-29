@@ -439,13 +439,13 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         ProvideSurfaceHandler(surfaceHandler(model, selected)) {
-                            Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                            Conversation(model, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
                         }
                     }
                     ChatInfoColumn(model, selected.id, openQueued)
                 }
                 selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) {
-                    Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                    Conversation(model, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
                 }
                 else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     if (model.busy) CircularProgressIndicator() else Text(stringResource(R.string.select_conversation), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1660,6 +1660,7 @@ private fun surfaceHandler(model: MobileModel, chat: Chat): SurfaceHandler {
 @Composable
 private fun ColumnScope.Conversation(
     model: MobileModel,
+    tasksOpen: Boolean,
     returnToRegent: Boolean = false,
     onReturnToRegent: () -> Unit = {},
     onOpenFromRegent: (String, String) -> Unit = { _, _ -> },
@@ -1805,13 +1806,15 @@ private fun ColumnScope.Conversation(
     }
     val turnParts = remember(continued, liveParts) { if (continued != null) normalizeParts(continued.parts + liveParts) else liveParts }
     val live = model.streaming && !model.attaching || liveParts.isNotEmpty()
+    val brief = if (chat.isRegent && !loadingHistory && !live && !model.streaming)
+        rememberRegentBrief(chat.messages, model.board)?.takeUnless { it.talkedToday } else null
     val suggested = if (!chat.isRegent && !live && !model.streaming && !chat.running && !loadingHistory &&
         messages.lastOrNull()?.role != "user" && model.device?.permissions?.send == true)
         model.board.firstOrNull { it.chatId == chat.id && !it.todo?.options.isNullOrEmpty() } else null
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
         (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
         (if (chat.forkedFromId != null) 1 else 0) +
-        messages.size + (if (live || suggested != null) 1 else 0) - 1
+        messages.size + (if (live || suggested != null || brief != null) 1 else 0) - 1
     var positionedVersion by remember(chat.id) { mutableIntStateOf(-1) }
     if (!loadingHistory && positionedVersion != model.openedVersion && lastItem >= 0) {
         SideEffect {
@@ -1847,7 +1850,7 @@ private fun ColumnScope.Conversation(
         }
     }
     // Follow a streaming reply, and the hand-off from the live turn to the saved message, while at the end.
-    LaunchedEffect(liveParts, messages.size, suggested?.todo?.id) { if (following && chat.id.isNotEmpty()) toEnd() }
+    LaunchedEffect(liveParts, messages.size, suggested?.todo?.id, brief?.since) { if (following && chat.id.isNotEmpty()) toEnd() }
     // While a reply grows, hold the end every frame: following only when parts arrive jumped a line at a time.
     LaunchedEffect(live, following, chat.id) {
         if (!live || !following || chat.id.isEmpty()) return@LaunchedEffect
@@ -1903,6 +1906,9 @@ private fun ColumnScope.Conversation(
             }
             }
         }
+        if (brief != null) item(key = "regent-brief") {
+            RegentDailyBrief(brief, folded = false, enabled = !model.busy, open = onOpenFromRegent)
+        }
         suggested?.todo?.let { todo ->
             item(key = "todo:${todo.id}") {
                 RegentTodoCard(todo, !model.busy, Modifier.padding(bottom = 8.dp)) { model.prepareReply(suggested, it) }
@@ -1930,7 +1936,7 @@ private fun ColumnScope.Conversation(
     // Not scrolled as a whole: each card scrolls its own details so its choices never leave the screen.
     if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().maxHeightFraction(.5f)
         .padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
-    SuzentErrorHost(model)
+    if (!tasksOpen || !chat.isRegent) SuzentErrorHost(model)
     // A light pill, so the conversation above stays the focus; the round send button sits concentric in its end.
     // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
     // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.

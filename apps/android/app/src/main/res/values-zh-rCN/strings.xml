@@ -623,4 +623,10 @@
     <string name="regent_reviews">待查看</string>
     <string name="regent_next_steps">下一步建议</string>
     <string name="regent_add_draft">填入草稿</string>
+    <string name="regent_step_start">启动</string>
+    <string name="regent_step_dismiss">忽略</string>
+    <string name="regent_brief_since">自 %1$s 起</string>
+    <string name="regent_brief">每日简报</string>
+    <string name="regent_step_dismissed">已忽略建议</string>
+    <string name="regent_step_unavailable">这条建议已失效。草稿已保留。</string>
 </resources>

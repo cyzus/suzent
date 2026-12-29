@@ -2022,13 +2022,16 @@ async def dismiss_todo(request: Request) -> JSONResponse:
 
 
 async def start_next_step(request: Request) -> JSONResponse:
+    return await start_step(request, int(request.path_params["step_id"]), mobile=False)
+
+
+async def start_step(request: Request, step_id: int, *, mobile: bool) -> JSONResponse:
     """Have Regent take on a next step it suggested, as if the user had asked."""
     from suzent.api.access import forwarded
-    from suzent.api.resources import turn_config
+    from suzent.api.resources import send, turn_config
     from suzent.core.focal_agent import FOCAL_CHAT_ID, get_or_create_focal_chat
     from suzent.core.regent_next_steps import start_message
 
-    step_id = int(request.path_params["step_id"])
     db = get_database()
     step = await asyncio.to_thread(db.get_next_step, step_id)
     if step is None:
@@ -2039,20 +2042,23 @@ async def start_next_step(request: Request) -> JSONResponse:
         else None
     )
     await asyncio.to_thread(get_or_create_focal_chat)
-    config, _native = await asyncio.to_thread(turn_config, FOCAL_CHAT_ID, None)
     if not await asyncio.to_thread(db.close_next_step, step_id, "started"):
-        return JSONResponse({"error": "Already started"}, status_code=409)
-    try:
-        response = await chat_send(
-            forwarded(
-                request,
-                {
-                    "chat_id": FOCAL_CHAT_ID,
-                    "message": start_message(step, project.name if project else None),
-                    "config": config,
-                },
-            )
+        return JSONResponse(
+            {"error": "Already started"}, status_code=410 if mobile else 409
         )
+    try:
+        payload = {
+            "chat_id": FOCAL_CHAT_ID,
+            "message": start_message(step, project.name if project else None),
+        }
+        if mobile:
+            # Keep device attribution and the phone's command restrictions.
+            response = await send(forwarded(request, payload))
+        else:
+            payload["config"], _ = await asyncio.to_thread(
+                turn_config, FOCAL_CHAT_ID, None
+            )
+            response = await chat_send(forwarded(request, payload))
     except Exception:
         await asyncio.to_thread(db.reopen_next_step, step_id)
         raise
@@ -2062,11 +2068,14 @@ async def start_next_step(request: Request) -> JSONResponse:
 
 
 async def dismiss_next_step(request: Request) -> JSONResponse:
+    return await dismiss_step(int(request.path_params["step_id"]))
+
+
+async def dismiss_step(step_id: int) -> JSONResponse:
     """Turn a suggested next step down; Regent will not bring it back soon."""
     from suzent.core.chat_status import notify_chat_status_changed
     from suzent.core.focal_agent import FOCAL_CHAT_ID
 
-    step_id = int(request.path_params["step_id"])
     db = get_database()
     if await asyncio.to_thread(db.get_next_step, step_id) is None:
         return JSONResponse({"error": "Next step not found"}, status_code=404)

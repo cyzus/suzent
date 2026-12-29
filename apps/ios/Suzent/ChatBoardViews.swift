@@ -246,15 +246,18 @@ func chatListStamp(_ date: Date, calendar: Calendar = .current, now: Date = .now
 /// ahead; resolved chats fold away at the end.
 struct RegentBoardPage: View {
     let model: MobileModel
+    let onDraft: () -> Void
     let open: (ChatBoardRow) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var project: String?
     @State private var resolvedOpen = false
+    @State private var briefOpen = false
+    @State private var actionFailed = false
 
     var body: some View {
         let rows = model.board.filter { $0.state != .idle || $0.todo?.kind == "review" }
-        let projects = Array(Set(rows.compactMap { $0.projectName?.isEmpty == false ? $0.projectName : nil })).sorted()
+        let projects = Array(Set((rows.compactMap(\.projectName) + model.nextSteps.compactMap(\.projectName)).filter { !$0.isEmpty })).sorted()
         let active = project.flatMap { projects.contains($0) ? $0 : nil }
         let shown = active == nil ? rows : rows.filter { $0.projectName == active }
         let waiting = shown.filter { $0.state == .waiting }.enumerated()
@@ -268,9 +271,9 @@ struct RegentBoardPage: View {
                 if projects.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            RegentFilterChip(label: String(localized: "All"), count: rows.count, active: active == nil) { project = nil }
+                            RegentFilterChip(label: String(localized: "All"), count: rows.count + model.nextSteps.count, active: active == nil) { project = nil }
                             ForEach(projects, id: \.self) { name in
-                                RegentFilterChip(label: name, count: rows.filter { $0.projectName == name }.count, active: active == name) {
+                                RegentFilterChip(label: name, count: rows.filter { $0.projectName == name }.count + model.nextSteps.filter { $0.projectName == name }.count, active: active == name) {
                                     project = active == name ? nil : name
                                 }
                             }
@@ -288,20 +291,36 @@ struct RegentBoardPage: View {
                     rowsView(reviews, scope: "reviews")
                 }
                 if !steps.isEmpty {
-                    ChatListHeading(title: "Suggested next steps", count: steps.count).sidebarListRow()
+                    HStack(spacing: 7) {
+                        RegentMark(size: 17).accessibilityHidden(true)
+                        Text("Suggested next steps") + Text(" · \(steps.count)")
+                    }.suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.leading, ChatRowLead.edge).padding(.top, 16).sidebarListRow()
                     ForEach(steps) { step in
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let project = step.projectName { Text(project).suzentFont(12).foregroundStyle(Color.suzentMuted) }
-                            Text(step.title).suzentFont(15, weight: .semibold)
-                            Text(step.why).suzentFont(14).foregroundStyle(Color.suzentMuted)
-                        }.padding(16).sidebarListRow()
+                        RegentStepCard(model: model, step: step, showProject: active == nil, onDraft: onDraft) { start in
+                            Task {
+                                if await model.actOnStep(step, start: start) {
+                                    if start { dismiss() }
+                                } else { actionFailed = true }
+                            }
+                        }.padding(.horizontal, 16).sidebarListRow()
                     }
                 }
                 if !running.isEmpty {
                     ChatListHeading(title: "Running", count: running.count).sidebarListRow()
                     rowsView(running, scope: "running")
                 }
-                if waiting.isEmpty && running.isEmpty && reviews.isEmpty && steps.isEmpty {
+                let brief = RegentBrief(chats: model.board.filter { active == nil || $0.projectName == active },
+                                        messages: model.selected?.messages ?? [])
+                if let brief, brief.talkedToday {
+                    DisclosureGroup(isExpanded: $briefOpen) {
+                        DailyBriefCard(brief: brief, showTitle: false, open: open)
+                    } label: {
+                        Text("Daily brief").suzentFont(14, weight: .semibold)
+                    }.padding(.horizontal, 16).sidebarListRow()
+                }
+                if waiting.isEmpty && running.isEmpty && reviews.isEmpty && steps.isEmpty && brief?.talkedToday != true {
                     SuzentEmptyState(systemImage: "list.clipboard", message: "No conversations are waiting or running.")
                         .padding(.top, 24).sidebarListRow()
                 }
@@ -327,6 +346,9 @@ struct RegentBoardPage: View {
             .scrollContentBackground(.hidden)
             .background(Color.suzentBackground)
             .navigationTitle("Tasks")
+            .alert("Couldn’t update this suggestion", isPresented: $actionFailed) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("Check the latest suggestions and try again.") }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -386,8 +408,10 @@ struct RegentTodoCard: View {
                 Text(outcome).suzentFont(13).foregroundStyle(Color.suzentMuted)
             }
             if canReply {
-                ForEach(Array(todo.options.enumerated()), id: \.offset) { _, option in
-                    RegentReplyOption(option: option) { choose(option) }
+                WrapLayout(spacing: 8) {
+                    ForEach(Array(todo.options.enumerated()), id: \.offset) { _, option in
+                        RegentReplyOption(option: option) { choose(option) }
+                    }
                 }
             }
         }
@@ -422,6 +446,95 @@ private struct RegentReplyOption: View {
                 }.accessibilityLabel(expanded ? Text("Show less") : Text("Show full text"))
             }
         }.buttonStyle(.plain).suzentFont(14)
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control).strokeBorder(Color.suzentLine, lineWidth: 1))
+    }
+}
+
+private struct RegentStepCard: View {
+    let model: MobileModel
+    let step: RegentStep
+    let showProject: Bool
+    let onDraft: () -> Void
+    let act: (Bool) -> Void
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(step.title).suzentFont(15, weight: .semibold)
+            Text(step.why).suzentFont(13).foregroundStyle(Color.suzentMuted)
+                .lineLimit(model.canStartStep ? 2 : nil).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            if showProject, let project = step.projectName, !project.isEmpty {
+                Text(project).suzentFont(11.5).foregroundStyle(Color.suzentMuted).padding(.top, 3)
+            }
+        }.padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control))
+        .overlay(RoundedRectangle(cornerRadius: MobileRadius.control).strokeBorder(Color.suzentLine, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+
+    var body: some View {
+        Group {
+            if model.canStartStep {
+                Button {
+                    if model.prepareStep(step) { onDraft() }
+                } label: { content }
+                .buttonStyle(.plain)
+                .accessibilityHint("Add to draft")
+            } else { content }
+        }
+        .contextMenu {
+            if model.canStartStep {
+                Button("Start") { act(true) }
+                    .disabled(model.streaming || model.selected?.isRunning == true)
+            }
+            if model.canDismissStep { Button("Not this one") { act(false) } }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if model.canDismissStep { Button("Not this one") { act(false) }.tint(.secondary) }
+        }
+        .disabled(model.pendingStep != nil || model.busy)
+        .overlay { if model.pendingStep == step.id { ProgressView().controlSize(.small) } }
+    }
+}
+
+struct DailyBriefCard: View {
+    let brief: RegentBrief
+    var showTitle = true
+    let open: (ChatBoardRow) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                if showTitle {
+                    Text("Daily brief").suzentFont(15, weight: .semibold)
+                    Spacer()
+                }
+                Text("Since \(brief.since.formatted(.dateTime.month().day()))")
+                    .suzentFont(12).foregroundStyle(Color.suzentMuted)
+            }
+            ForEach(brief.items) { row in
+                Button { open(row) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: row.state == .resolved || row.todo?.kind == "review" ? "checkmark.circle" : "circle")
+                            .font(.system(size: 12)).foregroundStyle(Color.suzentMuted)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.title).suzentFont(14, weight: .medium).lineLimit(2)
+                            if let summary = row.todo?.outcome ?? row.summary, !summary.isEmpty {
+                                Text(summary).suzentFont(13).foregroundStyle(Color.suzentMuted).lineLimit(2)
+                            }
+                        }
+                        Spacer(minLength: 2)
+                        if let number = row.pr?.number { Text("#\(number)").suzentFont(12) }
+                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Color.suzentMuted)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            HStack(spacing: 12) {
+                if brief.more > 0 { Text("\(brief.more) more") }
+                if brief.running > 0 { Text("\(brief.running) running") }
+                if brief.waiting > 0 { Text("\(brief.waiting) waiting") }
+            }.suzentFont(12).foregroundStyle(Color.suzentMuted)
+        }.padding(14)
             .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control))
             .overlay(RoundedRectangle(cornerRadius: MobileRadius.control).strokeBorder(Color.suzentLine, lineWidth: 1))
     }
