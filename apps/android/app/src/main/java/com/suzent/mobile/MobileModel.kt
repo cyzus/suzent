@@ -77,8 +77,17 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var scheduledTasks by mutableStateOf<List<ScheduledTask>>(emptyList())
         private set
     /** Regent's board of chats by where they stand; empty when the desktop doesn't serve it. */
-    var board by mutableStateOf<List<ChatBoardRow>>(emptyList())
-        private set
+    private var regentBoard by mutableStateOf(RegentBoard())
+    val board get() = regentBoard.chats
+    val nextSteps get() = regentBoard.nextSteps
+
+    fun prepareReply(row: ChatBoardRow, option: String) {
+        val todo = row.todo ?: return
+        if (busy || device?.permissions?.send != true || option !in todo.options || row !in board) return
+        if (selected?.id == row.chatId) draft = todo.draft(option, draft)
+        else drafts[row.chatId] = todo.draft(option, drafts[row.chatId].orEmpty())
+    }
+
     var projects by mutableStateOf<List<Project>>(emptyList())
     var modelCatalog by mutableStateOf<ModelCatalog?>(null)
     var modelCatalogBusy by mutableStateOf(false)
@@ -325,8 +334,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         return try {
             api.manageChat(chatId, "resolve")
             if (api.supportsChatStates) {
-                val rows = runCatching { api.chatBoard() }.getOrNull()
-                if (rows != null && generation == current) board = rows
+                val rows = runCatching { api.regentBoard() }.getOrNull()
+                if (rows != null && generation == current) regentBoard = rows
             }
             true
         } catch (failure: CancellationException) { throw failure }
@@ -738,7 +747,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 mailboxItemSupported = demo.supportsMailboxItem
                 artifactThumbsSupported = false
                 applyNavigation(navigation); scheduledTasks = taskList
-                board = runCatching { demo.chatBoard() }.getOrDefault(emptyList())
+                regentBoard = runCatching { demo.regentBoard() }.getOrDefault(RegentBoard())
                 selected = composer
                 connected = true
                 openedVersion++
@@ -1462,14 +1471,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val tasksDeferred = async { api.scheduledTasks() }
             // The board only reorders chats the list already has, so a failed fetch keeps the last one.
             val boardDeferred = async {
-                if (!api.supportsChatStates) emptyList()
-                else try { api.chatBoard() } catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
+                if (!api.supportsChatStates) RegentBoard()
+                else try { api.regentBoard() } catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
             }
             mailboxJob?.join()
             navJob.join()
             // A narrowed scope must not keep showing withdrawn chats from the last board.
-            val rows = boardDeferred.await() ?: if (scopeChanged) emptyList() else null
-            if (rows != null && current == generation) board = rows
+            val rows = boardDeferred.await() ?: if (scopeChanged) RegentBoard() else null
+            if (rows != null && current == generation) regentBoard = rows
             tasksDeferred.await()
         }
         if (current != generation) return
@@ -1569,18 +1578,19 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (device?.permissions?.manageChats != true) return
         val previous = board
         val row = previous.firstOrNull { it.chatId == chatId } ?: return
-        board = previous.map {
+        val updated = previous.map {
             if (it.chatId != chatId) it
-            else it.copy(state = if (resolved) ChatBoardRow.State.RESOLVED else ChatBoardRow.State.IDLE, waitingKind = null, waitingReason = null)
+            else it.copy(state = if (resolved) ChatBoardRow.State.RESOLVED else ChatBoardRow.State.IDLE, waitingKind = null, waitingReason = null, todo = null)
         }
+        regentBoard = regentBoard.copy(chats = updated)
         val current = generation
         viewModelScope.launch {
             try {
                 api.manageChat(row.chatId, if (resolved) "resolve" else "reopen")
-                val rows = api.chatBoard()
-                if (generation == current) board = rows
+                val rows = api.regentBoard()
+                if (generation == current) regentBoard = rows
             } catch (failure: CancellationException) { throw failure }
-            catch (failure: Exception) { if (generation == current) { board = previous; handle(failure) } }
+            catch (failure: Exception) { if (generation == current) { regentBoard = regentBoard.copy(chats = previous); handle(failure) } }
         }
     }
 
@@ -2458,7 +2468,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         retiredClients.clear()
         voice.stop()
         scheduledTasks = emptyList()
-        board = emptyList()
+        regentBoard = RegentBoard()
         mailbox = MailboxPage(); mailboxLoading = false; mailboxChats = emptyMap(); mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxScope = MailboxScope.ALL; mailboxUnreadSupported = false; mailboxItemSupported = false; mailboxUnreadCount = 0; mailboxVisible = false; mailboxUndo = null; mailboxPayloads.clear()
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++

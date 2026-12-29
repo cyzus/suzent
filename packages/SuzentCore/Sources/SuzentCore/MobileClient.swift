@@ -28,6 +28,7 @@ public protocol MobileClient: Sendable {
     func overview(_ id: String) async throws -> ChatOverview
     /// Regent's board: the shared chats that are waiting, running or recently active, newest first.
     func chatBoard() async throws -> [ChatBoardRow]
+    func regentBoard() async throws -> RegentBoard
     func setRegentHeartbeat(_ enabled: Bool) async throws
     func cancelRegentWakeup(_ jobID: Int) async throws
     func manageChat(_ id: String, action: String, value: String?) async throws
@@ -104,6 +105,7 @@ public extension MobileClient {
     func fetchDesktopFiles(ifNoneMatch: String?) async throws -> ArtifactsFetch {
         .updated(try await desktopFiles(), etag: nil)
     }
+    func regentBoard() async throws -> RegentBoard { RegentBoard(chats: try await chatBoard()) }
     func chatBoard() async throws -> [ChatBoardRow] { throw ClientError.invalidResponse }
     func desktopFile(_ id: String, to destination: URL, maxWidth: Int?, progress: @escaping @Sendable (Double) -> Void) async throws { throw ClientError.invalidResponse }
     func desktopFileRange(_ id: String, offset: Int, length: Int) async throws -> FilePart { throw ClientError.invalidResponse }

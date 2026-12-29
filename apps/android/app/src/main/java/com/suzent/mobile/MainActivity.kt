@@ -1805,10 +1805,13 @@ private fun ColumnScope.Conversation(
     }
     val turnParts = remember(continued, liveParts) { if (continued != null) normalizeParts(continued.parts + liveParts) else liveParts }
     val live = model.streaming && !model.attaching || liveParts.isNotEmpty()
+    val suggested = if (!chat.isRegent && !live && !model.streaming && !chat.running && !loadingHistory &&
+        messages.lastOrNull()?.role != "user" && model.device?.permissions?.send == true)
+        model.board.firstOrNull { it.chatId == chat.id && !it.todo?.options.isNullOrEmpty() } else null
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
         (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
         (if (chat.forkedFromId != null) 1 else 0) +
-        messages.size + (if (live) 1 else 0) - 1
+        messages.size + (if (live || suggested != null) 1 else 0) - 1
     var positionedVersion by remember(chat.id) { mutableIntStateOf(-1) }
     if (!loadingHistory && positionedVersion != model.openedVersion && lastItem >= 0) {
         SideEffect {
@@ -1844,7 +1847,7 @@ private fun ColumnScope.Conversation(
         }
     }
     // Follow a streaming reply, and the hand-off from the live turn to the saved message, while at the end.
-    LaunchedEffect(liveParts, messages.size) { if (following && chat.id.isNotEmpty()) toEnd() }
+    LaunchedEffect(liveParts, messages.size, suggested?.todo?.id) { if (following && chat.id.isNotEmpty()) toEnd() }
     // While a reply grows, hold the end every frame: following only when parts arrive jumped a line at a time.
     LaunchedEffect(live, following, chat.id) {
         if (!live || !following || chat.id.isEmpty()) return@LaunchedEffect
@@ -1898,6 +1901,11 @@ private fun ColumnScope.Conversation(
                 onOpenChat = if (chat.isRegent) onOpenFromRegent else null,
                 foldOnAppear = handoff.foldIndex >= 0 && index == lastAssistantIndex)
             }
+            }
+        }
+        suggested?.todo?.let { todo ->
+            item(key = "todo:${todo.id}") {
+                RegentTodoCard(todo, !model.busy, Modifier.padding(bottom = 8.dp)) { model.prepareReply(suggested, it) }
             }
         }
         if (live) item(key = "live") {

@@ -656,3 +656,7 @@
 "Demo" = "离线演示";
 "Privacy" = "隐私";
 "%lld reminders" = "%lld 条提醒";
+
+"Ready for review" = "待查看";
+"Suggested next steps" = "下一步建议";
+"Add to draft" = "填入草稿";

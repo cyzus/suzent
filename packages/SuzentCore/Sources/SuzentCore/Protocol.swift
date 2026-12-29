@@ -102,8 +102,45 @@ public struct ScheduledTask: Decodable, Identifiable, Sendable {
     public let lastRunFinishedAt: String?
 }
 
+public struct RegentTodo: Decodable, Sendable, Equatable {
+    public let id: Int
+    public let kind: String
+    public let title: String
+    public let outcome: String?
+    public let options: [String]
+
+    public func draft(_ option: String, after text: String) -> String {
+        let quote = "> \(title)\n\n"
+        for previous in options {
+            let reply = quote + previous
+            if text == reply || text.hasSuffix("\n\n" + reply) {
+                return String(text.dropLast(reply.count)) + quote + option
+            }
+        }
+        return (text.isEmpty ? "" : text + "\n\n") + quote + option
+    }
+}
+
+public struct RegentStep: Decodable, Sendable, Identifiable {
+    public let id: Int
+    public let title: String
+    public let why: String
+    public let projectName: String?
+}
+
+public struct RegentBoard: Decodable, Sendable {
+    public var chats: [ChatBoardRow]
+    public let nextSteps: [RegentStep]?
+
+    public init(chats: [ChatBoardRow] = []) {
+        self.chats = chats
+        nextSteps = nil
+    }
+}
+
 /// One chat on Regent's board: where it stands for the user, as the desktop's left board shows it.
 public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
+    public private(set) var todo: RegentTodo?
     public enum State: String, Decodable, Sendable { case waiting, running, idle, resolved }
     public let chatId: String
     public let title: String
