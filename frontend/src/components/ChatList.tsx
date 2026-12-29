@@ -2812,7 +2812,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                         }
                         setCreatingProjectInline(true);
                       }}
-                      className="w-6 h-6 flex items-center justify-center text-neutral-500 hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400"
+                      className="w-6 h-6 flex items-center justify-center text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-zinc-700 dark:hover:text-white transition-colors"
                       title={
                         organization !== 'projects'
                           ? t('chatList.newChat')
@@ -2830,7 +2830,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   {organizationMenuOpen && (
                     <div
                       role="menu"
-                      className="absolute right-3 top-8 z-30 min-w-[180px] border-2 border-brutal-black bg-white py-1 shadow-brutal-overlay dark:bg-zinc-800"
+                      className="absolute right-3 top-8 z-30 min-w-[180px] border border-neutral-200 bg-white py-1 shadow-md dark:border-zinc-700 dark:bg-zinc-800"
                     >
                       <div className="px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-neutral-400 dark:text-neutral-500">
                         {t('chatList.organization.title')}
@@ -2842,7 +2842,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                           role="menuitemradio"
                           aria-checked={organization === mode}
                           onClick={() => selectOrganization(mode)}
-                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold text-brutal-black hover:bg-brutal-yellow dark:text-white dark:hover:text-brutal-black"
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-zinc-700"
                         >
                           <span className="flex h-4 w-4 items-center justify-center">
                             {organization === mode && (
@@ -2865,7 +2865,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                           setArchivedOpen((open) => !open);
                           setOrganizationMenuOpen(false);
                         }}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold text-brutal-black hover:bg-brutal-yellow dark:text-white dark:hover:text-brutal-black"
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-zinc-700"
                       >
                         <span className="flex h-4 w-4 items-center justify-center">
                           {archivedOpen && <CheckIcon className="h-4 w-4 stroke-[2.5]" />}
@@ -3013,7 +3013,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                         event.stopPropagation();
                                         startChatInProject(project.id);
                                       }}
-                                      className={`absolute inset-0 flex items-center justify-center text-neutral-500 hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400 ${mobile ? 'opacity-100' : 'opacity-0 group-hover/proj:opacity-100 focus:opacity-100'}`}
+                                      className={`absolute inset-0 flex items-center justify-center text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-zinc-700 dark:hover:text-white transition-colors ${mobile ? 'opacity-100' : 'opacity-0 group-hover/proj:opacity-100 focus:opacity-100'}`}
                                     >
                                       <PencilSquareIcon
                                         className="h-3.5 w-3.5"
@@ -3051,7 +3051,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => startChatInProject(project.id)}
-                                      className="mt-3 inline-flex items-center gap-1 border-2 border-brutal-black bg-brutal-yellow px-2.5 py-1.5 text-[10px] font-extrabold uppercase text-brutal-black hover:brightness-95"
+                                      className="mt-3 inline-flex items-center gap-1 border border-zinc-900 bg-zinc-900 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-white hover:bg-zinc-800 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white transition-colors"
                                     >
                                       <PlusIcon
                                         className="h-3.5 w-3.5 stroke-3"

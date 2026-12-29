@@ -1109,21 +1109,22 @@
   .activity-rail-header-pending {
     position: relative;
     overflow: visible;
-    color: #111;
-    background: var(--suzent-yellow);
-    box-shadow: inset 0 -3px 0 #111;
+    color: #171717;
+    background: #f5f5f5;
+    border-bottom: 1px solid #d4d4d4;
   }
 
   .activity-rail-pending-badge {
     flex-shrink: 0;
-    border: 2px solid #111;
-    background: #111;
-    color: var(--suzent-yellow);
-    padding: 0.05rem 0.35rem;
-    font-size: 0.62rem;
-    line-height: 1.1;
-    font-weight: 900;
+    border: 1px solid transparent;
+    background: #18181b;
+    color: #ffffff;
+    padding: 0.1rem 0.4rem;
+    font-size: 0.625rem;
+    line-height: 1.15;
+    font-weight: 600;
     text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   .dark .activity-rail-header {
@@ -1174,20 +1175,20 @@
   .dark .activity-rail-header-pending {
     color: #f4f4f5;
     background: #27272a;
-    box-shadow: inset 0 -3px 0 #fbbf24;
+    border-bottom: 1px solid #52525b;
   }
 
   .dark .activity-rail-pending-badge {
-    border-color: #fbbf24;
-    background: #18181b;
-    color: #fbbf24;
+    border-color: transparent;
+    background: #f4f4f5;
+    color: #18181b;
   }
 
   .tool-call-header-pending {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    color: #111;
-    border: 2px solid transparent;
+    color: #171717;
+    border: 1px solid transparent;
     background: transparent;
     box-shadow: none;
   }
@@ -1269,8 +1270,8 @@
     left: 0.55rem;
     top: 0.85rem;
     bottom: 0.65rem;
-    width: 2px;
-    background: #d8d8d8;
+    width: 1px;
+    background: #e5e5e5;
   }
 
   .dark .activity-rail::before {
@@ -1287,47 +1288,47 @@
     left: -1.66rem;
     top: 0.95rem;
     z-index: 1;
-    width: 0.6rem;
-    height: 0.6rem;
-    border: 2px solid #111;
+    width: 0.5625rem;
+    height: 0.5625rem;
+    border: 1px solid #a3a3a3;
     border-radius: 0;
     background: #fff;
   }
 
   .dark .activity-rail-dot {
-    border-color: #fff;
+    border-color: #71717a;
     background: #18181b;
   }
 
   .activity-rail-dot-done {
-    border-color: #111;
-    background: #111;
+    border-color: #525252;
+    background: #525252;
   }
 
   .activity-rail-dot-done::after {
     content: '';
     position: absolute;
-    left: 0.1rem;
-    top: -0.02rem;
-    width: 0.18rem;
-    height: 0.36rem;
-    border-right: 2px solid #fff;
-    border-bottom: 2px solid #fff;
+    left: 0.14rem;
+    top: 0.02rem;
+    width: 0.17rem;
+    height: 0.32rem;
+    border-right: 1.5px solid #fff;
+    border-bottom: 1.5px solid #fff;
     transform: rotate(45deg);
   }
 
   .dark .activity-rail-dot-done {
-    border-color: #fff;
-    background: #fff;
+    border-color: #a1a1aa;
+    background: #a1a1aa;
   }
 
   .dark .activity-rail-dot-done::after {
-    border-color: #111;
+    border-color: #18181b;
   }
 
   .activity-rail-dot-error {
-    border-color: #111;
-    background: #ff3b30;
+    border-color: #c93b3b;
+    background: #c93b3b;
   }
 
   .activity-rail-dot-error::before,
@@ -1335,9 +1336,9 @@
     content: '';
     position: absolute;
     left: 0.19rem;
-    top: -0.01rem;
-    width: 2px;
-    height: 0.42rem;
+    top: 0.04rem;
+    width: 1.5px;
+    height: 0.36rem;
     background: #fff;
   }
 
@@ -1350,16 +1351,19 @@
   }
 
   .dark .activity-rail-dot-error {
-    border-color: #fff;
+    border-color: #d85e5e;
+    background: #d85e5e;
   }
 
   .activity-rail-dot-active {
-    background-color: rgba(0, 0, 0, 0.16);
+    border-color: #525252;
+    background-color: rgba(0, 0, 0, 0.14);
     animation: activity-rail-dot-pulse 1.2s ease-in-out infinite;
   }
 
   .dark .activity-rail-dot-active {
-    background-color: rgba(255, 255, 255, 0.26);
+    border-color: #a1a1aa;
+    background-color: rgba(255, 255, 255, 0.22);
   }
 
   @keyframes activity-rail-dot-pulse {
@@ -1375,9 +1379,9 @@
   }
 
   .activity-rail-dot-pending {
-    border-color: #111;
-    background: var(--suzent-yellow);
-    box-shadow: var(--shadow-brutal-sm);
+    border-color: #18181b;
+    background: #18181b;
+    box-shadow: none;
   }
 
   .activity-rail-dot-pending::after {
@@ -1387,8 +1391,17 @@
     top: 50%;
     width: 0.18rem;
     height: 0.18rem;
-    background: #111;
+    background: #ffffff;
     transform: translate(-50%, -50%);
+  }
+
+  .dark .activity-rail-dot-pending {
+    border-color: #f4f4f5;
+    background: #f4f4f5;
+  }
+
+  .dark .activity-rail-dot-pending::after {
+    background: #18181b;
   }
 
   .activity-rail-card {

@@ -78,7 +78,7 @@ export const AcpPermissionPrompt: React.FC<Props> = ({ request, stale }) => {
                 key={option.optionId}
                 disabled={pending}
                 onClick={() => decide(false, option.optionId)}
-                className="border-2 border-neutral-400 px-2 py-1 text-[11px] font-mono uppercase hover:border-brutal-black dark:hover:border-white disabled:opacity-50"
+                className="border border-neutral-300 dark:border-zinc-600 px-2 py-1 text-[11px] font-sans font-semibold text-neutral-700 dark:text-neutral-200 hover:border-neutral-400 hover:bg-neutral-50 dark:hover:border-zinc-500 dark:hover:bg-zinc-800 disabled:opacity-50"
               >
                 {option.name}
               </button>
