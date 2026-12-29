@@ -6,6 +6,7 @@
 - Edit suggested replies below the conversation and see Regent’s next steps on your phone
 - Read Regent’s daily brief and edit suggested next steps before sending
 - Send suggested replies with one click or tap and edit them on right-click or long press
+- Keep nested sub-agent and forked chats under their parent in the chat list
 
 ## [mobile-v0.16.3] - 2026-12-26
 
