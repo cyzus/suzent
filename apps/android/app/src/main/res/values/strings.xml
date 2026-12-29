@@ -625,11 +625,13 @@
     <string name="trigger_stack">%1$d reminders</string>
     <string name="regent_reviews">Ready for review</string>
     <string name="regent_next_steps">Suggested next steps</string>
-    <string name="regent_add_draft">Add to draft</string>
     <string name="regent_step_start">Start</string>
     <string name="regent_step_dismiss">Dismiss</string>
     <string name="regent_brief_since">Since %1$s</string>
     <string name="regent_brief">Daily brief</string>
     <string name="regent_step_dismissed">Suggestion dismissed</string>
     <string name="regent_step_unavailable">This suggestion is no longer available. Your draft is unchanged.</string>
+    <string name="regent_edit_send">Edit before sending</string>
+    <string name="regent_reply_sent">Reply sent</string>
+    <string name="regent_no_command">Commands cannot be sent as suggested replies.</string>
 </resources>

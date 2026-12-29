@@ -51,6 +51,7 @@ from suzent.api.contracts import (
     RegentHeartbeatRequest,
     RegentWakeupCancelRequest,
     RegentStepRequest,
+    RegentTodoRequest,
 )
 from suzent.core.artifact_index import (
     ARTIFACT_INDEX_TTL_S,
@@ -367,7 +368,7 @@ async def chat_states(request: Request) -> JSONResponse:
     rows = await asyncio.to_thread(list_chat_states)
     rows = [row for row in rows if grant.permissions.permits_chat(row["chatId"])]
     rows = await asyncio.to_thread(attach_todos, rows)
-    payload = {"chats": rows, "counts": count_states(rows)}
+    payload = {"chats": rows, "counts": count_states(rows), "todoActions": True}
     if grant.permissions.all_chats:
         payload["stepActions"] = True
         payload["nextSteps"] = await asyncio.to_thread(open_next_steps)
@@ -1118,6 +1119,14 @@ async def mailbox_unread(request: Request) -> JSONResponse:
             "unread": db.count_unread_mailbox_notifications(chat_ids=scope),
         }
     )
+
+
+async def answer_regent_todo(request: Request) -> JSONResponse:
+    from suzent.routes.chat_routes import send_todo_answer
+
+    authorize(request, action="send")
+    body = await parse(request, RegentTodoRequest)
+    return await send_todo_answer(request, body.todo_id, body.option, mobile=True)
 
 
 async def start_regent_step(request: Request) -> JSONResponse:

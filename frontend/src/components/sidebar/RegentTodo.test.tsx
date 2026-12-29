@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatStateRow, ChatTodo, NextStep } from '../../lib/chatStates';
-import { ChatTodoChoices, RegentTodoView, todoReplyDraft } from './RegentTodo';
+import { ChatTodoChoices, RegentTodoView } from './RegentTodo';
 
 vi.mock('../../i18n', () => ({
   useI18n: () => ({
@@ -86,7 +86,13 @@ describe("Regent's to-do panel", () => {
 
   it('offers complete replies in the transcript only when there are choices', () => {
     const renderChoices = (options: string[]): string =>
-      renderToStaticMarkup(<ChatTodoChoices todo={{ ...todo, options }} onPick={() => {}} />);
+      renderToStaticMarkup(
+        <ChatTodoChoices
+          todo={{ ...todo, options }}
+          answer={{ busy: false, failed: false, send: vi.fn() }}
+          onEdit={vi.fn()}
+        />
+      );
     expect(renderChoices([])).toBe('');
     const long = 'long'.repeat(80);
     const html = renderChoices([long]);
@@ -95,12 +101,15 @@ describe("Regent's to-do panel", () => {
     expect(html).toContain(todo.title);
   });
 
-  it('preserves drafts and replaces only an unedited choice for this question', () => {
-    const draft = todoReplyDraft('My note', todo, 'Use A');
-    expect(draft).toBe('My note\n\n> Which layout?\n\nUse A');
-    expect(todoReplyDraft(draft, todo, 'Use A')).toBe(draft);
-    expect(todoReplyDraft(draft, todo, 'Use B')).toBe('My note\n\n> Which layout?\n\nUse B');
-    expect(todoReplyDraft(draft + ' please', todo, 'Use B')).toContain('Use A please');
+  it('disables every choice while sending and shows failures for retry', () => {
+    const choices = (busy: boolean, failed: boolean): string =>
+      renderToStaticMarkup(
+        <ChatTodoChoices todo={todo} answer={{ busy, failed, send: vi.fn() }} onEdit={vi.fn()} />
+      );
+    expect(choices(true, false).match(/disabled=""/g)).toHaveLength(todo.options.length);
+    const retry = choices(false, true);
+    expect(retry).not.toContain('disabled=""');
+    expect(retry).toContain('sidebar.regentTodo.sendFailed');
   });
 
   it('answers from the card, with what to look at above the options', () => {

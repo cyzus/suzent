@@ -108,17 +108,6 @@ public struct RegentTodo: Decodable, Sendable, Equatable {
     public let title: String
     public let outcome: String?
     public let options: [String]
-
-    public func draft(_ option: String, after text: String) -> String {
-        let quote = "> \(title)\n\n"
-        for previous in options {
-            let reply = quote + previous
-            if text == reply || text.hasSuffix("\n\n" + reply) {
-                return String(text.dropLast(reply.count)) + quote + option
-            }
-        }
-        return (text.isEmpty ? "" : text + "\n\n") + quote + option
-    }
 }
 
 public struct RegentStep: Decodable, Sendable, Identifiable, Equatable {
@@ -132,29 +121,30 @@ public struct RegentStep: Decodable, Sendable, Identifiable, Equatable {
         let reason = projectName.flatMap { $0.isEmpty ? nil : "\($0): \(why)" } ?? why
         return "\(title)\n\n> \(reason)"
     }
-
-    public func draft(after text: String) -> String {
-        if text.isEmpty || text == message { return message }
-        if text.hasSuffix("\n\n" + message) { return text }
-        return text + "\n\n" + message
-    }
 }
 
 public struct RegentBoard: Decodable, Sendable {
     public var chats: [ChatBoardRow]
     public var nextSteps: [RegentStep]?
     public let stepActions: Bool?
+    public let todoActions: Bool?
 
     public init(chats: [ChatBoardRow] = []) {
         self.chats = chats
         nextSteps = nil
         stepActions = nil
+        todoActions = nil
     }
 }
 
 /// One chat on Regent's board: where it stands for the user, as the desktop's left board shows it.
 public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
     public private(set) var todo: RegentTodo?
+
+    public mutating func clearTodo(_ id: Int) {
+        if todo?.id == id { todo = nil }
+    }
+
     public private(set) var resolvedAt: String?
     public struct PullRequest: Decodable, Sendable, Equatable {
         public let number: Int?

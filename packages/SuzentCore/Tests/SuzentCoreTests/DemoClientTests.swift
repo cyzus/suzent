@@ -238,13 +238,20 @@ import Testing
     #expect(times == times.sorted(by: >))
 }
 
-@Test func regentBoardKeepsSuggestionsAndDrafts() throws {
-    let data = Data(#"{"chats":[{"chatId":"c","title":"Work","state":"idle","openTasks":0,"doneTasks":1,"todo":{"kind":"review","id":2,"title":"Which?","options":["Plan A","Plan B"]}}],"nextSteps":[{"id":3,"title":"Ship","why":"Done"}]}"#.utf8)
+@Test func regentBoardRoutesOneChoiceByIndex() throws {
+    let data = Data(#"{"todoActions":true,"chats":[{"chatId":"c","title":"Work","state":"idle","openTasks":0,"doneTasks":1,"todo":{"kind":"review","id":2,"title":"Which?","options":["Plan A","Plan B"]}}],"nextSteps":[{"id":3,"title":"Ship","why":"Done"}]}"#.utf8)
     let board = try JSONDecoder().decode(RegentBoard.self, from: data)
     let todo = try #require(board.chats.first?.todo)
-    #expect(todo.draft(todo.options[1], after: "Old") == "Old\n\n> Which?\n\nPlan B")
-    #expect(todo.draft(todo.options[0], after: "") == "> Which?\n\nPlan A")
-    #expect(todo.draft("Plan B", after: "Old\n\n> Which?\n\nPlan A") == "Old\n\n> Which?\n\nPlan B")
+    #expect(board.todoActions == true)
+    let request = try ResourceRequests.answerRegentTodo(body: .init(todoId: todo.id, option: 1))
+    let body = try #require(request.body)
+    #expect(try JSONDecoder().decode([String: Int].self, from: body) == ["todo_id": 2, "option": 1])
+    var row = board.chats[0]
+    row.clearTodo(3)
+    #expect(row.todo?.options[1] == "Plan B")
+    row.clearTodo(2)
+    #expect(row.todo == nil)
+    #expect(try JSONDecoder().decode(RegentBoard.self, from: Data(#"{"chats":[]}"#.utf8)).todoActions == nil)
     #expect(board.nextSteps?.first?.title == "Ship")
     #expect(try JSONDecoder().decode(RegentBoard.self, from: Data(#"{"chats":[]}"#.utf8)).nextSteps == nil)
 }

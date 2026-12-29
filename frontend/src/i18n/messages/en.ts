@@ -1190,6 +1190,7 @@ export const en = {
       clearProjectFilter: 'All projects',
     },
     regentTodo: {
+      editBeforeSending: 'Edit before sending',
       expand: 'Expand',
       collapse: 'Collapse',
       answer: 'Needs your answer',

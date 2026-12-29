@@ -355,6 +355,14 @@ OPERATIONS = (
         host_handler="chat_routes.get_chat_states",
     ),
     Operation(
+        "answerRegentTodo",
+        "POST",
+        "/regent/todos/answer",
+        "answer_regent_todo",
+        c.RegentTodoRequest,
+        actions=("send",),
+    ),
+    Operation(
         "startRegentStep",
         "POST",
         "/regent/steps/start",

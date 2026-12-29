@@ -61,7 +61,11 @@ class TodoDraft(BaseModel):
             return []
         labels = [_clip(item, OPTION_MAX_CHARS + 1) for item in value]
         # A cut-off label would send words the user never saw in full.
-        kept = [label for label in labels if 0 < len(label) <= OPTION_MAX_CHARS]
+        kept = [
+            label
+            for label in labels
+            if 0 < len(label) <= OPTION_MAX_CHARS and not label.startswith("/")
+        ]
         return list(dict.fromkeys(kept))[:MAX_OPTIONS]
 
     @field_validator("facts", mode="before")
@@ -197,8 +201,3 @@ def reviews_left_since(before: datetime) -> list[int]:
         if row.get("todo", {}).get("kind") == "review"
         and datetime.fromisoformat(row["todo"]["createdAt"]) <= before
     ]
-
-
-def answer_message(item: TodoItemModel, option: str) -> str:
-    """The message an answer sends: only words the user saw on the card."""
-    return f"> {item.title}\n\n{option}"

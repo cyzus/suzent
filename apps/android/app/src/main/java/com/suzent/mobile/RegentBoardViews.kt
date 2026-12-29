@@ -50,6 +50,8 @@ import java.time.format.FormatStyle
 fun RegentBoardPage(model: MobileModel, close: () -> Unit, open: (String, String) -> Unit) {
     BackHandler(onBack = close)
     val canManage = model.device?.permissions?.manageChats == true
+    var edit by remember { mutableStateOf<RegentEdit?>(null) }
+    edit?.let { RegentEditSheet(model, it) { edit = null } }
     var completedStep by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(completedStep) {
         if (completedStep != null) {
@@ -75,11 +77,8 @@ fun RegentBoardPage(model: MobileModel, close: () -> Unit, open: (String, String
         ChatBoardRowView(item, selected = false, enabled = !model.busy, canManage = canManage,
             resolve = { model.resolveBoardChat(item.chatId, it) }) { open(item.chatId, item.title) }
         item.todo?.let { todo ->
-            RegentTodoCard(todo, !model.busy && model.device?.permissions?.send == true,
-                Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) { option ->
-                model.prepareReply(item, option)
-                open(item.chatId, item.title)
-            }
+            RegentTodoCard(model, item, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
+                edit = { edit = it }, sent = { completedStep = todo.id to R.string.regent_reply_sent })
         }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
@@ -121,7 +120,7 @@ fun RegentBoardPage(model: MobileModel, close: () -> Unit, open: (String, String
                     }
                 }
                 items(steps, key = { "step:${it.id}" }) { step ->
-                    RegentStepCard(model, step, showProject = activeProject == null, close = close) {
+                    RegentStepCard(model, step, showProject = activeProject == null, close = close, edit = { edit = it }) {
                         completedStep = step.id to R.string.regent_step_dismissed
                     }
                 }
@@ -160,13 +159,13 @@ fun RegentBoardPage(model: MobileModel, close: () -> Unit, open: (String, String
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RegentStepCard(model: MobileModel, step: RegentStep, showProject: Boolean, close: () -> Unit, dismissed: () -> Unit) {
+private fun RegentStepCard(model: MobileModel, step: RegentStep, showProject: Boolean, close: () -> Unit,
+                           edit: (RegentEdit) -> Unit, dismissed: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
     val enabled = !model.busy && model.pendingStep == null
     val canDismiss = enabled && model.canDismissStep
-    val canDraft = enabled && model.canStartStep
-    val canStart = canDraft && !model.regentRunning
+    val canStart = enabled && model.canStartStep && !model.regentRunning && validSuggestionText(step.message)
     val dismissLabel = stringResource(R.string.regent_step_dismiss)
     val shape = RoundedCornerShape(MobileRadius.control)
     val dismiss = {
@@ -180,15 +179,15 @@ private fun RegentStepCard(model: MobileModel, step: RegentStep, showProject: Bo
         onTrailing = { revealed = true }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp).clip(shape),
         leading = {}, trailing = { Text(dismissLabel, color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
         Row(Modifier.fillMaxWidth().background(actionColor), verticalAlignment = Alignment.CenterVertically) {
-            val clickable = if (canDraft || canDismiss) Modifier.combinedClickable(
+            val clickable = if (canStart || canDismiss) Modifier.combinedClickable(
                 role = Role.Button,
-                onClickLabel = if (canDraft && !revealed) stringResource(R.string.regent_add_draft) else null,
+                onClickLabel = if (canStart && !revealed) stringResource(R.string.regent_step_start) else null,
                 onClick = {
                     if (revealed) revealed = false
-                    else if (!canDraft) menu = true
-                    else if (model.prepareStep(step)) close()
+                    else if (!canStart) menu = true
+                    else model.startStep(step, step.message, close)
                 },
-                onLongClick = if (canStart || canDismiss) ({ menu = true }) else null,
+                onLongClick = { menu = true },
             ) else Modifier
             Column(Modifier.weight(1f).clip(shape).background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, suzentHairline, shape).then(clickable).semantics(mergeDescendants = true) {
@@ -196,14 +195,19 @@ private fun RegentStepCard(model: MobileModel, step: RegentStep, showProject: Bo
                 }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(step.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(step.why, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (model.canStartStep) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                    maxLines = if (canStart) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
                 if (showProject && !step.projectName.isNullOrBlank()) {
                     Text(step.projectName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (model.pendingStep == step.id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 DropdownMenu(expanded = menu && (canStart || canDismiss), onDismissRequest = { menu = false }) {
-                    if (canStart) DropdownMenuItem(text = { Text(stringResource(R.string.regent_step_start)) },
-                        onClick = { menu = false; model.startStep(step, close) })
+                    if (canStart) DropdownMenuItem(text = { Text(stringResource(R.string.regent_edit_send)) },
+                        onClick = {
+                            menu = false
+                            edit(RegentEdit(step.message) { message, done ->
+                                model.startStep(step, message) { done(); close() }
+                            })
+                        })
                     if (canDismiss) DropdownMenuItem(text = { Text(dismissLabel) }, onClick = dismiss)
                 }
             }
@@ -212,29 +216,54 @@ private fun RegentStepCard(model: MobileModel, step: RegentStep, showProject: Bo
     }
 }
 
+internal class RegentEdit(val text: String, val send: (String, () -> Unit) -> Unit)
+
+@Composable
+internal fun RegentEditSheet(model: MobileModel, edit: RegentEdit, close: () -> Unit) {
+    var text by remember(edit) { mutableStateOf(edit.text) }
+    val invalid = text.trimStart().startsWith("/")
+    SuzentInputSheet(title = stringResource(R.string.regent_edit_send), value = text,
+        onValueChange = { if (!model.busy) text = it }, placeholder = stringResource(R.string.message),
+        saveLabel = stringResource(R.string.send), saveEnabled = !model.busy && validSuggestionText(text),
+        dismiss = { if (!model.busy) close() }, save = { edit.send(text, close) }, multiline = true,
+        errorMessage = if (invalid) stringResource(R.string.regent_no_command) else model.error)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RegentTodoCard(todo: RegentTodo, canReply: Boolean, modifier: Modifier = Modifier, choose: (String) -> Unit) {
+internal fun RegentTodoCard(model: MobileModel, row: ChatBoardRow, modifier: Modifier = Modifier,
+                            edit: (RegentEdit) -> Unit, sent: () -> Unit = {}) {
+    val todo = row.todo ?: return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(todo.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         todo.outcome?.takeIf(String::isNotBlank)?.let {
             Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (canReply) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            todo.options.forEach { option -> RegentReplyOption(option) { choose(option) } }
+        if (model.canReplyTo(row)) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            todo.options.forEachIndexed { index, option ->
+                RegentReplyOption(option, enabled = !model.busy && validSuggestionText(option),
+                    choose = { model.answerTodo(row, index, null, sent) },
+                    edit = {
+                        edit(RegentEdit(option) { message, done ->
+                            model.answerTodo(row, index, message) { done(); sent() }
+                        })
+                    })
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RegentReplyOption(option: String, choose: () -> Unit) {
+private fun RegentReplyOption(option: String, enabled: Boolean, choose: () -> Unit, edit: () -> Unit) {
     var expanded by remember(option) { mutableStateOf(false) }
     var truncated by remember(option) { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Row(Modifier.background(MaterialTheme.colorScheme.surface, shape).border(1.dp, suzentHairline, shape),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f, fill = false).heightIn(min = 48.dp).clickable(role = Role.Button,
-            onClickLabel = stringResource(R.string.regent_add_draft), onClick = choose).padding(12.dp),
+        Row(Modifier.weight(1f, fill = false).heightIn(min = 48.dp).combinedClickable(role = Role.Button, enabled = enabled,
+            onClickLabel = stringResource(R.string.send), onClick = choose,
+            onLongClickLabel = stringResource(R.string.regent_edit_send), onLongClick = edit).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("↗", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(option, fontSize = 14.sp, maxLines = if (expanded) Int.MAX_VALUE else 2,

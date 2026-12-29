@@ -208,25 +208,13 @@ private actor DownloadGate {
     var canStartStep: Bool { supportsStepActions && device?.permissions.send == true }
     var canDismissStep: Bool { supportsStepActions && device?.permissions.manageChats == true }
     private(set) var pendingStep: Int?
-    @ObservationIgnored private var draftStep: RegentStep?
 
-    func prepareStep(_ step: RegentStep) -> Bool {
-        guard canStartStep, !busy, pendingStep == nil, selected?.isRegent == true,
-              nextSteps.contains(step) else { return false }
-        draft = step.draft(after: draft)
-        draftStep = draft == step.message ? step : nil
-        return true
+    func sendStep(_ step: RegentStep, text: String) async -> Bool {
+        guard selected?.isRegent == true, canStartStep, nextSteps.contains(step) else { return false }
+        return await submit(text, outgoing: [], fromDraft: false, step: text == step.message ? step : nil)
     }
 
-    private var unchangedStep: RegentStep? {
-        guard selected?.isRegent == true, attachments.isEmpty, draftStep?.message == draft else { return nil }
-        return draftStep
-    }
-
-    func actOnStep(_ step: RegentStep, start: Bool) async -> Bool {
-        if start {
-            return await submit(step.message, outgoing: [], fromDraft: unchangedStep == step, step: step)
-        }
+    func dismissStep(_ step: RegentStep) async -> Bool {
         guard let client, !busy, pendingStep == nil, nextSteps.contains(step), canDismissStep else { return false }
         let current = generation
         pendingStep = step.id
@@ -235,7 +223,6 @@ private actor DownloadGate {
             try await client.dismissRegentStep(step.id)
             guard current == generation else { return false }
             regentBoard.nextSteps?.removeAll { $0.id == step.id }
-            if draftStep == step { draftStep = nil }
             return true
         } catch {
             if current == generation {
@@ -246,15 +233,41 @@ private actor DownloadGate {
         }
     }
 
-    func prepareReply(_ row: ChatBoardRow, option: String) {
-        guard !busy, device?.permissions.send == true, let todo = row.todo,
-              todo.options.contains(option), board.contains(row) else { return }
-        if selected?.id == row.chatId {
-            draft = todo.draft(option, after: draft)
-        } else {
-            drafts[row.chatId] = todo.draft(option, after: drafts[row.chatId] ?? "")
-        }
+    func canReply(to row: ChatBoardRow) -> Bool {
+        guard let permissions = device?.permissions else { return false }
+        return permissions.send && (permissions.allChats || permissions.chatIds.contains(row.id))
     }
+
+    func answerTodo(_ row: ChatBoardRow, option: Int, text: String) async -> Bool {
+        guard let client, !busy, canReply(to: row), !text.isEmpty, !text.hasPrefix("/"),
+              let todo = row.todo, todo.options.indices.contains(option),
+              board.contains(where: { $0.id == row.id && $0.todo == todo }) else { return false }
+        let choice = regentBoard.todoActions == true && text == todo.options[option]
+            ? (id: todo.id, option: option) : nil
+        let current = generation
+        if selected?.id == row.id {
+            guard await submit(text, outgoing: [], fromDraft: false, choice: choice) else { return false }
+        } else {
+            // A board reply must not switch chats or disturb the current draft and attachments.
+            busy = true
+            defer { busy = false }
+            do {
+                if let choice { try await client.answerRegentTodo(choice.id, option: choice.option) }
+                else { try await client.send(text, chatID: row.id, model: nil, attachments: []) }
+            } catch {
+                guard generation == current else { return false }
+                handle(error)
+                if let board = try? await client.regentBoard(), generation == current { regentBoard = board }
+                return false
+            }
+        }
+        guard generation == current else { return false }
+        if let index = board.firstIndex(where: { $0.id == row.id }) {
+            regentBoard.chats[index].clearTodo(todo.id)
+        }
+        return true
+    }
+
     var boardSupported = false
     var surfacesSupported = false
     var steerSupported = false
@@ -2030,9 +2043,7 @@ private actor DownloadGate {
     }
 
     func send() async {
-        let step = unchangedStep
-        _ = await submit(step?.message ?? draft.trimmingCharacters(in: .whitespacesAndNewlines),
-                         outgoing: attachments, fromDraft: true, step: step)
+        _ = await submit(draft.trimmingCharacters(in: .whitespacesAndNewlines), outgoing: attachments, fromDraft: true)
     }
 
     func sendPrompt(_ text: String) async {
@@ -2164,7 +2175,8 @@ private actor DownloadGate {
         return await submit(text, outgoing: [], fromDraft: false)
     }
 
-    private func submit(_ text: String, outgoing: [PendingAttachment], fromDraft: Bool, step: RegentStep? = nil) async -> Bool {
+    private func submit(_ text: String, outgoing: [PendingAttachment], fromDraft: Bool,
+                        step: RegentStep? = nil, choice: (id: Int, option: Int)? = nil) async -> Bool {
         guard let client, device?.permissions.send == true, var id = selected?.id, !busy, !streaming else { return false }
         guard !text.isEmpty || !outgoing.isEmpty else { return false }
         if let step {
@@ -2196,10 +2208,12 @@ private actor DownloadGate {
                 try await client.startRegentStep(step.id)
                 guard current == generation else { return false }
                 regentBoard.nextSteps?.removeAll { $0.id == step.id }
+            } else if let choice {
+                try await client.answerRegentTodo(choice.id, option: choice.option)
+                guard current == generation else { return false }
             } else {
                 try await client.send(text, chatID: id, model: selectedModel, attachments: issued)
             }
-            if fromDraft && selected?.isRegent == true { draftStep = nil }
             if fromDraft { draft = ""; drafts[id] = nil }
             outgoing.forEach { try? FileManager.default.removeItem(at: $0.url) }
             attachments.removeAll { item in outgoing.contains { $0.id == item.id } }
@@ -2217,7 +2231,7 @@ private actor DownloadGate {
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
-            else if case ClientError.http(410) = error, step != nil {
+            else if case ClientError.http(410) = error, step != nil || choice != nil {
                 self.error = String(localized: "This suggestion is no longer available. Your draft is still here.")
                 if let board = try? await client.regentBoard(), current == generation { regentBoard = board }
             } else if case ClientError.http(409) = error {
@@ -2712,7 +2726,6 @@ private actor DownloadGate {
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxScope = .all; mailboxUnreadSupported = false; mailboxItemSupported = false; mailboxUnreadCount = 0; mailboxVisible = false; mailboxUndo = nil; mailboxPayloads = [:]
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        draftStep = nil
         projects = []; regentBoard = RegentBoard(); boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; artifactThumbsSupported = false; desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = false; desktopFilesFailed = false; fileThumbnailCache.removeAllObjects(); videoCovers.removeAllObjects()
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1
