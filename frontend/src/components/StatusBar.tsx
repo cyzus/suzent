@@ -348,7 +348,7 @@ function SubAgentWidget() {
 
   return (
     <div
-      className="flex items-center gap-1.5 shrink-0 ml-3 running-surface running-surface--generic shadow-none! dark:shadow-none! px-1.5 py-0.5 border-2 border-brutal-black dark:border-white text-brutal-black dark:text-white font-bold"
+      className="flex items-center gap-1.5 shrink-0 ml-3 running-surface running-surface--generic shadow-none! dark:shadow-none! px-1.5 py-0.5 border border-neutral-300 dark:border-zinc-600 bg-neutral-50 dark:bg-zinc-800 text-neutral-800 dark:text-neutral-100 font-semibold"
       title={t('backgroundTasks.running', { count: activeTasks.length })}
     >
       <span className="text-[10px]">🤖</span>
@@ -391,7 +391,7 @@ function DreamWidget({ onOpenMemorySettings }: { onOpenMemorySettings?: () => vo
     : failed
       ? 'rounded-sm bg-brutal-red text-white'
       : pending > 0
-        ? 'rounded-sm bg-brutal-yellow text-brutal-black'
+        ? 'rounded-sm bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
         : 'text-neutral-600 dark:text-neutral-300';
 
   const title =
@@ -629,7 +629,7 @@ export function ChatIdentity({
         onClick={onBackToRegent}
         title={backLabel}
         aria-label={backLabel}
-        className="regent-back -ml-1 inline-flex items-center gap-1.5 px-1 py-0.5 text-sm font-bold text-neutral-500 transition-colors hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400 dark:hover:text-brutal-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
+        className="regent-back -ml-1 inline-flex items-center gap-1.5 px-1 py-0.5 text-sm font-bold text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-zinc-800 dark:hover:text-neutral-100 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
       >
         <RegentMark size={14} />
         <span className="hidden sm:inline">

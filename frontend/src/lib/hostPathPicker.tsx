@@ -53,10 +53,12 @@ function parentHostPath(path: string): string | null {
 }
 
 const BUTTON_BASE_CLASS =
-  'px-3 py-1.5 border-2 border-brutal-black bg-white text-xs font-bold uppercase ' +
-  'hover:bg-neutral-100 disabled:opacity-40';
+  'px-3 py-1.5 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-800 dark:text-neutral-100 text-xs font-semibold uppercase ' +
+  'hover:bg-neutral-100 dark:hover:bg-zinc-700 disabled:opacity-40 transition-colors';
 
-const BUTTON_CLASS = `${BUTTON_BASE_CLASS} shadow-brutal-sm`;
+const BUTTON_CLASS =
+  'px-3 py-1.5 border border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold uppercase ' +
+  'hover:bg-zinc-800 dark:hover:bg-white disabled:opacity-40 shadow-xs transition-colors';
 
 function HostDirectoryPicker(props: {
   multiple: boolean;
@@ -117,12 +119,14 @@ function HostDirectoryPicker(props: {
       onClick={() => props.onResolve(null)}
     >
       <div
-        className="flex h-128 w-full max-w-lg flex-col border-4 border-brutal-black bg-white shadow-brutal"
+        className="flex h-128 w-full max-w-lg flex-col border border-neutral-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="border-b-4 border-brutal-black px-4 py-3">
-          <h2 className="font-brutal text-lg font-black uppercase">{t('hostPicker.title')}</h2>
-          <p className="mt-1 truncate font-mono text-xs text-neutral-600">
+        <div className="border-b border-neutral-200 dark:border-zinc-700 px-4 py-3">
+          <h2 className="font-brutal text-base font-bold uppercase text-neutral-900 dark:text-neutral-100">
+            {t('hostPicker.title')}
+          </h2>
+          <p className="mt-1 truncate font-mono text-xs text-neutral-500 dark:text-neutral-400">
             {currentPath || t('hostPicker.roots')}
           </p>
         </div>
@@ -169,7 +173,7 @@ function HostDirectoryPicker(props: {
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t-4 border-brutal-black px-4 py-3">
+        <div className="flex justify-end gap-2 border-t border-neutral-200 dark:border-zinc-700 px-4 py-3">
           <button className={BUTTON_BASE_CLASS} onClick={() => props.onResolve(null)}>
             {t('hostPicker.cancel')}
           </button>

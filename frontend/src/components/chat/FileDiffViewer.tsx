@@ -162,17 +162,15 @@ export const FileContentDiffViewer: React.FC<FileContentDiffViewerProps> = ({
     <div
       className={[
         'flex w-full flex-col overflow-hidden bg-white transition-all dark:bg-[#1e1e1e]',
-        embedded
-          ? 'border-0 shadow-none'
-          : 'mt-2 border-2 border-brutal-black dark:border-zinc-600',
+        embedded ? 'border-0 shadow-none' : 'mt-2 border border-neutral-200 dark:border-zinc-700',
       ].join(' ')}
     >
       <div
         className={[
-          'flex min-w-0 items-center justify-between gap-3 px-3 py-1.5 font-mono text-xs text-brutal-black dark:text-neutral-300',
+          'flex min-w-0 items-center justify-between gap-3 px-3 py-1.5 font-mono text-xs text-neutral-700 dark:text-neutral-300',
           embedded
             ? 'border-b border-neutral-200 bg-neutral-50 text-[11px] text-neutral-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-neutral-400'
-            : 'border-b-2 border-brutal-black bg-neutral-100 font-bold tracking-wider dark:border-zinc-600 dark:bg-zinc-800',
+            : 'border-b border-neutral-200 bg-neutral-50 font-semibold tracking-wider dark:border-zinc-700 dark:bg-zinc-900',
         ].join(' ')}
       >
         <span className="flex min-w-0 items-center gap-3">
