@@ -31,7 +31,8 @@ from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
-PROTOCOL = 2
+PROTOCOL = 3
+RESUME_TIMEOUT_S = 30
 HCHUNK, HBODY, WBIN, WTEXT = 1, 2, 3, 4
 # The relay caps one agent frame at 32 MiB, but older iOS app builds drop any
 # WebSocket message over 1 MiB, so chunks leave room for the frame header and encryption.
@@ -148,6 +149,7 @@ class RelayAgent:
         self.version = version
         self.label = label
         self.status = RelayStatus()
+        self._tunnel: _Tunnel | None = None
         self._task: asyncio.Task | None = None
         self._registered = False
 
@@ -177,6 +179,14 @@ class RelayAgent:
 
     async def run(self) -> None:
         """Stay registered, redialling with backoff, until stopped or refused."""
+        try:
+            await self._reconnect()
+        finally:
+            if self._tunnel:
+                self._tunnel.close()
+                self._tunnel = None
+
+    async def _reconnect(self) -> None:
         attempt = 0
         while True:
             self.status = RelayStatus(RelayState.CONNECTING, self.status.detail)
@@ -211,7 +221,14 @@ class RelayAgent:
                 ping_interval=20,
                 ping_timeout=20,
             ) as ws:
-                protocol = await self._register(ws)
+                reply = await self._register(ws)
+                protocol = min(PROTOCOL, max(1, int(reply.get("proto") or 1)))
+                window = int(reply.get("window") or 0) if protocol == 3 else 0
+                if protocol == 3 and window <= 0:
+                    raise ValueError("Missing relay flow-control window")
+                if self._tunnel is None:
+                    self._tunnel = _Tunnel(ws, self.app, protocol)
+                await self._tunnel.attach(ws, protocol, window, reply.get("resumed"))
                 self._registered = True
                 self.status = RelayStatus(RelayState.CONNECTED, None, protocol)
                 logger.info(
@@ -220,7 +237,7 @@ class RelayAgent:
                     self.base_url,
                     protocol,
                 )
-                await _Tunnel(ws, self.app, protocol).serve()
+                await self._tunnel.serve(resumable=True)
         except ConnectionClosed as exc:
             code = exc.rcvd.code if exc.rcvd else None
             if code in _FATAL_CLOSE_CODES:
@@ -229,13 +246,14 @@ class RelayAgent:
                 logger.info("Relay {} disconnected ({})", self.label, code)
             raise
 
-    async def _register(self, ws: ClientConnection) -> int:
+    async def _register(self, ws: ClientConnection) -> dict[str, Any]:
         frame: dict[str, Any] = {
             "t": "register",
             "tokenHash": token_hash(self.token),
             "name": self.name,
             "ver": self.version,
             "proto": PROTOCOL,
+            "resume": list(self._tunnel.sockets) if self._tunnel else [],
         }
         if self.key:
             frame["key"] = self.key
@@ -247,7 +265,7 @@ class RelayAgent:
                     continue
                 reply = json.loads(message)
                 if reply.get("t") == "registered":
-                    return 2 if int(reply.get("proto") or 1) >= 2 else 1
+                    return reply
                 if reply.get("t") == "error":
                     # The close code that follows says how bad it is; recv()
                     # raises it as ConnectionClosed.
@@ -265,6 +283,18 @@ def _describe(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+class _Credit:
+    """Only the sender for this stream waits. The frame reader must stay live."""
+
+    def __init__(self) -> None:
+        self.outstanding = 0
+        self.changed = asyncio.Event()
+
+    def ack(self, n: int) -> None:
+        self.outstanding = max(0, self.outstanding - n)
+        self.changed.set()
+
+
 class _Tunnel:
     """Serves the frames of one registered agent socket."""
 
@@ -272,10 +302,46 @@ class _Tunnel:
         self.ws = ws
         self.app = app
         self.protocol = protocol
+        self.window = 0
+        self.online = asyncio.Event()
+        self.online.set()
+        self.expiry: asyncio.TimerHandle | None = None
         self.http: dict[str, _HttpExchange] = {}
         self.sockets: dict[str, _SocketExchange] = {}
 
-    async def serve(self) -> None:
+    async def attach(
+        self, ws: ClientConnection, protocol: int, window: int, resumed: Any
+    ) -> None:
+        if self.expiry:
+            self.expiry.cancel()
+            self.expiry = None
+        self.ws, self.protocol, self.window = ws, protocol, window
+        kept = (
+            {i for i in resumed if isinstance(i, str)}
+            if isinstance(resumed, list)
+            else set()
+        )
+        for key, sock in list(self.sockets.items()):
+            if key not in kept:
+                self.sockets.pop(key).task.cancel()
+            else:
+                # The previous transport will never acknowledge its last bytes.
+                sock.credit.ack(sock.credit.outstanding)
+        # A local close or grace expiry can race the registration reply.
+        # Tell the relay to release any phone that no longer has an app.
+        for key in kept.difference(self.sockets):
+            await self.send_json({"t": "wclose", "id": key, "code": 1012})
+        self.online.set()
+
+    def close(self) -> None:
+        if self.expiry:
+            self.expiry.cancel()
+            self.expiry = None
+        for sock in self.sockets.values():
+            sock.task.cancel()
+        self.sockets.clear()
+
+    async def serve(self, *, resumable: bool = False) -> None:
         try:
             async for message in self.ws:
                 if isinstance(message, bytes):
@@ -288,8 +354,17 @@ class _Tunnel:
                     if isinstance(frame, dict):
                         self._on_frame(frame)
         finally:
-            for exchange in [*self.http.values(), *self.sockets.values()]:
+            self.online.clear()
+            for exchange in self.http.values():
                 exchange.task.cancel()
+            self.http.clear()
+            for key, sock in list(self.sockets.items()):
+                if not resumable or not sock.accepted or sock.closed:
+                    self.sockets.pop(key).task.cancel()
+            if self.sockets:
+                self.expiry = asyncio.get_running_loop().call_later(
+                    RESUME_TIMEOUT_S, self.close
+                )
 
     async def send_json(self, frame: dict[str, Any]) -> None:
         try:
@@ -300,7 +375,23 @@ class _Tunnel:
     async def send_payload(
         self, kind: int, frame_id: str, payload: bytes, text: bool = False
     ) -> None:
-        """Body bytes or a WebSocket message, binary in protocol 2."""
+        """Body bytes or a WebSocket message, binary from protocol 2 onwards."""
+        stream = (
+            self.http.get(frame_id) if kind == HCHUNK else self.sockets.get(frame_id)
+        )
+        if stream is None:
+            return
+        credit = stream.credit
+        while True:
+            await self.online.wait()
+            if isinstance(stream, _SocketExchange) and stream.closed:
+                return
+            if not self.window or credit.outstanding < self.window:
+                break
+            credit.changed.clear()
+            await credit.changed.wait()
+        if self.window:
+            credit.outstanding += len(payload)
         if self.protocol >= 2:
             try:
                 await self.ws.send(encode_binary(kind, frame_id, payload))
@@ -331,6 +422,11 @@ class _Tunnel:
     def _on_frame(self, frame: dict[str, Any]) -> None:
         frame_id = str(frame.get("id", ""))
         match frame.get("t"):
+            case "ack" if self.window:
+                stream = self.http.get(frame_id) or self.sockets.get(frame_id)
+                n = frame.get("n")
+                if stream and type(n) is int and n > 0:
+                    stream.credit.ack(n)
             case "hreq" if frame_id and frame_id not in self.http:
                 self.http[frame_id] = _HttpExchange(self, frame_id, frame)
             case "hreqend" if exchange := self.http.get(frame_id):
@@ -384,6 +480,7 @@ class _HttpExchange:
     def __init__(self, tunnel: _Tunnel, frame_id: str, frame: dict[str, Any]) -> None:
         self.tunnel = tunnel
         self.id = frame_id
+        self.credit = _Credit()
         self.inbox: asyncio.Queue[Message] = asyncio.Queue()
         self.started = False
         self.ended = False
@@ -420,7 +517,8 @@ class _HttpExchange:
                     {"t": "herr", "id": self.id, "message": "Internal error"}
                 )
         finally:
-            self.tunnel.http.pop(self.id, None)
+            if self.tunnel.http.get(self.id) is self:
+                self.tunnel.http.pop(self.id)
 
     async def _receive(self) -> Message:
         message = await self.inbox.get()
@@ -470,6 +568,7 @@ class _SocketExchange:
     def __init__(self, tunnel: _Tunnel, frame_id: str, frame: dict[str, Any]) -> None:
         self.tunnel = tunnel
         self.id = frame_id
+        self.credit = _Credit()
         self.inbox: asyncio.Queue[Message] = asyncio.Queue()
         self.inbox.put_nowait({"type": "websocket.connect"})
         self.accepted = False
@@ -488,6 +587,7 @@ class _SocketExchange:
 
     def peer_closed(self, code: int) -> None:
         self.closed = True
+        self.credit.ack(self.credit.outstanding)
         self.inbox.put_nowait({"type": "websocket.disconnect", "code": code})
 
     async def _run(self, scope: Scope | None) -> None:
@@ -505,7 +605,8 @@ class _SocketExchange:
             if not self.closed:
                 await self._send({"type": "websocket.close", "code": 1011})
         finally:
-            self.tunnel.sockets.pop(self.id, None)
+            if self.tunnel.sockets.get(self.id) is self:
+                self.tunnel.sockets.pop(self.id)
 
     async def _send(self, message: Message) -> None:
         if self.closed:

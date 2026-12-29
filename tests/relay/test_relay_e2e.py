@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -319,6 +320,34 @@ async def test_phone_over_relay_reaches_only_the_mobile_gateway(
         with pytest.raises(ConnectionError):
             await phone.next_payload()
         await service.stop()
+
+
+@pytest.mark.parametrize("hybrid", [False, True], ids=["classical", "hybrid"])
+async def test_phone_session_survives_agent_resume(
+    tmp_path: Path, hybrid: bool
+) -> None:
+    async with FakeRelay(proto=3) as relay:
+        service = RelayService(desktop_app, tmp_path / "relay.json", MemorySecrets())  # type: ignore[arg-type]
+        try:
+            await service.configure(url=relay.url, key=None, enabled=True)
+            await wait_for(service, RelayState.CONNECTED)
+            descriptor = service.phone_descriptor()
+            assert descriptor is not None
+            th = token_hash(descriptor["channel"])
+            phone = Phone(Channel(relay, th), descriptor, hybrid)
+            await phone.connect()
+            before = await phone.request("/mobile/capabilities")
+            assert before[0]["status"] == 200
+            relay.resumed = [phone.socket_id]
+            relay.registered.clear()
+            await phone.channel.ws.close(1012, "restart")
+            await asyncio.wait_for(relay.registered.wait(), 5)
+            assert relay.registrations[-1]["resume"] == [phone.socket_id]
+            # Replace only the relay transport. No new phone handshake or counters.
+            phone.channel = Channel(relay, th)
+            assert await phone.request("/mobile/capabilities") == before
+        finally:
+            await service.stop()
 
 
 async def test_reset_changes_the_phone_channel(tmp_path: Path) -> None:
