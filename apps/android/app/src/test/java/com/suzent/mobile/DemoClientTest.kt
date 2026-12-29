@@ -9,6 +9,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DemoClientTest {
+    @Test fun regentBoardKeepsSuggestionsAndDrafts() {
+        val board = RegentBoard.parse(org.json.JSONObject("""{"chats":[{"chatId":"c","title":"Work","state":"idle","openTasks":0,"doneTasks":1,"todo":{"kind":"review","id":2,"title":"Which?","options":["Plan A","Plan B"]}}],"nextSteps":[{"id":3,"title":"Ship","why":"Done"}]}"""))
+        val todo = requireNotNull(board.chats.single().todo)
+        assertEquals("Old\n\n> Which?\n\nPlan B", todo.draft(todo.options[1], "Old"))
+        assertEquals("> Which?\n\nPlan A", todo.draft(todo.options[0], ""))
+        assertEquals("Old\n\n> Which?\n\nPlan B", todo.draft("Plan B", "Old\n\n> Which?\n\nPlan A"))
+        assertEquals("Ship", board.nextSteps.single().title)
+        assertTrue(RegentBoard.parse(org.json.JSONObject()).nextSteps.isEmpty())
+    }
+
     private fun client(storage: File? = null, language: String = "en", duration: Long = 10) = DemoClient(
         requireNotNull(javaClass.classLoader?.getResource("demo.json")).readText(), storage, language, duration)
 

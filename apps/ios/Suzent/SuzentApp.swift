@@ -1826,6 +1826,15 @@ struct ContentView: View {
                             .modifier(SmoothGrowth())
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
                         }
+                        if idle && !loadingHistory && !chat.isRegent && messages.last?.role != "user",
+                           model.device?.permissions.send == true,
+                           let row = model.board.first(where: { $0.chatId == chat.id }),
+                           let todo = row.todo, !todo.options.isEmpty {
+                            RegentTodoCard(todo: todo) { option in
+                                model.prepareReply(row, option: option)
+                                composing = true
+                            }.id(todo.id)
+                        }
                         Color.clear.frame(height: 1).id("bottom")
                     }.padding(16).readingWidth()
                     .environment(\.surfaceHandler, surfaceHandler(chat))

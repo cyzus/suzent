@@ -395,8 +395,11 @@ public final class SuzentClient: Sendable {
     }
 
     public func chatBoard() async throws -> [ChatBoardRow] {
-        struct Board: Decodable { let chats: [ChatBoardRow] }
-        return try JSONDecoder().decode(Board.self, from: await data(ResourceRequests.chatStates())).chats
+        try await regentBoard().chats
+    }
+
+    public func regentBoard() async throws -> RegentBoard {
+        try JSONDecoder().decode(RegentBoard.self, from: await data(ResourceRequests.chatStates()))
     }
 
     public func mailboxPage(category: String, offset: Int) async throws -> MailboxPage {

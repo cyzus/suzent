@@ -21,6 +21,7 @@ interface MobileClient {
     /** Whether the desktop serves Regent's board of chats by where they stand. */
     val supportsChatStates: Boolean get() = false
     /** Regent's board: the shared chats that are waiting, running or recently active, newest first. */
+    suspend fun regentBoard(): RegentBoard = RegentBoard(chatBoard())
     suspend fun chatBoard(): List<ChatBoardRow> = throw UnsupportedOperationException()
     val supportsSurfaces: Boolean
     val supportsSteer: Boolean

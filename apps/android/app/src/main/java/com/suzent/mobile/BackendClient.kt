@@ -191,7 +191,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override var supportsChatStates = false
         private set
 
-    override suspend fun chatBoard(): List<ChatBoardRow> = ChatBoardRow.parseList(json(ResourceRequests.chatStates()))
+    override suspend fun chatBoard(): List<ChatBoardRow> = regentBoard().chats
+    override suspend fun regentBoard(): RegentBoard = RegentBoard.parse(json(ResourceRequests.chatStates()))
 
     override suspend fun artifacts(): List<Artifact> = when (val fetched = fetchArtifacts(null)) {
         is ArtifactsFetch.Updated -> fetched.items

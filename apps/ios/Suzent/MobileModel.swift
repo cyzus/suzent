@@ -200,7 +200,19 @@ private actor DownloadGate {
     @ObservationIgnored private var voiceChatID: String?
     var overviewSupported = false
     /// Regent's board of chats by where they stand; empty when the desktop doesn't serve it.
-    var board: [ChatBoardRow] = []
+    private var regentBoard = RegentBoard()
+    var board: [ChatBoardRow] { regentBoard.chats }
+    var nextSteps: [RegentStep] { regentBoard.nextSteps ?? [] }
+
+    func prepareReply(_ row: ChatBoardRow, option: String) {
+        guard !busy, device?.permissions.send == true, let todo = row.todo,
+              todo.options.contains(option), board.contains(row) else { return }
+        if selected?.id == row.chatId {
+            draft = todo.draft(option, after: draft)
+        } else {
+            drafts[row.chatId] = todo.draft(option, after: drafts[row.chatId] ?? "")
+        }
+    }
     var boardSupported = false
     var surfacesSupported = false
     var steerSupported = false
@@ -284,7 +296,7 @@ private actor DownloadGate {
         let current = generation
         do {
             try await client.manageChat(chatID, action: "resolve", value: nil)
-            if boardSupported, let rows = try? await client.chatBoard(), generation == current { board = rows }
+            if boardSupported, let rows = try? await client.regentBoard(), generation == current { regentBoard = rows }
             return true
         } catch {
             if generation == current { handle(error) }
@@ -753,7 +765,7 @@ private actor DownloadGate {
             toolDetailSupported = true
             artifactsSupported = true
             boardSupported = true
-            board = (try? await demo.chatBoard()) ?? []
+            regentBoard = (try? await demo.regentBoard()) ?? RegentBoard()
             mailboxSupported = session.mailbox == 1
             mailboxUnreadSupported = session.supportsMailboxUnread
             mailboxItemSupported = true
@@ -1364,7 +1376,7 @@ private actor DownloadGate {
         async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
         async let taskListSync: [ScheduledTask] = session.supportsScheduledTasks ? client.scheduledTasks() : []
         // The board only reorders chats the list already has, so a failed fetch keeps the last one.
-        async let boardSync: [ChatBoardRow]? = session.supportsChatStates ? try? client.chatBoard() : []
+        async let boardSync: RegentBoard? = session.supportsChatStates ? try? client.regentBoard() : RegentBoard()
         _ = await mailboxSync
         try await navSync
         let taskList = try await taskListSync
@@ -1372,7 +1384,7 @@ private actor DownloadGate {
         guard generation == current else { return }
         boardSupported = session.supportsChatStates
         // A narrowed scope must not keep showing withdrawn chats from the last board.
-        if let boardRows { board = boardRows } else if scopeChanged { board = [] }
+        if let boardRows { regentBoard = boardRows } else if scopeChanged { regentBoard = RegentBoard() }
         device = session.device
         attachmentsSupported = session.supportsAttachments
         voiceSupported = session.voice == 1
@@ -1683,7 +1695,7 @@ private actor DownloadGate {
             }
             try await refreshNavigation(client, poll: false)
             guard generation == current else { return }
-            if boardSupported, let rows = try? await client.chatBoard(), generation == current { board = rows }
+            if boardSupported, let rows = try? await client.regentBoard(), generation == current { regentBoard = rows }
             let listing = chats
             if action == "pin", listing.contains(where: { $0.id == chat.id && $0.pinned == true }) { pinnedVersion += 1 }
             if let updated = listing.first(where: { $0.id == selected?.id }) {
@@ -1701,18 +1713,18 @@ private actor DownloadGate {
               let index = board.firstIndex(where: { $0.chatId == chatID }) else { return }
         let previous = board
         let row = board[index]
-        board[index] = ChatBoardRow(chatId: row.chatId, title: row.title, projectId: row.projectId, projectName: row.projectName,
+        regentBoard.chats[index] = ChatBoardRow(chatId: row.chatId, title: row.title, projectId: row.projectId, projectName: row.projectName,
                                     state: resolved ? .resolved : .idle, summary: row.summary, lastActiveAt: row.lastActiveAt,
                                     openTasks: row.openTasks, doneTasks: row.doneTasks)
         let current = generation
         do {
             try await client.manageChat(chatID, action: resolved ? "resolve" : "reopen", value: nil)
-            let rows = try await client.chatBoard()
+            let rows = try await client.regentBoard()
             guard generation == current else { return }
-            board = rows
+            regentBoard = rows
         } catch {
             guard generation == current else { return }
-            board = previous
+            regentBoard.chats = previous
             handle(error)
         }
     }
@@ -2634,7 +2646,7 @@ private actor DownloadGate {
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxScope = .all; mailboxUnreadSupported = false; mailboxItemSupported = false; mailboxUnreadCount = 0; mailboxVisible = false; mailboxUndo = nil; mailboxPayloads = [:]
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        projects = []; board = []; boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; artifactThumbsSupported = false; desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = false; desktopFilesFailed = false; fileThumbnailCache.removeAllObjects(); videoCovers.removeAllObjects()
+        projects = []; regentBoard = RegentBoard(); boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; artifactThumbsSupported = false; desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = false; desktopFilesFailed = false; fileThumbnailCache.removeAllObjects(); videoCovers.removeAllObjects()
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1
         generation = UUID()

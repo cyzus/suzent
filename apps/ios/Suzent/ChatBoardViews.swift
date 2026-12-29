@@ -253,12 +253,14 @@ struct RegentBoardPage: View {
     @State private var resolvedOpen = false
 
     var body: some View {
-        let rows = model.board.filter { $0.state != .idle }
+        let rows = model.board.filter { $0.state != .idle || $0.todo?.kind == "review" }
         let projects = Array(Set(rows.compactMap { $0.projectName?.isEmpty == false ? $0.projectName : nil })).sorted()
         let active = project.flatMap { projects.contains($0) ? $0 : nil }
         let shown = active == nil ? rows : rows.filter { $0.projectName == active }
         let waiting = shown.filter { $0.state == .waiting }.enumerated()
             .sorted { ($0.element.blocksChat ? 0 : 1, $0.offset) < ($1.element.blocksChat ? 0 : 1, $1.offset) }.map(\.element)
+        let reviews = shown.filter { $0.todo?.kind == "review" }
+        let steps = model.nextSteps.filter { active == nil || $0.projectName == active }
         let running = shown.filter { $0.state == .running }
         let resolved = shown.filter { $0.state == .resolved }
         NavigationStack {
@@ -281,11 +283,25 @@ struct RegentBoardPage: View {
                     ChatListHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
                     rowsView(waiting, scope: "waiting")
                 }
+                if !reviews.isEmpty {
+                    ChatListHeading(title: "Ready for review", count: reviews.count).sidebarListRow()
+                    rowsView(reviews, scope: "reviews")
+                }
+                if !steps.isEmpty {
+                    ChatListHeading(title: "Suggested next steps", count: steps.count).sidebarListRow()
+                    ForEach(steps) { step in
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let project = step.projectName { Text(project).suzentFont(12).foregroundStyle(Color.suzentMuted) }
+                            Text(step.title).suzentFont(15, weight: .semibold)
+                            Text(step.why).suzentFont(14).foregroundStyle(Color.suzentMuted)
+                        }.padding(16).sidebarListRow()
+                    }
+                }
                 if !running.isEmpty {
                     ChatListHeading(title: "Running", count: running.count).sidebarListRow()
                     rowsView(running, scope: "running")
                 }
-                if waiting.isEmpty && running.isEmpty {
+                if waiting.isEmpty && running.isEmpty && reviews.isEmpty && steps.isEmpty {
                     SuzentEmptyState(systemImage: "list.clipboard", message: "No conversations are waiting or running.")
                         .padding(.top, 24).sidebarListRow()
                 }
@@ -327,6 +343,12 @@ struct RegentBoardPage: View {
                              resolve: { resolved in Task { await model.resolveBoardChat(row.chatId, resolved: resolved) } }) {
                 open(row)
             }.sidebarListRow(2)
+            if let todo = row.todo {
+                RegentTodoCard(todo: todo, canReply: !model.busy && model.device?.permissions.send == true) { option in
+                    model.prepareReply(row, option: option)
+                    open(row)
+                }.padding(.horizontal, 16).padding(.bottom, 12).sidebarListRow()
+            }
         }
     }
 }
@@ -349,5 +371,58 @@ struct RegentFilterChip: View {
                 .overlay(RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous).strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct RegentTodoCard: View {
+    let todo: RegentTodo
+    var canReply = true
+    let choose: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(todo.title).suzentFont(14, weight: .semibold)
+            if let outcome = todo.outcome, !outcome.isEmpty {
+                Text(outcome).suzentFont(13).foregroundStyle(Color.suzentMuted)
+            }
+            if canReply {
+                ForEach(Array(todo.options.enumerated()), id: \.offset) { _, option in
+                    RegentReplyOption(option: option) { choose(option) }
+                }
+            }
+        }
+    }
+}
+
+private struct RegentReplyOption: View {
+    let option: String
+    let choose: () -> Void
+    @State private var expanded = false
+    @State private var fullHeight: CGFloat = 0
+    @State private var visibleHeight: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: choose) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "arrow.up.right").foregroundStyle(Color.suzentMuted)
+                    Text(option).lineLimit(expanded ? nil : 2).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
+                        .background {
+                            Text(option).fixedSize(horizontal: false, vertical: true).hidden()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                        }
+                }.multilineTextAlignment(.leading).padding(12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }.accessibilityHint("Add to draft")
+            if expanded || (visibleHeight > 0 && fullHeight > visibleHeight + 0.5) {
+                Button { expanded.toggle() } label: {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").frame(width: 44, height: 44)
+                }.accessibilityLabel(expanded ? Text("Show less") : Text("Show full text"))
+            }
+        }.buttonStyle(.plain).suzentFont(14)
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: MobileRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: MobileRadius.control).strokeBorder(Color.suzentLine, lineWidth: 1))
     }
 }

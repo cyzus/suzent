@@ -623,4 +623,7 @@
     <string name="demo_short">Demo</string>
     <string name="privacy_short">Privacy</string>
     <string name="trigger_stack">%1$d reminders</string>
+    <string name="regent_reviews">Ready for review</string>
+    <string name="regent_next_steps">Suggested next steps</string>
+    <string name="regent_add_draft">Add to draft</string>
 </resources>
