@@ -1,6 +1,11 @@
 package com.suzent.mobile
 
 import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZonedDateTime
 
 private val regentReactions = setOf("👍", "❤️", "👀", "✅", "🎉", "😂", "🤔", "🙏", "")
 private val chatLinkTools = setOf("agent_dispatch", "mailbox")
@@ -220,3 +225,53 @@ fun regentMessages(rows: List<DisplayMessage>, liveParts: List<MessagePart> = em
 private fun DisplayMessage.isReminderRow(): Boolean = role in listOf("system_triggered", "trigger")
 
 private fun DisplayMessage.reminderEntries(): List<TriggerEntry> = triggers.ifEmpty { listOf(TriggerEntry(parseTrigger(text), timestamp)) }
+
+internal fun regentProjectCounts(rows: List<ChatBoardRow>, steps: List<RegentStep>): Map<String, Int> =
+    (rows.mapNotNull { it.projectName } + steps.mapNotNull { it.projectName })
+        .filter(String::isNotBlank).groupingBy { it }.eachCount().toSortedMap()
+
+internal data class RegentBrief(
+    val since: LocalDate,
+    val talkedToday: Boolean,
+    val items: List<ChatBoardRow>,
+    val more: Int,
+    val waiting: Int,
+    val running: Int,
+)
+
+internal val ChatBoardRow.finished: Boolean
+    get() = state == ChatBoardRow.State.RESOLVED || todo?.kind == "review"
+
+internal fun regentBrief(turns: List<ChatMessage>, rows: List<ChatBoardRow>, now: ZonedDateTime): RegentBrief? {
+    fun date(at: ZonedDateTime) = if (at.hour < 5) at.toLocalDate().minusDays(1) else at.toLocalDate()
+    fun parse(raw: String?) = raw?.let { stamp ->
+        // Older desktops wrote UTC timestamps without a zone suffix.
+        runCatching { OffsetDateTime.parse(stamp) }
+            .recoverCatching { LocalDateTime.parse(stamp).atOffset(ZoneOffset.UTC) }
+            .getOrNull()?.atZoneSameInstant(now.zone)
+    }
+    val today = date(now)
+    var since = today.minusDays(1)
+    var talkedToday = false
+    var following: ZonedDateTime? = null
+    for (turn in turns.asReversed()) {
+        // Stored user turns can lack a timestamp. The following reply dates them.
+        following = parse(turn.timestamp) ?: following
+        if (turn.role != "user") continue
+        val day = following?.let(::date)
+        if (day != null && day < today) {
+            since = maxOf(day, today.minusDays(7))
+            break
+        }
+        talkedToday = true
+    }
+    val start = since.atTime(5, 0).atZone(now.zone)
+    val moved = rows.mapNotNull { row ->
+        if (!row.finished && row.state != ChatBoardRow.State.IDLE) return@mapNotNull null
+        val at = parse(if (row.state == ChatBoardRow.State.RESOLVED) row.resolvedAt else row.lastActiveAt)
+        if (at == null || at < start) null else row to at
+    }.sortedWith(compareByDescending<Pair<ChatBoardRow, ZonedDateTime>> { it.first.finished }.thenByDescending { it.second })
+    if (moved.isEmpty()) return null
+    return RegentBrief(since, talkedToday, moved.take(5).map { it.first }, (moved.size - 5).coerceAtLeast(0),
+        rows.count { it.state == ChatBoardRow.State.WAITING }, rows.count { it.state == ChatBoardRow.State.RUNNING })
+}

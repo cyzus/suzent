@@ -50,6 +50,7 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is WireMessageActionRequest -> value.json()
     is WireObserveRequest -> value.json()
     is WireRegentHeartbeatRequest -> value.json()
+    is WireRegentStepRequest -> value.json()
     is WireRegentWakeupCancelRequest -> value.json()
     is WireSendRequest -> value.json()
     is WireStarModelRequest -> value.json()
@@ -560,6 +561,15 @@ data class WireRegentHeartbeatRequest(val enabled: Boolean) {
     ) }
 }
 
+data class WireRegentStepRequest(val stepId: Int) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("step_id", resourceEncodeValue(stepId))
+    }
+    companion object { fun fromJson(value: JSONObject): WireRegentStepRequest = WireRegentStepRequest(
+        stepId = (value.get("step_id") as Number).toInt(),
+    ) }
+}
+
 data class WireRegentWakeupCancelRequest(val jobId: Int) {
     fun json(): JSONObject = JSONObject().apply {
         put("job_id", resourceEncodeValue(jobId))
@@ -695,6 +705,8 @@ object ResourceRequests {
     fun answerSurface(body: WireSurfaceAnswerRequest): ResourceRequest = ResourceRequest(path("api/v1/surface-answer", mapOf()), path("mobile/client/surface-answer", mapOf()), "POST", body.json(), false)
     fun voice(): ResourceRequest = ResourceRequest(path("api/v1/voice", mapOf()), path("mobile/client/voice", mapOf()), "GET", null, true)
     fun chatStates(): ResourceRequest = ResourceRequest(path("api/v1/chat-states", mapOf()), path("mobile/client/chat-states", mapOf()), "GET", null, true)
+    fun startRegentStep(body: WireRegentStepRequest): ResourceRequest = ResourceRequest(path("api/v1/regent/steps/start", mapOf()), path("mobile/client/regent/steps/start", mapOf()), "POST", body.json(), false)
+    fun dismissRegentStep(body: WireRegentStepRequest): ResourceRequest = ResourceRequest(path("api/v1/regent/steps/dismiss", mapOf()), path("mobile/client/regent/steps/dismiss", mapOf()), "POST", body.json(), false)
     fun setRegentHeartbeat(body: WireRegentHeartbeatRequest): ResourceRequest = ResourceRequest(path("api/v1/regent/heartbeat", mapOf()), path("mobile/client/regent/heartbeat", mapOf()), "POST", body.json(), false)
     fun cancelRegentWakeup(body: WireRegentWakeupCancelRequest): ResourceRequest = ResourceRequest(path("api/v1/regent/wakeups/cancel", mapOf()), path("mobile/client/regent/wakeups/cancel", mapOf()), "POST", body.json(), false)
     fun setResolved(chatId: String, body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/resolved", mapOf("chat_id" to chatId)), null, "POST", body.json(), false)
@@ -745,6 +757,8 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun decideApprovals(body: WireApprovalBatch): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.decideApprovals(body)))
     suspend fun answerSurface(body: WireSurfaceAnswerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.answerSurface(body)))
     suspend fun chatStates(): WireApiChatStates = WireApiChatStates.fromJson(transport(ResourceRequests.chatStates()))
+    suspend fun startRegentStep(body: WireRegentStepRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.startRegentStep(body)))
+    suspend fun dismissRegentStep(body: WireRegentStepRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.dismissRegentStep(body)))
     suspend fun setRegentHeartbeat(body: WireRegentHeartbeatRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.setRegentHeartbeat(body)))
     suspend fun cancelRegentWakeup(body: WireRegentWakeupCancelRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.cancelRegentWakeup(body)))
     suspend fun setResolved(chatId: String, body: WireHostFieldsRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.setResolved(chatId, body)))

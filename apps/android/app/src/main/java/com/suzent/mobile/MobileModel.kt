@@ -80,6 +80,40 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private var regentBoard by mutableStateOf(RegentBoard())
     val board get() = regentBoard.chats
     val nextSteps get() = regentBoard.nextSteps
+    private val supportsStepActions get() = regentBoard.stepActions && device?.permissions?.allChats == true
+    val canStartStep get() = supportsStepActions && device?.permissions?.send == true
+    val regentRunning get() = streaming || selected?.running == true
+    val canDismissStep get() = supportsStepActions && device?.permissions?.manageChats == true
+    var pendingStep by mutableStateOf<Int?>(null)
+        private set
+
+    private var draftedStep: RegentStep? = null
+
+    fun prepareStep(step: RegentStep): Boolean {
+        if (busy || pendingStep != null || selected?.isRegent != true || !canStartStep || step !in nextSteps) return false
+        draft = step.appendTo(draft)
+        draftedStep = step.takeIf { draft == it.message }
+        return true
+    }
+
+    fun dismissStep(step: RegentStep, onSuccess: () -> Unit) {
+        val api = client ?: return
+        if (busy || pendingStep != null || !canDismissStep || step !in nextSteps) return
+        pendingStep = step.id
+        viewModelScope.launch {
+            try {
+                check(api.resourceAPI.dismissRegentStep(WireRegentStepRequest(step.id)).ok != false)
+                if (client === api) {
+                    regentBoard = regentBoard.copy(nextSteps = nextSteps.filterNot { it.id == step.id })
+                    if (draftedStep == step) draftedStep = null
+                    onSuccess()
+                    refreshNow(poll = true)
+                }
+            } catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) { if (client === api) handle(failure) }
+            finally { pendingStep = null }
+        }
+    }
 
     fun prepareReply(row: ChatBoardRow, option: String) {
         val todo = row.todo ?: return
@@ -762,7 +796,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         generation++
         streamJob?.cancel(); streaming = false; liveParts = emptyList()
-        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++; drafts.clear(); draft = ""; error = null
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++; drafts.clear(); draftedStep = null; draft = ""; error = null
         discardAttachments(); discardQueues()
         viewModelScope.launch {
             try {
@@ -1839,7 +1873,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         queues = MessageQueues()
     }
 
-    fun send() = submit(draft.trim(), attachments, fromDraft = true)
+    fun send() {
+        val step = draftedStep?.takeIf { selected?.isRegent == true && it.matchesDraft(draft, attachments.isNotEmpty()) }
+        submit(step?.message ?: draft.trim(), attachments, fromDraft = true, step = step)
+    }
+
+    fun startStep(step: RegentStep, onSuccess: () -> Unit) {
+        val fromDraft = draftedStep == step && step.matchesDraft(draft, attachments.isNotEmpty())
+        submit(step.message, emptyList(), fromDraft = fromDraft, step = step) { delivered -> if (delivered) onSuccess() }
+    }
 
     fun sendPrompt(text: String) {
         val trimmed = text.trim()
@@ -1962,13 +2004,25 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val text = if (action == "submit_question") questionAnswerText(context, text(R.string.surface_skipped)) else canvasActionMessage(action, context, surface.id)
-        if (text.isNotEmpty()) submit(text, emptyList(), fromDraft = false, done) else done(false)
+        if (text.isNotEmpty()) submit(text, emptyList(), fromDraft = false, done = done) else done(false)
     }
 
-    private fun submit(message: String, outgoing: List<PendingAttachment>, fromDraft: Boolean, done: (Boolean) -> Unit = {}) {
+    private fun submit(message: String, outgoing: List<PendingAttachment>, fromDraft: Boolean,
+                       step: RegentStep? = null, done: (Boolean) -> Unit = {}) {
         val api = client ?: return done(false)
         var id = selected?.id ?: return done(false)
         if (busy || streaming || (message.isEmpty() && outgoing.isEmpty()) || device?.permissions?.send != true) return done(false)
+        if (step != null) {
+            if (step !in nextSteps) {
+                error = text(R.string.regent_step_unavailable)
+                return done(false)
+            }
+            if (!canStartStep || selected?.isRegent != true || regentRunning || pendingStep != null) {
+                error = text(R.string.request_error)
+                return done(false)
+            }
+            pendingStep = step.id
+        }
         var delivered = false
         busy = true
         error = null
@@ -1986,8 +2040,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 }
                 val issued = if (outgoing.isEmpty()) emptyList() else api.upload(id, outgoing)
                 if (current != generation) return@launch
-                api.send(id, message, selectedModel, issued)
+                if (step != null) {
+                    check(api.resourceAPI.startRegentStep(WireRegentStepRequest(step.id)).ok != false)
+                } else {
+                    api.send(id, message, selectedModel, issued)
+                }
                 if (current != generation) return@launch
+                if (step != null) regentBoard = regentBoard.copy(nextSteps = nextSteps.filterNot { it.id == step.id })
+                if (fromDraft && selected?.isRegent == true) draftedStep = null
                 if (fromDraft) { draft = ""; drafts.remove(id) }
                 outgoing.forEach { it.file.delete() }
                 attachments = attachments - outgoing.toSet()
@@ -2004,7 +2064,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: CancellationException) { throw failure }
             catch (failure: BackendClient.HttpFailure) {
                 if (current == generation) {
-                    if (failure.code == 409) {
+                    if (step != null && (failure.code == 410 || failure.code == 404)) {
+                        regentBoard = regentBoard.copy(nextSteps = nextSteps.filterNot { it.id == step.id })
+                        error = text(R.string.regent_step_unavailable)
+                    } else if (failure.code == 409) {
                         // Another run (e.g. a background Regent wake-up) is already in flight:
                         // attach to its stream immediately instead of leaving a generic failure.
                         selected?.takeIf { it.id == id }?.let { selected = it.copy(running = true) }
@@ -2015,7 +2078,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             catch (failure: Exception) { if (current == generation) handle(failure, R.string.send_unknown) }
-            finally { if (current == generation) { busy = false; pairingStatus = null }; done(delivered) }
+            finally {
+                if (step != null) pendingStep = null
+                if (current == generation) { busy = false; pairingStatus = null }
+                done(delivered)
+            }
         }
     }
 
@@ -2474,7 +2541,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++
         files = emptyList(); fileChats = emptyMap(); filesLoading = false; filesLoaded = false; filesError = null; filesSupported = false; artifactThumbsSupported = false; filesEtag = null; filesRevision++
         synchronized(fileThumbnailCache) { fileThumbnailCache.evictAll() }
-        projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); discardAttachments(); discardQueues(); attachmentsSupported = false
+        projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); draftedStep = null; discardAttachments(); discardQueues(); attachmentsSupported = false
         pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++
         generation++
         nodeAutomatic = false

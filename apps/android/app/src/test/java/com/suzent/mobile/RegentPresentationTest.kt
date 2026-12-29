@@ -6,6 +6,80 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RegentPresentationTest {
+    private val morning = java.time.ZonedDateTime.parse("2026-08-10T05:00:00+08:00")
+
+    private fun row(id: String, state: String = "idle", at: String = "2026-08-10T04:00:00+08:00") =
+        requireNotNull(ChatBoardRow.parse(JSONObject().put("chatId", id).put("state", state).put("lastActiveAt", at)))
+
+    @Test fun briefMovesToBoardAtFirstUserTurnSinceFiveAndInfersMissingTimestamps() {
+        val turns = listOf(ChatMessage("user", ""), ChatMessage("assistant", "", timestamp = "2026-08-09T20:59:00Z"))
+        val rows = listOf(row("work"))
+        assertTrue(requireNotNull(regentBrief(turns, rows, morning.minusMinutes(1))).talkedToday)
+        val early = requireNotNull(regentBrief(turns, rows, morning))
+        assertFalse(early.talkedToday)
+        assertEquals(morning.toLocalDate().minusDays(1), early.since)
+        assertTrue(requireNotNull(regentBrief(turns + ChatMessage("user", "hello"), rows, morning)).talkedToday)
+        assertEquals(morning.toLocalDate().minusDays(1), requireNotNull(regentBrief(emptyList(), rows, morning)).since)
+    }
+
+    @Test fun briefTreatsTimestampWithoutZoneAsUtcAndRespectsExplicitOffsets() {
+        val clock = java.time.ZonedDateTime.parse("2026-12-29T09:00:00+08:00")
+        val rows = listOf(row("recent", at = "2026-12-29T00:00:00.123456"), row("old", at = "2026-12-28T04:59:00+08:00"))
+        val talked = listOf(ChatMessage("user", "hello", timestamp = "2026-12-29T00:00:00.123456"))
+        val brief = requireNotNull(regentBrief(talked, rows, clock))
+        assertTrue(brief.talkedToday)
+        assertEquals(listOf("recent"), brief.items.map { it.chatId })
+        val before = listOf(ChatMessage("user", "hello", timestamp = "2026-12-29T00:00:00.123456+08:00"))
+        assertFalse(requireNotNull(regentBrief(before, rows, clock)).talkedToday)
+    }
+
+    @Test fun briefPrioritizesFinishedWorkAndLimitsWindowAndItemCount() {
+        val turns = listOf(ChatMessage("user", "", timestamp = "2026-07-18T04:00:00Z"))
+        val finished = row("done", "resolved").copy(resolvedAt = "2026-08-03T05:00:00+08:00")
+        val old = row("old", "idle", "2026-08-03T04:59:59+08:00")
+        val rows = listOf(finished, old, row("running", "running"), row("waiting", "waiting")) + (1..6).map { row(it.toString()) }
+        val brief = requireNotNull(regentBrief(turns, rows, morning))
+        assertEquals(morning.toLocalDate().minusDays(7), brief.since)
+        assertEquals(finished, brief.items.first())
+        assertEquals(5, brief.items.size)
+        assertEquals(2, brief.more)
+        assertEquals(1, brief.waiting)
+        assertEquals(1, brief.running)
+        assertNull(regentBrief(turns, listOf(old, row("live", "running")), morning))
+    }
+
+    @Test fun stepDraftMatchesServerAndPreservesEarlierTextWithoutDuplicates() {
+        val step = RegentStep(42, "Book tickets", "Seats are limited.", "Travel")
+        val plain = "Book tickets\n\n> Travel: Seats are limited."
+        assertEquals(plain, step.appendTo(""))
+        assertEquals("Book tickets\n\n> Seats are limited.", step.copy(projectName = null).message)
+        assertEquals("Book tickets\n\n> Seats are limited.", step.copy(projectName = "").message)
+        val merged = step.appendTo("My draft")
+        assertEquals("My draft\n\n$plain", merged)
+        assertEquals(merged, step.appendTo(merged))
+        assertEquals("$merged\n\nLater", step.appendTo("$merged\n\nLater"))
+        assertTrue(step.matchesDraft(plain, hasAttachments = false))
+        assertFalse(step.matchesDraft(plain, hasAttachments = true))
+        assertFalse(step.matchesDraft(merged, hasAttachments = false))
+        assertFalse(step.matchesDraft("$plain ", hasAttachments = false))
+    }
+
+    @Test fun projectCountsIncludeStepsEvenWithoutAnActiveChat() {
+        val rows = listOf(row("a").copy(projectName = "Work"), row("b"))
+        val steps = listOf(RegentStep(1, "Plan", "", "Travel"), RegentStep(2, "Release", "", "Work"),
+            RegentStep(3, "Read", "", null))
+        assertEquals(mapOf("Travel" to 1, "Work" to 2), regentProjectCounts(rows, steps))
+    }
+
+    @Test fun boardActionsAreOptInAndRequestsUseTheChosenStep() {
+        assertFalse(RegentBoard.parse(JSONObject()).stepActions)
+        assertTrue(RegentBoard.parse(JSONObject().put("stepActions", true)).stepActions)
+        val request = WireRegentStepRequest(12)
+        assertEquals(12, request.json().getInt("step_id"))
+        assertEquals("POST", ResourceRequests.startRegentStep(request).method)
+        assertEquals("POST", ResourceRequests.dismissRegentStep(request).method)
+    }
+
     @Test fun sharedRegentDeliveryContract() {
         val fixtures = JSONArray(javaClass.getResource("/regent-fixtures.json")!!.readText())
         for (i in 0 until fixtures.length()) {

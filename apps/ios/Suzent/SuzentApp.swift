@@ -506,6 +506,7 @@ struct ContentView: View {
     @State private var showProjectPicker = false
     @State private var showInfo = false
     @State private var showTasks = false
+    @State private var focusStepDraft = false
     @State private var returnToRegent = false
     @State private var sends = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -833,8 +834,13 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)
             }
         }
-        .fullScreenCover(isPresented: $showTasks) {
-            RegentBoardPage(model: model) { row in
+        .fullScreenCover(isPresented: $showTasks, onDismiss: {
+            if focusStepDraft { composing = true; focusStepDraft = false }
+        }) {
+            RegentBoardPage(model: model, onDraft: {
+                focusStepDraft = true
+                showTasks = false
+            }) { row in
                 showTasks = false
                 openFromRegent(chatID: row.chatId, title: row.title)
             }
@@ -1825,6 +1831,10 @@ struct ContentView: View {
                             }
                             .modifier(SmoothGrowth())
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
+                        }
+                        if chat.isRegent && idle && !loadingHistory,
+                           let brief = RegentBrief(chats: model.board, messages: chat.messages ?? []), !brief.talkedToday {
+                            DailyBriefCard(brief: brief) { row in openFromRegent(chatID: row.id, title: row.title) }
                         }
                         if idle && !loadingHistory && !chat.isRegent && messages.last?.role != "user",
                            model.device?.permissions.send == true,
