@@ -1233,9 +1233,24 @@ Animations pause in the background and respect reduced-motion settings. The
 chats Regent's board tracks lead the phone's **Recent** list, under **Waiting on
 you** and **Running**, with **Resolved** folded at the end of the list.
 
-On the phone’s Regent board, **Ready for review** lists finished work that
-needs your attention. **Suggested next steps** shows what Regent recommends
-and why. Start or dismiss these suggestions on your computer.
+Open Regent on your phone to see the **Daily brief** when conversations have
+moved forward. Tap a summary to open its conversation. After you write to
+Regent, open **Tasks** and expand the brief there. The day starts at 5 a.m.
+on your phone. The brief uses the conversation history loaded on your phone
+and shows up to five updates from the past week.
+
+Under **Tasks**, **Ready for review** lists finished work that needs your
+attention. **Suggested next steps** shows what Regent recommends and why.
+Tap a suggestion to add the full request to your Regent draft. Your existing
+text stays in place. Review or edit the draft before sending. Sending the
+suggestion alone unchanged starts it. If you edit it or combine it with
+other text, it goes out as a regular message.
+
+To start immediately, press and hold a suggestion and choose **Start**.
+To dismiss it, swipe left and tap **Not this one** on iOS or **Dismiss** on
+Android. Starting requires permission to send messages. Dismissing requires
+permission to manage conversations. If neither action appears, check your
+phone’s permissions and update Suzent on your computer.
 
 When a conversation offers replies, tap one below the last message or on
 the board to add it to the conversation’s draft. You can edit it before
