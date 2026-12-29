@@ -87,15 +87,6 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var pendingStep by mutableStateOf<Int?>(null)
         private set
 
-    private var draftedStep: RegentStep? = null
-
-    fun prepareStep(step: RegentStep): Boolean {
-        if (busy || pendingStep != null || selected?.isRegent != true || !canStartStep || step !in nextSteps) return false
-        draft = step.appendTo(draft)
-        draftedStep = step.takeIf { draft == it.message }
-        return true
-    }
-
     fun dismissStep(step: RegentStep, onSuccess: () -> Unit) {
         val api = client ?: return
         if (busy || pendingStep != null || !canDismissStep || step !in nextSteps) return
@@ -105,7 +96,6 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 check(api.resourceAPI.dismissRegentStep(WireRegentStepRequest(step.id)).ok != false)
                 if (client === api) {
                     regentBoard = regentBoard.copy(nextSteps = nextSteps.filterNot { it.id == step.id })
-                    if (draftedStep == step) draftedStep = null
                     onSuccess()
                     refreshNow(poll = true)
                 }
@@ -115,11 +105,20 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun prepareReply(row: ChatBoardRow, option: String) {
-        val todo = row.todo ?: return
-        if (busy || device?.permissions?.send != true || option !in todo.options || row !in board) return
-        if (selected?.id == row.chatId) draft = todo.draft(option, draft)
-        else drafts[row.chatId] = todo.draft(option, drafts[row.chatId].orEmpty())
+    fun canReplyTo(row: ChatBoardRow): Boolean {
+        val permissions = device?.permissions ?: return false
+        return permissions.send && (permissions.allChats || row.chatId in permissions.chatIds)
+    }
+
+    fun answerTodo(row: ChatBoardRow, option: Int, edited: String?, onSuccess: () -> Unit) {
+        val answer = row.todo?.answer(option, edited) ?: return
+        if (!canReplyTo(row) || row.chatId.isBlank() || board.none { it.chatId == row.chatId && it.todo == row.todo }) {
+            error = text(R.string.regent_step_unavailable)
+            return
+        }
+        submit(answer.text, emptyList(), fromDraft = false, answer = answer, targetId = row.chatId) {
+            if (it) onSuccess()
+        }
     }
 
     var projects by mutableStateOf<List<Project>>(emptyList())
@@ -796,7 +795,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         generation++
         streamJob?.cancel(); streaming = false; liveParts = emptyList()
-        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++; drafts.clear(); draftedStep = null; draft = ""; error = null
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++; drafts.clear(); draft = ""; error = null
         discardAttachments(); discardQueues()
         viewModelScope.launch {
             try {
@@ -1873,14 +1872,13 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         queues = MessageQueues()
     }
 
-    fun send() {
-        val step = draftedStep?.takeIf { selected?.isRegent == true && it.matchesDraft(draft, attachments.isNotEmpty()) }
-        submit(step?.message ?: draft.trim(), attachments, fromDraft = true, step = step)
-    }
+    fun send() = submit(draft.trim(), attachments, fromDraft = true)
 
-    fun startStep(step: RegentStep, onSuccess: () -> Unit) {
-        val fromDraft = draftedStep == step && step.matchesDraft(draft, attachments.isNotEmpty())
-        submit(step.message, emptyList(), fromDraft = fromDraft, step = step) { delivered -> if (delivered) onSuccess() }
+    fun startStep(step: RegentStep, message: String, onSuccess: () -> Unit) {
+        if (!canStartStep || selected?.isRegent != true || regentRunning || !validSuggestionText(message)) return
+        submit(message, emptyList(), fromDraft = false, step = step.takeIf { it.message == message }) {
+            if (it) onSuccess()
+        }
     }
 
     fun sendPrompt(text: String) {
@@ -2008,10 +2006,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun submit(message: String, outgoing: List<PendingAttachment>, fromDraft: Boolean,
-                       step: RegentStep? = null, done: (Boolean) -> Unit = {}) {
+                       step: RegentStep? = null, answer: RegentAnswer? = null, targetId: String? = null,
+                       done: (Boolean) -> Unit = {}) {
         val api = client ?: return done(false)
-        var id = selected?.id ?: return done(false)
-        if (busy || streaming || (message.isEmpty() && outgoing.isEmpty()) || device?.permissions?.send != true) return done(false)
+        var id = targetId ?: selected?.id ?: return done(false)
+        val background = id != selected?.id
+        if (busy || (!background && streaming) || (message.isEmpty() && outgoing.isEmpty()) || device?.permissions?.send != true) return done(false)
         if (step != null) {
             if (step !in nextSteps) {
                 error = text(R.string.regent_step_unavailable)
@@ -2040,14 +2040,26 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 }
                 val issued = if (outgoing.isEmpty()) emptyList() else api.upload(id, outgoing)
                 if (current != generation) return@launch
-                if (step != null) {
-                    check(api.resourceAPI.startRegentStep(WireRegentStepRequest(step.id)).ok != false)
-                } else {
-                    api.send(id, message, selectedModel, issued)
+                when {
+                    step != null -> check(api.resourceAPI.startRegentStep(WireRegentStepRequest(step.id)).ok != false)
+                    answer != null && answer.unchanged && regentBoard.todoActions ->
+                        check(api.resourceAPI.answerRegentTodo(WireRegentTodoRequest(answer.todoId, answer.index)).ok != false)
+                    else -> api.send(id, message, if (background) null else selectedModel, issued)
                 }
                 if (current != generation) return@launch
                 if (step != null) regentBoard = regentBoard.copy(nextSteps = nextSteps.filterNot { it.id == step.id })
-                if (fromDraft && selected?.isRegent == true) draftedStep = null
+                if (answer != null) {
+                    regentBoard = regentBoard.copy(chats = board.map {
+                        if (it.chatId == id && it.todo?.id == answer.todoId) it.copy(state = ChatBoardRow.State.RUNNING,
+                            waitingKind = null, waitingReason = null, todo = null) else it
+                    })
+                    // A reply from Regent's board belongs to a different chat. Leave the visible turn alone.
+                    if (background) {
+                        chats = chats.map { if (it.id == id) it.copy(running = true) else it }
+                        delivered = true
+                        return@launch
+                    }
+                }
                 if (fromDraft) { draft = ""; drafts.remove(id) }
                 outgoing.forEach { it.file.delete() }
                 attachments = attachments - outgoing.toSet()
@@ -2067,7 +2079,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     if (step != null && (failure.code == 410 || failure.code == 404)) {
                         regentBoard = regentBoard.copy(nextSteps = nextSteps.filterNot { it.id == step.id })
                         error = text(R.string.regent_step_unavailable)
-                    } else if (failure.code == 409) {
+                    } else if (answer != null && failure.code in listOf(410, 404)) {
+                        regentBoard = regentBoard.copy(chats = board.map {
+                            if (it.chatId == id && it.todo?.id == answer.todoId) it.copy(todo = null) else it
+                        })
+                        error = text(R.string.regent_step_unavailable)
+                    } else if (failure.code == 409 && !background) {
                         // Another run (e.g. a background Regent wake-up) is already in flight:
                         // attach to its stream immediately instead of leaving a generic failure.
                         selected?.takeIf { it.id == id }?.let { selected = it.copy(running = true) }
@@ -2541,7 +2558,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++
         files = emptyList(); fileChats = emptyMap(); filesLoading = false; filesLoaded = false; filesError = null; filesSupported = false; artifactThumbsSupported = false; filesEtag = null; filesRevision++
         synchronized(fileThumbnailCache) { fileThumbnailCache.evictAll() }
-        projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); draftedStep = null; discardAttachments(); discardQueues(); attachmentsSupported = false
+        projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); discardAttachments(); discardQueues(); attachmentsSupported = false
         pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++
         generation++
         nodeAutomatic = false

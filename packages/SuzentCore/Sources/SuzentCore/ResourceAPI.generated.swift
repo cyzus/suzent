@@ -760,6 +760,19 @@ public struct WireRegentStepRequest: Codable, Sendable {
     }
 }
 
+public struct WireRegentTodoRequest: Codable, Sendable {
+    public var todoId: Int
+    public var option: Int
+    public init(todoId: Int, option: Int) {
+        self.todoId = todoId
+        self.option = option
+    }
+    enum CodingKeys: String, CodingKey {
+        case todoId = "todo_id"
+        case option = "option"
+    }
+}
+
 public struct WireRegentWakeupCancelRequest: Codable, Sendable {
     public var jobId: Int
     public init(jobId: Int) {
@@ -1009,6 +1022,9 @@ public enum ResourceRequests {
     public static func chatStates() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chat-states", [:]), legacyPath: try path("mobile/client/chat-states", [:]), method: "GET", body: nil, readOnly: true)
     }
+    public static func answerRegentTodo(body: WireRegentTodoRequest) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/regent/todos/answer", [:]), legacyPath: try path("mobile/client/regent/todos/answer", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
+    }
     public static func startRegentStep(body: WireRegentStepRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/regent/steps/start", [:]), legacyPath: try path("mobile/client/regent/steps/start", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
     }
@@ -1164,6 +1180,9 @@ public struct ResourceClient: Sendable {
     }
     public func chatStates() async throws -> WireApiChatStates {
         try JSONDecoder().decode(WireApiChatStates.self, from: await transport(ResourceRequests.chatStates()))
+    }
+    public func answerRegentTodo(body: WireRegentTodoRequest) async throws -> WireApiResult {
+        try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.answerRegentTodo(body: body)))
     }
     public func startRegentStep(body: WireRegentStepRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.startRegentStep(body: body)))

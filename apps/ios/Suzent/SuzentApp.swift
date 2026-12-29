@@ -506,7 +506,7 @@ struct ContentView: View {
     @State private var showProjectPicker = false
     @State private var showInfo = false
     @State private var showTasks = false
-    @State private var focusStepDraft = false
+    @State private var editingReply: ReplyEdit?
     @State private var returnToRegent = false
     @State private var sends = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -834,13 +834,8 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)
             }
         }
-        .fullScreenCover(isPresented: $showTasks, onDismiss: {
-            if focusStepDraft { composing = true; focusStepDraft = false }
-        }) {
-            RegentBoardPage(model: model, onDraft: {
-                focusStepDraft = true
-                showTasks = false
-            }) { row in
+        .fullScreenCover(isPresented: $showTasks) {
+            RegentBoardPage(model: model) { row in
                 showTasks = false
                 openFromRegent(chatID: row.chatId, title: row.title)
             }
@@ -1840,10 +1835,9 @@ struct ContentView: View {
                            model.device?.permissions.send == true,
                            let row = model.board.first(where: { $0.chatId == chat.id }),
                            let todo = row.todo, !todo.options.isEmpty {
-                            RegentTodoCard(todo: todo) { option in
-                                model.prepareReply(row, option: option)
-                                composing = true
-                            }.id(todo.id)
+                            RegentTodoCard(model: model, row: row, todo: todo, editing: $editingReply, onFailure: {
+                                if model.error == nil { model.error = String(localized: "Couldn’t update this suggestion") }
+                            }).id(todo.id)
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }.padding(16).readingWidth()
@@ -1854,6 +1848,7 @@ struct ContentView: View {
                     video: { [model, chatID = chat.id] item in model.mediaVideo(chatID, item: item) }))
                 .environment(\.railSheet, railSheet)
                 .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })
+                .sheet(item: $editingReply) { ReplyEditor(edit: $0) }
                 .sheet(item: Binding(get: { railSheet.target }, set: { railSheet.target = $0 })) { target in
                     RailSheetView(target: target)
                         .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })

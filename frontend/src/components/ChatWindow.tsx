@@ -70,7 +70,7 @@ import {
   useApprovalRestore,
 } from '../hooks/chat/useApprovalRestore';
 import { NewChatView } from './NewChatView';
-import { ChatTodoPrompt, todoReplyDraft } from './sidebar/RegentTodo';
+import { ChatTodoPrompt } from './sidebar/RegentTodo';
 import { FocalBriefing } from './chat/FocalBriefing';
 import { RegentDailyBrief } from './chat/RegentDailyBrief';
 import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
@@ -4894,8 +4894,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               <ChatTodoPrompt
                                 key={currentChatId}
                                 chatId={currentChatId}
-                                onPick={(todo, option) => {
-                                  setInput((draft) => todoReplyDraft(draft, todo, option));
+                                onEdit={(option) => {
+                                  setInput((draft) => (draft ? draft + '\n\n' + option : option));
                                   composerFocusRef.current?.focus();
                                 }}
                               />

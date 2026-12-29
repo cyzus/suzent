@@ -155,7 +155,7 @@ def test_a_malformed_card_keeps_what_it_can() -> None:
     draft = TodoDraft.model_validate(
         {
             "title": 3,
-            "options": ["Yes", "Yes", 7, "x" * 41, "No"],
+            "options": ["Yes", "Yes", 7, "x" * 41, "No", " /reset"],
             "facts": ["bad", {"label": "Tests"}, {"label": "Cost", "value": 3}],
         }
     )
@@ -195,7 +195,7 @@ def client(db, monkeypatch) -> TestClient:
     )
 
 
-async def test_answering_sends_only_what_the_card_showed_and_only_once(
+async def test_answering_sends_only_the_selected_option_and_only_once(
     db, chat_id, judge, client, monkeypatch
 ) -> None:
     await judge(chat_id, DECIDE)
@@ -210,11 +210,9 @@ async def test_answering_sends_only_what_the_card_showed_and_only_once(
     url = f"/focal/todos/{todo_id}/answer"
     assert client.post(url, json={"option": 5}).status_code == 400
     assert client.post(url, json={"option": True}).status_code == 400
-    assert client.post(url, json={"option": 0}).status_code == 202
+    assert client.post(url, json={"option": 1}).status_code == 202
     assert client.post(url, json={"option": 0}).status_code == 409
-    assert [(s["chat_id"], s["message"]) for s in sent] == [
-        (chat_id, "> Which sidebar layout?\n\nUse B")
-    ]
+    assert [(s["chat_id"], s["message"]) for s in sent] == [(chat_id, "Use A")]
 
 
 async def test_an_answer_the_chat_refused_can_be_given_again(

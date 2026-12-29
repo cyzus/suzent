@@ -126,13 +126,11 @@ data class ScheduledTask(val id: String, val name: String, val chatId: String?, 
 }
 
 data class RegentTodo(val id: Int, val kind: String, val title: String, val outcome: String?, val options: List<String>) {
-    fun draft(option: String, after: String): String {
-        val quote = "> $title\n\n"
-        for (previous in options) {
-            val reply = quote + previous
-            if (after == reply || after.endsWith("\n\n$reply")) return after.removeSuffix(reply) + quote + option
-        }
-        return (if (after.isEmpty()) "" else "$after\n\n") + quote + option
+    fun answer(index: Int, edited: String? = null): RegentAnswer? {
+        val option = options.getOrNull(index) ?: return null
+        val text = edited ?: option
+        if (!validSuggestionText(text)) return null
+        return RegentAnswer(id, index, text, text == option)
     }
 
     companion object {
@@ -149,26 +147,21 @@ data class RegentStep(val id: Int, val title: String, val why: String, val proje
         val reason = if (projectName.isNullOrBlank()) why else "$projectName: $why"
         return "$title\n\n> $reason"
     }
-
-    fun appendTo(draft: String): String {
-        val text = message
-        if (draft.isBlank()) return text
-        if (("\n\n$draft\n\n").contains("\n\n$text\n\n")) return draft
-        return "$draft\n\n$text"
-    }
-
-    fun matchesDraft(draft: String, hasAttachments: Boolean): Boolean = !hasAttachments && draft == message
 }
 
+internal fun validSuggestionText(text: String) = text.isNotBlank() && !text.trimStart().startsWith("/")
+
+data class RegentAnswer(val todoId: Int, val index: Int, val text: String, val unchanged: Boolean)
+
 data class RegentBoard(val chats: List<ChatBoardRow> = emptyList(), val nextSteps: List<RegentStep> = emptyList(),
-                       val stepActions: Boolean = false) {
+                       val stepActions: Boolean = false, val todoActions: Boolean = false) {
     companion object {
         fun parse(json: JSONObject): RegentBoard {
             val steps = json.optJSONArray("nextSteps") ?: JSONArray()
             return RegentBoard(ChatBoardRow.parseList(json), (0 until steps.length()).mapNotNull { index ->
                 val step = steps.optJSONObject(index) ?: return@mapNotNull null
                 RegentStep(step.optInt("id"), step.optString("title"), step.optString("why"), step.opt("projectName") as? String)
-            }, stepActions = json.optBoolean("stepActions"))
+            }, stepActions = json.optBoolean("stepActions"), todoActions = json.optBoolean("todoActions"))
         }
     }
 }
