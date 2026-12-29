@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The side panel no longer shifts when something in it unfolds
 - Question cards no longer look unanswered or mix up answers
 - Keep phone connections alive through brief relay outages and isolate slow streams
+- Edit suggested replies below the conversation and see Regent’s next steps on your phone
 
 ## [v0.34.4] - 2026-12-25
 
