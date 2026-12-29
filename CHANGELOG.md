@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Question cards no longer look unanswered or mix up answers
 - Keep phone connections alive through brief relay outages and isolate slow streams
 - Edit suggested replies below the conversation and see Regent’s next steps on your phone
+- Remove legacy yellow-and-black borders from approvals, activity rail, and chat chrome
 
 ## [v0.34.4] - 2026-12-25
 
