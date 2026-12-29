@@ -144,16 +144,31 @@ data class RegentTodo(val id: Int, val kind: String, val title: String, val outc
     }
 }
 
-data class RegentStep(val id: Int, val title: String, val why: String, val projectName: String?)
+data class RegentStep(val id: Int, val title: String, val why: String, val projectName: String?) {
+    val message: String get() {
+        val reason = if (projectName.isNullOrBlank()) why else "$projectName: $why"
+        return "$title\n\n> $reason"
+    }
 
-data class RegentBoard(val chats: List<ChatBoardRow> = emptyList(), val nextSteps: List<RegentStep> = emptyList()) {
+    fun appendTo(draft: String): String {
+        val text = message
+        if (draft.isBlank()) return text
+        if (("\n\n$draft\n\n").contains("\n\n$text\n\n")) return draft
+        return "$draft\n\n$text"
+    }
+
+    fun matchesDraft(draft: String, hasAttachments: Boolean): Boolean = !hasAttachments && draft == message
+}
+
+data class RegentBoard(val chats: List<ChatBoardRow> = emptyList(), val nextSteps: List<RegentStep> = emptyList(),
+                       val stepActions: Boolean = false) {
     companion object {
         fun parse(json: JSONObject): RegentBoard {
             val steps = json.optJSONArray("nextSteps") ?: JSONArray()
             return RegentBoard(ChatBoardRow.parseList(json), (0 until steps.length()).mapNotNull { index ->
                 val step = steps.optJSONObject(index) ?: return@mapNotNull null
                 RegentStep(step.optInt("id"), step.optString("title"), step.optString("why"), step.opt("projectName") as? String)
-            })
+            }, stepActions = json.optBoolean("stepActions"))
         }
     }
 }
@@ -173,6 +188,8 @@ data class ChatBoardRow(
     val doneTasks: Int,
     val projectId: String? = null,
     val todo: RegentTodo? = null,
+    val resolvedAt: String? = null,
+    val prNumber: Int? = null,
 ) {
     enum class State { WAITING, RUNNING, IDLE, RESOLVED }
 
@@ -187,7 +204,9 @@ data class ChatBoardRow(
                 json.opt("waitingKind") as? String, json.opt("waitingReason") as? String, json.opt("summary") as? String,
                 json.opt("lastActiveAt") as? String, json.optInt("openTasks"), json.optInt("doneTasks"),
                 projectId = (json.opt("projectId") as? String)?.takeIf(String::isNotBlank),
-                todo = json.optJSONObject("todo")?.let(RegentTodo::parse))
+                todo = json.optJSONObject("todo")?.let(RegentTodo::parse),
+                resolvedAt = json.opt("resolvedAt") as? String,
+                prNumber = json.optJSONObject("pr")?.optInt("number")?.takeIf { it > 0 })
         }
 
         fun parseList(json: JSONObject): List<ChatBoardRow> = json.optJSONArray("chats")?.let { rows ->

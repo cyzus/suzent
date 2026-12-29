@@ -204,6 +204,48 @@ private actor DownloadGate {
     var board: [ChatBoardRow] { regentBoard.chats }
     var nextSteps: [RegentStep] { regentBoard.nextSteps ?? [] }
 
+    private var supportsStepActions: Bool { regentBoard.stepActions == true && device?.permissions.allChats == true }
+    var canStartStep: Bool { supportsStepActions && device?.permissions.send == true }
+    var canDismissStep: Bool { supportsStepActions && device?.permissions.manageChats == true }
+    private(set) var pendingStep: Int?
+    @ObservationIgnored private var draftStep: RegentStep?
+
+    func prepareStep(_ step: RegentStep) -> Bool {
+        guard canStartStep, !busy, pendingStep == nil, selected?.isRegent == true,
+              nextSteps.contains(step) else { return false }
+        draft = step.draft(after: draft)
+        draftStep = draft == step.message ? step : nil
+        return true
+    }
+
+    private var unchangedStep: RegentStep? {
+        guard selected?.isRegent == true, attachments.isEmpty, draftStep?.message == draft else { return nil }
+        return draftStep
+    }
+
+    func actOnStep(_ step: RegentStep, start: Bool) async -> Bool {
+        if start {
+            return await submit(step.message, outgoing: [], fromDraft: unchangedStep == step, step: step)
+        }
+        guard let client, !busy, pendingStep == nil, nextSteps.contains(step), canDismissStep else { return false }
+        let current = generation
+        pendingStep = step.id
+        defer { pendingStep = nil }
+        do {
+            try await client.dismissRegentStep(step.id)
+            guard current == generation else { return false }
+            regentBoard.nextSteps?.removeAll { $0.id == step.id }
+            if draftStep == step { draftStep = nil }
+            return true
+        } catch {
+            if current == generation {
+                handle(error)
+                if let board = try? await client.regentBoard(), current == generation { regentBoard = board }
+            }
+            return false
+        }
+    }
+
     func prepareReply(_ row: ChatBoardRow, option: String) {
         guard !busy, device?.permissions.send == true, let todo = row.todo,
               todo.options.contains(option), board.contains(row) else { return }
@@ -1988,7 +2030,9 @@ private actor DownloadGate {
     }
 
     func send() async {
-        _ = await submit(draft.trimmingCharacters(in: .whitespacesAndNewlines), outgoing: attachments, fromDraft: true)
+        let step = unchangedStep
+        _ = await submit(step?.message ?? draft.trimmingCharacters(in: .whitespacesAndNewlines),
+                         outgoing: attachments, fromDraft: true, step: step)
     }
 
     func sendPrompt(_ text: String) async {
@@ -2120,12 +2164,24 @@ private actor DownloadGate {
         return await submit(text, outgoing: [], fromDraft: false)
     }
 
-    private func submit(_ text: String, outgoing: [PendingAttachment], fromDraft: Bool) async -> Bool {
+    private func submit(_ text: String, outgoing: [PendingAttachment], fromDraft: Bool, step: RegentStep? = nil) async -> Bool {
         guard let client, device?.permissions.send == true, var id = selected?.id, !busy, !streaming else { return false }
         guard !text.isEmpty || !outgoing.isEmpty else { return false }
+        if let step {
+            guard canStartStep, selected?.isRegent == true, selected?.isRunning != true,
+                  pendingStep == nil, nextSteps.contains(step) else {
+                error = String(localized: "This suggestion is no longer available. Your draft is still here.")
+                return false
+            }
+            pendingStep = step.id
+        }
+        let current = generation
         busy = true
         error = nil
-        defer { busy = false }
+        defer {
+            busy = false
+            if step != nil { pendingStep = nil }
+        }
         do {
             if id.isEmpty {
                 guard device?.permissions.createChats == true else { return false }
@@ -2136,7 +2192,14 @@ private actor DownloadGate {
                 chats.insert(created, at: 0)
             }
             let issued = outgoing.isEmpty ? [] : try await client.upload(outgoing, chatID: id)
-            try await client.send(text, chatID: id, model: selectedModel, attachments: issued)
+            if let step {
+                try await client.startRegentStep(step.id)
+                guard current == generation else { return false }
+                regentBoard.nextSteps?.removeAll { $0.id == step.id }
+            } else {
+                try await client.send(text, chatID: id, model: selectedModel, attachments: issued)
+            }
+            if fromDraft && selected?.isRegent == true { draftStep = nil }
             if fromDraft { draft = ""; drafts[id] = nil }
             outgoing.forEach { try? FileManager.default.removeItem(at: $0.url) }
             attachments.removeAll { item in outgoing.contains { $0.id == item.id } }
@@ -2154,7 +2217,10 @@ private actor DownloadGate {
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
-            else if case ClientError.http(409) = error {
+            else if case ClientError.http(410) = error, step != nil {
+                self.error = String(localized: "This suggestion is no longer available. Your draft is still here.")
+                if let board = try? await client.regentBoard(), current == generation { regentBoard = board }
+            } else if case ClientError.http(409) = error {
                 // Another run (for example a background Regent wake-up) is already in flight:
                 // attach to it right away instead of stranding the user on a generic error.
                 if var chat = selected, chat.id == id {
@@ -2646,6 +2712,7 @@ private actor DownloadGate {
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxScope = .all; mailboxUnreadSupported = false; mailboxItemSupported = false; mailboxUnreadCount = 0; mailboxVisible = false; mailboxUndo = nil; mailboxPayloads = [:]
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
+        draftStep = nil
         projects = []; regentBoard = RegentBoard(); boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; artifactThumbsSupported = false; desktopFiles = []; desktopFilesETag = nil; desktopFilesLoaded = false; desktopFilesFailed = false; fileThumbnailCache.removeAllObjects(); videoCovers.removeAllObjects()
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1

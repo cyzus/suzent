@@ -386,6 +386,14 @@ public final class SuzentClient: Sendable {
         try JSONDecoder().decode(ChatOverview.self, from: await data(ResourceRequests.overview(chatId: id)))
     }
 
+    public func startRegentStep(_ id: Int) async throws {
+        _ = try await data(ResourceRequests.startRegentStep(body: .init(stepId: id)))
+    }
+
+    public func dismissRegentStep(_ id: Int) async throws {
+        _ = try await data(ResourceRequests.dismissRegentStep(body: .init(stepId: id)))
+    }
+
     public func setRegentHeartbeat(_ enabled: Bool) async throws {
         _ = try await data(ResourceRequests.setRegentHeartbeat(body: .init(enabled: enabled)))
     }

@@ -1542,6 +1542,76 @@
         }
       }
     },
+    "/api/v1/regent/steps/start": {
+      "post": {
+        "operationId": "startRegentStep",
+        "x-legacy-path": "/mobile/client/regent/steps/start",
+        "x-actions": [
+          "send"
+        ],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegentStepRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/regent/steps/dismiss": {
+      "post": {
+        "operationId": "dismissRegentStep",
+        "x-legacy-path": "/mobile/client/regent/steps/dismiss",
+        "x-actions": [
+          "manage_chats"
+        ],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegentStepRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/regent/heartbeat": {
       "post": {
         "operationId": "setRegentHeartbeat",
@@ -3496,6 +3566,21 @@
           "counts"
         ],
         "title": "ApiChatStates",
+        "type": "object"
+      },
+      "RegentStepRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "step_id": {
+            "exclusiveMinimum": 0,
+            "title": "Step Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step_id"
+        ],
+        "title": "RegentStepRequest",
         "type": "object"
       },
       "RegentHeartbeatRequest": {

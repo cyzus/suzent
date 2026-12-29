@@ -355,6 +355,22 @@ OPERATIONS = (
         host_handler="chat_routes.get_chat_states",
     ),
     Operation(
+        "startRegentStep",
+        "POST",
+        "/regent/steps/start",
+        "start_regent_step",
+        c.RegentStepRequest,
+        actions=("send",),
+    ),
+    Operation(
+        "dismissRegentStep",
+        "POST",
+        "/regent/steps/dismiss",
+        "dismiss_regent_step",
+        c.RegentStepRequest,
+        actions=("manage_chats",),
+    ),
+    Operation(
         "setRegentHeartbeat",
         "POST",
         "/regent/heartbeat",
