@@ -688,12 +688,14 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     val boardStatuses = sidebarBoardStatuses(model.board)
     // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
     val boardIds = model.board.filter { it.state != ChatBoardRow.State.IDLE }.map { it.chatId }.toSet()
-    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents, boardStatuses, hidden = boardIds)
     val boardWaiting = model.board.withIndex().filter { it.value.state == ChatBoardRow.State.WAITING }
         .sortedWith(compareBy({ if (it.value.blocksChat) 0 else 1 }, { it.index })).map { it.value }
+    val waitingIds = boardWaiting.map { it.chatId }.toSet()
     // A pinned chat shows once: under Waiting while it needs you, otherwise in its pinned place.
-    val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents, boardStatuses,
-        hidden = boardWaiting.map { it.chatId }.toSet())
+    val pinnedPage = model.pageChats(ChatPageQuery("pinned"))
+    val pinnedRows = sidebarChats(pinnedPage, "", expandedAgents, collapsedAgents, boardStatuses, hidden = waitingIds)
+    val pinnedOwnedIds = pinnedPage.map { it.id }.toSet() - waitingIds
+    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents, boardStatuses, hidden = boardIds + pinnedOwnedIds)
     val pinnedIds = pinnedRows.map { it.chat.id }.toSet()
     val boardRunning = model.board.filter { it.state == ChatBoardRow.State.RUNNING && it.chatId !in pinnedIds }
     val boardResolved = model.board.filter { it.state == ChatBoardRow.State.RESOLVED && it.chatId !in pinnedIds }

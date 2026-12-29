@@ -1922,9 +1922,14 @@ class ChatOperationsMixin:
     ) -> tuple[list[tuple[str, str]], int]:
         """Page authorized navigation columns without reading conversation bodies."""
         with self._session() as session:
-            statement = select(ChatModel.id, ChatModel.title).where(
-                ChatModel.archived.is_(False), ChatModel.id != "focal-suzent"
-            )
+            statement = select(
+                ChatModel.id,
+                ChatModel.title,
+                ChatModel.config,
+                ChatModel.project_id,
+                ChatModel.pinned,
+                ChatModel.updated_at,
+            ).where(ChatModel.archived.is_(False), ChatModel.id != "focal-suzent")
             if chat_ids is not None:
                 statement = statement.where(ChatModel.id.in_(chat_ids))
             else:
@@ -1947,7 +1952,175 @@ class ChatOperationsMixin:
                 .offset(offset)
                 .limit(limit)
             ).all()
-            return [(row[0], row[1]) for row in rows], total
+            if kind == "status" or not rows:
+                return [(row[0], row[1]) for row in rows], total
+            expanded = self._expand_mobile_page_trees(
+                session, rows, chat_ids, kind=kind
+            )
+            return [(row[0], row[1]) for row in expanded], total
+
+    def _expand_mobile_page_trees(
+        self,
+        session: Any,
+        primary_rows: list[Any],
+        chat_ids: list[str] | None,
+        *,
+        kind: str,
+        max_extra: int = 200,
+    ) -> list[Any]:
+        """Pull in missing ancestors and descendants so paged mobile trees stay intact."""
+
+        def parent_ref(row: Any) -> tuple[str, str] | None:
+            cfg = row[2] or {}
+            if str(cfg.get("platform") or "").lower() == "subagent":
+                parent = cfg.get("parent_chat_id")
+                return (str(parent), "subagent") if parent else None
+            if source := cfg.get("forked_from_chat_id"):
+                return (str(source), "fork")
+            return None
+
+        def fork_projects_compatible(child: Any, parent: Any) -> bool:
+            return child[3] is None or parent[3] is None or child[3] == parent[3]
+
+        def base_query() -> Any:
+            stmt = select(
+                ChatModel.id,
+                ChatModel.title,
+                ChatModel.config,
+                ChatModel.project_id,
+                ChatModel.pinned,
+                ChatModel.updated_at,
+            ).where(ChatModel.archived.is_(False), ChatModel.id != "focal-suzent")
+            if chat_ids is not None:
+                stmt = stmt.where(ChatModel.id.in_(chat_ids))
+            else:
+                stmt = _apply_chat_filters(stmt, None, None, None)
+            if kind != "search":
+                platform = func.json_extract(ChatModel.config, "$.platform")
+                stmt = stmt.where(or_(platform.is_(None), platform != "cron"))
+            return stmt
+
+        known: dict[str, Any] = {row[0]: row for row in primary_rows}
+        extra_budget = max_extra
+
+        # 1. Walk upward so children on this page keep their parent chain.
+        upward_pool: dict[str, Any] = dict(known)
+        parent_edges: dict[str, str] = {}
+        frontier: list[Any] = list(primary_rows)
+        for _ in range(16):
+            if extra_budget <= 0 or not frontier:
+                break
+            wanted: dict[str, list[tuple[Any, str]]] = {}
+            for node in frontier:
+                ref = parent_ref(node)
+                if not ref:
+                    continue
+                parent_id, rel = ref
+                if parent_id == node[0]:
+                    continue
+                if parent_id in upward_pool:
+                    parent_row = upward_pool[parent_id]
+                    if rel == "subagent" or fork_projects_compatible(node, parent_row):
+                        parent_edges[node[0]] = parent_id
+                    continue
+                wanted.setdefault(parent_id, []).append((node, rel))
+            if not wanted:
+                break
+            fetched = session.exec(
+                base_query().where(ChatModel.id.in_(list(wanted.keys())))
+            ).all()
+            next_frontier: list[Any] = []
+            for parent_row in fetched:
+                pid = parent_row[0]
+                accepted = False
+                for child_row, rel in wanted.get(pid, []):
+                    if rel == "subagent" or fork_projects_compatible(
+                        child_row, parent_row
+                    ):
+                        parent_edges[child_row[0]] = pid
+                        accepted = True
+                if accepted and pid not in upward_pool and extra_budget > 0:
+                    upward_pool[pid] = parent_row
+                    extra_budget -= 1
+                    next_frontier.append(parent_row)
+            frontier = next_frontier
+
+        if kind == "pinned":
+            # Only pull unpinned intermediate ancestors that connect to a pinned ancestor.
+            primary_ids = {row[0] for row in primary_rows}
+            for cid in primary_ids:
+                chain: list[str] = []
+                curr = parent_edges.get(cid)
+                seen = {cid}
+                while curr and curr not in seen:
+                    seen.add(curr)
+                    row = upward_pool.get(curr)
+                    if row is None:
+                        break
+                    chain.append(curr)
+                    if row[4]:  # pinned
+                        for ancestor_id in chain:
+                            known[ancestor_id] = upward_pool[ancestor_id]
+                        break
+                    curr = parent_edges.get(curr)
+        else:
+            known = upward_pool
+
+        # 2. Walk downward so parents on this page include their full subtrees.
+        if kind in ("recent", "pinned", "project"):
+            down_frontier = list(known.keys())
+            extra_budget = max(0, max_extra - (len(known) - len(primary_rows)))
+            for _ in range(16):
+                if extra_budget <= 0 or not down_frontier:
+                    break
+                parent_col = func.json_extract(ChatModel.config, "$.parent_chat_id")
+                fork_col = func.json_extract(ChatModel.config, "$.forked_from_chat_id")
+                fetched = session.exec(
+                    base_query().where(
+                        or_(
+                            parent_col.in_(down_frontier),
+                            fork_col.in_(down_frontier),
+                        )
+                    )
+                ).all()
+                frontier_set = set(down_frontier)
+                next_down: list[str] = []
+                for child_row in fetched:
+                    cid = child_row[0]
+                    if cid in known:
+                        continue
+                    ref = parent_ref(child_row)
+                    if not ref:
+                        continue
+                    pid, rel = ref
+                    if pid not in frontier_set or pid == cid:
+                        continue
+                    parent_row = known.get(pid)
+                    if parent_row is None:
+                        continue
+                    if rel == "fork" and not fork_projects_compatible(
+                        child_row, parent_row
+                    ):
+                        continue
+                    if extra_budget <= 0:
+                        break
+                    known[cid] = child_row
+                    extra_budget -= 1
+                    next_down.append(cid)
+                down_frontier = next_down
+
+        if len(known) == len(primary_rows):
+            return primary_rows
+
+        def sort_key(row: Any) -> tuple[datetime, str]:
+            ts = row[5]
+            if ts is None:
+                ts = datetime.min.replace(tzinfo=timezone.utc)
+            elif ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            return (ts, row[0])
+
+        return sorted(known.values(), key=sort_key, reverse=True)
 
     def mobile_project_counts(self, chat_ids: list[str] | None) -> dict[str, int]:
         with self._session() as session:

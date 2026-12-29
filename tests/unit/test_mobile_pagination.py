@@ -234,3 +234,91 @@ def test_collapsed_projects_report_running_and_unread(
 
     assert flags(all_chats=True) == (True, True)
     assert flags(chat_ids=["busy-shared"]) == (False, False)
+
+
+def test_page_preserves_multilevel_trees_across_boundaries_pins_and_search(
+    pagination_client, temp_db
+):
+    client, headers = pagination_client
+    project = temp_db.create_project("Tree project", "tree-project")
+    old_parent = temp_db.create_chat("Older root", {}, project_id=project)
+    old_sub = temp_db.create_chat(
+        "Older subagent",
+        {"platform": "subagent", "parent_chat_id": old_parent},
+        project_id=project,
+    )
+    pinned_parent = temp_db.create_chat("Pinned root", {}, project_id=project)
+    temp_db.update_chat(pinned_parent, pinned=True)
+    unpinned_parent = temp_db.create_chat("Unpinned root", {}, project_id=project)
+    pinned_child = temp_db.create_chat(
+        "Pinned subagent",
+        {"platform": "subagent", "parent_chat_id": unpinned_parent},
+        project_id=project,
+    )
+    temp_db.update_chat(pinned_child, pinned=True)
+    # Push old_parent past the 30-row first page boundary.
+    for index in range(32):
+        temp_db.create_chat(f"Filler {index}", {}, project_id=project)
+    recent_fork = temp_db.create_chat(
+        "Fresh branch",
+        {"forked_from_chat_id": old_parent},
+        project_id=project,
+    )
+    deep_sub = temp_db.create_chat(
+        "Deep worker needle",
+        {"platform": "subagent", "parent_chat_id": recent_fork},
+        project_id=project,
+    )
+    pinned_parent_child = temp_db.create_chat(
+        "Child of pinned",
+        {"platform": "subagent", "parent_chat_id": pinned_parent},
+        project_id=project,
+    )
+
+    auth = headers(all_chats=True)
+
+    # 1. First recent page pulls in old_parent (past row 30) and old_sub, without skewing nextOffset.
+    recent = client.post("/mobile/client/chat-page", headers=auth, json={}).json()
+    recent_ids = {c["id"] for c in recent["chats"]}
+    assert {recent_fork, deep_sub, old_parent, old_sub}.issubset(recent_ids)
+    assert recent["nextOffset"] == 30
+
+    # 2. Pinned page pulls in unpinned children of pinned_parent, but does NOT pull unpinned_parent.
+    pinned = client.post(
+        "/mobile/client/chat-page", headers=auth, json={"kind": "pinned"}
+    ).json()
+    pinned_ids = {c["id"] for c in pinned["chats"]}
+    assert {pinned_parent, pinned_parent_child, pinned_child}.issubset(pinned_ids)
+    assert unpinned_parent not in pinned_ids
+
+    # 3. Project page includes pinned_parent so pinned_parent_child stays nested.
+    proj_page = client.post(
+        "/mobile/client/chat-page",
+        headers=auth,
+        json={"kind": "project", "value": project},
+    ).json()
+    proj_ids = {c["id"] for c in proj_page["chats"]}
+    assert {
+        pinned_parent,
+        pinned_parent_child,
+        old_parent,
+        recent_fork,
+        deep_sub,
+    }.issubset(proj_ids)
+    assert proj_page["nextOffset"] == 30
+
+    # 4. Search matching a deep child pulls in its ancestor chain.
+    found = client.post(
+        "/mobile/client/chat-page",
+        headers=auth,
+        json={"kind": "search", "value": "needle"},
+    ).json()
+    found_ids = {c["id"] for c in found["chats"]}
+    assert {deep_sub, recent_fork, old_parent}.issubset(found_ids)
+
+    # 5. Scoped device without access to old_parent never receives old_parent.
+    scoped = headers(chat_ids=[deep_sub, recent_fork])
+    scoped_page = client.post(
+        "/mobile/client/chat-page", headers=scoped, json={}
+    ).json()
+    assert {c["id"] for c in scoped_page["chats"]} == {deep_sub, recent_fork}

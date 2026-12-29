@@ -204,8 +204,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             if (System.currentTimeMillis() - lastNavigationRefresh >= 60_000) {
                 val recentIds = chatPages[ChatPageQuery()]?.chats?.map { it.id }
                 val pinnedIds = chatPages[ChatPageQuery("pinned")]?.chats?.map { it.id }
-                val recent = if ((chatPages[ChatPageQuery()]?.chats?.size ?: 0) <= 30) api.chatPage(ChatPageQuery()) else null
-                val pinned = if ((chatPages[ChatPageQuery("pinned")]?.chats?.size ?: 0) <= 30) api.chatPage(ChatPageQuery("pinned")) else null
+                fun ChatPage?.isSinglePage() = this == null || nextOffset == 30 || (nextOffset == null && total <= 30)
+                val recent = if (chatPages[ChatPageQuery()] != null && chatPages[ChatPageQuery()].isSinglePage()) api.chatPage(ChatPageQuery()) else null
+                val pinned = if (chatPages[ChatPageQuery("pinned")].isSinglePage()) api.chatPage(ChatPageQuery("pinned")) else null
                 if (current != generation || revision != navigationRevision) return
                 if (recent != null && ChatPageQuery() !in loadingPages && chatPages[ChatPageQuery()]?.chats?.map { it.id } == recentIds) {
                     chatPages = chatPages + (ChatPageQuery() to recent); mergeNavigationChats(recent.chats)
