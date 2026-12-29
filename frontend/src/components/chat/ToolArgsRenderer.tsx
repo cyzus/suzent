@@ -151,9 +151,9 @@ export const ToolArgsRenderer: React.FC<ToolArgsRendererProps & { toolName?: str
   return (
     <div className="w-full font-brutal bg-neutral-50/70 dark:bg-zinc-800/40 px-2.5 py-2 space-y-2 min-w-0 overflow-hidden">
       {primaryValue !== null && (
-        <div className="flex items-start gap-2 bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-500 px-2.5 py-1.5 min-w-0">
+        <div className="flex items-start gap-2 bg-white dark:bg-zinc-800 border border-neutral-200 dark:border-zinc-700 px-2.5 py-1.5 min-w-0">
           <svg
-            className="w-3.5 h-3.5 mt-0.5 stroke-[2.5] shrink-0 text-brutal-black dark:text-neutral-300"
+            className="w-3.5 h-3.5 mt-0.5 stroke-[2] shrink-0 text-neutral-500 dark:text-neutral-400"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -164,7 +164,7 @@ export const ToolArgsRenderer: React.FC<ToolArgsRendererProps & { toolName?: str
               d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
             />
           </svg>
-          <span className="font-mono text-[12.5px] font-bold text-brutal-black dark:text-neutral-100 wrap-break-word min-w-0 leading-snug">
+          <span className="font-mono text-[12.5px] font-semibold text-neutral-900 dark:text-neutral-100 wrap-break-word min-w-0 leading-snug">
             {primaryValue}
           </span>
         </div>

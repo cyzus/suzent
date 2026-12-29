@@ -44,15 +44,15 @@ import './CoreConnectionIndicator.css';
 export const DragOverlay: React.FC = () => {
   const { t } = useI18n();
   return (
-    <div className="absolute inset-0 z-50 bg-brutal-blue/20 border-4 border-dashed border-brutal-black flex items-center justify-center pointer-events-none">
-      <div className="bg-brutal-yellow border-4 border-brutal-black shadow-brutal-xl px-8 py-6 flex flex-col items-center gap-3">
+    <div className="absolute inset-0 z-50 bg-neutral-900/10 dark:bg-black/30 backdrop-blur-[1px] border-2 border-dashed border-neutral-400 dark:border-zinc-500 flex items-center justify-center pointer-events-none">
+      <div className="bg-white dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-700 shadow-lg px-8 py-6 flex flex-col items-center gap-3">
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          className="h-16 w-16 text-brutal-black"
+          className="h-12 w-12 text-neutral-700 dark:text-neutral-200"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
-          strokeWidth={3}
+          strokeWidth={2}
         >
           <path
             strokeLinecap="round"
@@ -60,10 +60,12 @@ export const DragOverlay: React.FC = () => {
             d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
           />
         </svg>
-        <span className="text-lg font-bold text-brutal-black uppercase">
+        <span className="text-base font-bold text-neutral-900 dark:text-neutral-100 uppercase tracking-wide">
           {t('chatWindow.dragDropTitle')}
         </span>
-        <span className="text-sm text-brutal-black">{t('chatWindow.dragDropDesc')}</span>
+        <span className="text-sm text-neutral-500 dark:text-neutral-400">
+          {t('chatWindow.dragDropDesc')}
+        </span>
       </div>
     </div>
   );
