@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep phone connections alive through brief relay outages and isolate slow streams
 - Edit suggested replies below the conversation and see Regent’s next steps on your phone
 - Remove legacy yellow-and-black borders from approvals, activity rail, and chat chrome
+- Read Regent’s daily brief and edit suggested next steps before sending
 
 ## [v0.34.4] - 2026-12-25
 
