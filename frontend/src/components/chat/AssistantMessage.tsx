@@ -1237,18 +1237,18 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
     ) : null
   ) : isHistory ? null : isAcp && (isThinking || isStreamingThis || isPendingApproval) ? (
     <div
-      className="sticky top-2 z-20 isolate transform-gpu ml-0 mr-auto mb-2.5 inline-flex items-center gap-2.5 px-3 py-1.5 bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-sm max-w-full"
+      className="sticky top-2 z-20 isolate transform-gpu ml-0 mr-auto mb-2.5 inline-flex items-center gap-2.5 px-3 py-1.5 bg-white/95 dark:bg-zinc-900/95 border border-neutral-200 dark:border-zinc-700 shadow-sm backdrop-blur-xs max-w-full"
       title={t('chatMessage.runtime.external', { agent: formatAcpAgentName(acpAgent!) })}
     >
-      <span className="relative flex h-6 w-6 shrink-0 items-center justify-center bg-brutal-black text-white dark:bg-emerald-400/15 dark:text-emerald-300 border border-brutal-black dark:border-emerald-400/30">
+      <span className="relative flex h-6 w-6 shrink-0 items-center justify-center bg-zinc-900 text-white dark:bg-emerald-400/15 dark:text-emerald-300 border border-zinc-900 dark:border-emerald-400/30">
         <AcpAgentIcon id={acpAgent} className="w-3.5 h-3.5 shrink-0" />
       </span>
-      <span className="font-black text-xs uppercase tracking-wide text-brutal-black dark:text-white truncate">
+      <span className="font-bold text-xs uppercase tracking-wide text-neutral-900 dark:text-white truncate">
         {formatAcpAgentName(acpAgent!)}
       </span>
-      <span className="inline-flex items-center gap-1.5 pl-1 border-l border-brutal-black/15 dark:border-white/15">
+      <span className="inline-flex items-center gap-1.5 pl-1 border-l border-neutral-200 dark:border-white/15">
         {isPendingApproval ? (
-          <span className="px-1.5 py-0.5 text-[9px] font-black uppercase bg-brutal-yellow text-brutal-black border border-brutal-black">
+          <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900">
             {t('activityRail.pending')}
           </span>
         ) : (

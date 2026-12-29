@@ -965,10 +965,10 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
 
               {isPending && descriptionText && (
                 <div
-                  className={`${inActivityRail ? 'border-brutal-black bg-white dark:bg-zinc-900 text-brutal-black dark:text-neutral-100' : 'border-amber-500 bg-amber-50 text-amber-900'} w-full min-w-0 rounded-xs border-2 border-solid px-2.5 py-2 overflow-hidden`}
+                  className={`${inActivityRail ? 'border-neutral-200 dark:border-zinc-700 bg-neutral-50/80 dark:bg-zinc-800/50 text-neutral-800 dark:text-neutral-200' : 'border-amber-300 bg-amber-50/70 text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200'} w-full min-w-0 rounded-xs border border-solid px-2.5 py-2 overflow-hidden`}
                 >
                   <div
-                    className={`${inActivityRail ? 'text-brutal-black dark:text-neutral-300' : 'text-amber-700'} text-[10px] font-mono font-bold uppercase tracking-wide`}
+                    className={`${inActivityRail ? 'text-neutral-500 dark:text-neutral-400' : 'text-amber-700 dark:text-amber-300'} text-[10px] font-mono font-semibold uppercase tracking-wide`}
                   >
                     Requested Action
                   </div>

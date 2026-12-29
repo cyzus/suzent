@@ -171,7 +171,7 @@ export function ChatStatusBoard({
         {actionFailed && (
           <p
             role="alert"
-            className="border-2 border-brutal-black bg-brutal-red px-3 py-2 text-xs font-bold text-white"
+            className="border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-300"
           >
             {t('chatBoard.failed')}
           </p>
@@ -205,7 +205,7 @@ export function ChatStatusBoard({
                     previous[state] === closed ? previous : { ...previous, [state]: closed }
                   );
                 }}
-                className="group/chat-state border-2 border-brutal-black bg-white dark:bg-zinc-900"
+                className="group/chat-state border border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-900"
               >
                 <summary className="flex cursor-pointer select-none list-none items-center gap-2 bg-neutral-50 px-3 py-2 text-xs font-semibold text-brutal-black hover:bg-neutral-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-white [&::-webkit-details-marker]:hidden">
                   <span
