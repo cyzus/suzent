@@ -1,6 +1,9 @@
 export const zhCN = {
   voice: {
     dictation: {
+      server: '使用已配置的听写模型',
+      offline: '选择 TinyASR 后，听写仅在本机运行，录音不会上传。',
+      localError: '本地听写失败，请检查 TinyASR 模型是否已安装。',
       button: '听写',
       done: '插入文字',
       cancel: '丢弃录音',

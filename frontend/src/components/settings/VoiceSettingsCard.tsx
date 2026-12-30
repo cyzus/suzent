@@ -1,3 +1,4 @@
+import { localLanguage, languages, preference } from '../../lib/voice/localDictation';
 import { BrutalRange } from '../BrutalRange';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import {
@@ -475,6 +476,7 @@ export function VoiceSettingsCard({
   const ttsSliderGrid =
     ttsSliders.length === 3 ? 'sm:grid-cols-3' : ttsSliders.length === 2 ? 'sm:grid-cols-2' : '';
 
+  const [dictationLanguage, setDictationLanguage] = useState(localLanguage);
   const hasRealtimeSpeed = realtimeVoiceOptions.speed;
   const hasRealtimeSensitivity =
     !effectiveRealtimeModel || effectiveRealtimeModel.startsWith('gemini/');
@@ -482,6 +484,33 @@ export function VoiceSettingsCard({
 
   return (
     <div className="space-y-4">
+      {(__TINYASR__ || dictationLanguage) && (
+        <SettingsCard>
+          <SectionCardHeader
+            title={t('voice.dictation.button')}
+            icon={<MicrophoneIcon className="h-5 w-5" />}
+          />
+          <BrutalSelect
+            ariaLabel={t('voice.dictation.button')}
+            value={dictationLanguage}
+            onChange={(value) => {
+              localStorage.setItem(preference, value);
+              setDictationLanguage(value);
+            }}
+            options={[
+              { value: '', label: t('voice.dictation.server') },
+              ...languages.map((value) => ({
+                value,
+                label:
+                  'TinyASR · ' + new Intl.DisplayNames([value], { type: 'language' }).of(value),
+              })),
+            ]}
+          />
+          <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
+            {t('voice.dictation.offline')}
+          </p>
+        </SettingsCard>
+      )}
       <SettingsCard>
         <SectionCardHeader
           title={t('speech.controls')}

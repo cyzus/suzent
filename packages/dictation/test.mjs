@@ -30,7 +30,7 @@ function engine(lang) {
 
 test('previews revise open words without duplicating committed text', () => {
     const source = readFileSync(new URL('engine.js', import.meta.url), 'utf8');
-    const context = vm.createContext({location: {hash: '#en'}, wasm: '', atob});
+    const context = vm.createContext({});
     vm.runInContext(source, context);
     const {transcript} = context;
     assert.equal(transcript([{type:'partial', open:[], tail:[{text:'one'}]}]), 'one');

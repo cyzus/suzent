@@ -20,6 +20,13 @@ function writeAsset(chunk) {
     offset += data.length;
 }
 function load(name) {
+    if (typeof document === 'undefined') {
+        importScripts(name + '.js');
+        if (!asset || offset !== asset[0] + asset[1]) throw new Error('Incomplete ASR asset');
+        const result = asset;
+        asset = null;
+        return result;
+    }
     return new Promise((resolve, reject) => {
         const script = document.createElement('script');
         script.onload = () => {
@@ -68,8 +75,7 @@ function transcript(events) {
     return committed.concat(provisional).map((w,i) => (i && !w.join ? ' ' : '') + w.text).join('').trim();
 }
 function push(base64) {
-    const raw = bytes(base64);
-    const samples = new Int16Array(raw.buffer);
+    const samples = typeof base64 === "string" ? new Int16Array(bytes(base64).buffer) : base64;
     const size = samples.length * 4;
     const p = api.tinyasr_alloc(size);
     try {
@@ -83,4 +89,4 @@ function finish() {
     api.tinyasr_session_free(session);
     return text;
 }
-start(location.hash.slice(1)).catch(() => { state = 'error'; });
+if (typeof document !== 'undefined') start(location.hash.slice(1)).catch(() => { state = 'error'; });

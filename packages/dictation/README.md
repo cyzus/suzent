@@ -45,3 +45,16 @@ On Android use a device without an installed on-device recognition service.
 Check partial updates, final punctuation, draft preservation on cancel, and
 microphone release when backgrounding. Measure cold start time, peak memory
 and finalization delay on target phones before enabling other platforms.
+
+## Desktop preview
+
+From `frontend/`, run `npm run prepare:dictation` before starting Vite or
+building the desktop frontend. This stages the verified models in the ignored
+`public/TinyASR/` directory. Clean builds without those resources retain the
+existing server-only behavior.
+
+In Voice settings, choose a TinyASR language under Dictation. The selection
+stays on this device. Click the composer microphone, speak, then insert the
+text or press Escape to discard it. Local mode sends PCM to a dedicated worker
+and never uploads it, including when initialization or transcription fails.
+Select the configured dictation model to return to server transcription.

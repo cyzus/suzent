@@ -53,7 +53,7 @@ def build(out):
                 for offset in range(0, len(data), 98304):
                     chunk = base64.b64encode(data[offset : offset + 98304])
                     script.write(b'writeAsset("' + chunk + b'");\n')
-    for file in ("index.html", "engine.js", "NOTICE.txt"):
+    for file in ("index.html", "engine.js", "worker.js", "NOTICE.txt"):
         shutil.copyfile(HERE / file, out / file)
 
 

@@ -1,6 +1,9 @@
 export const en = {
   voice: {
     dictation: {
+      server: 'Configured dictation model',
+      offline: 'TinyASR runs on this device and never uploads recordings.',
+      localError: 'Local dictation failed. Check that TinyASR is installed.',
       button: 'Dictate',
       done: 'Insert text',
       cancel: 'Discard recording',

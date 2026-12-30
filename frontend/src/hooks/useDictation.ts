@@ -1,3 +1,4 @@
+import { LocalDictation, localLanguage } from '../lib/voice/localDictation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBase, getWebSocketUrl } from '../lib/api';
 import { withAuthQuery } from '../lib/authToken';
@@ -111,7 +112,7 @@ export function useDictation(onText: (text: string) => void) {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   /** Words heard so far, when the model transcribes live. */
   const [liveText, setLiveText] = useState('');
-  const liveRef = useRef<LiveDictation | null>(null);
+  const liveRef = useRef<LiveDictation | LocalDictation | null>(null);
   const micLevelRef = useRef(0);
   const chunksRef = useRef<Int16Array[]>([]);
   const releaseRef = useRef<(() => void) | null>(null);
@@ -157,9 +158,9 @@ export function useDictation(onText: (text: string) => void) {
     chunksRef.current = [];
     setStartedAt(null);
     const live = liveRef.current;
-    liveRef.current = null;
     if (!chunks.some((chunk) => chunk.length)) {
       live?.close();
+      liveRef.current = null;
       setLiveText('');
       setStatus('idle');
       return;
@@ -168,7 +169,14 @@ export function useDictation(onText: (text: string) => void) {
     if (live) {
       const text = await live.stop();
       if (generation !== generationRef.current) return;
+      liveRef.current = null;
       setLiveText('');
+      // A local recording must never enter the server upload fallback.
+      if (live instanceof LocalDictation && text === null) {
+        setErrorKey('voice.dictation.localError');
+        setStatus('idle');
+        return;
+      }
       if (text !== null) {
         if (text.trim()) onTextRef.current(text.trim());
         else setErrorKey('voice.dictation.errors.empty');
@@ -207,10 +215,13 @@ export function useDictation(onText: (text: string) => void) {
     setStatus('recording');
     setStartedAt(Date.now());
     // Asked every time: the model can change in Model Roles or Models at any point.
-    const config = await fetch(`${getApiBase()}/config/voice`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: { dictation_model?: string; dictation_live?: boolean } | null) => data)
-      .catch(() => null);
+    const language = localLanguage();
+    const config = language
+      ? null
+      : await fetch(`${getApiBase()}/config/voice`)
+          .then((response) => (response.ok ? response.json() : null))
+          .then((data: { dictation_model?: string; dictation_live?: boolean } | null) => data)
+          .catch(() => null);
     if (cancelled()) return;
     if (config?.dictation_model === '') {
       setStatus('idle');
@@ -263,7 +274,25 @@ export function useDictation(onText: (text: string) => void) {
       return;
     }
     releaseRef.current = releaseOwn;
-    if (config?.dictation_live) {
+    if (language) {
+      const fail = () => {
+        if (cancelled()) return;
+        cancel();
+        setErrorKey('voice.dictation.localError');
+      };
+      try {
+        liveRef.current = new LocalDictation(
+          language,
+          (text) => {
+            if (!cancelled()) setLiveText(text);
+          },
+          fail
+        );
+      } catch {
+        fail();
+        return;
+      }
+    } else if (config?.dictation_live) {
       liveRef.current = new LiveDictation((text) => {
         if (!cancelled()) setLiveText(text);
       });
@@ -285,8 +314,9 @@ export function useDictation(onText: (text: string) => void) {
     source.connect(worklet);
     worklet.connect(context.destination);
     await context.resume();
+    if (cancelled()) return;
     limitRef.current = setTimeout(() => void finish(), MAX_DICTATION_MS);
-  }, [finish, status]);
+  }, [cancel, finish, status]);
 
   useEffect(() => () => cancel(), [cancel]);
 
