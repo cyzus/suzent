@@ -30,6 +30,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import org.json.JSONTokener
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -178,26 +179,42 @@ private class Dictation {
             val format = AudioFormat.ENCODING_PCM_16BIT
             val min = AudioRecord.getMinBufferSize(16000, mono, format)
             check(min > 0)
-            val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, mono, format, maxOf(64000, min))
-            try {
-                recorder.startRecording()
-                check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                status = R.string.dictate_local
-                listening = true
-                val pcm = ByteArray(3200)
-                var count = 0
-                while (!stop.isCompleted && count < 180 * 32000) {
-                    val n = withContext(Dispatchers.IO) { recorder.read(pcm, 0, pcm.size) }
-                    check(n > 0)
-                    count += n
-                    val audio = Base64.encodeToString(pcm, 0, n, Base64.NO_WRAP)
+            // A slow decode must not block microphone reads. The three-minute
+            // recording limit bounds the queue to at most 5.76 MB of PCM.
+            coroutineScope {
+                val chunks = Channel<ByteArray>(Channel.UNLIMITED)
+                launch(Dispatchers.IO) {
+                    val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, mono, format, maxOf(64000, min))
+                    try {
+                        recorder.startRecording()
+                        check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                        withContext(Dispatchers.Main) {
+                            status = R.string.dictate_local
+                            listening = true
+                        }
+                        val pcm = ByteArray(3200)
+                        var count = 0
+                        while (isActive && !stop.isCompleted && count < 180 * 32000) {
+                            val n = recorder.read(pcm, 0, pcm.size)
+                            check(n > 0)
+                            count += n
+                            chunks.send(pcm.copyOf(n))
+                        }
+                    } finally {
+                        recorder.release()
+                        chunks.close()
+                    }
+                    withContext(Dispatchers.Main) {
+                        listening = false
+                        status = R.string.dictate_finish
+                    }
+                }
+                for (pcm in chunks) {
+                    ensureActive()
+                    val audio = Base64.encodeToString(pcm, Base64.NO_WRAP)
                     text = view.eval("push('$audio')")
                 }
-            } finally {
-                recorder.release()
             }
-            listening = false
-            status = R.string.dictate_finish
             text = view.eval("finish()")
         } finally {
             browser = null

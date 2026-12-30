@@ -61,6 +61,9 @@ private struct DictationSheet: View {
         }
         .task { await session.run() }
         .onChange(of: phase) { if phase == .background { session.stop(); dismiss() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+            session.stop()
+        }
         .onDisappear { session.stop() }
     }
 }
@@ -123,17 +126,18 @@ private struct RecognizerView: UIViewRepresentable {
 
     private func authorized() async -> Bool {
         await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0 == .authorized) }
+            SFSpeechRecognizer.requestAuthorization { @Sendable value in continuation.resume(returning: value == .authorized) }
         }
     }
 
     private func capture() throws -> AsyncStream<Data> {
+        guard !stopped else { throw Failure.unavailable }
         let engine = AVAudioEngine()
         let input = engine.inputNode.outputFormat(forBus: 0)
         guard input.sampleRate > 0, input.channelCount > 0 else { throw Failure.unavailable }
         let (stream, sink) = AsyncStream<Data>.makeStream()
         let converter = try VoiceCapture(input: input, rate: 16000, continuation: sink)
-        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { buffer, _ in
+        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { @Sendable buffer, _ in
             converter.capture(buffer)
         }
         try engine.start()
@@ -156,7 +160,7 @@ private struct RecognizerView: UIViewRepresentable {
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         let (updates, sink) = AsyncThrowingStream<String, Error>.makeStream()
-        let task = recognizer.recognitionTask(with: request) { result, error in
+        let task = recognizer.recognitionTask(with: request) { @Sendable result, error in
             if let result {
                 sink.yield(result.bestTranscription.formattedString)
                 if result.isFinal { sink.finish() }
