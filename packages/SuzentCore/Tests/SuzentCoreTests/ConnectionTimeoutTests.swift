@@ -116,13 +116,22 @@ import Testing
     let cellular = NetworkPathSnapshot(satisfied: true, fingerprint: "cellular:pdp_ip0|exp=true|con=false")
     let wifiVpn = NetworkPathSnapshot(satisfied: true, fingerprint: "other:utun3,wifi:en0|exp=false|con=false")
 
-    #expect(!tracker.update(wifi))
-    #expect(!tracker.update(wifi))
-    #expect(!tracker.update(offline))
-    #expect(tracker.update(wifi))
-    #expect(tracker.update(cellular))
-    #expect(!tracker.update(cellular))
-    #expect(tracker.update(wifiVpn))
+    // Swift Testing's #expect captures operands as immutable values, so a
+    // mutating call has to happen before the macro sees it.
+    let firstSnapshot = tracker.update(wifi)
+    #expect(!firstSnapshot)
+    let repeatedSnapshot = tracker.update(wifi)
+    #expect(!repeatedSnapshot)
+    let toOffline = tracker.update(offline)
+    #expect(!toOffline)
+    let recoveredWifi = tracker.update(wifi)
+    #expect(recoveredWifi)
+    let toCellular = tracker.update(cellular)
+    #expect(toCellular)
+    let repeatedCellular = tracker.update(cellular)
+    #expect(!repeatedCellular)
+    let toWifiVpn = tracker.update(wifiVpn)
+    #expect(toWifiVpn)
 }
 
 private actor ProbeRecorder {
