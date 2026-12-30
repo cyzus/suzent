@@ -14,13 +14,16 @@ public struct Connection: Codable, Sendable, Equatable {
     public var previousOrigin: String?
     /// The desktop's relay, tried after the direct origins.
     public var relay: RelayRoute?
+    /// The route kind that last connected successfully, prioritized on the next reconnect.
+    public var lastRoute: PreferredRoute?
 
     public init(origins: [String]? = nil, tls: DeviceTrust? = nil, previousOrigins: [String]? = nil, previousTLS: DeviceTrust? = nil,
                 origin: String, hostToken: String, nodeToken: String = "", clientProtocol: Int? = nil,
-                previousToken: String? = nil, previousOrigin: String? = nil, relay: RelayRoute? = nil) {
+                previousToken: String? = nil, previousOrigin: String? = nil, relay: RelayRoute? = nil,
+                lastRoute: PreferredRoute? = nil) {
         self.origins = origins; self.tls = tls; self.previousOrigins = previousOrigins; self.previousTLS = previousTLS
         self.origin = origin; self.hostToken = hostToken; self.nodeToken = nodeToken; self.clientProtocol = clientProtocol
-        self.previousToken = previousToken; self.previousOrigin = previousOrigin; self.relay = relay
+        self.previousToken = previousToken; self.previousOrigin = previousOrigin; self.relay = relay; self.lastRoute = lastRoute
     }
 
     public init(from decoder: any Decoder) throws {
@@ -36,6 +39,7 @@ public struct Connection: Codable, Sendable, Equatable {
         previousToken = try values.decodeIfPresent(String.self, forKey: .previousToken)
         previousOrigin = try values.decodeIfPresent(String.self, forKey: .previousOrigin)
         relay = try? values.decodeIfPresent(RelayRoute.self, forKey: .relay)
+        lastRoute = try? values.decodeIfPresent(PreferredRoute.self, forKey: .lastRoute)
     }
 
     public var host: String { URLComponents(string: origin)?.host ?? origin }

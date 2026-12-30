@@ -43,16 +43,22 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         require(relay == null || (deviceTrust == null && backend.origin == RelayRoute.placeholder)) { "Relay clients use the relay placeholder" }
     }
     private val tunnel: RelayTunnel? = relay?.let {
-        RelayTunnel(it, OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS).build())
+        val timeoutMs = if (probeOnly) ReconnectTimeouts.PROBE_TIMEOUT_MS else 15_000L
+        RelayTunnel(
+            it,
+            OkHttpClient.Builder().connectTimeout(timeoutMs, TimeUnit.MILLISECONDS).readTimeout(0, TimeUnit.SECONDS)
+                .pingInterval(20, TimeUnit.SECONDS).build(),
+            handshakeTimeoutMillis = timeoutMs,
+        )
     }
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         // Mutations and voice handshakes must not inherit idle sockets from polling.
         // Keep reads pooled; never replay a non-idempotent write to recover a socket.
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
-        .retryOnConnectionFailure(false).connectTimeout(15, TimeUnit.SECONDS)
-        // A relay probe also dials the relay and runs a handshake, so it gets longer.
-        .readTimeout(90, TimeUnit.SECONDS).callTimeout(if (!probeOnly) 0 else if (relay != null) 10 else 3, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .connectTimeout(if (probeOnly) ReconnectTimeouts.PROBE_TIMEOUT_MS else 15_000L, TimeUnit.MILLISECONDS)
+        .readTimeout(if (probeOnly) ReconnectTimeouts.PROBE_TIMEOUT_MS else 90_000L, TimeUnit.MILLISECONDS)
+        .callTimeout(if (probeOnly) ReconnectTimeouts.PROBE_TIMEOUT_MS else 0L, TimeUnit.MILLISECONDS)
         .apply { deviceTrust?.configure(this) }
         .apply { tunnel?.let { addInterceptor(RelayInterceptor(it)) } }.build()
     private val reads = http.newBuilder().connectionPool(ConnectionPool()).retryOnConnectionFailure(true).build()

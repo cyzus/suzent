@@ -65,6 +65,12 @@ private func connection(_ origin: String, origins: [String]? = nil, tls: DeviceT
     #expect(roundTrip == list)
     let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(list.active!.connection)) as! [String: Any]
     #expect(Set(encoded.keys) == ["origin", "hostToken", "nodeToken", "clientProtocol"])
+    #expect(list.active?.connection.lastRoute == nil)
+
+    var withRoute = list
+    withRoute.desktops[0].connection.lastRoute = .relay
+    let decodedWithRoute = try SavedDesktops.decode(JSONEncoder().encode(withRoute))
+    #expect(decodedWithRoute.active?.connection.lastRoute == .relay)
 }
 
 @Test func followsThePinnedDesktopToItsCurrentAddresses() {

@@ -1,10 +1,14 @@
 package com.suzent.mobile
 
 import org.json.JSONObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeout
 
 class PairingFailure(val reason: Reason) : Exception() {
     enum class Reason { INVALID, INCOMPATIBLE, EXPIRED, DENIED, UNREACHABLE, SECURE_CONNECTION }
@@ -135,32 +139,123 @@ sealed interface ConnectionRoute {
     data object Relay : ConnectionRoute
 }
 
-suspend fun resolveConnectionRoute(
-    origins: List<String>, hasRelay: Boolean, probe: suspend (ConnectionRoute) -> Unit,
-): ConnectionRoute = coroutineScope {
-    ensureActive()
-    val routes = origins.distinct().map { ConnectionRoute.Direct(it) } +
-        if (hasRelay) listOf(ConnectionRoute.Relay) else emptyList()
-    val results = Channel<ConnectionRoute?>(Channel.UNLIMITED)
-    val jobs = routes.map { route ->
-        launch {
-            val result = try {
-                if (route == ConnectionRoute.Relay && origins.isNotEmpty()) kotlinx.coroutines.delay(300)
-                ensureActive()
-                probe(route)
-                route
-            } catch (failure: kotlinx.coroutines.CancellationException) { throw failure }
-            catch (_: Exception) { null }
-            results.send(result)
+private suspend fun probeDirectRoutes(
+    origins: List<String>,
+    probeTimeoutMs: Long,
+    probe: suspend (ConnectionRoute) -> Unit,
+): ConnectionRoute.Direct? {
+    if (origins.isEmpty()) return null
+    return try {
+        withTimeout(probeTimeoutMs) {
+            coroutineScope {
+                val results = Channel<ConnectionRoute.Direct?>(Channel.UNLIMITED)
+                val jobs = origins.map { origin ->
+                    launch {
+                        val route = ConnectionRoute.Direct(origin)
+                        val result = try {
+                            ensureActive()
+                            probe(route)
+                            route
+                        } catch (_: TimeoutCancellationException) {
+                            null
+                        } catch (failure: CancellationException) {
+                            throw failure
+                        } catch (_: Exception) {
+                            null
+                        }
+                        results.send(result)
+                    }
+                }
+                try {
+                    repeat(jobs.size) {
+                        results.receive()?.let { ensureActive(); return@coroutineScope it }
+                    }
+                    null
+                } finally {
+                    jobs.forEach { it.cancel() }
+                    results.close()
+                }
+            }
         }
+    } catch (_: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        null
     }
-    try {
-        repeat(jobs.size) {
-            results.receive()?.let { ensureActive(); return@coroutineScope it }
+}
+
+private suspend fun probeRelayRoute(
+    probeTimeoutMs: Long,
+    probe: suspend (ConnectionRoute) -> Unit,
+): ConnectionRoute.Relay? = try {
+    withTimeout(probeTimeoutMs) {
+        ensureActive()
+        probe(ConnectionRoute.Relay)
+        ConnectionRoute.Relay
+    }
+} catch (_: TimeoutCancellationException) {
+    currentCoroutineContext().ensureActive()
+    null
+} catch (failure: CancellationException) {
+    throw failure
+} catch (_: Exception) {
+    null
+}
+
+suspend fun resolveConnectionRoute(
+    origins: List<String>,
+    hasRelay: Boolean,
+    preferred: PreferredRoute? = null,
+    probeTimeoutMs: Long = ReconnectTimeouts.PROBE_TIMEOUT_MS,
+    probe: suspend (ConnectionRoute) -> Unit,
+): ConnectionRoute {
+    currentCoroutineContext().ensureActive()
+    val uniqueOrigins = origins.distinct()
+    when (preferred) {
+        PreferredRoute.RELAY -> {
+            if (hasRelay) {
+                probeRelayRoute(probeTimeoutMs, probe)?.let { return it }
+            }
+            probeDirectRoutes(uniqueOrigins, probeTimeoutMs, probe)?.let { return it }
+            throw PairingFailure(PairingFailure.Reason.UNREACHABLE)
         }
-        throw PairingFailure(PairingFailure.Reason.UNREACHABLE)
-    } finally {
-        jobs.forEach { it.cancel() }
-        results.close()
+        PreferredRoute.DIRECT -> {
+            probeDirectRoutes(uniqueOrigins, probeTimeoutMs, probe)?.let { return it }
+            if (hasRelay) {
+                probeRelayRoute(probeTimeoutMs, probe)?.let { return it }
+            }
+            throw PairingFailure(PairingFailure.Reason.UNREACHABLE)
+        }
+        null -> return coroutineScope {
+            ensureActive()
+            val routes = uniqueOrigins.map { ConnectionRoute.Direct(it) } +
+                if (hasRelay) listOf(ConnectionRoute.Relay) else emptyList()
+            val results = Channel<ConnectionRoute?>(Channel.UNLIMITED)
+            val jobs = routes.map { route ->
+                launch {
+                    val result = try {
+                        if (route == ConnectionRoute.Relay && uniqueOrigins.isNotEmpty()) kotlinx.coroutines.delay(300)
+                        ensureActive()
+                        withTimeout(probeTimeoutMs) { probe(route) }
+                        route
+                    } catch (_: TimeoutCancellationException) {
+                        null
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (_: Exception) {
+                        null
+                    }
+                    results.send(result)
+                }
+            }
+            try {
+                repeat(jobs.size) {
+                    results.receive()?.let { ensureActive(); return@coroutineScope it }
+                }
+                throw PairingFailure(PairingFailure.Reason.UNREACHABLE)
+            } finally {
+                jobs.forEach { it.cancel() }
+                results.close()
+            }
+        }
     }
 }
