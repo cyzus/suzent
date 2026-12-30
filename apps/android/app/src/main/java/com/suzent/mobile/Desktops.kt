@@ -74,11 +74,13 @@ fun Connection.json(): JSONObject = JSONObject().put("origin", origin).put("host
     .put("origins", JSONArray(origins)).put("tls", tls?.json()).put("previousTLS", previousTLS?.json())
     .put("previousOrigin", previousOrigin).put("previousToken", previousToken).put("clientProtocol", clientProtocol).put("nodeToken", nodeToken)
     .put("relay", relay?.json())
+    .apply { lastRoute?.let { put("lastRoute", it.wireValue) } }
 
 fun parseConnection(json: JSONObject) = Connection(json.getString("origin"), json.getString("hostToken"), json.optString("nodeToken"),
     json.optInt("clientProtocol"), json.optString("previousToken"), json.optString("previousOrigin"), strings(json.optJSONArray("origins")),
     json.optJSONObject("tls")?.let { DeviceTrust.parse(it) }, json.optJSONObject("previousTLS")?.let { DeviceTrust.parse(it) },
-    strings(json.optJSONArray("previousOrigins")), RelayRoute.parse(json.optJSONObject("relay"), allowHttp = true))
+    strings(json.optJSONArray("previousOrigins")), RelayRoute.parse(json.optJSONObject("relay"), allowHttp = true),
+    PreferredRoute.fromWire(json.optString("lastRoute").takeIf { it.isNotBlank() }))
 
 /** The addresses a desktop answers on now, and the CA that signs its certificate for them. */
 data class DirectRoute(val origins: List<String>, val tls: DeviceTrust) {

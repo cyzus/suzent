@@ -13,7 +13,7 @@ import MarkdownUI
                 .appPreferences()
                 .onChange(of: phase) { _, phase in
                     if phase == .background { model.voice.stop() }
-                    Task { await model.setForeground(phase == .active) }
+                    model.setForeground(phase == .active)
                 }
         }
     }
