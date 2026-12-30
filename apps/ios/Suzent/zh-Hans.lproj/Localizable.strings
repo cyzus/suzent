@@ -670,3 +670,14 @@
 "Edit before sending" = "编辑后发送";
 "Send now" = "立即发送";
 "Couldn’t send. Your edits are still here." = "发送失败，已保留你的修改。";
+"Dictate message" = "语音输入";
+"Preparing dictation…" = "正在准备听写…";
+"Loading offline model…" = "正在加载离线模型…";
+"Listening on device…" = "正在本机听写…";
+"Listening with TinyASR…" = "正在使用 TinyASR 听写…";
+"Finishing dictation…" = "正在整理听写结果…";
+"Review your transcript" = "请确认听写内容";
+"No speech detected" = "未检测到语音";
+"Dictation interrupted" = "听写中断";
+"Stop dictation" = "停止听写";
+"Insert into draft" = "插入草稿";

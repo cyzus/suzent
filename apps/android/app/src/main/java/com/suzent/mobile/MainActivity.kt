@@ -1987,6 +1987,14 @@ private fun ColumnScope.Conversation(
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
             decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+        if (!model.voice.active && !model.busy && model.device?.permissions?.send == true) {
+            androidx.compose.runtime.key(chat.id) {
+                DictationButton { text ->
+                    val space = model.draft.lastOrNull()?.isLetterOrDigit() == true && text.first().isLetterOrDigit()
+                    model.draft += (if (space && text.first().code < 128) " " else "") + text
+                }
+            }
+        }
         Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
         }
         // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.

@@ -17,7 +17,16 @@ fun firebaseOption(name: String): String {
     return "\"$value\""
 }
 
+val dictationAssets = layout.buildDirectory.dir("generated/dictationAssets")
+val prepareDictation by tasks.registering(Exec::class) {
+    val source = rootProject.file("../../packages/dictation")
+    inputs.dir(source)
+    outputs.dir(dictationAssets)
+    commandLine("python3", source.resolve("build.py"), dictationAssets.get().dir("TinyASR").asFile)
+}
+
 android {
+    sourceSets["main"].assets.srcDir(dictationAssets)
     namespace = "com.suzent.mobile"
     compileSdk = 36
     defaultConfig {
@@ -69,6 +78,8 @@ android {
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+tasks.named("preBuild") { dependsOn(prepareDictation) }
 
 dependencies {
     implementation("androidx.browser:browser:1.8.0")

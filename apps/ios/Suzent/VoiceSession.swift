@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import SuzentCore
 
-private final class VoiceCapture: @unchecked Sendable {
+final class VoiceCapture: @unchecked Sendable {
     let converter: AVAudioConverter
     let format: AVAudioFormat
     let continuation: AsyncStream<Data>.Continuation

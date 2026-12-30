@@ -631,4 +631,16 @@
     <string name="regent_edit_send">编辑后发送</string>
     <string name="regent_reply_sent">已发送回复</string>
     <string name="regent_no_command">建议回复不能以斜杠命令开头。</string>
+    <string name="dictate">语音输入</string>
+    <string name="dictate_start">正在准备听写…</string>
+    <string name="dictate_load">正在加载离线模型…</string>
+    <string name="dictate_listen">正在本机听写…</string>
+    <string name="dictate_local">正在使用 TinyASR 听写…</string>
+    <string name="dictate_finish">正在整理听写结果…</string>
+    <string name="dictate_review">请确认听写内容</string>
+    <string name="dictate_empty">未检测到语音</string>
+    <string name="dictate_error">听写中断</string>
+    <string name="dictate_stop">停止听写</string>
+    <string name="dictate_insert">插入草稿</string>
+    <string name="dictate_cancel">取消</string>
 </resources>

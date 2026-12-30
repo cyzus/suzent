@@ -1994,6 +1994,9 @@ struct ContentView: View {
                     .tint(Color.suzentLink)
                     // One line is exactly 44pt, the height of the buttons beside it, so the send button lines up with it.
                     .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 10).frame(minHeight: 44).disabled(model.busy)
+                if !model.voice.active && !model.busy && model.device?.permissions.send == true {
+                    DictationButton(draft: $model.draft).id(chat.id)
+                }
                 Color.clear.frame(width: actionWidth, height: 44)
             }
             if composing { HStack(spacing: 8) {
