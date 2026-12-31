@@ -173,7 +173,7 @@ import SuzentCore
                 object: nil,
                 queue: .main
             ) { [weak self] note in
-                let rawType = (note.userInfo?[AVAudioSession.interruptionTypeKey] as? UInt) ?? 0
+                let rawType = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) ?? 0
                 guard rawType == AVAudioSession.InterruptionType.began.rawValue else { return }
                 Task { @MainActor in self?.stopAll() }
             }
@@ -184,7 +184,7 @@ import SuzentCore
                 object: nil,
                 queue: .main
             ) { [weak self] note in
-                let rawReason = (note.userInfo?[AVAudioSession.routeChangeReasonKey] as? UInt) ?? 0
+                let rawReason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) ?? 0
                 guard rawReason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
                 Task { @MainActor in self?.stopAll() }
             }
