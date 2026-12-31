@@ -1,4 +1,3 @@
-import AVKit
 import ImageIO
 import Photos
 import SwiftUI
@@ -12,14 +11,29 @@ struct MediaLoader {
     let video: @MainActor (MediaItem) -> VideoSource?
 }
 
+/// Inline audio and speech playback controls for the conversation on screen.
+struct InlineSpeechPlayer {
+    let state: @MainActor (MediaItem) -> SpeechClipState
+    let toggle: @MainActor (MediaItem) -> Void
+}
+
 private struct MediaLoaderKey: EnvironmentKey {
     nonisolated(unsafe) static let defaultValue: MediaLoader? = nil
+}
+
+private struct SpeechPlayerKey: EnvironmentKey {
+    nonisolated(unsafe) static let defaultValue: InlineSpeechPlayer? = nil
 }
 
 extension EnvironmentValues {
     var mediaLoader: MediaLoader? {
         get { self[MediaLoaderKey.self] }
         set { self[MediaLoaderKey.self] = newValue }
+    }
+
+    var speechPlayer: InlineSpeechPlayer? {
+        get { self[SpeechPlayerKey.self] }
+        set { self[SpeechPlayerKey.self] = newValue }
     }
 }
 
@@ -46,7 +60,7 @@ struct MediaGallery: View {
                 }
                 ForEach(unique.filter { $0.kind != "image" && $0.kind != "video" }) { item in
                     if item.kind == "file" { FileRow(item: item, loader: loader) }
-                    else { MediaTile(item: item, loader: loader) }
+                    else { AudioTile(item: item, loader: loader) }
                 }
             }.fullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
                 MediaGalleryViewer(items: visual, initial: viewing ?? 0, loader: loader)
@@ -300,119 +314,69 @@ private struct PDFReaderSheet: View {
     }
 }
 
-private struct MediaTile: View {
+/// An inline audio or speech clip that plays right inside the conversation and reflects live autoplay state.
+private struct AudioTile: View {
     let item: MediaItem
     let loader: MediaLoader
-    @State private var image: UIImage?
-    @State private var file: URL?
-    @State private var failed = false
-    @State private var viewing = false
-    @State private var saveNote: String?
+    @Environment(\.speechPlayer) private var speech
 
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
-            .task(id: item.id) {
-                if item.kind == "image" { await load() }
-            }
+    private var state: SpeechClipState { speech?.state(item) ?? .idle }
+    private var busy: Bool { state == .playing || state == .queued }
+
+    private var status: String {
+        switch state {
+        case .playing: String(localized: "Playing")
+        case .queued: String(localized: "Queued")
+        case .idle, .failed: String(localized: "Tap to play")
+        }
     }
 
-    @ViewBuilder private var content: some View {
-        if failed {
-            note(String(localized: "\(item.name) can't be opened. It may have been moved or deleted on your computer."))
-        } else if let image, let file {
-            Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 360)
-                .contentShape(Rectangle())
-                .onTapGesture { viewing = true }
-                .contextMenu {
-                    Button { Task { saveNote = await PhotoSaver.saveNote(file) } } label: {
-                        Label("Save to Photos", systemImage: "square.and.arrow.down")
-                    }
-                    ShareLink(item: file) { Label("Share \(item.name)", systemImage: "square.and.arrow.up") }
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: MobileRadius.control, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: busy ? "stop.fill" : "play.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(busy ? Color.suzentBackground : fileTypeTint(item.fileExtension))
+                    .frame(width: 40, height: 40)
+                    .background(
+                        busy ? Color.suzentText : Color.suzentFileCover(item.fileExtension),
+                        in: RoundedRectangle(cornerRadius: MobileRadius.media, style: .continuous)
+                    )
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name).suzentFont(PresentationTokens.typeChat, weight: .medium)
+                        .foregroundStyle(Color.suzentText)
+                        .lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: "\(item.fileExtension.uppercased()) · \(status)")
+                        .suzentFont(PresentationTokens.typeMeta)
+                        .foregroundStyle(state == .playing ? Color.suzentText : Color.suzentMuted)
+                        .lineLimit(1)
                 }
-                .overlay(alignment: .bottom) { SaveNote(text: $saveNote) }
-                .accessibilityLabel(Text(item.name))
-                .accessibilityHint(Text("Opens full screen. Touch and hold to save or share."))
-                .accessibilityAddTraits(.isButton)
-                .fullScreenCover(isPresented: $viewing) { ImageViewer(file: file, name: item.name) }
-        } else if item.kind != "image" {
-            Button { viewing = true } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Color.black
-                        Image(systemName: "play.fill").font(.system(size: 14)).foregroundStyle(.white)
-                            .frame(width: 32, height: 32).background(Color.black.opacity(0.65), in: Circle())
-                    }.frame(width: 96, height: 72).accessibilityHidden(true)
-                    Text(item.name).suzentFont(14, weight: .medium).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right").foregroundStyle(Color.suzentMuted)
-                }.padding(10).contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundStyle(Color.suzentText)
-                .fullScreenCover(isPresented: $viewing) { MediaPlaybackViewer(item: item, loader: loader) }
-        } else {
-            note(String(localized: "Loading \(item.name)…"))
-        }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-            .lineLimit(2).padding(12).frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func load() async {
-        guard let file = await loader.load(item) else { failed = true; return }
-        if item.kind == "image" {
-            self.file = file
-            let decoded = await Task.detached(priority: .userInitiated) { downsampledImage(file) }.value
-            if let decoded { image = decoded } else { failed = true }
-        }
-    }
-}
-
-private struct MediaPlaybackViewer: View {
-    let item: MediaItem
-    let loader: MediaLoader
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var player: AVPlayer?
-    @State private var failed = false
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let player {
-                    VideoPlayer(player: player).accessibilityLabel(Text(item.name))
-                } else if failed {
-                    Text("\(item.name) can't be opened. It may have been moved or deleted on your computer.")
-                        .foregroundStyle(Color.suzentMuted).padding(20)
-                } else { ProgressView() }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.suzentBackground)
-                .navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } } }
-        }.tint(Color.suzentText)
-            .task(id: item.id) {
-                guard let file = await loader.load(item) else { failed = true; return }
-                guard !Task.isCancelled else { return }
-                player = AVPlayer(url: file)
+                Spacer(minLength: 0)
+                ShareFileButton(name: item.name, file: nil, fetch: { await loader.load(item) }) {
+                    Image(systemName: "square.and.arrow.up")
+                        .foregroundStyle(Color.suzentMuted)
+                        .frame(width: 44, height: 44)
+                }
             }
-            .onChange(of: scenePhase) { _, phase in if phase != .active { player?.pause() } }
-            .onDisappear { player?.pause(); player = nil }
-    }
-}
-
-/// One downloaded image full screen.
-private struct ImageViewer: View {
-    let file: URL
-    let name: String
-    @State private var zoomed = false
-
-    var body: some View {
-        ImmersiveViewer(canDrag: !zoomed) {
-            ZoomableImage(file: file, name: name, zoomed: $zoomed)
-        } toolbar: { saveNote in
-            ViewerToolbar(caption: "", name: name, file: file, saveNote: saveNote)
+            .padding(.leading, 10).padding(.vertical, 10).padding(.trailing, 4)
+            .contentShape(Rectangle())
+            .onTapGesture { speech?.toggle(item) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(busy ? Text("Stop \(item.name)") : Text("Play \(item.name)"))
+            .accessibilityValue(Text(status))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { speech?.toggle(item) }
+            if state == .failed {
+                Text(String(localized: "\(item.name) can't be opened. It may have been moved or deleted on your computer."))
+                    .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                    .padding([.horizontal, .bottom], 12)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.suzentSurface, in: shape)
+        .overlay(shape.strokeBorder(Color.suzentLine, lineWidth: 1))
     }
 }
 

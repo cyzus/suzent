@@ -360,6 +360,7 @@
 "Large" = "大";
 "Extra large" = "特大";
 "Haptics" = "触感反馈";
+"Auto-play speech" = "自动播放语音";
 "Language" = "语言";
 "These settings apply to this phone only. Language opens iOS Settings for Suzent." = "这些设置只对本机生效。「语言」会打开 iOS 设置中的 Suzent 页面。";
 "Share your location?" = "要分享你的位置吗？";
@@ -394,6 +395,11 @@
 "Files for you" = "交付文件";
 "Tap to download" = "轻点下载";
 "Tap to open" = "轻点打开";
+"Tap to play" = "轻点播放";
+"Playing" = "正在播放";
+"Queued" = "排队中";
+"Play %@" = "播放 %@";
+"Stop %@" = "停止 %@";
 "Ready to share" = "可以分享";
 "Save to Photos" = "保存到相册";
 "Saved to Photos" = "已保存到相册";

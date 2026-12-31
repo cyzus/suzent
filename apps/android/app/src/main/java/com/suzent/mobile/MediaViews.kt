@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -36,25 +35,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -80,8 +70,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +81,14 @@ val LocalMediaLoader = staticCompositionLocalOf<(suspend (MediaItem) -> File?)?>
 
 /** Where a tool's video plays from for the conversation on screen. */
 internal val LocalVideoSources = staticCompositionLocalOf<(MediaItem) -> VideoSource?> { { null } }
+
+/** Inline audio/speech playback controls for the conversation on screen. */
+internal class InlineSpeechActions(
+    val state: (MediaItem) -> SpeechClipState,
+    val toggle: (MediaItem) -> Unit,
+)
+
+internal val LocalSpeechPlayer = staticCompositionLocalOf<InlineSpeechActions?> { null }
 
 private sealed interface MediaState {
     data object Loading : MediaState
@@ -295,40 +291,56 @@ internal fun shareFile(context: Context, file: File) {
 
 @Composable
 private fun AudioTile(item: MediaItem, loader: suspend (MediaItem) -> File?) {
-    var viewing by remember(item.id) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, suzentLine, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)).clickable(onClickLabel = stringResource(R.string.media_open, item.name)) { viewing = true }
-        .padding(10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(96.dp).height(72.dp).background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(32.dp).background(Color.Black.copy(alpha = .65f), androidx.compose.foundation.shape.CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_media_play), null, Modifier.size(16.dp), tint = Color.White)
-            }
-        }
-        Text(item.name, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    val speech = LocalSpeechPlayer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state = speech?.state?.invoke(item) ?: SpeechClipState.IDLE
+    val busy = state == SpeechClipState.PLAYING || state == SpeechClipState.QUEUED
+    var sharing by remember(item.id) { mutableStateOf(false) }
+    var shareFailed by remember(item.id) { mutableStateOf(false) }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
+    val accentBg = if (busy) MaterialTheme.colorScheme.onSurface else fileCover(item.extension.take(4))
+    val accentFg = if (busy) MaterialTheme.colorScheme.surface else fileTypeTint(item.extension.take(4))
+    val statusText = when (state) {
+        SpeechClipState.PLAYING -> stringResource(R.string.speech_playing)
+        SpeechClipState.QUEUED -> stringResource(R.string.speech_queued)
+        SpeechClipState.IDLE, SpeechClipState.FAILED -> stringResource(R.string.speech_tap_to_play)
     }
-    if (viewing) Dialog(onDismissRequest = { viewing = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val state by produceState<MediaState>(MediaState.Loading, item.id) {
-            value = loader(item)?.let { MediaState.Ready(it) } ?: MediaState.Failed
-        }
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(item.name, Modifier.weight(1f).padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                SuzentIconButton(onClick = { viewing = false }, label = stringResource(R.string.media_close)) {
-                    Icon(painterResource(R.drawable.ic_close), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
-                }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, shape)
+        .border(1.dp, suzentLine, shape)) {
+        Row(Modifier.clickable(
+            enabled = speech != null,
+            onClickLabel = stringResource(if (busy) R.string.speech_stop else R.string.media_play, item.name),
+            onClick = { speech?.toggle?.invoke(item) },
+        ).padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(accentBg, androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.media)),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(if (busy) R.drawable.ic_stop else R.drawable.ic_media_play),
+                    contentDescription = null, modifier = Modifier.size(18.dp), tint = accentFg)
             }
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                when (val current = state) {
-                    is MediaState.Ready -> AudioPlayer(current.file, item.name, Modifier.fillMaxWidth().padding(20.dp))
-                    MediaState.Loading -> MediaNote(stringResource(R.string.media_loading, item.name), Modifier)
-                    MediaState.Failed -> MediaNote(stringResource(R.string.media_unavailable, item.name), Modifier)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(item.name, fontSize = PresentationTokens.typeChat.sp, fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Text(listOf(item.extension.take(4).uppercase(), statusText).filter { it.isNotEmpty() }.joinToString(" · "),
+                    fontSize = PresentationTokens.typeMeta.sp,
+                    color = if (state == SpeechClipState.PLAYING) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            SuzentIconButton(onClick = {
+                sharing = true
+                shareFailed = false
+                scope.launch {
+                    val file = loader(item)
+                    sharing = false
+                    if (file == null) shareFailed = true else shareFile(context, file)
                 }
+            }, label = stringResource(R.string.media_share, item.name), enabled = !sharing) {
+                if (sharing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (shareFailed || state == SpeechClipState.FAILED) MediaNote(stringResource(R.string.media_unavailable, item.name), Modifier)
     }
 }
 
@@ -492,43 +504,6 @@ private fun announceSave(context: Context, saved: Boolean) {
 private fun MediaNote(text: String, modifier: Modifier) {
     Text(text, modifier.padding(12.dp), fontSize = PresentationTokens.typeMeta.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun AudioPlayer(file: File, name: String, modifier: Modifier) {
-    var playing by remember(file) { mutableStateOf(false) }
-    var prepared by remember(file) { mutableStateOf(false) }
-    var failed by remember(file) { mutableStateOf(false) }
-    val player = remember(file) { MediaPlayer() }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(player, lifecycle) {
-        player.setOnPreparedListener { prepared = true }
-        player.setOnCompletionListener { playing = false }
-        player.setOnErrorListener { _, _, _ -> failed = true; playing = false; true }
-        runCatching { player.setDataSource(file.path); player.prepareAsync() }.onFailure { failed = true }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && playing) { player.pause(); playing = false }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); player.release() }
-    }
-    if (failed) {
-        MediaNote(stringResource(R.string.media_unavailable, name), modifier)
-        return
-    }
-    Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SuzentIconButton(onClick = {
-            runCatching {
-                if (playing) player.pause() else player.start()
-                playing = !playing
-            }.onFailure { failed = true }
-        }, enabled = prepared, label = stringResource(if (playing) R.string.media_pause else R.string.media_play, name)) {
-            Icon(painterResource(if (playing) R.drawable.ic_media_pause else R.drawable.ic_media_play), contentDescription = null,
-                modifier = Modifier.size(20.dp))
-        }
-        Text(if (prepared) name else stringResource(R.string.media_loading, name), Modifier.weight(1f),
-            fontSize = PresentationTokens.typeMeta.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }
 
 /** Decodes at most about [maxSide] px on the long side, so a large render can't exhaust memory. */

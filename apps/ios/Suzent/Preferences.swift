@@ -53,6 +53,11 @@ enum StoredPreference {
     static let appearance = "appearance"
     static let textSize = "textSize"
     static let haptics = "haptics"
+    static let autoplaySpeech = "autoplaySpeech"
+
+    static var autoplaySpeechDefault: Bool {
+        UserDefaults.standard.object(forKey: autoplaySpeech) as? Bool ?? true
+    }
 }
 
 private struct AppPreferences: ViewModifier {
@@ -95,8 +100,10 @@ struct PreferencesSection: View {
     @AppStorage(StoredPreference.appearance) private var appearance: AppearancePreference = .system
     @AppStorage(StoredPreference.textSize) private var textSize: TextSizePreference = .system
     @AppStorage(StoredPreference.haptics) private var haptics = true
+    @AppStorage(StoredPreference.autoplaySpeech) private var autoplaySpeech = true
     @Environment(\.openURL) private var openURL
     let header: AnyView? = nil
+    var onAutoplaySpeechChanged: ((Bool) -> Void)? = nil
 
     var body: some View {
         Section {
@@ -107,6 +114,8 @@ struct PreferencesSection: View {
                 ForEach(TextSizePreference.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Haptics", isOn: $haptics).tint(Color.suzentYellow)
+            Toggle("Auto-play speech", isOn: $autoplaySpeech).tint(Color.suzentYellow)
+                .onChange(of: autoplaySpeech) { _, value in onAutoplaySpeechChanged?(value) }
             Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             } label: {

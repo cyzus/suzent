@@ -231,8 +231,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var attachments by mutableStateOf<List<PendingAttachment>>(emptyList())
     var attachmentsSupported by mutableStateOf(false)
     var regentVisible = false
+    private var chatVisibleState by mutableStateOf(false)
     /** The open conversation is on screen, so its finished replies count as read. */
-    var chatVisible by mutableStateOf(false)
+    var chatVisible: Boolean
+        get() = chatVisibleState
+        set(value) {
+            if (chatVisibleState == value) return
+            chatVisibleState = value
+            if (!value) speech.stopAll()
+        }
     var liveParts by mutableStateOf<List<MessagePart>>(emptyList())
     var liveCitationSources by mutableStateOf<List<CitationSource>>(emptyList())
     var pendingApprovals by mutableStateOf<List<ApprovalRequest>>(emptyList())
@@ -323,6 +330,24 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private val retiredClients = mutableListOf<MobileClient>()
     val voice = VoiceSession(application, viewModelScope, { error = text(it) }, { refresh() },
         onChatBound = { bindVoiceChat(it) }, onEnded = { settleVoiceChat() })
+    val speech = SpeechPlaybackController(application, viewModelScope) { chatId, item -> mediaFile(chatId, item) }
+        .apply { setAutoplay(AppPreferences.autoplaySpeech) }
+    private var seedSpeechOnNextRefresh = false
+
+    fun setAutoplaySpeech(enabled: Boolean) {
+        AppPreferences.autoplaySpeech = enabled
+        speech.setAutoplay(enabled)
+    }
+
+    private fun canAutoplaySpeech(chatId: String): Boolean =
+        foreground && chatVisible && selected?.id == chatId && !voice.active
+
+    private fun handleSpeechTranscript(chatId: String, saved: Chat, allowAutoplay: Boolean) {
+        val shouldPlay = allowAutoplay && !seedSpeechOnNextRefresh && canAutoplaySpeech(chatId)
+        seedSpeechOnNextRefresh = false
+        if (shouldPlay) speech.enqueueAutomaticMessages(chatId, saved.messages)
+        else speech.seedMessages(saved.messages)
+    }
     // A call started from a new conversation: the composer it started from and
     // the chat the desktop created for it once the call is ready.
     private var voiceComposer: Chat? = null
@@ -571,6 +596,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         error = null
         val current = generation
         voiceComposer = null; voiceChatId = null
+        speech.stopAll()
         voice.start {
             var id = chat.id
             if (id.isEmpty()) {
@@ -1103,6 +1129,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
+            speech.reset(initialChat.id.ifEmpty { null })
+            speech.seedMessages(initialChat.messages)
             restoreModel(initialChat)
             connected = true
             nodeAutomatic = candidate.supportsPhoneNode
@@ -1819,6 +1847,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     val chat = applyFetchedChat(shown, fetched)
                     if (current == generation && selected?.id == id && !streaming) {
                         selected = chat
+                        handleSpeechTranscript(id, chat, allowAutoplay = poll)
                         if (chatVisible && foreground) clearUnread(api, id)
                         if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
                         if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
@@ -1854,6 +1883,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     chats = chats.filterNot { it.id == chat.id }
                     if (selected?.id == chat.id) {
                         streamJob?.cancel(); api.cancelLive()
+                        speech.reset(null)
                         selected = null; streaming = false
                         liveParts = emptyList(); pendingApprovals = emptyList(); draft = ""; discardAttachments()
                     }
@@ -1899,6 +1929,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         olderMessagesJob?.cancel()
         loadingOlderMessages = false
         voice.stop()
+        speech.reset(chat.id)
+        seedSpeechOnNextRefresh = false
         selected?.id?.let { drafts[it] = draft }
         generation++
         client?.cancelLive()
@@ -1920,6 +1952,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             else -> null
         }
         selected = instant ?: chat
+        instant?.let { speech.seedMessages(it.messages) }
         var hadCachedContent = instant != null
         openingChatId = if (hadCachedContent) null else chat.id
         if (hadCachedContent) openedVersion++
@@ -1941,6 +1974,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                             pinned = chat.pinned,
                             running = chat.running || diskCached.chat.running,
                         )
+                        speech.seedMessages(diskCached.chat.messages)
                         hadCachedContent = true
                         openingChatId = null
                         openedVersion++
@@ -1961,6 +1995,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (current == generation && selected?.id == chat.id) {
                             val saved = applyFetchedChat(selected, fetched)
                             selected = saved
+                            speech.seedMessages(saved.messages)
                             restoreModel(saved)
                             openingChatId = null
                             if (!hadCachedContent) openedVersion++
@@ -1997,6 +2032,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     val latest = selected
                     if (latest != null && latest.id == requestedChatId && latest.messageOffset == requestedBefore) {
                         val merged = prependOlderMessages(latest, result.chat)
+                        speech.seedMessages(result.chat.messages)
                         selected = merged
                         cacheDesktopId?.let { desktopId ->
                             val existingEtag = chatCache.getMemory(desktopId, requestedChatId)?.etag
@@ -2093,6 +2129,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 pendingApprovals = emptyList(); approvalChoices = emptyMap()
                 decidedApprovalIds = emptySet(); approvalEpoch++
                 liveParts = emptyList()
+                speech.reset(null)
                 selected = if (projectId == null) composer else composer.copy(projectId = projectId, projectName = projects.firstOrNull { it.id == projectId }?.name)
                 restoreModel(composer)
                 draft = ""
@@ -2301,6 +2338,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     if (current != generation) return@launch
                     selected = created
                     id = created.id
+                    speech.reset(id)
+                    seedSpeechOnNextRefresh = false
                     modelPreferences.edit().putString("chatModel.$origin.$id", selectedModel).apply()
                     chats = listOf(created) + chats
                 }
@@ -2384,7 +2423,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val seen = received.get()
                 val next = buffer.drain()
                 val nextSources = buffer.citationSources()
-                next?.let { liveParts = it }
+                next?.let { parts ->
+                    liveParts = parts
+                    if (canAutoplaySpeech(id)) speech.enqueueAutomatic(id, parts)
+                }
                 if (liveCitationSources != nextSources) liveCitationSources = nextSources
                 // An empty drain can be a snapshot caught between its reset and its events; a quiet
                 // tick after it means the run really has nothing to show yet.
@@ -2425,6 +2467,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (current == generation && selected?.id == id) {
                             val saved = applyFetchedChat(selected, fetched)
                             selected = saved
+                            handleSpeechTranscript(id, saved, allowAutoplay = true)
                             chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = it.unread) else it }
                             liveParts = emptyList()
                             liveCitationSources = emptyList()
@@ -2471,7 +2514,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                                 val fetched = fetchChat(api, id, includeModels = false)
                                 if (selected?.id != id || generation != current) return
                                 if (fetched is ChatFetch.Updated && !streaming) {
-                                    selected = applyFetchedChat(selected, fetched)
+                                    val saved = applyFetchedChat(selected, fetched)
+                                    selected = saved
+                                    handleSpeechTranscript(id, saved, allowAutoplay = true)
                                     liveParts = emptyList()
                                 }
                             }
@@ -2480,7 +2525,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (!state.running && !streaming && (previousRunning || previousPending && visiblePending.isEmpty()) && !fetchedWithin(id, 3_000)) {
                             val fetched = fetchChat(api, id, includeModels = false)
                             if (selected?.id == id && generation == current && !streaming) {
-                                if (fetched is ChatFetch.Updated) selected = applyFetchedChat(selected, fetched)
+                                if (fetched is ChatFetch.Updated) {
+                                    val saved = applyFetchedChat(selected, fetched)
+                                    selected = saved
+                                    handleSpeechTranscript(id, saved, allowAutoplay = true)
+                                }
                                 liveParts = emptyList()
                             }
                         }
@@ -2545,6 +2594,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (!active) {
             connectionUpgrade.cancel()
             voice.stop()
+            speech.stopAll()
             cancelReconnect()
             client?.cancelLive()
             streamJob?.cancel()
@@ -2552,6 +2602,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             liveParts = emptyList()
             disconnectNode()
         } else {
+            seedSpeechOnNextRefresh = true
             if (isDemo) {
                 viewModelScope.launch {
                     refreshNow(quiet = true)
@@ -2823,6 +2874,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         retiredClients.forEach { it.close() }
         retiredClients.clear()
         voice.stop()
+        speech.reset(null)
         scheduledTasks = emptyList()
         regentBoard = RegentBoard()
         mailbox = MailboxPage(); mailboxLoading = false; mailboxChats = emptyMap(); mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
@@ -2874,7 +2926,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         connectionUpgrade.cancel()
         retiredClients.forEach { it.close() }
         retiredClients.clear()
-        voice.stop(); disconnectNode(); client?.close()
+        voice.stop(); speech.release(); disconnectNode(); client?.close()
     }
 }
 

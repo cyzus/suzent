@@ -716,17 +716,7 @@ class _DraftDisplayAccumulator:
         self.dirty = False
         live = self.live
         # A reload mid-turn reads this overlay; the journal is only for a crash.
-        live.publish(
-            self.chat_id,
-            {
-                "role": "assistant",
-                "content": message_content(snapshot),
-                "parts": snapshot,
-                "_streaming_draft": True,
-                "_streaming_run_id": self.run_id,
-                "run_started_at": self.timestamp,
-            },
-        )
+        self._publish_snapshot(snapshot)
         coro = asyncio.wrap_future(
             live.record(
                 self.chat_id,
@@ -746,6 +736,37 @@ class _DraftDisplayAccumulator:
                 raise
             return
         self._persist_task = asyncio.create_task(self._persist_quietly(coro))
+
+    def _publish_snapshot(self, snapshot: list[dict[str, Any]]) -> None:
+        self.live.publish(
+            self.chat_id,
+            {
+                "role": "assistant",
+                "content": message_content(snapshot),
+                "parts": snapshot,
+                "_streaming_draft": True,
+                "_streaming_run_id": self.run_id,
+                "run_started_at": self.timestamp,
+            },
+        )
+
+    def publish_overlay(self) -> None:
+        """Expose the latest parts in the live overlay without waiting for the journal interval."""
+        if not self.chat_id or not self.parts:
+            return
+        self._publish_snapshot([dict(part) for part in self.parts])
+
+    def tool_media_payload(self, tool_call_id: str) -> dict[str, Any] | None:
+        """Opaque mobile media descriptors for a completed tool call, if any."""
+        tool = self._find_tool(tool_call_id)
+        if tool is None:
+            return None
+        from suzent.mobile.media import media_items
+
+        items = media_items(tool)
+        if not items:
+            return None
+        return {"toolCallId": tool_call_id, "media": items}
 
     @property
     def live(self) -> LiveTurns:
@@ -2397,6 +2418,15 @@ async def stream_agent_responses(
     agent_task = asyncio.create_task(_agent_runner())
     draft_accumulator: Optional[_DraftDisplayAccumulator] = None
 
+    async def _emit_tool_media(tool_call_id: str) -> None:
+        if draft_accumulator is None or not tool_call_id:
+            return
+        media_payload = draft_accumulator.tool_media_payload(tool_call_id)
+        if media_payload is None:
+            return
+        draft_accumulator.publish_overlay()
+        await _queue_custom_event(out_queue, "tool_media", media_payload)
+
     # --- Native stream generator that feeds AGUIEventStream ---
     async def native_stream_generator() -> AsyncGenerator[Any, None]:
         nonlocal citation_sources_last_sent
@@ -2458,6 +2488,8 @@ async def stream_agent_responses(
                 draft_accumulator.apply(event)
                 await draft_accumulator.maybe_persist()
             await out_queue.put(("chunk", _encoder.encode(event)))
+            if name == "tool_approval_result":
+                await _emit_tool_media(str(value.get("toolCallId") or ""))
 
         async def _flush_citation_sources() -> None:
             nonlocal citation_sources_last_sent
@@ -2795,6 +2827,10 @@ async def stream_agent_responses(
                     await draft_accumulator.maybe_persist()
                 encoded = event_stream.encode_event(agui_event)
                 await out_queue.put(("chunk", encoded))
+                if _event_type_value(agui_event) == "TOOL_CALL_RESULT":
+                    await _emit_tool_media(
+                        str(getattr(agui_event, "tool_call_id", "") or "")
+                    )
         except Exception as e:
             err = RunErrorEvent(message=str(e))
             await out_queue.put(("chunk", _encoder.encode(err)))

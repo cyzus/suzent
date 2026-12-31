@@ -134,7 +134,11 @@ fun ActivityTurn(parts: List<MessagePart>, live: Boolean = false, regent: Boolea
     val singleRail = remember(work) { activityChunks(work).singleOrNull()?.takeIf { it.first().type !in setOf("text", "a2ui", "incoming-message") } }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BotStatusReveal(placement == BotPlacement.Assembly) { AssemblyBadge(thinking = true) }
-        if (live) ActivityContent(parts, true, citationSources, regent, showBot = placement == BotPlacement.Rail)
+        if (live) {
+            ActivityContent(parts, true, citationSources, regent, showBot = placement == BotPlacement.Rail)
+            val liveMedia = remember(parts) { parts.filter { it.toolName != "send_file" }.flatMap { it.media } }
+            if (liveMedia.isNotEmpty()) MediaGallery(liveMedia)
+        }
         // Each gap lives inside what it leads to: as separate children the spacing stayed after the disclosed work
         // shrank to zero and vanished in one frame, and work with no reply below it kept an empty line.
         else Column {
