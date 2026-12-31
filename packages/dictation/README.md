@@ -23,7 +23,7 @@ projects run `native_build.py`. Provision the targets for the platform first.
 ```sh
 # Android
 sdkmanager 'ndk;28.2.13676358'
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+rustup target add aarch64-linux-android thumbv7neon-linux-androideabi x86_64-linux-android i686-linux-android
 
 # iOS on macOS
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios

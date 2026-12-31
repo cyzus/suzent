@@ -13,7 +13,7 @@ from build import HERE, REV, build
 NATIVE = HERE / "native"
 ANDROID = {
     "arm64-v8a": "aarch64-linux-android",
-    "armeabi-v7a": "armv7-linux-androideabi",
+    "armeabi-v7a": "thumbv7neon-linux-androideabi",
     "x86_64": "x86_64-linux-android",
     "x86": "i686-linux-android",
 }
@@ -72,7 +72,7 @@ def android(out, ndk):
     ]
     tools = ndk / "toolchains/llvm/prebuilt" / (host + "-x86_64") / "bin"
     for abi, target in ANDROID.items():
-        clang = target.replace("armv7-", "armv7a-") + "26-clang"
+        clang = target.replace("thumbv7neon-", "armv7a-") + "26-clang"
         linker = tools / (clang + ".cmd" if host == "windows" else clang)
         flags = ["-C", f"linker={linker}", "-C", "link-arg=-Wl,-z,max-page-size=16384"]
         lib = compile_lib(target, "cdylib", out / "cargo", flags)
