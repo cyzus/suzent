@@ -150,8 +150,18 @@ jobs:
           toolchain: stable
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
-      - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:optimizeReleaseResources
+      - name: Build and test Android
         working-directory: apps/android
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/android-build.log"
+          if ! ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:optimizeReleaseResources 2>&1 | tee "$log"; then
+            # Keep compiler errors visible in the PR check summary, including native tool failures.
+            grep -A 5 -E '^([eE]: |error|fatal:|\* What went wrong:|.*Error:)' "$log" | tail -30 | while IFS= read -r line; do
+              echo "::error title=Android build::${line//%/%25}"
+            done
+            exit 1
+          fi
       - name: Smoke test packaged offline speech models
         run: |
           cargo test --locked --release --manifest-path packages/dictation/native/Cargo.toml
