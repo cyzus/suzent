@@ -300,6 +300,24 @@ private actor DownloadGate {
     private(set) var queues = MessageQueues()
     private var releasing = false
     let voice = VoiceSession()
+    let speech = SpeechPlaybackController(autoplayEnabled: StoredPreference.autoplaySpeechDefault)
+    @ObservationIgnored private var seedSpeechOnNextRefresh = false
+
+    func setAutoplaySpeech(_ enabled: Bool) {
+        speech.setAutoplay(enabled)
+    }
+
+    private func canAutoplaySpeech(_ chatID: String) -> Bool {
+        foreground && chatVisible && selected?.id == chatID && !voice.active
+    }
+
+    private func handleSpeechTranscript(chatID: String, saved: Chat, allowAutoplay: Bool) {
+        let shouldPlay = allowAutoplay && !seedSpeechOnNextRefresh && canAutoplaySpeech(chatID)
+        seedSpeechOnNextRefresh = false
+        let messages = saved.messages ?? []
+        if shouldPlay { speech.enqueueAutomaticMessages(chatID: chatID, messages: messages) }
+        else { speech.seedMessages(messages) }
+    }
 
     var voiceUnavailableReason: String? {
         if isDemo { return String(localized: "Voice is unavailable in the offline demo. Connect to your desktop to talk with Suzent.") }
@@ -538,6 +556,7 @@ private actor DownloadGate {
         voice.onChatBound = { [weak self] id in self?.bindVoiceChat(id) }
         voice.onEnded = { [weak self] in self?.settleVoiceChat() }
         voiceComposer = nil; voiceChatID = nil
+        speech.stopAll()
         voice.start { [weak self] in
             guard let self, self.generation == current else { throw CancellationError() }
             var id = chat.id
@@ -604,7 +623,11 @@ private actor DownloadGate {
     var liveCitationSources: [CitationSource] = []
     var regentVisible = false
     /// The open conversation is on screen, so its finished replies count as read.
-    var chatVisible = false
+    var chatVisible = false {
+        didSet {
+            if oldValue != chatVisible, !chatVisible { speech.stopAll() }
+        }
+    }
     var pendingApprovals: [ApprovalRequest] = []
     var approvalChoices: [String: String] = [:]
     var approvalBusy = false
@@ -773,6 +796,9 @@ private actor DownloadGate {
 
     init() {
         AttachmentStaging.clear()
+        speech.loadFile = { [weak self] chatID, item in
+            await self?.mediaFile(chatID, item: item)
+        }
         do {
             try CredentialStore.clearIfFromPreviousInstall()
             store = try CredentialStore.load()
@@ -1174,6 +1200,8 @@ private actor DownloadGate {
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
+            speech.reset(chatID: initialChat.id.isEmpty ? nil : initialChat.id)
+            speech.seedMessages(initialChat.messages ?? [])
             restoreModel(initialChat)
             connected = true
             nodeAutomatic = session.supportsPhoneNode
@@ -1754,6 +1782,7 @@ private actor DownloadGate {
             if poll, let shown, !shown.isRegent, !unseen, fetchedWithin(id, seconds: 60) {
                 if let status = try await client.chatStatuses([id]).first, status.isRunning == shown.isRunning {
                     guard generation == current, selected?.id == id, !streaming else { return }
+                    seedSpeechOnNextRefresh = false
                     var updated = shown
                     if !status.title.isEmpty { updated.title = status.title }
                     updated.pinned = status.pinned
@@ -1767,16 +1796,20 @@ private actor DownloadGate {
             guard generation == current, selected?.id == id, !streaming else { return }
             switch fetched {
             case .notModified:
+                seedSpeechOnNextRefresh = false
                 if chatVisible, foreground { await clearUnread(id, client: client) }
                 if shown?.isRunning == true { observe(id, client: client) }
             case .updated(let rawChat, let etag, _):
                 let chat = applyFetchedChat(existing: shown, chat: rawChat, etag: etag)
                 selected = chat
+                handleSpeechTranscript(chatID: id, saved: chat, allowAutoplay: poll)
                 transcriptVersion += 1
                 if chatVisible, foreground { await clearUnread(id, client: client) }
                 if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
                 if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
             }
+        } else if selected?.id.isEmpty != false {
+            seedSpeechOnNextRefresh = false
         }
     }
 
@@ -2025,6 +2058,7 @@ private actor DownloadGate {
                 chats.removeAll { $0.id == chat.id }
                 if selected?.id == chat.id {
                     streamTask?.cancel()
+                    speech.reset(chatID: nil)
                     selected = nil
                     streaming = false
                     liveParts = []; pendingApprovals = []; draft = ""; discardAttachments()
@@ -2072,6 +2106,8 @@ private actor DownloadGate {
         olderMessagesTask?.cancel()
         loadingOlderMessages = false
         voice.stop()
+        speech.reset(chatID: chat.id)
+        seedSpeechOnNextRefresh = false
         if let id = selected?.id { drafts[id] = draft }
         generation = UUID()
         streamTask?.cancel()
@@ -2094,6 +2130,7 @@ private actor DownloadGate {
             instant = selected
         }
         selected = instant ?? chat
+        if let instant { speech.seedMessages(instant.messages ?? []) }
         var hadCachedContent = instant != nil
         openingChatID = hadCachedContent ? nil : chat.id
         if hadCachedContent {
@@ -2121,6 +2158,7 @@ private actor DownloadGate {
                     if chat.isRunning == true { hydrated.isRunning = true }
                     cachedEtag = diskCached.etag
                     selected = hydrated
+                    speech.seedMessages(hydrated.messages ?? [])
                     hadCachedContent = true
                     openingChatID = nil
                     transcriptVersion += 1
@@ -2149,6 +2187,7 @@ private actor DownloadGate {
             case .updated(let rawChat, let etag, _):
                 let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
                 selected = saved
+                speech.seedMessages(saved.messages ?? [])
                 restoreModel(saved)
                 openingChatID = nil
                 transcriptVersion += 1
@@ -2186,6 +2225,7 @@ private actor DownloadGate {
                    latest.id == requestedChatID,
                    (latest.messageOffset ?? 0) == requestedBefore {
                     let merged = prependOlderMessages(current: latest, older: older)
+                    self.speech.seedMessages(older.messages ?? [])
                     self.selected = merged
                     self.transcriptVersion += 1
                     if let desktopID = self.cacheDesktopID {
@@ -2272,6 +2312,7 @@ private actor DownloadGate {
         guard let client, device?.permissions.createChats == true, !busy else { return }
         voice.stop()
         let current = generation
+        seedSpeechOnNextRefresh = false
         busy = true
         defer { busy = false }
         do {
@@ -2289,6 +2330,7 @@ private actor DownloadGate {
             pendingApprovals = []; approvalChoices = [:]
             decidedApprovalIds = []; approvalEpoch += 1
             liveParts = []
+            speech.reset(chatID: nil)
             selected = chat
             restoreModel(chat)
             draft = ""
@@ -2470,6 +2512,7 @@ private actor DownloadGate {
             pendingStep = step.id
         }
         let current = generation
+        seedSpeechOnNextRefresh = false
         busy = true
         error = nil
         defer {
@@ -2482,6 +2525,8 @@ private actor DownloadGate {
                 let created = try await client.createChat(title: String(localized: "Mobile conversation"), projectID: selected?.projectId)
                 selected = created
                 id = created.id
+                speech.reset(chatID: id)
+                seedSpeechOnNextRefresh = false
                 UserDefaults.standard.set(selectedModel, forKey: "suzent.chatModel.\(origin).\(id)")
                 chats.insert(created, at: 0)
             }
@@ -2546,7 +2591,7 @@ private actor DownloadGate {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
                     guard generation == current, foreground else { return }
-                    await publishActivity(from: buffer, generation: current)
+                    await publishActivity(from: buffer, chatID: id, generation: current)
                 }
             }
             defer { publisher.cancel() }
@@ -2557,12 +2602,13 @@ private actor DownloadGate {
                 }
                 publisher.cancel()
                 guard generation == current, !Task.isCancelled else { return }
-                await publishActivity(from: buffer, generation: current)
+                await publishActivity(from: buffer, chatID: id, generation: current)
                 let fetched = try await fetchChat(client, id: id, includeModels: false)
                 guard generation == current, !Task.isCancelled, selected?.id == id else { return }
                 if case .updated(let rawChat, let etag, _) = fetched {
                     let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
                     selected = saved
+                    handleSpeechTranscript(chatID: id, saved: saved, allowAutoplay: true)
                     transcriptVersion += 1
                     syncRunning(saved)
                 }
@@ -2570,7 +2616,7 @@ private actor DownloadGate {
                 liveCitationSources = []
             } catch {
                 if !Task.isCancelled, generation == current {
-                    await publishActivity(from: buffer, generation: current)
+                    await publishActivity(from: buffer, chatID: id, generation: current)
                     if generation == current { handle(error) }
                 }
             }
@@ -2585,12 +2631,15 @@ private actor DownloadGate {
         if event.type == "RUN_ERROR" { error = event.message ?? String(localized: "Task failed.") }
     }
 
-    private func publishActivity(from buffer: LiveActivityAccumulator, generation current: UUID) async {
+    private func publishActivity(from buffer: LiveActivityAccumulator, chatID: String, generation current: UUID) async {
         let seen = await buffer.received
         let parts = await buffer.drain()
         let sources = await buffer.citationSources()
         guard generation == current, foreground, !Task.isCancelled else { return }
-        if let parts { liveParts = parts }
+        if let parts {
+            liveParts = parts
+            if canAutoplaySpeech(chatID) { speech.enqueueAutomatic(chatID: chatID, parts: parts) }
+        }
         if liveCitationSources != sources { liveCitationSources = sources }
         // An empty drain can be a snapshot caught between its reset and its events; a quiet
         // tick after it means the run really has nothing to show yet.
@@ -2645,6 +2694,7 @@ private actor DownloadGate {
                                 if case .updated(let rawChat, let etag, _) = fetched, !streaming {
                                     let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
                                     selected = saved
+                                    handleSpeechTranscript(chatID: id, saved: saved, allowAutoplay: true)
                                     transcriptVersion += 1
                                     syncRunning(saved)
                                     liveParts = []
@@ -2659,6 +2709,7 @@ private actor DownloadGate {
                                 if case .updated(let rawChat, let etag, _) = fetched {
                                     let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
                                     selected = saved
+                                    handleSpeechTranscript(chatID: id, saved: saved, allowAutoplay: true)
                                     transcriptVersion += 1
                                     syncRunning(saved)
                                 }
@@ -2723,6 +2774,7 @@ private actor DownloadGate {
         foreground = active
         if !active {
             connectionUpgrade.cancel()
+            speech.stopAll()
             cancelReconnect()
             streamTask?.cancel()
             streaming = false
@@ -2730,6 +2782,7 @@ private actor DownloadGate {
             // iOS asks for location access over the app, which is not a reason to hang up on the agent.
             if !locationPrompt.active { disconnectNode() }
         } else {
+            seedSpeechOnNextRefresh = true
             if isDemo {
                 Task { [weak self] in
                     guard let self else { return }
@@ -3005,6 +3058,7 @@ private actor DownloadGate {
         retiredClients.forEach { $0.close() }
         retiredClients = []
         voice.stop()
+        speech.reset(chatID: nil)
         voiceSupported = false
         voiceNewChatSupported = false
         scheduledTasks = []

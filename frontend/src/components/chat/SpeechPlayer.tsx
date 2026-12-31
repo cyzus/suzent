@@ -32,6 +32,9 @@ export function SpeechPlayer({
   );
   const busy = state === 'playing' || state === 'queued';
   const unavailable = !src && !voices.length;
+  const label = busy
+    ? t(state === 'queued' ? 'speech.queued' : 'speech.playing')
+    : t('speech.clip');
   return (
     <div className="w-fit max-w-full">
       <button
@@ -46,26 +49,37 @@ export function SpeechPlayer({
             speechQueue.enqueue({ ...job, id });
           }
         }}
-        className={`flex h-9 w-20 max-w-full items-center justify-center border px-2.5 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`inline-flex h-8 max-w-full items-center gap-2 rounded-sm px-1 text-xs transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
           busy
-            ? 'border-brutal-blue bg-brutal-blue text-white'
-            : 'border-neutral-300 bg-neutral-100 text-brutal-black hover:bg-neutral-200 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700'
+            ? 'text-neutral-900 dark:text-zinc-100'
+            : 'text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100'
         }`}
       >
+        <span aria-hidden="true" className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+          {busy ? (
+            <svg viewBox="0 0 12 12" className="h-2.5 w-2.5 fill-current">
+              <rect x="2" y="2" width="8" height="8" rx="1" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 12 12" className="h-3 w-3 fill-current">
+              <path d="M3 2.1v7.8L9.6 6 3 2.1z" />
+            </svg>
+          )}
+        </span>
         <span
           aria-hidden="true"
-          className={`flex h-4 items-center justify-center gap-0.5 ${state === 'playing' ? 'speech-wave-playing' : ''}`}
+          className={`flex h-3.5 items-center justify-center gap-0.5 ${state === 'playing' ? 'speech-wave-playing' : ''}`}
         >
-          {[5, 10, 7, 14, 8, 12, 6].map((height, index) => (
+          {[4, 9, 6, 12, 7, 10, 5].map((height, index) => (
             <span
               key={`${index}-${height}`}
-              className={`w-0.5 bg-current ${state === 'playing' ? '' : 'opacity-55'}`}
+              className={`w-[1.5px] rounded-full bg-current ${state === 'playing' ? '' : 'opacity-60'}`}
               style={{ height: `${height}px`, animationDelay: `${index * 70}ms` }}
             />
           ))}
         </span>
-        <span role="status" className="sr-only">
-          {busy ? t(state === 'queued' ? 'speech.queued' : 'speech.playing') : t('speech.clip')}
+        <span role="status" className="font-mono text-xs leading-none">
+          {label}
         </span>
       </button>
       {unavailable && (

@@ -213,3 +213,136 @@ async def test_mobile_media_endpoint_serves_v1_snapshot_after_overwrite(
     assert isinstance(response, FileResponse)
     assert Path(response.path).read_bytes() == b"png-v1"
     assert "immutable" in response.headers["cache-control"]
+
+
+def test_speak_media_includes_autoplay_volume_and_flac_across_compaction() -> None:
+    from suzent.mobile.compact import compact_for_phone
+
+    messages = [
+        {
+            "role": "assistant",
+            "parts": [
+                tool(
+                    "speak",
+                    {
+                        "speech_id": "abc",
+                        "text": "x" * 2000,
+                        "autoplay": True,
+                        "volume": 0.75,
+                        "engine": "api",
+                        "saved_paths": ["/a/speech.flac"],
+                    },
+                ),
+                tool(
+                    "speak",
+                    {
+                        "speech_id": "def",
+                        "text": "quiet",
+                        "autoplay": False,
+                        "volume": 1.5,
+                        "engine": "api",
+                        "saved_paths": ["/a/quiet.wav"],
+                    },
+                ),
+            ],
+        }
+    ]
+    compacted = compact_for_phone(with_media(messages))
+    first = compacted[0]["parts"][0]["media"]
+    second = compacted[0]["parts"][1]["media"]
+    assert first == [
+        {
+            "id": media_id("/a/speech.flac"),
+            "kind": "audio",
+            "name": "speech.flac",
+            "autoplay": True,
+            "volume": 0.75,
+        }
+    ]
+    assert second == [
+        {
+            "id": media_id("/a/quiet.wav"),
+            "kind": "audio",
+            "name": "quiet.wav",
+            "autoplay": False,
+            "volume": 1.0,
+        }
+    ]
+    assert find_media(messages, media_id("/a/speech.flac")) == (
+        "/a/speech.flac",
+        "audio/flac",
+    )
+
+
+async def test_mobile_media_endpoint_serves_live_overlay_before_persistence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from suzent.api import resources
+    from suzent.core.live_turn import LiveTurns
+    from suzent.streaming import _DraftDisplayAccumulator
+
+    clip = tmp_path / "speech_live.wav"
+    clip.write_bytes(b"RIFF-live-audio")
+
+    live_turns = LiveTurns(tmp_path / "chats")
+    acc = _DraftDisplayAccumulator("chat-live", "run-1", live=live_turns)
+    acc.apply(
+        SimpleNamespace(
+            type="TOOL_CALL_START", tool_call_id="tc-1", tool_call_name="speak"
+        )
+    )
+    acc.apply(
+        SimpleNamespace(
+            type="TOOL_CALL_RESULT",
+            tool_call_id="tc-1",
+            content=json.dumps(
+                {
+                    "success": True,
+                    "message": "Speech generated and saved.",
+                    "metadata": {
+                        "autoplay": True,
+                        "volume": 0.8,
+                        "saved_paths": [str(clip)],
+                    },
+                }
+            ),
+        )
+    )
+    payload = acc.tool_media_payload("tc-1")
+    assert payload == {
+        "toolCallId": "tc-1",
+        "media": [
+            {
+                "id": media_id(str(clip)),
+                "kind": "audio",
+                "name": "speech_live.wav",
+                "autoplay": True,
+                "volume": 0.8,
+            }
+        ],
+    }
+    acc.publish_overlay()
+
+    fake_db = SimpleNamespace(
+        get_chat=lambda cid: (
+            SimpleNamespace(messages=[]) if cid == "chat-live" else None
+        ),
+        chat_log=SimpleNamespace(root=tmp_path / "chats"),
+    )
+    fake_resolver = SimpleNamespace(resolve=lambda p: Path(p))
+    monkeypatch.setattr(resources, "authorize", lambda request, chat_id: None)
+    monkeypatch.setattr(resources, "get_database", lambda: fake_db)
+    monkeypatch.setattr("suzent.core.live_turn.get_live_turns", lambda: live_turns)
+    monkeypatch.setattr(
+        "suzent.routes.sandbox_routes._get_resolver_for_request",
+        lambda chat_id: fake_resolver,
+    )
+
+    response = await resources.media(
+        SimpleNamespace(
+            path_params={"chat_id": "chat-live", "media_id": media_id(str(clip))},
+            headers={},
+        )
+    )
+    assert isinstance(response, FileResponse)
+    assert Path(response.path).read_bytes() == b"RIFF-live-audio"

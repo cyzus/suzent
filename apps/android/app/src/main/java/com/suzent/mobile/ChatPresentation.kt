@@ -20,10 +20,27 @@ data class MessagePart(
 )
 
 /** An image, video or audio file a tool made, fetched from the desktop by its opaque id. */
-data class MediaItem(val id: String, val kind: String, val name: String) {
+data class MediaItem(
+    val id: String,
+    val kind: String,
+    val name: String,
+    val autoplay: Boolean? = null,
+    val volume: Float? = null,
+) {
     val extension: String get() = name.substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() }.take(5)
     val safeName: String get() = name.replace(Regex("[/\\\\:\u0000]"), "_").trim('.', ' ').take(120)
         .ifEmpty { "file.${extension.ifEmpty { "bin" }}" }
+
+    companion object {
+        fun parse(json: org.json.JSONObject): MediaItem? {
+            val id = json.optString("id")
+            val kind = json.optString("kind")
+            if (!id.matches(Regex("^[0-9a-f]{32}$")) || kind !in setOf("image", "video", "audio", "file")) return null
+            val autoplay = if (json.has("autoplay") && !json.isNull("autoplay")) json.opt("autoplay") as? Boolean else null
+            val volume = (json.opt("volume") as? Number)?.toFloat()?.coerceIn(0f, 1f)
+            return MediaItem(id, kind, json.optString("name"), autoplay, volume)
+        }
+    }
 }
 
 data class DisplayMessage(val role: String, val parts: List<MessagePart>, val citationSources: List<CitationSource> = emptyList(),
@@ -523,6 +540,15 @@ class LiveActivityBuffer {
                         val toolId = value.optString("toolCallId")
                         val index = parts.indexOfLast { it.type == "tool" && it.toolCallId == toolId }
                         if (index >= 0) parts[index] = parts[index].copy(outcome = value.opt("outcome") as? String ?: "")
+                        else return
+                    }
+                    "tool_media" -> {
+                        val toolId = value.optString("toolCallId")
+                        val items = value.optJSONArray("media")?.let { array ->
+                            (0 until array.length()).mapNotNull { idx -> array.optJSONObject(idx)?.let(MediaItem::parse) }
+                        }.orEmpty()
+                        val index = parts.indexOfLast { it.type == "tool" && it.toolCallId == toolId }
+                        if (index >= 0 && items.isNotEmpty()) parts[index] = parts[index].copy(media = items)
                         else return
                     }
                     "tool_approval_request" -> {

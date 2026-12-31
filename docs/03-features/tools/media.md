@@ -74,8 +74,9 @@ Choose how the agent speaks in **Settings → Voice & audio**, under
   WAV only and does not support a numeric speed setting).
 
 Speech requests are limited to 20,000 characters. New speech plays
-automatically; turn off **Auto-play speech** if you prefer to press **Play**
-yourself.
+automatically on desktop and in the phone app (for **AI speech**); turn off
+**Auto-play speech** on your computer — or under **Settings → Preferences** on
+your phone — if you prefer to press **Play** yourself.
 
 The **Creative** group also holds the tool for sending messages through your
 [chat apps](../../05-chat-apps/README.md), which also needs approval.

@@ -367,6 +367,7 @@
     <string name="text_size_large">大</string>
     <string name="text_size_extra_large">特大</string>
     <string name="haptics">触感反馈</string>
+    <string name="autoplay_speech">自动播放语音</string>
     <string name="language">语言</string>
     <string name="preferences_footer">这些设置只对本机生效。</string>
     <string name="location_title">要分享你的位置吗？</string>
@@ -398,6 +399,12 @@
     <string name="media_unavailable">无法打开 %1$s，它可能已在电脑上被移动或删除。</string>
     <string name="media_play">播放 %1$s</string>
     <string name="media_pause">暂停 %1$s</string>
+    <string name="speech_stop">停止 %1$s</string>
+    <string name="speech_voice">语音</string>
+    <string name="speech_loading">加载语音…</string>
+    <string name="speech_playing">正在播放</string>
+    <string name="speech_queued">排队中</string>
+    <string name="speech_tap_to_play">轻点播放</string>
     <string name="sent_files_heading">交付文件 · %1$d</string>
     <string name="sent_file_tap_to_share">轻点分享</string>
     <string name="sent_file_tap_to_open">轻点打开</string>
