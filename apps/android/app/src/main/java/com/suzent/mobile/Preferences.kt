@@ -27,6 +27,7 @@ object AppPreferences {
     private val appearanceState = mutableStateOf(AppearancePreference.SYSTEM)
     private val textSizeState = mutableStateOf(TextSizePreference.SYSTEM)
     private val hapticsState = mutableStateOf(true)
+    private val autoplaySpeechState = mutableStateOf(true)
 
     var appearance: AppearancePreference
         get() = appearanceState.value
@@ -37,12 +38,16 @@ object AppPreferences {
     var haptics: Boolean
         get() = hapticsState.value
         set(value) { hapticsState.value = value; store?.edit()?.putBoolean("haptics", value)?.apply() }
+    var autoplaySpeech: Boolean
+        get() = autoplaySpeechState.value
+        set(value) { autoplaySpeechState.value = value; store?.edit()?.putBoolean("autoplay_speech", value)?.apply() }
 
     fun load(context: Context) {
         val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { store = it }
         appearanceState.value = enumValueOrNull<AppearancePreference>(preferences.getString("appearance", null)) ?: AppearancePreference.SYSTEM
         textSizeState.value = enumValueOrNull<TextSizePreference>(preferences.getString("text_size", null)) ?: TextSizePreference.SYSTEM
         hapticsState.value = preferences.getBoolean("haptics", true)
+        autoplaySpeechState.value = preferences.getBoolean("autoplay_speech", true)
     }
 
     /** Per-app language is a platform setting from Android 13; older versions follow the system language. */

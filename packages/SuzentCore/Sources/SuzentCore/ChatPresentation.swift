@@ -42,14 +42,24 @@ public struct MediaItem: Decodable, Sendable, Equatable, Hashable, Identifiable 
     public let id: String
     public let kind: String
     public let name: String
-    public init(id: String, kind: String, name: String) { self.id = id; self.kind = kind; self.name = name }
-    private enum CodingKeys: String, CodingKey { case id, kind, name }
+    public let autoplay: Bool?
+    public let volume: Float?
+    public init(id: String, kind: String, name: String, autoplay: Bool? = nil, volume: Float? = nil) {
+        self.id = id; self.kind = kind; self.name = name; self.autoplay = autoplay; self.volume = volume
+    }
+    private enum CodingKeys: String, CodingKey { case id, kind, name, autoplay, volume }
     // Lenient, so one malformed entry is dropped by `isValid` instead of failing the whole transcript.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? values.decodeIfPresent(String.self, forKey: .id)) ?? ""
         kind = (try? values.decodeIfPresent(String.self, forKey: .kind)) ?? ""
         name = (try? values.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        autoplay = try? values.decodeIfPresent(Bool.self, forKey: .autoplay)
+        if let rawVolume = try? values.decodeIfPresent(Double.self, forKey: .volume), rawVolume.isFinite {
+            volume = Float(min(max(rawVolume, 0), 1))
+        } else {
+            volume = nil
+        }
     }
 
     /// Only ids the backend could have issued, and kinds this app can show.
@@ -617,6 +627,16 @@ public struct LiveActivityBuffer: Sendable {
                 guard let toolId = value["toolCallId"]?.text, !toolId.isEmpty,
                       let index = parts.lastIndex(where: { $0.type == "tool" && $0.toolCallId == toolId }) else { return }
                 parts[index].outcome = value["outcome"]?.text
+                dirty = true; return
+            case "tool_media":
+                guard let toolId = value["toolCallId"]?.text, !toolId.isEmpty,
+                      let mediaVal = value["media"],
+                      let data = try? JSONEncoder().encode(mediaVal),
+                      let decoded = try? JSONDecoder().decode([MediaItem].self, from: data) else { return }
+                let items = decoded.filter(\.isValid)
+                guard !items.isEmpty,
+                      let index = parts.lastIndex(where: { $0.type == "tool" && $0.toolCallId == toolId }) else { return }
+                parts[index].media = items
                 dirty = true; return
             default: break
             }

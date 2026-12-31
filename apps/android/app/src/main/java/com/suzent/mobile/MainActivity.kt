@@ -1438,7 +1438,7 @@ private fun SettingsSubpageView(model: MobileModel, page: SettingsSubpage, back:
             ?: DesktopsView(model, back, openDesktopSettings = { open(SettingsSubpage.DESKTOP) })
         SettingsSubpage.DEMO -> DemoSettingsView(model, back)
         SettingsSubpage.DESKTOP -> DesktopSettingsView(model, back)
-        SettingsSubpage.PREFERENCES -> PreferencesSettingsView(back)
+        SettingsSubpage.PREFERENCES -> PreferencesSettingsView(model, back)
         SettingsSubpage.ABOUT -> AboutSettingsView(model, back)
     }
 }
@@ -1513,11 +1513,11 @@ private fun DesktopSettingsView(model: MobileModel, back: () -> Unit) {
 }
 
 @Composable
-private fun PreferencesSettingsView(back: () -> Unit) {
+private fun PreferencesSettingsView(model: MobileModel, back: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         SettingsSubpageHeader(stringResource(R.string.preferences), back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
-            PreferencesSection(showHeader = false)
+            PreferencesSection(model, showHeader = false)
         }
     }
 }
@@ -1582,7 +1582,7 @@ private fun PushCategoryRow(title: String, help: String, checked: Boolean, enabl
 }
 
 @Composable
-private fun PreferencesSection(showHeader: Boolean = true) {
+private fun PreferencesSection(model: MobileModel, showHeader: Boolean = true) {
     val context = LocalContext.current
     var picking by remember { mutableStateOf<String?>(null) }
     var language by remember { mutableStateOf(AppPreferences.language(context)) }
@@ -1605,6 +1605,13 @@ private fun PreferencesSection(showHeader: Boolean = true) {
             uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
             uncheckedBorderColor = Color.Transparent)) },
         modifier = Modifier.toggleable(value = AppPreferences.haptics, role = Role.Switch, onValueChange = { AppPreferences.haptics = it }))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    ListItem(headlineContent = { Text(stringResource(R.string.autoplay_speech), fontWeight = FontWeight.SemiBold) },
+        trailingContent = { Switch(checked = AppPreferences.autoplaySpeech, onCheckedChange = null, colors = SwitchDefaults.colors(
+            checkedTrackColor = suzentYellow(), checkedThumbColor = Color.Black, checkedBorderColor = Color.Transparent,
+            uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            uncheckedBorderColor = Color.Transparent)) },
+        modifier = Modifier.toggleable(value = AppPreferences.autoplaySpeech, role = Role.Switch, onValueChange = model::setAutoplaySpeech))
     if (AppPreferences.supportsLanguage) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         PreferenceRow(stringResource(R.string.language), languageLabels.getValue(language)) { picking = "language" }
@@ -1786,10 +1793,16 @@ private fun ColumnScope.Conversation(
     }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }
     val videoSources: (MediaItem) -> VideoSource? = remember(chat.id) { { item -> model.mediaVideo(chat.id, item) } }
+    val speechPlayer = remember(chat.id) {
+        InlineSpeechActions(
+            state = { item -> model.speech.state(item.id) },
+            toggle = { item -> model.speech.toggle(chat.id, item) },
+        )
+    }
     val railSheet = remember(chat.id) { RailSheetState() }
     val toolDetails: suspend (String) -> ToolDetail? = remember(chat.id) { { id -> model.toolDetail(chat.id, id) } }
     CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader, LocalVideoSources provides videoSources,
-        LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
+        LocalSpeechPlayer provides speechPlayer, LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
     RailSheet(railSheet)
     // A plain Box: BoxWithConstraints recomposed the whole conversation on every frame of the keyboard
     // animation, because the keyboard changes this area's height each frame.
