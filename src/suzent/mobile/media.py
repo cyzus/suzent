@@ -42,6 +42,7 @@ MEDIA_TYPES: dict[str, tuple[MediaKind, str]] = {
     ".wav": ("audio", "audio/wav"),
     ".ogg": ("audio", "audio/ogg"),
     ".opus": ("audio", "audio/ogg"),
+    ".flac": ("audio", "audio/flac"),
 }
 
 SAVED_PATH_TOOLS = {"generate_image", "edit_image", "check_video", "speak", "send_file"}
@@ -130,13 +131,32 @@ def tool_media_paths(part: dict) -> list[str]:
     return paths
 
 
-def media_items(part: dict) -> list[dict[str, str]]:
+def _speech_playback(part: dict) -> dict[str, object]:
+    if part.get("toolName") != "speak":
+        return {}
+    result = _envelope(part.get("output"))
+    metadata = result.get("metadata") if isinstance(result, dict) else None
+    if not isinstance(metadata, dict):
+        return {}
+    extras: dict[str, object] = {}
+    autoplay = metadata.get("autoplay")
+    if isinstance(autoplay, bool):
+        extras["autoplay"] = autoplay
+    volume = metadata.get("volume")
+    if isinstance(volume, int | float) and not isinstance(volume, bool):
+        extras["volume"] = max(0.0, min(1.0, float(volume)))
+    return extras
+
+
+def media_items(part: dict) -> list[dict[str, object]]:
     any_file = part.get("toolName") in ANY_FILE_TOOLS
+    extras = _speech_playback(part)
     return [
         {
             "id": media_id(path, version),
             "kind": media_type(path, any_file)[0],
             "name": PurePath(path).name,
+            **extras,
         }
         for path, version, _snapshot_id in tool_media_entries(part)
     ]
