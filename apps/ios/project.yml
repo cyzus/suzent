@@ -25,12 +25,16 @@ targets:
       - name: Bundle offline dictation
         basedOnDependencyAnalysis: false
         script: |
-          python3 "$SRCROOT/../../packages/dictation/build.py" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TinyASR"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          python3 "$SRCROOT/../../packages/dictation/native_build.py" ios "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TinyASR"
     dependencies:
       - package: SuzentCore
       - package: MarkdownUI
     settings:
       base:
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/../../packages/dictation/native/suzent_asr.h"
+        LIBRARY_SEARCH_PATHS: '$(inherited) "$(DERIVED_FILE_DIR)"'
+        OTHER_LDFLAGS: "$(inherited) -lsuzent_dictation"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.suzent.mobile

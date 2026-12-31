@@ -116,6 +116,10 @@ jobs:
         env:
           MOBILE_BUILD: ${{ needs.version.outputs.build }}
       - run: swift test --package-path packages/SuzentCore
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
       - run: brew install xcodegen
       - run: xcodegen generate
         working-directory: apps/ios
@@ -141,13 +145,19 @@ jobs:
         with:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v6
-      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
       - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:optimizeReleaseResources
         working-directory: apps/android
       - name: Smoke test packaged offline speech models
         run: |
+          cargo test --locked --release --manifest-path packages/dictation/native/Cargo.toml
+          cargo build --locked --release --manifest-path packages/dictation/native/Cargo.toml
           for language in zh-Hans en; do
-            node packages/dictation/test.mjs apps/android/app/build/generated/dictationAssets/TinyASR "$language"
+            python3 packages/dictation/test_native.py packages/dictation/native/target/release/libsuzent_dictation.so apps/android/app/build/generated/nativeDictation/assets/TinyASR "$language"
           done
       - uses: actions/upload-artifact@v7
         with:

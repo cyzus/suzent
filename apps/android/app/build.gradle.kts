@@ -17,16 +17,22 @@ fun firebaseOption(name: String): String {
     return "\"$value\""
 }
 
-val dictationAssets = layout.buildDirectory.dir("generated/dictationAssets")
+val dictationOutput = layout.buildDirectory.dir("generated/nativeDictation")
+val dictationNdk = "28.2.13676358"
 val prepareDictation by tasks.registering(Exec::class) {
     val source = rootProject.file("../../packages/dictation")
-    inputs.dir(source)
-    outputs.dir(dictationAssets)
-    commandLine("python3", source.resolve("build.py"), dictationAssets.get().dir("TinyASR").asFile)
+    inputs.files(fileTree(source) { exclude("native/vendor/**", "native/target/**", "**/__pycache__/**") })
+    inputs.property("ndkVersion", dictationNdk)
+    outputs.dirs(dictationOutput.map { it.dir("assets") }, dictationOutput.map { it.dir("jni") })
+    val ndk = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/$dictationNdk")
+    commandLine("python3", source.resolve("native_build.py"), "android", dictationOutput.get().asFile, ndk.asFile)
 }
 
 android {
-    sourceSets["main"].assets.srcDir(dictationAssets)
+    ndkVersion = dictationNdk
+    androidResources { noCompress += listOf("tzf", "onnx") }
+    sourceSets["main"].assets.srcDir(dictationOutput.map { it.dir("assets") })
+    sourceSets["main"].jniLibs.srcDir(dictationOutput.map { it.dir("jni") })
     namespace = "com.suzent.mobile"
     compileSdk = 36
     defaultConfig {

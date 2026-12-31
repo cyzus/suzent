@@ -1,4 +1,4 @@
-"""Build the network-free mobile ASR resources, never fetching at runtime."""
+"""Build the network-free ASR resources, never fetching at runtime."""
 
 import base64
 import gzip
@@ -36,12 +36,17 @@ def artifact(name):
     return path
 
 
-def build(out):
+def build(out, native=False):
     CACHE.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
-    # Local script tags work on both WKWebView and Android assets without
-    # granting arbitrary file reads. Write directly into the WASM heap.
+
     for name in FILES:
+        if native:
+            if name.endswith(".gz"):
+                path = artifact(name)
+                with gzip.open(path) as src, (out / path.stem).open("wb") as dest:
+                    shutil.copyfileobj(src, dest)
+            continue
         path = artifact(name)
         if name.endswith(".wasm"):
             wasm = base64.b64encode(path.read_bytes()).decode()
@@ -53,9 +58,12 @@ def build(out):
                 for offset in range(0, len(data), 98304):
                     chunk = base64.b64encode(data[offset : offset + 98304])
                     script.write(b'writeAsset("' + chunk + b'");\n')
-    for file in ("index.html", "engine.js", "worker.js", "NOTICE.txt"):
+    shutil.copyfile(HERE / "NOTICE.txt", out / "NOTICE.txt")
+    if native:
+        return
+    for file in ("engine.js", "worker.js"):
         shutil.copyfile(HERE / file, out / file)
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    build(Path(sys.argv[1]), native="--native" in sys.argv)
