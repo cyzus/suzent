@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalOnOff } from '../BrutalOnOff';
+import { ProviderMonoIcon } from '../ProviderMonoIcon';
 import {
   isInputSuggestionEnabled,
   onInputSuggestionEnabledChange,
@@ -10,13 +11,22 @@ import {
 } from '../../lib/inputSuggestion';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsPage } from './SettingsCard';
-import { isImeComposing } from '../../lib/ime';
+import {
+  ModelDropdown,
+  modelProviderPrefix,
+  resolveProviderLabel,
+  stripModelPrefix,
+} from './ModelPickerDropdown';
+
+export { ModelDropdown, stripModelPrefix };
 
 interface ModelRolesTabProps {
   inlineVoiceModel?: boolean;
   roleModels: Record<string, string[]>;
   suggestions: Record<string, string[]>;
   unregisteredModels: string[];
+  starredModels?: string[];
+  providerLabels?: Record<string, string>;
   onOpenVoiceSettings?: () => void;
   onChange: (roles: Record<string, string[]>) => void;
   codeMode?: boolean;
@@ -100,170 +110,8 @@ const ROLES: { key: string; labelKey: string; descKey: string; fallback: Fallbac
   },
 ];
 
-/** Strip leading `provider/` prefix for compact display while keeping nested namespaces intact. */
-export function stripModelPrefix(modelId: string): string {
-  const slash = modelId.indexOf('/');
-  return slash > 0 && slash < modelId.length - 1 ? modelId.slice(slash + 1) : modelId;
-}
-
-function modelProviderPrefix(modelId: string): string | null {
-  const slash = modelId.indexOf('/');
-  return slash > 0 && slash < modelId.length - 1 ? modelId.slice(0, slash) : null;
-}
-
 const ROLE_ROW_GRID_CLASS =
   'group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-neutral-400 dark:hover:bg-zinc-900 dark:focus-visible:outline-zinc-500 sm:grid-cols-[12rem_minmax(0,1fr)_auto]';
-
-// ── Searchable dropdown ──────────────────────────────────────────────────────
-
-interface ModelDropdownProps {
-  label: string;
-  title?: string;
-  options: string[];
-  unregisteredModels: Set<string>;
-  onSelect: (model: string) => void;
-}
-
-export function ModelDropdown({
-  label,
-  title,
-  options,
-  unregisteredModels,
-  onSelect,
-}: ModelDropdownProps) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const filtered = query.trim()
-    ? options.filter((m) => m.toLowerCase().includes(query.toLowerCase()))
-    : options;
-
-  // Close on outside click
-  useEffect(() => {
-    if (!open) return;
-    function handle(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-        setQuery('');
-      }
-    }
-    document.addEventListener('mousedown', handle);
-    return () => document.removeEventListener('mousedown', handle);
-  }, [open]);
-
-  function handleOpen() {
-    if (open) {
-      setOpen(false);
-      setQuery('');
-      return;
-    }
-    setOpen(true);
-    setTimeout(() => inputRef.current?.focus(), 0);
-  }
-
-  function handleSelect(model: string) {
-    onSelect(model);
-    setOpen(false);
-    setQuery('');
-    ref.current?.querySelector('button')?.focus();
-  }
-
-  const trimmed = query.trim();
-  const isExistingOption = options.includes(trimmed);
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={handleOpen}
-        aria-expanded={open}
-        title={title}
-        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 dark:text-white font-mono font-bold text-xs hover:border-neutral-400 hover:bg-neutral-50 focus:outline-none focus-visible:outline-none focus-visible:border-neutral-500 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 dark:focus-visible:border-zinc-400 transition-colors"
-      >
-        <span className="min-w-0 truncate">{label}</span>
-        <span className="text-[10px] opacity-60">▼</span>
-      </button>
-
-      {open && (
-        <div className="mt-2 border border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800">
-          <div className="border-b border-neutral-200 dark:border-zinc-700">
-            <input
-              ref={inputRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (isImeComposing(e)) return;
-                if (e.key === 'Enter' && trimmed && options.includes(trimmed))
-                  handleSelect(trimmed);
-                if (e.key === 'Escape') {
-                  setOpen(false);
-                  setQuery('');
-                  ref.current?.querySelector('button')?.focus();
-                }
-              }}
-              aria-label={t('settings.roles.searchPlaceholder')}
-              placeholder={t('settings.roles.searchPlaceholder')}
-              className="w-full px-3 py-2 font-mono text-xs bg-neutral-50 dark:bg-zinc-700 dark:text-white focus:outline-hidden"
-              spellCheck={false}
-            />
-          </div>
-
-          {/* Option list */}
-          <ul className="max-h-48 overflow-y-auto">
-            {filtered.length === 0 && !trimmed && (
-              <li className="px-3 py-2 text-xs text-neutral-400 dark:text-neutral-500 italic">
-                {t('settings.roles.noModelsFound')}
-              </li>
-            )}
-            {filtered.map((m) => {
-              const provider = modelProviderPrefix(m);
-              return (
-                <li key={m}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelect(m)}
-                    className="flex w-full items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2 text-left font-mono text-xs hover:bg-neutral-100 dark:border-zinc-700 dark:text-white dark:hover:bg-zinc-700"
-                    title={m}
-                  >
-                    <span className="min-w-0 truncate">{stripModelPrefix(m)}</span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {provider && (
-                        <span className="font-sans text-[11px] text-neutral-400 dark:text-zinc-500">
-                          {provider}
-                        </span>
-                      )}
-                      {unregisteredModels.has(m) && (
-                        <span className="border border-amber-200/80 bg-amber-50/70 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-300">
-                          {t('settings.roles.unverified')}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-            {trimmed.includes('/') && !isExistingOption && filtered.length === 0 && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => handleSelect(trimmed)}
-                  className="w-full text-left px-3 py-2 font-mono text-xs font-bold hover:bg-neutral-100 dark:hover:bg-zinc-700 border-t border-neutral-200 dark:border-zinc-700 truncate dark:text-white"
-                  title={trimmed}
-                >
-                  + {t('settings.roles.addCustom', { id: trimmed })}
-                </button>
-              </li>
-            )}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface RoleRowProps {
   role: (typeof ROLES)[number];
@@ -272,6 +120,8 @@ interface RoleRowProps {
   source: string | null;
   suggestions: string[];
   unregisteredModels: string[];
+  starredModels?: string[];
+  providerLabels?: Record<string, string>;
   onChange: (models: string[]) => void;
   /** Role-specific controls shown at the top of the open row. */
   extra?: React.ReactNode;
@@ -286,6 +136,8 @@ function RoleRow({
   source,
   suggestions,
   unregisteredModels,
+  starredModels,
+  providerLabels,
   onChange,
   extra,
   offStatus,
@@ -298,6 +150,10 @@ function RoleRow({
   const label = t(`settings.${role.labelKey}`);
   const effective = selected.length ? selected : inherited;
   const isInherited = !selected.length && inherited.length > 0;
+  const effectiveProvider = effective[0] ? modelProviderPrefix(effective[0]) : null;
+  const effectiveProviderLabel = effectiveProvider
+    ? resolveProviderLabel(effectiveProvider, providerLabels, t('settings.roles.otherProviders'))
+    : null;
 
   function close(): void {
     setEditing(false);
@@ -330,12 +186,28 @@ function RoleRow({
         <span className="text-sm font-semibold text-neutral-900 dark:text-white">{label}</span>
         <span className="col-start-1 row-start-2 min-w-0 sm:col-start-2 sm:row-start-1">
           <span
-            className={`block truncate font-mono text-xs ${effective.length ? '' : 'font-sans text-neutral-400'} ${offStatus ? 'text-neutral-400 line-through' : ''}`}
+            className={`flex items-center gap-1.5 min-w-0 font-mono text-xs ${effective.length ? '' : 'font-sans text-neutral-400'} ${offStatus ? 'text-neutral-400 line-through' : ''}`}
             title={effective.join(', ')}
           >
-            {effective[0] ? stripModelPrefix(effective[0]) : t('settings.roles.notConfigured')}
+            {effectiveProvider && (
+              <span className="shrink-0 text-neutral-400 dark:text-zinc-500 inline-flex items-center">
+                <ProviderMonoIcon
+                  providerId={effectiveProvider}
+                  size="xs"
+                  labelFallback={effectiveProviderLabel ?? undefined}
+                />
+              </span>
+            )}
+            <span className="min-w-0 truncate">
+              {effective[0] ? stripModelPrefix(effective[0]) : t('settings.roles.notConfigured')}
+            </span>
+            {effectiveProviderLabel && (
+              <span className="hidden shrink-0 font-sans text-[11px] text-neutral-400 dark:text-zinc-500 sm:inline">
+                {effectiveProviderLabel}
+              </span>
+            )}
             {effective.length > 1 && (
-              <span className="ml-2 font-sans text-neutral-500 dark:text-neutral-400">
+              <span className="shrink-0 font-sans text-neutral-500 dark:text-neutral-400">
                 +{effective.length - 1}
               </span>
             )}
@@ -405,8 +277,11 @@ function RoleRow({
               <ModelDropdown
                 label={draft[0] ? stripModelPrefix(draft[0]) : t('settings.roles.chooseModel')}
                 title={draft[0]}
+                selectedValue={draft[0]}
                 options={[...new Set([...suggestions, ...unregisteredModels])]}
                 unregisteredModels={new Set(unregisteredModels)}
+                starredModels={starredModels}
+                providerLabels={providerLabels}
                 onSelect={(id) => {
                   const model = id.trim();
                   if (model) setDraft([model, ...draft.slice(1).filter((item) => item !== model)]);
@@ -429,16 +304,38 @@ function RoleRow({
                     <ol className="space-y-2">
                       {draft.slice(1).map((model, offset) => {
                         const index = offset + 1;
+                        const backupProvider = modelProviderPrefix(model);
+                        const backupProviderLabel = backupProvider
+                          ? resolveProviderLabel(
+                              backupProvider,
+                              providerLabels,
+                              t('settings.roles.otherProviders')
+                            )
+                          : null;
                         return (
                           <li
                             key={model}
                             className="flex flex-wrap items-center gap-2 border border-neutral-200 bg-white p-2 dark:border-zinc-700 dark:bg-zinc-800"
                           >
                             <span
-                              className="min-w-0 flex-1 break-all font-mono text-xs"
+                              className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs"
                               title={model}
                             >
-                              {stripModelPrefix(model)}
+                              {backupProvider && (
+                                <span className="shrink-0 text-neutral-400 dark:text-zinc-500 inline-flex items-center">
+                                  <ProviderMonoIcon
+                                    providerId={backupProvider}
+                                    size="xs"
+                                    labelFallback={backupProviderLabel ?? undefined}
+                                  />
+                                </span>
+                              )}
+                              <span className="min-w-0 break-all">{stripModelPrefix(model)}</span>
+                              {backupProviderLabel && (
+                                <span className="shrink-0 font-sans text-[11px] text-neutral-400 dark:text-zinc-500">
+                                  {backupProviderLabel}
+                                </span>
+                              )}
                             </span>
                             <div className="flex gap-1">
                               <BrutalIconButton
@@ -478,6 +375,8 @@ function RoleRow({
                         (id) => !draft.includes(id)
                       )}
                       unregisteredModels={new Set(unregisteredModels)}
+                      starredModels={starredModels}
+                      providerLabels={providerLabels}
                       onSelect={(id) => {
                         const model = id.trim();
                         if (model && !draft.includes(model)) setDraft([...draft, model]);
@@ -516,6 +415,8 @@ export function ModelRolesTab({
   roleModels,
   suggestions,
   unregisteredModels,
+  starredModels,
+  providerLabels,
   onChange,
   onOpenVoiceSettings,
   codeMode = false,
@@ -542,6 +443,10 @@ export function ModelRolesTab({
   function renderRole(role: (typeof ROLES)[number]): React.ReactElement {
     if (role.key === 'tts' && !inlineVoiceModel) {
       const ttsModel = roleModels.tts?.[0];
+      const ttsProvider = ttsModel ? modelProviderPrefix(ttsModel) : null;
+      const ttsProviderLabel = ttsProvider
+        ? resolveProviderLabel(ttsProvider, providerLabels, t('settings.roles.otherProviders'))
+        : null;
       return (
         <button
           key="tts"
@@ -555,10 +460,26 @@ export function ModelRolesTab({
           </span>
           <span className="col-start-1 row-start-2 min-w-0 sm:col-start-2 sm:row-start-1">
             <span
-              className={`block truncate font-mono text-xs ${ttsModel ? '' : 'font-sans text-neutral-400'}`}
+              className={`flex items-center gap-1.5 min-w-0 font-mono text-xs ${ttsModel ? '' : 'font-sans text-neutral-400'}`}
               title={ttsModel}
             >
-              {ttsModel ? stripModelPrefix(ttsModel) : t('settings.roles.notConfigured')}
+              {ttsProvider && (
+                <span className="shrink-0 text-neutral-400 dark:text-zinc-500 inline-flex items-center">
+                  <ProviderMonoIcon
+                    providerId={ttsProvider}
+                    size="xs"
+                    labelFallback={ttsProviderLabel ?? undefined}
+                  />
+                </span>
+              )}
+              <span className="min-w-0 truncate">
+                {ttsModel ? stripModelPrefix(ttsModel) : t('settings.roles.notConfigured')}
+              </span>
+              {ttsProviderLabel && (
+                <span className="hidden shrink-0 font-sans text-[11px] text-neutral-400 dark:text-zinc-500 sm:inline">
+                  {ttsProviderLabel}
+                </span>
+              )}
             </span>
           </span>
           <span className="col-start-2 row-start-1 row-span-2 flex items-center justify-end text-xs text-neutral-500 transition-colors group-hover:text-neutral-900 dark:text-neutral-400 dark:group-hover:text-white sm:col-start-3 sm:row-span-1">
@@ -579,6 +500,8 @@ export function ModelRolesTab({
         unregisteredModels={
           role.key === 'image_edit' ? suggestions._image_edit_unknown || [] : unregisteredModels
         }
+        starredModels={starredModels}
+        providerLabels={providerLabels}
         onChange={(selected) => onChange({ ...roleModels, [role.key]: selected })}
         offStatus={
           role.key === 'suggestion' && !suggestionsEnabled

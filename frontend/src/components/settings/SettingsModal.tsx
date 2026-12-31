@@ -2,7 +2,7 @@ import { PageLoading } from '../PageLoading';
 import { VoiceSettingsCard } from './VoiceSettingsCard';
 import { SettingsPage } from './SettingsCard';
 import { SettingsHeader } from './SettingsHeader';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useChatStore } from '../../hooks/useChatStore';
@@ -493,6 +493,11 @@ export function SettingsModal({
     }
   }
 
+  const providerLabels = useMemo(
+    () => Object.fromEntries(providers.map((p) => [p.id, p.label])),
+    [providers]
+  );
+
   if (!isOpen) return null;
 
   const panel = loading ? (
@@ -557,6 +562,8 @@ export function SettingsModal({
           roleModels={roleModels}
           suggestions={roleSuggestions}
           unregisteredModels={roleSuggestions._unregistered || []}
+          starredModels={backendConfig?.starredModels}
+          providerLabels={providerLabels}
           onChange={setRoleModels}
           onOpenVoiceSettings={() => selectCategory('audio')}
           codeMode={codeMode}
@@ -570,6 +577,8 @@ export function SettingsModal({
           <VoiceSettingsCard
             suggestions={roleSuggestions.tts || []}
             unregisteredModels={roleSuggestions._unregistered || []}
+            starredModels={backendConfig?.starredModels}
+            providerLabels={providerLabels}
             onModelsSaved={(models) => setRoleModels((current) => ({ ...current, tts: models }))}
           />
         </SettingsPage>
