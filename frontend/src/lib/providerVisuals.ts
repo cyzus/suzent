@@ -220,6 +220,11 @@ const PROVIDER_ALIASES: Record<string, string> = {
   zai: 'zhipuai',
 };
 
+export const SHARED_PROVIDER_ICON_BADGES: Record<string, string> = {
+  chatgpt: 'C',
+  ollama_cloud: 'C',
+};
+
 export function normalizeProviderLogoUrl(logoUrl?: string): string | undefined {
   if (!logoUrl) return undefined;
   return logoUrl.includes('simpleicons.org') ? `${logoUrl}/ffffff` : logoUrl;
