@@ -8,6 +8,7 @@
 - Send suggested replies with one click or tap and edit them on right-click or long press
 - Keep nested sub-agent and forked chats under their parent in the chat list
 - Keep phone connections recovering on foreground and network changes
+- Auto-play TTS speech clips in the phone app
 
 ## [mobile-v0.16.3] - 2026-12-26
 
