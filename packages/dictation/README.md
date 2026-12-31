@@ -58,17 +58,3 @@ stays on this device. Click the composer microphone, speak, then insert the
 text or press Escape to discard it. Local mode sends PCM to a dedicated worker
 and never uploads it, including when initialization or transcription fails.
 Select the configured dictation model to return to server transcription.
-
-### Standalone Chinese microphone test
-
-After preparing desktop assets, run the following from the repository root.
-
-```sh
-python3 packages/dictation/preview/generate.py /tmp/Suzent-TinyASR.html
-```
-
-Open the generated page in Chrome or Edge. Click 启用麦克风 and grant access,
-then use 开始听写 several times. Stop and cancel should mute the existing
-track. Click 关闭麦克风 to release it. The page also releases it on page exit.
-This permission flow is specific to the standalone preview. The desktop
-composer still releases its microphone after each recording.
