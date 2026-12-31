@@ -22,7 +22,8 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     #expect(queue.state(for: b.item.id) == .queued)
 
     // Duplicate automatic enqueue is ignored.
-    #expect(queue.enqueue(a, automatic: true).started == nil)
+    let duplicate = queue.enqueue(a, automatic: true)
+    #expect(duplicate.started == nil)
 
     let afterA = queue.complete(a.item.id)
     #expect(afterA.started == b)
@@ -34,8 +35,10 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     #expect(queue.state(for: b.item.id) == .idle)
 
     // Re-enqueuing automatically does not replay, while manual replay works.
-    #expect(queue.enqueue(a, automatic: true).started == nil)
-    #expect(queue.enqueue(a, automatic: false).started == a)
+    let reAuto = queue.enqueue(a, automatic: true)
+    #expect(reAuto.started == nil)
+    let replay = queue.enqueue(a, automatic: false)
+    #expect(replay.started == a)
 }
 
 @Test func seededHistoryNeverAutoplays() {
@@ -45,8 +48,10 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     queue.reset(chatID: "chat-1")
     queue.seed([old.item.id])
 
-    #expect(queue.enqueue(old, automatic: true).started == nil)
-    #expect(queue.enqueue(fresh, automatic: true).started == fresh)
+    let oldResult = queue.enqueue(old, automatic: true)
+    #expect(oldResult.started == nil)
+    let freshResult = queue.enqueue(fresh, automatic: true)
+    #expect(freshResult.started == fresh)
 }
 
 @Test func disablingAutoplayCancelsAutomaticClipsButKeepsManualPlayback() {
@@ -64,12 +69,15 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     #expect(queue.state(for: auto2.item.id) == .idle)
 
     // Unseen clip while off is marked seen and does not play when re-enabled.
-    #expect(queue.enqueue(manual, automatic: true).started == nil)
+    let skipped = queue.enqueue(manual, automatic: true)
+    #expect(skipped.started == nil)
     _ = queue.setAutoplay(true)
-    #expect(queue.enqueue(manual, automatic: true).started == nil)
+    let stillSkipped = queue.enqueue(manual, automatic: true)
+    #expect(stillSkipped.started == nil)
 
     // Manual playback stays active when autoplay is turned off.
-    #expect(queue.enqueue(manual, automatic: false).started == manual)
+    let manualStart = queue.enqueue(manual, automatic: false)
+    #expect(manualStart.started == manual)
     let offDuringManual = queue.setAutoplay(false)
     #expect(!offDuringManual.cancelled)
     #expect(queue.state(for: manual.item.id) == .playing)
@@ -83,14 +91,17 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
 
     _ = queue.enqueue(a, automatic: true)
     _ = queue.enqueue(b, automatic: true)
-    #expect(queue.stopAll().cancelled)
+    let stoppedAll = queue.stopAll()
+    #expect(stoppedAll.cancelled)
     #expect(queue.isSeen(a.item.id))
     #expect(queue.isSeen(b.item.id))
-    #expect(queue.complete(a.item.id).started == nil)
+    let staleComplete = queue.complete(a.item.id)
+    #expect(staleComplete.started == nil)
 
     _ = queue.reset(chatID: "chat-2")
     #expect(!queue.isSeen(a.item.id))
-    #expect(queue.enqueue(a, automatic: true).started == nil)
+    let wrongChat = queue.enqueue(a, automatic: true)
+    #expect(wrongChat.started == nil)
 }
 
 @Test func manualToggleSwitchesImmediatelyAndStopsActive() {
@@ -98,7 +109,8 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     let a = SpeechClip(chatID: "chat-1", item: speechItem(String(repeating: "a", count: 32)))
     let b = SpeechClip(chatID: "chat-1", item: speechItem(String(repeating: "b", count: 32)))
 
-    #expect(queue.toggle(a).started == a)
+    let started = queue.toggle(a)
+    #expect(started.started == a)
     let switched = queue.toggle(b)
     #expect(switched.cancelled)
     #expect(switched.started == b)
@@ -126,7 +138,8 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     buffer.consume(start)
     buffer.consume(result)
     buffer.consume(mediaEvent)
-    let parts = try #require(buffer.drain())
+    let drained = buffer.drain()
+    let parts = try #require(drained)
     let part = try #require(parts.first)
     let media = try #require(part.media?.first)
     #expect(media.autoplay == false)

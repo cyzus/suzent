@@ -1829,6 +1829,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val status = api.chatStatuses(listOf(id)).firstOrNull()
                 if (status != null && status.running == shown.running) {
                     if (current == generation && selected?.id == id && !streaming) {
+                        seedSpeechOnNextRefresh = false
                         selected = shown.copy(title = status.title.ifEmpty { shown.title }, pinned = status.pinned)
                         if (chatVisible && foreground) clearUnread(api, id)
                         if (status.running) observe(id)
@@ -1839,6 +1840,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             when (val fetched = fetchChat(api, id, includeModels = !poll && shown?.models.isNullOrEmpty())) {
                 ChatFetch.NotModified -> {
                     if (current == generation && selected?.id == id && !streaming) {
+                        seedSpeechOnNextRefresh = false
                         if (chatVisible && foreground) clearUnread(api, id)
                         if (shown?.running == true) observe(id)
                     }
@@ -1854,6 +1856,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+        } else if (id.isNullOrEmpty()) {
+            seedSpeechOnNextRefresh = false
         }
     }
 
@@ -2253,6 +2257,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val id = selected?.id?.takeIf { it.isNotEmpty() } ?: return done(false)
         if (busy || message.isEmpty() || device?.permissions?.send != true || !redirectSupported) return done(false)
         var delivered = false
+        seedSpeechOnNextRefresh = false
         busy = true
         error = null
         val current = generation
@@ -2327,6 +2332,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             pendingStep = step.id
         }
         var delivered = false
+        if (!background) seedSpeechOnNextRefresh = false
         busy = true
         error = null
         val current = generation

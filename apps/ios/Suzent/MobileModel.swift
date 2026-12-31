@@ -1782,6 +1782,7 @@ private actor DownloadGate {
             if poll, let shown, !shown.isRegent, !unseen, fetchedWithin(id, seconds: 60) {
                 if let status = try await client.chatStatuses([id]).first, status.isRunning == shown.isRunning {
                     guard generation == current, selected?.id == id, !streaming else { return }
+                    seedSpeechOnNextRefresh = false
                     var updated = shown
                     if !status.title.isEmpty { updated.title = status.title }
                     updated.pinned = status.pinned
@@ -1795,6 +1796,7 @@ private actor DownloadGate {
             guard generation == current, selected?.id == id, !streaming else { return }
             switch fetched {
             case .notModified:
+                seedSpeechOnNextRefresh = false
                 if chatVisible, foreground { await clearUnread(id, client: client) }
                 if shown?.isRunning == true { observe(id, client: client) }
             case .updated(let rawChat, let etag, _):
@@ -1806,6 +1808,8 @@ private actor DownloadGate {
                 if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
                 if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
             }
+        } else if selected?.id.isEmpty != false {
+            seedSpeechOnNextRefresh = false
         }
     }
 
@@ -2308,6 +2312,7 @@ private actor DownloadGate {
         guard let client, device?.permissions.createChats == true, !busy else { return }
         voice.stop()
         let current = generation
+        seedSpeechOnNextRefresh = false
         busy = true
         defer { busy = false }
         do {
@@ -2507,6 +2512,7 @@ private actor DownloadGate {
             pendingStep = step.id
         }
         let current = generation
+        seedSpeechOnNextRefresh = false
         busy = true
         error = nil
         defer {
