@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Filter model role choices by provider with quick search
+- Auto-play TTS speech clips in the phone app
 
 ## [v0.34.5] - 2026-12-29
 
