@@ -101,10 +101,27 @@ if __name__ == "__main__":
     mode, output, *args = sys.argv[1:]
     prepare()
     out = Path(output).resolve()
-    build(out / "assets/TinyASR" if mode == "android" else out, native=True)
+    build(out / "assets/TinyASR" if mode == "android" else out)
     if mode == "android":
         android(out, Path(args[0]))
     elif mode == "ios":
         ios()
+    elif mode == "desktop":
+        subprocess.run(
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "--release",
+                "--bin",
+                "suzent-dictation",
+                "--target-dir",
+                NATIVE / "target",
+            ],
+            cwd=NATIVE,
+            check=True,
+        )
+        binary = "suzent-dictation.exe" if os.name == "nt" else "suzent-dictation"
+        shutil.copy2(NATIVE / "target/release" / binary, out / binary)
     elif mode != "host":
         raise ValueError(mode)

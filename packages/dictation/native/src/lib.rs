@@ -51,7 +51,7 @@ impl Transcript {
     }
 }
 
-struct Recognizer {
+pub struct Recognizer {
     decoder: Decoder,
     transcript: Transcript,
     output: CString,
@@ -59,7 +59,7 @@ struct Recognizer {
 }
 
 impl Recognizer {
-    fn open(asr: &[u8], vad: &[u8], language: &str) -> Option<Box<Self>> {
+    pub fn open(asr: &[u8], vad: &[u8], language: &str) -> Option<Box<Self>> {
         let mut models = Models::load(Files { asr, vad }).ok()?;
         if !models.langs().contains(&language) {
             return None;
@@ -85,7 +85,7 @@ impl Recognizer {
         }))
     }
 
-    fn advance(&mut self, pcm: Option<&[u8]>) -> Option<&CStr> {
+    pub fn advance(&mut self, pcm: Option<&[u8]>) -> Option<&CStr> {
         if self.finished {
             return None;
         }
