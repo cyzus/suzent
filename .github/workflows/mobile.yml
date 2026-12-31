@@ -116,10 +116,6 @@ jobs:
         env:
           MOBILE_BUILD: ${{ needs.version.outputs.build }}
       - run: swift test --package-path packages/SuzentCore
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: stable
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
       - run: brew install xcodegen
       - run: xcodegen generate
         working-directory: apps/ios
@@ -145,34 +141,13 @@ jobs:
         with:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v6
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: stable
-          targets: aarch64-linux-android,thumbv7neon-linux-androideabi,x86_64-linux-android,i686-linux-android
-      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
-      - name: Build and test Android
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:optimizeReleaseResources
         working-directory: apps/android
-        shell: bash
-        run: |
-          log="$RUNNER_TEMP/android-build.log"
-          if ! ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:testReleaseUnitTest :app:optimizeReleaseResources 2>&1 | tee "$log"; then
-            # Keep compiler errors visible in the PR check summary, including native tool failures.
-            grep -A 3 -E '^([eE]: |error|fatal:|\* What went wrong:|.*Error:)' "$log" | head -9 | while IFS= read -r line; do
-              echo "::error title=Android build::${line//%/%25}"
-            done
-            exit 1
-          fi
       - name: Smoke test packaged offline speech models
         run: |
-          apk=apps/android/app/build/outputs/apk/debug/app-debug.apk
-          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            unzip -tq "$apk" "lib/$abi/libsuzent_dictation.so"
-          done
-          unzip -q "$apk" 'assets/TinyASR/*' -d "$RUNNER_TEMP"
-          cargo test --locked --release --manifest-path packages/dictation/native/Cargo.toml
-          cargo build --locked --release --manifest-path packages/dictation/native/Cargo.toml
           for language in zh-Hans en; do
-            python3 packages/dictation/test_native.py packages/dictation/native/target/release/libsuzent_dictation.so "$RUNNER_TEMP/assets/TinyASR" "$language"
+            node packages/dictation/test.mjs apps/android/app/build/generated/dictationAssets/TinyASR "$language"
           done
       - uses: actions/upload-artifact@v7
         with:

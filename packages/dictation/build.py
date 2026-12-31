@@ -12,6 +12,7 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 REV = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 FILES = {
+    "web/tinyasr.wasm": "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7",
     "models/silero_vad.onnx.gz": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
     "models/zh.tzf.gz": "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea",
     "models/en-es-it-pt.tzf.gz": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
@@ -39,9 +40,13 @@ def build(out):
     out.mkdir(parents=True, exist_ok=True)
     for name in FILES:
         path = artifact(name)
+        if name.endswith(".wasm"):
+            shutil.copyfile(path, out / path.name)
+            continue
         with gzip.open(path) as src, (out / path.stem).open("wb") as dest:
             shutil.copyfileobj(src, dest)
-    shutil.copyfile(HERE / "NOTICE.txt", out / "NOTICE.txt")
+    for name in ("engine.js", "worker.js", "NOTICE.txt"):
+        shutil.copyfile(HERE / name, out / name)
 
 
 if __name__ == "__main__":

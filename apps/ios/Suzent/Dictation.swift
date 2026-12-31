@@ -1,6 +1,7 @@
 import AVFoundation
 import Speech
 import SwiftUI
+import WebKit
 
 struct DictationButton: View {
     @Binding var draft: String
@@ -50,6 +51,11 @@ private struct DictationSheet: View {
                 }
             }
             .padding()
+            .background {
+                if let browser = session.browser {
+                    RecognizerView(browser: browser).frame(width: 1, height: 1).accessibilityHidden(true)
+                }
+            }
             .navigationTitle("Dictate message").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
@@ -62,9 +68,16 @@ private struct DictationSheet: View {
     }
 }
 
+private struct RecognizerView: UIViewRepresentable {
+    let browser: WKWebView
+    func makeUIView(context: Context) -> WKWebView { browser }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
 @MainActor @Observable private final class DictationSession {
     var text = ""
     var status: LocalizedStringKey = "Preparing dictation…"
+    var browser: WKWebView?
     var listening = false
     var done = false
     private var endCapture: (() -> Void)?
@@ -87,6 +100,8 @@ private struct DictationSheet: View {
         let audio = AVAudioSession.sharedInstance()
         defer {
             stop()
+            browser?.stopLoading()
+            browser = nil
             try? audio.setActive(false, options: .notifyOthersOnDeactivation)
             done = true
         }
@@ -185,60 +200,49 @@ private struct DictationSheet: View {
         let code = language.components(separatedBy: "-")[0]
         let lang = code == "zh" ? (language.contains("Hant") ? "zh-Hant" : "zh-Hans")
             : (["es", "it", "pt"].contains(code) ? code : "en")
-        let recognizer = NativeDictation()
-        try await recognizer.open(lang)
+        guard let root = Bundle.main.resourceURL?.appendingPathComponent("TinyASR") else {
+            throw Failure.unavailable
+        }
+        let view = WKWebView()
+        browser = view
+        let engine = try String(contentsOf: root.appendingPathComponent("engine.js"), encoding: .utf8)
+        _ = try await evaluate("\(engine)\nstartMobile('\(lang)')", in: view)
+        let deadline = ContinuousClock.now + .seconds(60)
+        let model = code == "zh" ? "zh.tzf" : "en-es-it-pt.tzf"
+        for name in ["tinyasr.wasm", "silero_vad.onnx", model, "ready"] {
+            while try await evaluate("state", in: view) == "loading" {
+                guard ContinuousClock.now < deadline else { throw Failure.unavailable }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            guard try await evaluate("state", in: view) == name else { throw Failure.unavailable }
+            if name == "ready" { break }
+            let data = try Data(contentsOf: root.appendingPathComponent(name), options: .mappedIfSafe)
+            _ = try await evaluate("beginAsset(\(data.count))", in: view)
+            let size = 256 * 1024
+            for offset in stride(from: 0, to: data.count, by: size) {
+                try Task.checkCancellation()
+                let chunk = data[offset..<min(offset + size, data.count)].base64EncodedString()
+                _ = try await evaluate("writeAsset('\(chunk)')", in: view)
+            }
+            _ = try await evaluate("finishAsset()", in: view)
+        }
         try Task.checkCancellation()
         let stream = try capture()
         status = "Listening with TinyASR…"
         for await data in stream {
             try Task.checkCancellation()
-            text = try await recognizer.step(data)
+            text = try await evaluate("push('\(data.base64EncodedString())')", in: view)
         }
         try Task.checkCancellation()
-        text = try await recognizer.step(nil)
+        text = try await evaluate("finish()", in: view)
     }
-}
 
-// The actor keeps model loading and decoding off the main actor and serializes
-// access to Rust's borrowed UTF-8 output, including during cancellation.
-private actor NativeDictation {
-    private enum Failure: Error { case unavailable }
-
-    private final class Handle {
-        let pointer: OpaquePointer
-        init(_ pointer: OpaquePointer) { self.pointer = pointer }
-        deinit { suzent_asr_close(pointer) }
-    }
-    private var handle: Handle?
-
-    func open(_ language: String) throws {
-        let name = language.hasPrefix("zh") ? "zh" : "en-es-it-pt"
-        guard let modelURL = Bundle.main.url(forResource: name, withExtension: "tzf", subdirectory: "TinyASR"),
-              let vadURL = Bundle.main.url(forResource: "silero_vad", withExtension: "onnx", subdirectory: "TinyASR")
-        else { throw Failure.unavailable }
-        let model = try Data(contentsOf: modelURL, options: .mappedIfSafe)
-        let vad = try Data(contentsOf: vadURL, options: .mappedIfSafe)
-        let result = model.withUnsafeBytes { (m: UnsafeRawBufferPointer) in
-            vad.withUnsafeBytes { (v: UnsafeRawBufferPointer) in
-                suzent_asr_open(m.bindMemory(to: UInt8.self).baseAddress, m.count,
-                                v.bindMemory(to: UInt8.self).baseAddress, v.count, language)
+    private func evaluate(_ script: String, in view: WKWebView) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            view.evaluateJavaScript(script) { value, error in
+                if let text = value as? String { continuation.resume(returning: text) }
+                else { continuation.resume(throwing: error ?? Failure.unavailable) }
             }
         }
-        guard let result else { throw Failure.unavailable }
-        handle = Handle(result)
-    }
-
-    func step(_ pcm: Data?) throws -> String {
-        guard let handle else { throw Failure.unavailable }
-        let result: UnsafePointer<CChar>?
-        if let pcm {
-            result = pcm.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-                suzent_asr_step(handle.pointer, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
-            }
-        } else {
-            result = suzent_asr_step(handle.pointer, nil, 0)
-        }
-        guard let result else { throw Failure.unavailable }
-        return String(cString: result)
     }
 }

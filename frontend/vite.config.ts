@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { execFileSync } from 'node:child_process';
@@ -46,6 +47,7 @@ export default defineConfig(async ({ command }) => {
       ],
     },
     define: {
+      __TINYASR__: existsSync('public/TinyASR/worker.js'),
       __FRONTEND_VERSION__: JSON.stringify(process.env.npm_package_version ?? 'unknown'),
       __FRONTEND_BUILD_COMMIT__: JSON.stringify(getBuildCommit()),
       __SUZENT_API_VERSION__: JSON.stringify(1),

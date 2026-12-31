@@ -14,8 +14,6 @@ files:
   - package.json
 asar: true
 extraResources:
-  - from: resources/TinyASR
-    to: TinyASR
   - from: resources/runtime
     to: runtime
   - from: resources/suzent

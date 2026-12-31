@@ -1,68 +1,65 @@
-# Native dictation
+# Mobile dictation
 
-The microphone beside the message field starts a dictation preview. Stop to
-insert text into the draft, or cancel to discard. Recordings are limited to
-three minutes. Voice conversations keep their own microphone controls.
+The microphone beside the message field opens a private preview. Stop and
+insert to append the transcript to the current draft. Cancel discards it.
+Recording is limited to three minutes. The voice conversation button and
+desktop transcription service are independent.
 
-## Mobile
+Both apps request on-device speech recognition only. If the system recognizer
+is unavailable or fails before producing text, wait for “Listening with
+TinyASR…” before speaking. Audio from a failed system session is not replayed.
+TinyASR uses the phone language for Simplified or Traditional Chinese,
+English, Spanish, Italian or Portuguese, defaulting to English for other
+locales. It needs a WebView with WebAssembly SIMD support. No audio is sent
+to Telegram, a speech service or the paired Suzent server during dictation.
 
-iOS and Android try on-device system recognition first. If it is unavailable
-or cannot start, wait for “Listening with TinyASR…” before speaking. Audio
-from a failed system session is not replayed. The phone locale selects
-Simplified or Traditional Chinese, Spanish, Italian, Portuguese or English
-(the default for other locales).
+The mobile WebView runs the local engine in a blank context without loading
+an HTML document. Native code supplies the bundled runtime and selected
+model in 256 KiB chunks. Desktop uses a dedicated worker. Neither build
+requires Cargo or an ASR-specific native toolchain.
 
-The Swift actor calls a C ABI in a static Rust library. Kotlin calls JNI in
-a shared library for the device ABI. Both stream mono PCM16LE at 16 kHz
-on background threads. Each recording owns its decoder, model and transcript.
-A final flush revises the last partial result. Cancelling drops the session.
+## Building and testing
 
-Use stable Rust via rustup, Python 3 and Git. The Gradle and XcodeGen
-projects run `native_build.py`. Provision the targets for the platform first.
+Gradle and XcodeGen projects call `build.py` with Python 3. The first build
+downloads the pinned [TinyASR](https://github.com/dkaraush/tinyasr) WASM,
+two model packs and Silero VAD. SHA-256 checks cover cached files as well.
+Set `TINYASR_CACHE` to a prepopulated directory for an offline build.
+The generated assets occupy about 86 MiB before app compression. See
+[NOTICE.txt](NOTICE.txt) for licenses and attribution.
 
-```sh
-# Android
-sdkmanager 'ndk;28.2.13676358'
-rustup target add aarch64-linux-android thumbv7neon-linux-androideabi x86_64-linux-android i686-linux-android
-
-# iOS on macOS
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-```
-
-## Desktop
-
-Run `npm run prepare:dictation` in `frontend/` on the target desktop OS and
-architecture before starting or packaging Electron. This stages the Rust
-helper and models in the ignored `apps/desktop/resources/TinyASR/` directory.
-Without this step the default build keeps the configured transcription service.
-
-In Voice settings choose a TinyASR language under Dictation. The selection
-stays on this computer. Local mode uses an isolated process per recording,
-with PCM on stdin and partial and final transcripts on stdout. Audio never
-goes to the server, including on failure. Switch back to the configured model
-to use the server again.
-
-## Models and tests
-
-The first build fetches the pinned Apache-licensed [TinyASR](https://github.com/dkaraush/tinyasr)
-sources, two model packs and Silero VAD. Downloaded and cached model archives
-are checked against SHA-256. Set `TINYASR_CACHE` to override the archive cache.
-The models occupy about 85 MiB uncompressed. See [NOTICE.txt](NOTICE.txt).
-
-Run the following host checks from the repository root on Linux. On macOS
-use the .dylib instead of .so. The optional speech test takes raw mono
-16 kHz PCM16LE and a phrase expected in the final transcript.
+Run from the repository root with Node 22 or newer.
 
 ```sh
-python3 packages/dictation/native_build.py host /tmp/TinyASR
-cd packages/dictation/native
-cargo test --release --locked
-cargo build --release --locked
-python3 ../test_native.py target/release/libsuzent_dictation.so /tmp/TinyASR en
-python3 ../test_native.py target/release/libsuzent_dictation.so /tmp/TinyASR zh-Hans /tmp/sample.pcm 语音识别
+python3 packages/dictation/build.py /tmp/TinyASR
+node packages/dictation/test.mjs /tmp/TinyASR zh-Hans
+node packages/dictation/test.mjs /tmp/TinyASR en
 ```
 
-On hardware test both paths offline after opening a chat. Deny Speech
-Recognition but allow Microphone on iOS, or use Android without an installed
-on-device speech service. Check preview revisions, final punctuation, draft
-preservation on cancel, microphone release on backgrounding and cold start time.
+For a speech test, pass a raw 16 kHz mono signed little-endian PCM16 file
+and optionally a phrase to check in the final transcript. Use several seconds
+of speech so there is time to produce a partial result.
+
+```sh
+ffmpeg -i sample.wav -ar 16000 -ac 1 -f s16le /tmp/sample.pcm
+node packages/dictation/test.mjs /tmp/TinyASR zh-Hans /tmp/sample.pcm 语音识别
+```
+
+On hardware, check both paths with the network disabled after opening a chat.
+On iOS deny Speech Recognition but allow Microphone to exercise TinyASR.
+On Android use a device without an installed on-device recognition service.
+Check partial updates, final punctuation, draft preservation on cancel, and
+microphone release when backgrounding. Measure cold start time, peak memory
+and finalization delay on target phones before enabling other platforms.
+
+## Desktop preview
+
+From `frontend/`, run `npm run prepare:dictation` before starting Vite or
+building the desktop frontend. This stages the verified models in the ignored
+`public/TinyASR/` directory. Clean builds without those resources retain the
+existing server-only behavior.
+
+In Voice settings, choose a TinyASR language under Dictation. The selection
+stays on this device. Click the composer microphone, speak, then insert the
+text or press Escape to discard it. Local mode sends PCM to a dedicated worker
+and never uploads it, including when initialization or transcription fails.
+Select the configured dictation model to return to server transcription.
