@@ -110,9 +110,12 @@ class SpeechPlaybackController(
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (token != activeToken) return
-                if (playbackState == Player.STATE_ENDED) {
-                    releasePlayer()
-                    queue.complete(clip.item.id, failed = false)
+                when (playbackState) {
+                    Player.STATE_READY -> queue.markPlaying(clip.item.id)
+                    Player.STATE_ENDED -> {
+                        releasePlayer()
+                        queue.complete(clip.item.id, failed = false)
+                    }
                 }
             }
 

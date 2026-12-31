@@ -402,6 +402,8 @@
     <string name="media_play">Play %1$s</string>
     <string name="media_pause">Pause %1$s</string>
     <string name="speech_stop">Stop %1$s</string>
+    <string name="speech_voice">Voice</string>
+    <string name="speech_loading">Loading speech…</string>
     <string name="speech_playing">Playing</string>
     <string name="speech_queued">Queued</string>
     <string name="speech_tap_to_play">Tap to play</string>

@@ -400,6 +400,8 @@
     <string name="media_play">播放 %1$s</string>
     <string name="media_pause">暂停 %1$s</string>
     <string name="speech_stop">停止 %1$s</string>
+    <string name="speech_voice">语音</string>
+    <string name="speech_loading">加载语音…</string>
     <string name="speech_playing">正在播放</string>
     <string name="speech_queued">排队中</string>
     <string name="speech_tap_to_play">轻点播放</string>

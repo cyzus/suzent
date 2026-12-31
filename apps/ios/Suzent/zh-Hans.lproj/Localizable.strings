@@ -396,6 +396,8 @@
 "Tap to download" = "轻点下载";
 "Tap to open" = "轻点打开";
 "Tap to play" = "轻点播放";
+"Voice" = "语音";
+"Loading speech…" = "加载语音…";
 "Playing" = "正在播放";
 "Queued" = "排队中";
 "Play %@" = "播放 %@";

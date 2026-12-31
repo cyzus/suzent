@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SpeechClipState: String, Sendable, Equatable {
-    case idle, queued, playing, failed
+    case idle, queued, loading, playing, failed
 }
 
 public struct SpeechClip: Sendable, Equatable {
@@ -98,7 +98,7 @@ public struct SpeechPlaybackQueue: Sendable {
     @discardableResult
     public mutating func toggle(_ clip: SpeechClip) -> SpeechQueueEffects {
         switch state(for: clip.item.id) {
-        case .playing, .queued:
+        case .playing, .loading, .queued:
             return stop(clip.item.id)
         case .idle, .failed:
             return enqueue(clip, automatic: false)
@@ -131,7 +131,7 @@ public struct SpeechPlaybackQueue: Sendable {
         activeAutomatic = false
         queue.removeAll()
         automaticIDs.removeAll()
-        states = states.filter { $0.value != .playing && $0.value != .queued }
+        states = states.filter { $0.value != .playing && $0.value != .loading && $0.value != .queued }
         return SpeechQueueEffects(cancelled: hadActive)
     }
 
@@ -147,6 +147,11 @@ public struct SpeechPlaybackQueue: Sendable {
         seen.removeAll()
         self.chatID = chatID
         return SpeechQueueEffects(cancelled: hadActive)
+    }
+
+    public mutating func markPlaying(_ mediaID: String) {
+        guard active?.item.id == mediaID, states[mediaID] != .playing else { return }
+        states[mediaID] = .playing
     }
 
     @discardableResult
@@ -186,7 +191,7 @@ public struct SpeechPlaybackQueue: Sendable {
         let next = queue.removeFirst()
         active = next
         activeAutomatic = automaticIDs.remove(next.item.id) != nil
-        states[next.item.id] = .playing
+        states[next.item.id] = .loading
         return SpeechQueueEffects(started: next)
     }
 }

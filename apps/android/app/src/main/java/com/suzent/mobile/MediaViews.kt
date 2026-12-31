@@ -1,6 +1,7 @@
 package com.suzent.mobile
 
 import androidx.compose.ui.draw.clip
+import android.animation.ValueAnimator
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,13 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import android.webkit.MimeTypeMap
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -35,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -66,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.clickable
@@ -98,7 +108,7 @@ private sealed interface MediaState {
 
 /** The images, videos, audio and files a turn's tools made or sent, shown inline like the desktop's result gallery. */
 @Composable
-fun MediaGallery(items: List<MediaItem>) {
+fun MediaGallery(items: List<MediaItem>, speechStyle: Boolean = true) {
     val loader = LocalMediaLoader.current ?: return
     if (items.isEmpty()) return
     val unique = items.distinctBy { it.id }
@@ -111,7 +121,13 @@ fun MediaGallery(items: List<MediaItem>) {
             }
         }
         unique.filter { it.kind != "image" && it.kind != "video" }.forEach { item ->
-            key(item.id) { if (item.kind == "file") FileRow(item, loader) else AudioTile(item, loader) }
+            key(item.id) {
+                when {
+                    item.kind == "file" -> FileRow(item, loader)
+                    speechStyle -> SpeechPill(item, loader)
+                    else -> AudioTile(item, loader)
+                }
+            }
         }
     }
     viewing?.let { index -> MediaGalleryViewer(visual, index, loader) { viewing = null } }
@@ -219,7 +235,7 @@ fun SentFilesSection(items: List<MediaItem>) {
                 fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        MediaGallery(items)
+        MediaGallery(items, speechStyle = false)
     }
 }
 
@@ -289,13 +305,105 @@ internal fun shareFile(context: Context, file: File) {
     try { context.startActivity(Intent.createChooser(send, file.name)) } catch (_: android.content.ActivityNotFoundException) {}
 }
 
+private val speechWaveBars = listOf(4f, 9f, 6f, 12f, 7f, 10f, 5f)
+
+@Composable
+private fun SpeechWave(playing: Boolean, tint: Color) {
+    val animate = playing && ValueAnimator.areAnimatorsEnabled()
+    val phase = if (animate) {
+        rememberInfiniteTransition(label = "speech_wave").animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(720, easing = LinearEasing), RepeatMode.Restart),
+            label = "speech_wave_phase",
+        ).value
+    } else 0f
+    Row(Modifier.height(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        speechWaveBars.forEachIndexed { index, base ->
+            val scale = if (animate) 0.55f + 0.65f * ((kotlin.math.sin(phase - index * 0.65f) + 1f) * 0.5f) else 1f
+            Box(Modifier.width(1.75.dp).height((base * scale).dp)
+                .background(tint.copy(alpha = if (playing) 1f else 0.55f), androidx.compose.foundation.shape.CircleShape))
+        }
+    }
+}
+
+/** Borderless soft pill for generated TTS speech clips: tap to play/stop, long-press to share. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SpeechPill(item: MediaItem, loader: suspend (MediaItem) -> File?) {
+    val speech = LocalSpeechPlayer.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state = speech?.state?.invoke(item) ?: SpeechClipState.IDLE
+    val playing = state == SpeechClipState.PLAYING
+    val loading = state == SpeechClipState.LOADING
+    val busy = playing || loading || state == SpeechClipState.QUEUED
+    var menuOpen by remember(item.id) { mutableStateOf(false) }
+    var menuAnchor by remember(item.id) { mutableStateOf<Offset?>(null) }
+    var shareFailed by remember(item.id) { mutableStateOf(false) }
+    val bg = if (playing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface
+    val fg = if (playing) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant
+    val label = stringResource(when (state) {
+        SpeechClipState.PLAYING -> R.string.speech_playing
+        SpeechClipState.LOADING -> R.string.speech_loading
+        SpeechClipState.QUEUED -> R.string.speech_queued
+        SpeechClipState.IDLE, SpeechClipState.FAILED -> R.string.speech_voice
+    })
+    val actionLabel = stringResource(if (busy) R.string.speech_stop else R.string.media_play, label)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box {
+            Row(
+                Modifier.heightIn(min = 40.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(bg)
+                    .recordPressInWindow { menuAnchor = it }
+                    .combinedClickable(
+                        enabled = speech != null,
+                        onClickLabel = actionLabel,
+                        onClick = { speech?.toggle?.invoke(item) },
+                        onLongClick = { menuOpen = true },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+                    if (loading) {
+                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = fg)
+                    } else {
+                        Icon(
+                            painterResource(if (busy) R.drawable.ic_stop else R.drawable.ic_media_play),
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = fg,
+                        )
+                    }
+                }
+                SpeechWave(playing = playing, tint = fg)
+                Text(label, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp, color = fg, maxLines = 1)
+            }
+            SuzentMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, anchorInWindow = menuAnchor) {
+                SuzentMenuItem(stringResource(R.string.media_share, item.name), R.drawable.ic_share) {
+                    menuOpen = false
+                    shareFailed = false
+                    scope.launch {
+                        val file = loader(item)
+                        if (file == null) shareFailed = true else shareFile(context, file)
+                    }
+                }
+            }
+        }
+        if (shareFailed || state == SpeechClipState.FAILED) MediaNote(stringResource(R.string.media_unavailable, item.name), Modifier)
+    }
+}
+
 @Composable
 private fun AudioTile(item: MediaItem, loader: suspend (MediaItem) -> File?) {
     val speech = LocalSpeechPlayer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state = speech?.state?.invoke(item) ?: SpeechClipState.IDLE
-    val busy = state == SpeechClipState.PLAYING || state == SpeechClipState.QUEUED
+    val busy = state == SpeechClipState.PLAYING || state == SpeechClipState.LOADING || state == SpeechClipState.QUEUED
     var sharing by remember(item.id) { mutableStateOf(false) }
     var shareFailed by remember(item.id) { mutableStateOf(false) }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(MobileRadius.control)
@@ -303,6 +411,7 @@ private fun AudioTile(item: MediaItem, loader: suspend (MediaItem) -> File?) {
     val accentFg = if (busy) MaterialTheme.colorScheme.surface else fileTypeTint(item.extension.take(4))
     val statusText = when (state) {
         SpeechClipState.PLAYING -> stringResource(R.string.speech_playing)
+        SpeechClipState.LOADING -> stringResource(R.string.speech_loading)
         SpeechClipState.QUEUED -> stringResource(R.string.speech_queued)
         SpeechClipState.IDLE, SpeechClipState.FAILED -> stringResource(R.string.speech_tap_to_play)
     }

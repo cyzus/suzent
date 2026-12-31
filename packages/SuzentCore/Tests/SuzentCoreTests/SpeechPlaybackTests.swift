@@ -15,6 +15,9 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     let first = queue.enqueue(a, automatic: true)
     #expect(first.started == a)
     #expect(!first.cancelled)
+    #expect(queue.state(for: a.item.id) == .loading)
+
+    queue.markPlaying(a.item.id)
     #expect(queue.state(for: a.item.id) == .playing)
 
     let second = queue.enqueue(b, automatic: true)
@@ -28,6 +31,8 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     let afterA = queue.complete(a.item.id)
     #expect(afterA.started == b)
     #expect(queue.state(for: a.item.id) == .idle)
+    #expect(queue.state(for: b.item.id) == .loading)
+    queue.markPlaying(b.item.id)
     #expect(queue.state(for: b.item.id) == .playing)
 
     let afterB = queue.complete(b.item.id)
@@ -78,6 +83,8 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
     // Manual playback stays active when autoplay is turned off.
     let manualStart = queue.enqueue(manual, automatic: false)
     #expect(manualStart.started == manual)
+    #expect(queue.state(for: manual.item.id) == .loading)
+    queue.markPlaying(manual.item.id)
     let offDuringManual = queue.setAutoplay(false)
     #expect(!offDuringManual.cancelled)
     #expect(queue.state(for: manual.item.id) == .playing)
@@ -111,11 +118,13 @@ private func speechItem(_ id: String, name: String = "speech.wav", autoplay: Boo
 
     let started = queue.toggle(a)
     #expect(started.started == a)
+    #expect(queue.state(for: a.item.id) == .loading)
+    queue.markPlaying(a.item.id)
     let switched = queue.toggle(b)
     #expect(switched.cancelled)
     #expect(switched.started == b)
     #expect(queue.state(for: a.item.id) == .idle)
-    #expect(queue.state(for: b.item.id) == .playing)
+    #expect(queue.state(for: b.item.id) == .loading)
 
     let stopped = queue.toggle(b)
     #expect(stopped.cancelled)

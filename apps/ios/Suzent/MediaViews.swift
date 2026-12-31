@@ -40,6 +40,7 @@ extension EnvironmentValues {
 /// The images, videos, audio and files a turn's tools made or sent, shown inline like the desktop's result gallery.
 struct MediaGallery: View {
     let items: [MediaItem]
+    var speechStyle: Bool = true
     @Environment(\.mediaLoader) private var loader
 
     @State private var viewing: Int?
@@ -60,6 +61,7 @@ struct MediaGallery: View {
                 }
                 ForEach(unique.filter { $0.kind != "image" && $0.kind != "video" }) { item in
                     if item.kind == "file" { FileRow(item: item, loader: loader) }
+                    else if speechStyle { SpeechPill(item: item, loader: loader) }
                     else { AudioTile(item: item, loader: loader) }
                 }
             }.fullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
@@ -208,7 +210,7 @@ struct SentFilesSection: View {
             .suzentFont(PresentationTokens.typeCaption, weight: .semibold)
             .foregroundStyle(Color.suzentMuted)
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            MediaGallery(items: items)
+            MediaGallery(items: items, speechStyle: false)
         }
     }
 }
@@ -314,18 +316,119 @@ private struct PDFReaderSheet: View {
     }
 }
 
-/// An inline audio or speech clip that plays right inside the conversation and reflects live autoplay state.
+private let speechWaveBars: [CGFloat] = [4, 9, 6, 12, 7, 10, 5]
+
+private struct SpeechWave: View {
+    let playing: Bool
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        let animated = playing && !reduceMotion && scenePhase == .active
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animated)) { context in
+            let phase = animated ? context.date.timeIntervalSinceReferenceDate * (.pi * 2 / 0.72) : 0
+            HStack(spacing: 2) {
+                ForEach(Array(speechWaveBars.enumerated()), id: \.offset) { index, base in
+                    let scale: CGFloat = animated ? CGFloat(0.55 + 0.65 * ((sin(phase - Double(index) * 0.65) + 1) * 0.5)) : 1
+                    Capsule()
+                        .fill(tint.opacity(playing ? 1 : 0.55))
+                        .frame(width: 1.75, height: base * scale)
+                }
+            }.frame(height: 14)
+        }
+    }
+}
+
+/// Borderless soft pill for generated TTS speech clips: tap to play/stop, touch and hold to share.
+private struct SpeechPill: View {
+    let item: MediaItem
+    let loader: MediaLoader
+    @Environment(\.speechPlayer) private var speech
+    @State private var sharedFile: SharedAudio?
+    @State private var shareFailed = false
+
+    private struct SharedAudio: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    private var state: SpeechClipState { speech?.state(item) ?? .idle }
+    private var playing: Bool { state == .playing }
+    private var loading: Bool { state == .loading }
+    private var busy: Bool { playing || loading || state == .queued }
+
+    private var label: String {
+        switch state {
+        case .playing: String(localized: "Playing")
+        case .loading: String(localized: "Loading speech…")
+        case .queued: String(localized: "Queued")
+        case .idle, .failed: String(localized: "Voice")
+        }
+    }
+
+    var body: some View {
+        let fg: Color = playing ? Color.suzentBackground : Color.suzentMuted
+        let bg: Color = playing ? Color.suzentText : Color.suzentSurface
+        VStack(alignment: .leading, spacing: 4) {
+            Button { speech?.toggle(item) } label: {
+                HStack(spacing: 8) {
+                    ZStack {
+                        if loading {
+                            ProgressView().controlSize(.mini).tint(fg)
+                        } else {
+                            Image(systemName: busy ? "stop.fill" : "play.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                    }.frame(width: 14, height: 14).accessibilityHidden(true)
+                    SpeechWave(playing: playing, tint: fg).accessibilityHidden(true)
+                    Text(label)
+                        .suzentFont(PresentationTokens.typeLabel, design: .monospaced)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(fg)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 40)
+                .background(bg, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(busy ? Text("Stop \(label)") : Text("Play \(label)"))
+            .accessibilityValue(Text(label))
+            .contextMenu {
+                Button {
+                    Task {
+                        shareFailed = false
+                        if let url = await loader.load(item) { sharedFile = SharedAudio(url: url) }
+                        else { shareFailed = true }
+                    }
+                } label: {
+                    Label("Share \(item.name)", systemImage: "square.and.arrow.up")
+                }
+            }
+            .sheet(item: $sharedFile) { ActivitySheet(url: $0.url) }
+            if shareFailed || state == .failed {
+                Text(String(localized: "\(item.name) can't be opened. It may have been moved or deleted on your computer."))
+                    .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            }
+        }
+    }
+}
+
+/// An inline audio file row (used for `send_file` audio deliverables) with play/stop and share.
 private struct AudioTile: View {
     let item: MediaItem
     let loader: MediaLoader
     @Environment(\.speechPlayer) private var speech
 
     private var state: SpeechClipState { speech?.state(item) ?? .idle }
-    private var busy: Bool { state == .playing || state == .queued }
+    private var busy: Bool { state == .playing || state == .loading || state == .queued }
 
     private var status: String {
         switch state {
         case .playing: String(localized: "Playing")
+        case .loading: String(localized: "Loading speech…")
         case .queued: String(localized: "Queued")
         case .idle, .failed: String(localized: "Tap to play")
         }

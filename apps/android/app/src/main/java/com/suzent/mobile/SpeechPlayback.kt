@@ -2,7 +2,7 @@ package com.suzent.mobile
 
 import org.json.JSONObject
 
-enum class SpeechClipState { IDLE, QUEUED, PLAYING, FAILED }
+enum class SpeechClipState { IDLE, QUEUED, LOADING, PLAYING, FAILED }
 
 data class SpeechClip(val chatId: String, val item: MediaItem, val volume: Float = 1f)
 
@@ -72,7 +72,7 @@ class SpeechPlaybackQueue(
 
     fun toggle(clip: SpeechClip) {
         when (state(clip.item.id)) {
-            SpeechClipState.PLAYING, SpeechClipState.QUEUED -> stop(clip.item.id)
+            SpeechClipState.PLAYING, SpeechClipState.LOADING, SpeechClipState.QUEUED -> stop(clip.item.id)
             SpeechClipState.IDLE, SpeechClipState.FAILED -> enqueue(clip, automatic = false)
         }
     }
@@ -94,12 +94,16 @@ class SpeechPlaybackQueue(
     /** Stops active and pending playback while preserving seen ids (background, voice call, leaving view). */
     fun stopAll() {
         val hadActive = active != null
-        val hadPending = queue.isNotEmpty() || states.values.any { it == SpeechClipState.PLAYING || it == SpeechClipState.QUEUED }
+        val hadPending = queue.isNotEmpty() || states.values.any {
+            it == SpeechClipState.PLAYING || it == SpeechClipState.LOADING || it == SpeechClipState.QUEUED
+        }
         active = null
         activeAutomatic = false
         queue.clear()
         automaticIds.clear()
-        states.entries.removeAll { it.value == SpeechClipState.PLAYING || it.value == SpeechClipState.QUEUED }
+        states.entries.removeAll {
+            it.value == SpeechClipState.PLAYING || it.value == SpeechClipState.LOADING || it.value == SpeechClipState.QUEUED
+        }
         if (hadActive) onCancel()
         if (hadActive || hadPending) notifyChange()
     }
@@ -115,6 +119,13 @@ class SpeechPlaybackQueue(
         seen.clear()
         this.chatId = chatId
         if (hadActive) onCancel()
+        notifyChange()
+    }
+
+    fun markPlaying(mediaId: String) {
+        if (active?.item?.id != mediaId) return
+        if (states[mediaId] == SpeechClipState.PLAYING) return
+        states[mediaId] = SpeechClipState.PLAYING
         notifyChange()
     }
 
@@ -161,7 +172,7 @@ class SpeechPlaybackQueue(
         val next = queue.removeFirst()
         active = next
         activeAutomatic = automaticIds.remove(next.item.id)
-        states[next.item.id] = SpeechClipState.PLAYING
+        states[next.item.id] = SpeechClipState.LOADING
         notifyChange()
         onStart(next)
     }

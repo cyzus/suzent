@@ -28,12 +28,17 @@ class SpeechPlaybackTest {
         queue.enqueue(a, automatic = true)
 
         assertEquals(listOf(a.item.id), started)
-        assertEquals(SpeechClipState.PLAYING, queue.state(a.item.id))
+        assertEquals(SpeechClipState.LOADING, queue.state(a.item.id))
         assertEquals(SpeechClipState.QUEUED, queue.state(b.item.id))
+
+        queue.markPlaying(a.item.id)
+        assertEquals(SpeechClipState.PLAYING, queue.state(a.item.id))
 
         queue.complete(a.item.id)
         assertEquals(listOf(a.item.id, b.item.id), started)
         assertEquals(SpeechClipState.IDLE, queue.state(a.item.id))
+        assertEquals(SpeechClipState.LOADING, queue.state(b.item.id))
+        queue.markPlaying(b.item.id)
         assertEquals(SpeechClipState.PLAYING, queue.state(b.item.id))
 
         queue.complete(b.item.id)
@@ -95,6 +100,8 @@ class SpeechPlaybackTest {
 
         // Manual playback keeps playing when autoplay is turned off.
         queue.enqueue(manual, automatic = false)
+        assertEquals(SpeechClipState.LOADING, queue.state(manual.item.id))
+        queue.markPlaying(manual.item.id)
         assertEquals(SpeechClipState.PLAYING, queue.state(manual.item.id))
         queue.setAutoplay(false)
         assertEquals(1, cancels)
@@ -145,12 +152,14 @@ class SpeechPlaybackTest {
         val b = SpeechClip("chat-1", item("b".repeat(32)))
 
         queue.toggle(a)
+        assertEquals(SpeechClipState.LOADING, queue.state(a.item.id))
+        queue.markPlaying(a.item.id)
         assertEquals(SpeechClipState.PLAYING, queue.state(a.item.id))
 
         queue.toggle(b)
         assertEquals(1, cancels)
         assertEquals(SpeechClipState.IDLE, queue.state(a.item.id))
-        assertEquals(SpeechClipState.PLAYING, queue.state(b.item.id))
+        assertEquals(SpeechClipState.LOADING, queue.state(b.item.id))
 
         queue.toggle(b)
         assertEquals(2, cancels)

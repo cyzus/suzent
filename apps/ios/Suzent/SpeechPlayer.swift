@@ -128,13 +128,26 @@ import SuzentCore
             Task { @MainActor in self?.finish(clipID, token: token, failed: true) }
         }
         statusTask = Task { [weak self] in
-            for await status in item.publisher(for: \.status).values where status == .failed {
+            for await status in item.publisher(for: \.status).values {
                 guard !Task.isCancelled else { return }
-                self?.finish(clipID, token: token, failed: true)
-                return
+                switch status {
+                case .readyToPlay:
+                    self?.markPlaying(clipID, token: token)
+                case .failed:
+                    self?.finish(clipID, token: token, failed: true)
+                    return
+                default:
+                    break
+                }
             }
         }
         ready.play()
+    }
+
+    private func markPlaying(_ mediaID: String, token: UInt64) {
+        guard activeToken == token else { return }
+        queue.markPlaying(mediaID)
+        states = queue.states
     }
 
     private func finish(_ mediaID: String, token: UInt64, failed: Bool) {
