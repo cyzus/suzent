@@ -2941,6 +2941,8 @@ class CuaDesktopDriver:
             and not app
             and window_id is None,
         )
+        # Encoding can finish after a later action; date the pixels before capture.
+        capture_started = time.monotonic()
         ds = await drv.get_desktop_state(
             cd.GetDesktopStateInput(
                 session=self._session_name,
@@ -3001,7 +3003,7 @@ class CuaDesktopDriver:
             seq=seq,
             jpeg=jpeg,
             region=region,
-            captured_at=time.monotonic(),
+            captured_at=capture_started,
             thumb_luma=thumb,
             window_pid=target_win.pid if target_win else None,
             window_id=target_win.window_id if target_win else None,
