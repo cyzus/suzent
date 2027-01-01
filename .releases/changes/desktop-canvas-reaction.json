@@ -1,0 +1,4 @@
+{
+  "products": {"desktop": "patch"},
+  "summary": "Reuse fresh Screen Watch frames when checking delayed canvas updates and reject frames from other windows."
+}
