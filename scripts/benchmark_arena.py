@@ -40,6 +40,14 @@ def parse_args(argv=None):
     return args
 
 
+async def timed_decision(request, *, timeout):
+    try:
+        return await asyncio.wait_for(request, timeout=timeout)
+    except TimeoutError:
+        # Never dispatch a late prediction. The next iteration uses fresh frames.
+        return None
+
+
 async def main(args):
     mid = args.model
     args.out.mkdir(parents=True, exist_ok=False)
@@ -101,7 +109,7 @@ async def main(args):
                 if not batch:
                     raise RuntimeError("No visual frames captured")
                 t = time.monotonic()
-                response = await asyncio.wait_for(
+                response = await timed_decision(
                     actor.run(
                         [
                             prompt
@@ -115,6 +123,19 @@ async def main(args):
                     ),
                     timeout=min(24, max(0, args.seconds - (time.monotonic() - start))),
                 )
+                if response is None:
+                    now = time.monotonic()
+                    calls.append(
+                        dict(
+                            at=round(now - start, 3),
+                            key=0,
+                            latency=round(now - t, 3),
+                            timeout=True,
+                            input=None,
+                            output=None,
+                        )
+                    )
+                    continue
                 k = response.output.key
                 elapsed = time.monotonic() - t
                 if await page.locator("#resultsCard").is_visible():
