@@ -90,7 +90,7 @@ function BriefItem({ row, onOpen }: { row: ChatStateRow; onOpen: () => void }): 
         onClick={onOpen}
         className={`flex w-full gap-2 rounded-xs px-2 py-1.5 text-left hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700/40 ${row.pr ? 'pr-28' : ''}`}
       >
-        <span className="flex h-5 shrink-0 items-center">
+        <span className="flex h-5 w-3.5 shrink-0 items-center justify-center">
           <ChatStatusMark status={finished ? 'resolved' : 'idle'} decorative />
         </span>
         <span className="min-w-0">

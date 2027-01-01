@@ -98,7 +98,7 @@ export function ChatStatusBoard({
         onContextMenu={(event) => openMenu(event, row)}
         className="flex items-start gap-2.5 border-b border-neutral-200 px-3 py-2.5 last:border-b-0 dark:border-zinc-700"
       >
-        <span className="mt-1.5 flex">
+        <span className="flex h-5 w-3.5 shrink-0 items-center justify-center">
           <ChatStatusMark status={chatStateRowMark(row)} />
         </span>
         <div className="min-w-0 flex-1">
