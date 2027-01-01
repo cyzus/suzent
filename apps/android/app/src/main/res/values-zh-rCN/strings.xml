@@ -645,6 +645,9 @@
     <string name="dictate_auto_hint">自动模式优先使用系统本机识别，不可用时使用 TinyASR。</string>
     <string name="dictate_system_error">系统本机识别不可用，请切换到自动或 TinyASR。</string>
     <string name="dictate_hold">按住说话</string>
+    <string name="dictate_title">语音听写</string>
+    <string name="dictate_placeholder">请说话…</string>
+    <string name="dictate_back">滑回继续听写</string>
     <string name="dictate_slide">上滑取消</string>
     <string name="dictate_cancel_release">松开取消</string>
     <string name="dictate_ready">完成</string>

@@ -648,6 +648,9 @@
     <string name="dictate_auto_hint">Automatic tries on-device system recognition first, then TinyASR if unavailable.</string>
     <string name="dictate_system_error">On-device recognition unavailable. Try Automatic or TinyASR.</string>
     <string name="dictate_hold">Hold to dictate</string>
+    <string name="dictate_title">Dictation</string>
+    <string name="dictate_placeholder">Speak now…</string>
+    <string name="dictate_back">Slide back to keep dictating</string>
     <string name="dictate_slide">Slide up to cancel</string>
     <string name="dictate_cancel_release">Release to cancel</string>
     <string name="dictate_ready">Done</string>

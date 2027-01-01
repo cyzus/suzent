@@ -710,3 +710,6 @@
 "On-device system recognition" = "系统本机识别";
 "Automatic tries on-device system recognition first, then TinyASR if unavailable." = "自动模式优先使用系统本机识别，不可用时使用 TinyASR。";
 "System recognition unavailable. Try Automatic or TinyASR." = "系统本机识别不可用，请切换到自动或 TinyASR。";
+"Dictation" = "语音听写";
+"Speak now…" = "请说话…";
+"Slide back to keep dictating" = "滑回继续听写";

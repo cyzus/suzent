@@ -6,7 +6,8 @@ Recording is limited to three minutes. Voice calls have separate controls.
 
 ## Mobile
 
-Press and hold the microphone to speak. Release to insert the text, or
+Press and hold the microphone to see a full-screen live transcript, input
+level and elapsed time. Release to insert the text, or
 slide up until “Release to cancel” appears and release to discard. Sliding
 back down resumes the normal release action. If prompted for permission or
 a language pack, grant access or download first, then hold again.

@@ -154,6 +154,7 @@ private enum class SettingsSubpage { DESKTOPS, DEMO, DESKTOP, PREFERENCES, ABOUT
 
 @Composable
 private fun MobileScreen(model: MobileModel) {
+    val dictation = remember(model.selected?.id) { HoldDictation() }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var repairScanner by remember { mutableStateOf(false) }
     if (repairScanner) PairingScanner(model) { repairScanner = false }
@@ -239,7 +240,7 @@ private fun MobileScreen(model: MobileModel) {
             }
         }
         val detail: @Composable (Boolean) -> Unit = { compact ->
-            DetailPane(model, showSettings, settingsSubpage, { settingsSubpage = it },
+            DetailPane(model, dictation, showSettings, settingsSubpage, { settingsSubpage = it },
                 back = if (compact) ({ focus.clearFocus(); returnToRegent = false; showHome = true }) else null,
                 newChat = { focus.clearFocus(); returnToRegent = false; model.create(); showSettings = false; settingsSubpage = null },
                 repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true },
@@ -263,6 +264,7 @@ private fun MobileScreen(model: MobileModel) {
         }
         // A visible conversation hosts the toast above its composer instead, matching iOS.
         val conversationVisible = model.connected && (wide || !showHome) && !showSettings && model.selected != null
+        if (conversationVisible) DictationOverlay(dictation)
         if (!conversationVisible) SuzentErrorHost(model, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
     }
 }
@@ -347,7 +349,7 @@ private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
+private fun DetailPane(model: MobileModel, dictation: HoldDictation, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
                        back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit,
                        returnToRegent: Boolean = false,
                        onReturnToRegent: () -> Unit = {},
@@ -446,13 +448,13 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         ProvideSurfaceHandler(surfaceHandler(model, selected)) {
-                            Conversation(model, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                            Conversation(model, dictation, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
                         }
                     }
                     ChatInfoColumn(model, selected.id, openQueued)
                 }
                 selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) {
-                    Conversation(model, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                    Conversation(model, dictation, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
                 }
                 else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     if (model.busy) CircularProgressIndicator() else Text(stringResource(R.string.select_conversation), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1689,6 +1691,7 @@ private fun surfaceHandler(model: MobileModel, chat: Chat): SurfaceHandler {
 @Composable
 private fun ColumnScope.Conversation(
     model: MobileModel,
+    dictation: HoldDictation,
     tasksOpen: Boolean,
     returnToRegent: Boolean = false,
     onReturnToRegent: () -> Unit = {},
@@ -1978,7 +1981,6 @@ private fun ColumnScope.Conversation(
     // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
     // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
     val inset = if (chat.id.isEmpty()) 10.dp else 4.dp
-    val dictation = remember(chat.id) { HoldDictation() }
     val canDictate = !model.voice.active && !model.busy && model.device?.permissions?.send == true
     val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp + inset)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {

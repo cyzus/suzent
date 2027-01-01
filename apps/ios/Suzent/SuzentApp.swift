@@ -626,6 +626,12 @@ struct ContentView: View {
         .background(Color.suzentBackground)
         .foregroundStyle(Color.suzentText)
         // The compact home keeps its tab bar uncovered.
+        .overlay {
+            if conversationVisible && dictation.active && !dictation.released {
+                DictationOverlay(hold: dictation)
+            }
+        }
+        .onChange(of: dictation.active) { if dictation.active { composing = false } }
         .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 64 : 0) }
         .task { if model.canReconnect && !model.connected { await model.connect() } }
         .tint(Color.suzentText)

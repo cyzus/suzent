@@ -128,12 +128,14 @@ internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
         else if (session.text.isNotBlank()) insert(session.text)
         else hold.notice = session.status
     }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     fun start() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
         if (AppPreferences.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        keyboard?.hide()
         hold.begin()
     }
     val label = stringResource(R.string.dictate_hold)
@@ -187,6 +189,7 @@ internal class Dictation {
     val stop = CompletableDeferred<Unit>()
     val released = CompletableDeferred<Unit>()
     var finishing by mutableStateOf(false)
+    var level by mutableFloatStateOf(0f)
     var text by mutableStateOf("")
     var status by mutableIntStateOf(R.string.dictate_start)
     var missing: DictationPack? = null
@@ -206,6 +209,7 @@ internal class Dictation {
                     return
                 }
                 offline(context)
+                if (missing != null) return
             }
             status = if (text.isBlank()) R.string.dictate_empty else R.string.dictate_release
         } catch (e: Exception) {
@@ -231,7 +235,9 @@ internal class Dictation {
                 override fun onError(error: Int) { result.complete(false) }
                 override fun onBeginningOfSpeech() { ready.complete(Unit) }
                 override fun onEndOfSpeech() { stop.complete(Unit) }
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
@@ -300,6 +306,8 @@ internal class Dictation {
                     while (isActive && !stop.isCompleted && count < 180 * 32000) {
                         val n = recorder.read(pcm, 0, pcm.size)
                         check(n > 0)
+                        val volume = pcmLevel(pcm, n).toFloat()
+                        withContext(Dispatchers.Main) { level = volume }
                         count += n
                         chunks.send(pcm.copyOf(n))
                     }

@@ -149,7 +149,80 @@ struct DictationButton: View {
     }
 }
 
+struct DictationOverlay: View {
+    let hold: HoldDictation
+    @State private var started = Date()
+    @Environment(\.verticalSizeClass) private var sizeClass
+
+    private var accent: Color {
+        hold.armed ? Color(red: 1, green: 0.50, blue: 0.47) : Color(red: 1, green: 0.86, blue: 0.38)
+    }
+
+    var body: some View {
+        if let session = hold.session {
+            let compact = sizeClass == .compact
+            VStack(spacing: compact ? 12 : 28) {
+                HStack {
+                    Image(systemName: "mic.fill")
+                    Text(session.listening ? session.status : "Dictation")
+                    Spacer()
+                    Text(started, style: .timer).monospacedDigit().foregroundStyle(.white)
+                }
+                .foregroundStyle(accent).font(.subheadline.weight(.medium))
+                ScrollViewReader { reader in
+                    ScrollView {
+                        Group {
+                            if session.text.isEmpty {
+                                Text(session.listening ? "Speak now…" : session.status).opacity(0.5)
+                            } else {
+                                Text(verbatim: session.text).opacity(hold.armed ? 0.62 : 1)
+                            }
+                        }
+                        .font(compact ? .title2 : .title).fontWeight(.medium).lineSpacing(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id("transcript")
+                    }
+                    .onChange(of: session.text) { reader.scrollTo("transcript", anchor: .bottom) }
+                }
+                HStack(spacing: 3) {
+                    ForEach(session.levels.indices, id: \.self) { index in
+                        let level = session.levels[index]
+                        Capsule().fill(accent.opacity(0.4 + level * 0.6))
+                            .frame(maxWidth: 4)
+                            .frame(height: 4 + CGFloat(level) * (compact ? 28 : 60))
+                    }
+                }
+                .frame(height: compact ? 36 : 72)
+                VStack(spacing: 6) {
+                    Text(hold.armed ? LocalizedStringKey("Release to cancel") : "Release to insert")
+                        .font(.headline).foregroundStyle(hold.armed ? accent : .white)
+                    Text(hold.armed ? LocalizedStringKey("Slide back to keep dictating") : "Slide up to cancel")
+                        .font(.subheadline).opacity(0.7)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 28).padding(.vertical, compact ? 12 : 28)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background((hold.armed ? Color(red: 0.21, green: 0.10, blue: 0.11)
+                         : Color(red: 0.09, green: 0.09, blue: 0.11)).ignoresSafeArea())
+            .animation(.easeOut(duration: 0.15), value: hold.armed)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
 @MainActor @Observable private final class DictationSession {
+    var levels = Array(repeating: 0.0, count: 43)
+    private var lastMeter = ContinuousClock.now
+
+    private func meter(_ data: Data) {
+        guard lastMeter.duration(to: .now) >= .milliseconds(70) else { return }
+        lastMeter = .now
+        levels.removeFirst()
+        levels.append(VoiceCapture.level(data))
+    }
+
     var text = ""
     var status: LocalizedStringKey = "Preparing dictation…"
     var listening = false
@@ -263,6 +336,7 @@ struct DictationButton: View {
                       let samples = buffer.int16ChannelData?[0] else { continue }
                 buffer.frameLength = count
                 data.copyBytes(to: UnsafeMutableRawBufferPointer(start: samples, count: data.count))
+                meter(data)
                 request.append(buffer)
             }
             request.endAudio()
@@ -297,6 +371,7 @@ struct DictationButton: View {
         try Task.checkCancellation()
         for await data in stream {
             try Task.checkCancellation()
+            meter(data)
             text = try await recognizer.step(data)
         }
         try Task.checkCancellation()

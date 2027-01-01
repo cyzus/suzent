@@ -4,6 +4,18 @@ import Observation
 import SuzentCore
 
 final class VoiceCapture: @unchecked Sendable {
+    static func level(_ chunk: Data) -> Double {
+        var sum = 0.0
+        chunk.withUnsafeBytes { bytes in
+            for offset in stride(from: 0, to: bytes.count - 1, by: 2) {
+                let sample = Double(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self))) / 32768
+                sum += sample * sample
+            }
+        }
+        let rms = sqrt(sum / Double(max(1, chunk.count / 2)))
+        return min(1, max(0, (20 * log10(max(rms, 0.00001)) + 60) / 50))
+    }
+
     let converter: AVAudioConverter
     let format: AVAudioFormat
     let continuation: AsyncStream<Data>.Continuation
@@ -163,15 +175,7 @@ private enum VoiceFailure: Error { case audio, permission, connection }
                 for await chunk in stream {
                     try Task.checkCancellation()
                     if lastMeter.duration(to: .now) >= .milliseconds(80) {
-                        var sum = 0.0
-                        chunk.withUnsafeBytes { bytes in
-                            for offset in stride(from: 0, to: bytes.count - 1, by: 2) {
-                                let sample = Double(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: Int16.self))) / 32768
-                                sum += sample * sample
-                            }
-                        }
-                        let rms = sqrt(sum / Double(max(1, chunk.count / 2)))
-                        self?.micLevel = min(1, max(0, (20 * log10(max(rms, 0.00001)) + 60) / 50))
+                        self?.micLevel = VoiceCapture.level(chunk)
                         lastMeter = .now
                     }
                     try await socket.send(.data(chunk))
