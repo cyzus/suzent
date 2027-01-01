@@ -1966,7 +1966,8 @@ struct ContentView: View {
     }
 
     private func composer(_ chat: Chat) -> some View {
-        let actionWidth: CGFloat = composerAction(chat) == .redirect ? 88 : 44
+        let canDictate = !model.voice.active && !model.busy && model.device?.permissions.send == true
+        let actionWidth: CGFloat = (composerAction(chat) == .redirect ? 88 : 44) + (canDictate ? 44 : 0)
         // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
         // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
         let fresh = chat.id.isEmpty
@@ -2010,10 +2011,7 @@ struct ContentView: View {
                     .tint(Color.suzentLink)
                     // One line is exactly 44pt, the height of the buttons beside it, so the send button lines up with it.
                     .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 10).frame(minHeight: 44).disabled(model.busy)
-                if !model.voice.active && !model.busy && model.device?.permissions.send == true {
-                    DictationButton(hold: dictation, draft: $model.draft).id(chat.id)
-                }
-                Color.clear.frame(width: actionWidth, height: 44)
+                if !composing { Color.clear.frame(width: actionWidth, height: 44) }
             }
             if composing { HStack(spacing: 8) {
                 Button {
@@ -2037,11 +2035,15 @@ struct ContentView: View {
             // The keyboard's own spring, so the second row grows with the keyboard instead of racing it.
             .animation(reduceMotion ? nil : .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500), value: composing)
             .overlay(alignment: .bottomTrailing) {
-                if !dictation.active { HStack(spacing: 0) {
-                    // Redirect is the main action mid-turn, as Enter is on desktop; waiting for the turn to end sits beside it.
-                    if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
-                    sendAction(chat, action: composerAction(chat))
-                }.padding(inset) }
+                HStack(spacing: 0) {
+                    if canDictate {
+                        DictationButton(hold: dictation, draft: $model.draft).id(chat.id)
+                    }
+                    if !dictation.active {
+                        if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
+                        sendAction(chat, action: composerAction(chat))
+                    }
+                }.frame(width: actionWidth, alignment: .leading).padding(inset)
             }
             .task(id: QueueRelease(chat: chat.id, queued: model.queued.map(\.id), busy: model.busy || model.approvalBusy,
                                    running: model.streaming || chat.isRunning == true, waiting: !model.pendingApprovals.isEmpty)) {

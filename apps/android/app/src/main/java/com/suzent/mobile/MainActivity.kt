@@ -1982,6 +1982,8 @@ private fun ColumnScope.Conversation(
     // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
     val inset = if (chat.id.isEmpty()) 10.dp else 4.dp
     val canDictate = !model.voice.active && !model.busy && model.device?.permissions?.send == true
+    val actionWidth = (if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp) +
+        (if (canDictate) 44.dp else 0.dp)
     val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp + inset)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
     // Each part that comes and goes animates its own height; sizing the whole panel as well chased the
@@ -2026,12 +2028,7 @@ private fun ColumnScope.Conversation(
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
             decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (dictation.preview(model.draft).isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
-        if (canDictate) {
-            DictationButton(dictation) { text ->
-                if (model.selected?.id == chat.id) model.draft = appendDictation(model.draft, text)
-            }
-        }
-        Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
+        if (!expanded) Spacer(Modifier.width(actionWidth))
         }
         // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.
         Row(Modifier.fillMaxWidth().keyboardReveal().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2047,12 +2044,18 @@ private fun ColumnScope.Conversation(
                 }
 
             }
-            Spacer(Modifier.size(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
+            Spacer(Modifier.width(actionWidth).height(44.dp))
         }
         }
     }
-    // One persistent action stays at the animated panel's bottom edge in both layouts.
-    Box(Modifier.align(Alignment.BottomEnd).padding(inset)) {
+    // Keep the mic mounted as the keyboard moves so an active press isn't interrupted.
+    Row(Modifier.align(Alignment.BottomEnd).padding(inset).width(actionWidth),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (canDictate) {
+            DictationButton(dictation) { text ->
+                if (model.selected?.id == chat.id) model.draft = appendDictation(model.draft, text)
+            }
+        }
         if (!dictation.active) SendAction(model, chat, startVoice)
     }
     }
