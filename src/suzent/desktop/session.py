@@ -934,6 +934,8 @@ class DesktopSession:
         self._last_action_abort_epoch: int = 0
         self._post_action_evaluated: bool = True
         self._watch_last_pushed_at: float = 0.0
+        # Ordinary execute_lines also sets reactive_owner but relies on Watch.
+        self._perform_active = False
         self._canvas_stream: CanvasStream | None = None
         self._capture_lock = asyncio.Lock()
         self.last_post_action_frame: DesktopFrame | None = None
@@ -1020,7 +1022,7 @@ class DesktopSession:
         """
         if self.denial_reason(action="observe", args={"action": "observe", "app": app}):
             return None, None
-        if self.reactive_owner is not None:
+        if self._perform_active:
             # Don't start a second producer (or broaden a window crop to desktop).
             stream = self._canvas_stream
             if (

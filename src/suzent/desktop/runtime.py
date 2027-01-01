@@ -132,6 +132,7 @@ async def perform(
         return "invalid_argument: invalid action scope", None
     epoch = session._abort_epoch
     session.reactive_owner = asyncio.current_task()
+    session._perform_active = True
     session._abort_event.clear()
     session.reactive_status = "Observing target window"
     deadline = time.monotonic() + 30
@@ -299,4 +300,5 @@ async def perform(
         return "stopped: interrupted or dispatch budget exhausted", None
     finally:
         session.reactive_status = ""
+        session._perform_active = False
         session.reactive_owner = None
