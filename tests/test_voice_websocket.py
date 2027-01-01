@@ -65,6 +65,10 @@ class FakeDatabase:
         self.created = []
         self.projects = {"work"}
 
+    def get_chat_config(self, chat_id):
+        chat = self.get_chat(chat_id)
+        return getattr(chat, "config", {}) if chat is not None else None
+
     def get_chat(self, chat_id):
         return self.chats.get(chat_id)
 

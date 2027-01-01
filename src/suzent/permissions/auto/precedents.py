@@ -262,10 +262,12 @@ def record_approval_precedents(
         if isinstance(approval, dict)
         and (entry := build_approval_precedent(approval)) is not None
     ]
-    chat = database.get_chat(chat_id) if database is not None and chat_id else None
+    config = (
+        database.get_chat_config(chat_id) if database is not None and chat_id else None
+    )
     existing_raw = (
-        (chat.config or {}).get(APPROVAL_PRECEDENTS_CONFIG_KEY)
-        if chat is not None
+        config.get(APPROVAL_PRECEDENTS_CONFIG_KEY)
+        if config is not None
         else fallback_existing
     )
     existing = parse_approval_precedents(existing_raw)
@@ -273,7 +275,7 @@ def record_approval_precedents(
         return existing
 
     updated = [*existing, *new_entries][-MAX_APPROVAL_PRECEDENTS:]
-    if database is not None and chat_id and chat is not None:
+    if database is not None and chat_id and config is not None:
         database.merge_chat_config(chat_id, {APPROVAL_PRECEDENTS_CONFIG_KEY: updated})
     return updated
 

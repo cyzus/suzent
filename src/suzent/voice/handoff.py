@@ -1134,12 +1134,8 @@ class HandoffRouter:
         from suzent.routes.chat_routes import _resolve_chat_runtime
 
         def _load_chat_config() -> tuple[dict[str, Any], str]:
-            chat = get_database().get_chat(self.chat_id)
-            cfg = (
-                dict(chat.config or {})
-                if chat and isinstance(chat.config, dict)
-                else {}
-            )
+            config = get_database().get_chat_config(self.chat_id)
+            cfg = dict(config) if isinstance(config, dict) else {}
             runtime = _resolve_chat_runtime(self.chat_id, cfg)
             return cfg, runtime
 
