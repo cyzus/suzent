@@ -9,6 +9,7 @@
 - Keep nested sub-agent and forked chats under their parent in the chat list
 - Keep phone connections recovering on foreground and network changes
 - Auto-play TTS speech clips in the phone app
+- Align daily brief and resolved status mark colors across desktop and mobile
 
 ## [mobile-v0.16.3] - 2026-12-26
 
