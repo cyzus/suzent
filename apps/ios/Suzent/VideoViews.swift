@@ -345,7 +345,7 @@ struct ShareFileButton<Label: View>: View {
     }
 }
 
-private struct ActivitySheet: UIViewControllerRepresentable {
+struct ActivitySheet: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

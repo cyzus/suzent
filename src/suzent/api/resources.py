@@ -725,6 +725,10 @@ async def media(request: Request) -> Response:
     if stored_chat is None:
         raise HTTPException(404, "Conversation unavailable")
     messages = list(getattr(stored_chat, "messages", None) or [])
+    from suzent.core.live_turn import get_live_turns
+
+    if live := get_live_turns().overlay(chat_id):
+        messages.append(live)
     target = find_media_target(messages, request.path_params["media_id"])
     if target is None:
         raise HTTPException(404, "Media unavailable")

@@ -156,10 +156,14 @@ interface PreviewError {
 export function VoiceSettingsCard({
   suggestions = [],
   unregisteredModels = [],
+  starredModels,
+  providerLabels,
   onModelsSaved,
 }: {
   suggestions?: string[];
   unregisteredModels?: string[];
+  starredModels?: string[];
+  providerLabels?: Record<string, string>;
   onModelsSaved?: (models: string[]) => void;
 }): React.ReactElement {
   const [models, setModelsState] = useState<string[]>([]);
@@ -643,8 +647,11 @@ export function VoiceSettingsCard({
                           models[0] ? stripModelPrefix(models[0]) : t('settings.roles.chooseModel')
                         }
                         title={models[0]}
+                        selectedValue={models[0]}
                         options={[...new Set([...suggestions, ...unregisteredModels])]}
                         unregisteredModels={new Set(unregisteredModels)}
+                        starredModels={starredModels}
+                        providerLabels={providerLabels}
                         onSelect={(model) => {
                           if (model === models[0]) return;
                           setModels([model, ...models.slice(1).filter((id) => id !== model)]);

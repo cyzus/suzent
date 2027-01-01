@@ -13,7 +13,7 @@ import MarkdownUI
                 .appPreferences()
                 .onChange(of: phase) { _, phase in
                     if phase == .background { model.voice.stop() }
-                    Task { await model.setForeground(phase == .active) }
+                    model.setForeground(phase == .active)
                 }
         }
     }
@@ -1615,7 +1615,7 @@ struct ContentView: View {
 
     private var preferencesSettingsPage: some View {
         Form {
-            PreferencesSection()
+            PreferencesSection(onAutoplaySpeechChanged: { model.setAutoplaySpeech($0) })
             DictationPacks()
         }
         .formStyle(.grouped)
@@ -1849,6 +1849,9 @@ struct ContentView: View {
                 .environment(\.mediaLoader, MediaLoader(
                     load: { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) },
                     video: { [model, chatID = chat.id] item in model.mediaVideo(chatID, item: item) }))
+                .environment(\.speechPlayer, InlineSpeechPlayer(
+                    state: { [model] item in model.speech.state(for: item.id) },
+                    toggle: { [model, chatID = chat.id] item in model.speech.toggle(chatID: chatID, item: item) }))
                 .environment(\.railSheet, railSheet)
                 .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })
                 .sheet(item: $editingReply) { ReplyEditor(edit: $0) }

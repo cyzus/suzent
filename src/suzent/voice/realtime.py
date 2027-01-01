@@ -310,7 +310,8 @@ Never claim you lack access; call `delegate` immediately on turn 1 with the full
 - Background awareness & commentary: Answer status/strategy questions ("what did you do?", "why that move?") \
 from `[BACKEND]` `Plan:`/`Action:`/`Result:` updates or `task_status` (never guess or repeat stale info). \
 Call `set_commentary(True)` when asked for continuous play-by-play explanation, and `set_commentary(False)` to stop.
-- Call `delegate` again if the user refines a running task; call `cancel_task` if asked to stop.
+- Call `delegate` again for a revised goal, never for a status question (use `task_status`). \
+Call `cancel_task` only when explicitly asked to stop the task.
 - On `<system>` completion or live commentary prompts, speak 1–3 short natural sentences (no code, URLs, or long lists)."""
 
 FRONT_DESK_BASE_INSTRUCTIONS = _FRONT_DESK_HEADER + _FRONT_DESK_DELEGATE_FOOTER
@@ -400,19 +401,35 @@ def build_front_desk_agent(
         Args:
             request: The user's request, restated clearly and completely.
         """
-        return await router.delegate(request)
+        owner = getattr(desktop, "reactive_owner", None)
+        result = await router.delegate(request)
+        # Only interrupt an accepted revision, never a duplicate or a replacement run.
+        if (
+            result.startswith("steered:")
+            and desktop is not None
+            and owner is not None
+            and desktop.reactive_owner is owner
+        ):
+            desktop.request_abort("Goal revised by voice")
+        return result
 
     async def cancel_task() -> str:
         """Stop the task Suzent is currently working on."""
-        return await router.cancel_task()
+        active = getattr(desktop, "reactive_owner", None) is not None
+        if desktop is not None and hasattr(desktop, "request_abort"):
+            desktop.request_abort("Stopped by voice request")
+        result = await router.cancel_task()
+        if active and result.startswith("nothing_running:"):
+            return "cancelled: the desktop task was asked to stop."
+        return result
 
     async def task_status() -> str:
         """Inspect Suzent's running background task state, recent reasoning plans, and executed tool steps."""
         fn = getattr(router, "describe_status", None)
-        if callable(fn):
-            res = fn()
-            return await res if hasattr(res, "__await__") else str(res)
-        return "state: unknown"
+        res = fn() if callable(fn) else "state: unknown"
+        status = await res if hasattr(res, "__await__") else str(res)
+        live = getattr(desktop, "reactive_status", "")
+        return f"{status}\ndesktop: {live}" if live else status
 
     async def set_commentary(enabled: bool) -> str:
         """Enable or disable continuous spoken play-by-play commentary while Suzent works in the background."""

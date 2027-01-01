@@ -10,11 +10,11 @@ import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../lib/ime';
 import {
-  getProviderInitials,
   getProviderVisual,
   normalizeProviderId,
-  normalizeProviderLogoUrl,
+  SHARED_PROVIDER_ICON_BADGES,
 } from '../../lib/providerVisuals';
+import { ProviderMonoIcon } from '../ProviderMonoIcon';
 import { normalizeThinkingForSupport, readThinkingMemoryMap } from '../../lib/thinkingMemory';
 import { AcpAgentIcon } from '../AcpAgentIcon';
 import { ThinkingEffortIcon } from './ThinkingEffortIcon';
@@ -29,11 +29,6 @@ const ALL_EFFORTS: readonly ThinkingEffort[] = ['auto', 'off', 'low', 'medium', 
 const INACTIVE_ACP_VALUES = new Set(['off', 'default', 'false', 'none', 'auto']);
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
-
-const SHARED_ICON_BADGES: Record<string, string> = {
-  chatgpt: 'C',
-  ollama_cloud: 'C',
-};
 
 type RailTab = 'starred' | 'acp' | `provider:${string}`;
 
@@ -82,61 +77,6 @@ function acpChoiceDisplayName(opt: AcpSessionConfigOption): string {
   const choice = opt.options.find((c) => c.value === opt.currentValue);
   return choice?.name || opt.currentValue;
 }
-
-function isSvgAssetUrl(url: string): boolean {
-  return /\.svg(?:$|\?)/i.test(url) || url.startsWith('data:image/svg+xml');
-}
-
-const ProviderMonoIcon: React.FC<{ providerId: string; size?: 'sm' | 'md' }> = ({
-  providerId,
-  size = 'md',
-}) => {
-  const visual = getProviderVisual(providerId);
-  const logoUrl = normalizeProviderLogoUrl(visual?.logoUrl);
-  const dimClass = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4';
-
-  if (logoUrl && isSvgAssetUrl(logoUrl)) {
-    return (
-      <span
-        aria-hidden="true"
-        className={`${dimClass} shrink-0 bg-current inline-block`}
-        style={{
-          WebkitMaskImage: `url("${logoUrl}")`,
-          maskImage: `url("${logoUrl}")`,
-          WebkitMaskRepeat: 'no-repeat',
-          maskRepeat: 'no-repeat',
-          WebkitMaskPosition: 'center',
-          maskPosition: 'center',
-          WebkitMaskSize: 'contain',
-          maskSize: 'contain',
-        }}
-      />
-    );
-  }
-
-  if (logoUrl) {
-    return (
-      <img
-        src={logoUrl}
-        alt=""
-        aria-hidden="true"
-        className={`${dimClass} shrink-0 object-contain grayscale contrast-125`}
-      />
-    );
-  }
-
-  const label = visual?.label ?? (providerId || '?');
-  return (
-    <span
-      aria-hidden="true"
-      className={`font-mono font-bold tracking-tight leading-none ${
-        size === 'sm' ? 'text-[8px]' : 'text-[10px]'
-      }`}
-    >
-      {getProviderInitials(label)}
-    </span>
-  );
-};
 
 export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
   isAcpRuntime,
@@ -900,7 +840,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                 {providerGroups.map((group) => {
                   const tabId: RailTab = `provider:${group.id}`;
                   const active = !isSearching && activeTab === tabId;
-                  const subBadge = SHARED_ICON_BADGES[group.id];
+                  const subBadge = SHARED_PROVIDER_ICON_BADGES[group.id];
                   return (
                     <button
                       key={group.id}

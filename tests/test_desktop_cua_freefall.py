@@ -6638,6 +6638,50 @@ async def test_lock_free_frame_ring_watch_and_post_action_reuse() -> None:
     assert "[Updated window: Balatro.exe — Balatro (0 controls)]" in post_summary
     assert observe_calls == 1  # No redundant full observe needed!
 
+    # Planner: the first post-click capture is unchanged. A late update from
+    # Screen Watch should replace the second full observe, not the first.
+    from suzent.desktop import session as session_module
+    from unittest.mock import patch
+
+    # Seed an unchanged baseline (the preceding Live test ended on changed pixels).
+    await sess.observe_for_planner(window_id=13766742, include_screenshot=True)
+    before = observe_calls
+    real_wait = session_module.wait_canvas_frame
+
+    async def push_on_wait(*args, **kwargs):
+        await sess.capture_watch_frame()
+        return await real_wait(*args, **kwargs)
+
+    with patch.object(session_module, "wait_canvas_frame", push_on_wait):
+        out = await sess.execute_lines(
+            ["click 410 680"],
+            window_id=13766742,
+            allow_raw_coords=True,
+            observe_after=True,
+            return_post_screenshot=True,
+        )
+    assert out.startswith("ok: clicked")
+    assert sess.last_action_timings["ring_hits"] == 1
+    assert sess.last_post_action_frame is not None
+    assert b"ringjpeg" in sess.last_post_action_frame.jpeg
+    assert observe_calls == before + 1
+
+    # Control: same driver with Screen Watch off, unchanged pixels require re-polling.
+    sess._watch_last_pushed_at = 0.0
+    await sess.observe_for_planner(window_id=13766742, include_screenshot=True)
+    before = observe_calls
+    await sess.execute_lines(
+        ["click 460 680"],
+        window_id=13766742,
+        allow_raw_coords=True,
+        observe_after=True,
+        return_post_screenshot=True,
+    )
+    assert sess.last_action_timings["ring_hits"] == 0
+    assert observe_calls - before >= 2
+    assert sess.last_post_action_frame is not None
+    assert b"obsjpeg" in sess.last_post_action_frame.jpeg
+
 
 @pytest.mark.asyncio
 async def test_desktop_tool_act_returns_post_action_jpeg_for_vision_models(

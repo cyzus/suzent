@@ -148,7 +148,11 @@ struct ActivityTurn: View {
             if placement == .assembly {
                 AssemblyBadge(thinking: true).transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
             }
-            if live { ActivityContent(parts: parts, live: true, citationSources: citationSources, regent: regent, showBot: placement == .rail) }
+            if live {
+                ActivityContent(parts: parts, live: true, citationSources: citationSources, regent: regent, showBot: placement == .rail)
+                let liveMedia = mediaItems(parts)
+                if !liveMedia.isEmpty { MediaGallery(items: liveMedia) }
+            }
             else {
                 // Each gap lives inside what it leads to, so a collapsed reveal or an empty reply adds no spacing.
                 VStack(alignment: .leading, spacing: 0) {

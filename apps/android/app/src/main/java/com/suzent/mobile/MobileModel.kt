@@ -53,6 +53,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var reconnectStatus by mutableStateOf<String?>(null)
         private set
     private var reconnectJob: Job? = null
+    private var reconnectDebounceJob: Job? = null
+    private var reconnectEpoch = 0L
+    private val reconnectBackoff = ReconnectBackoff()
+    private val networkMonitor = DefaultNetworkMonitor(application) {
+        viewModelScope.launch(Dispatchers.Main.immediate) { handleNetworkChange() }
+    }
     private var pairingJob: Job? = null
     var mailbox by mutableStateOf(MailboxPage())
     var mailboxChats by mutableStateOf<Map<String, Chat>>(emptyMap())
@@ -225,8 +231,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var attachments by mutableStateOf<List<PendingAttachment>>(emptyList())
     var attachmentsSupported by mutableStateOf(false)
     var regentVisible = false
+    private var chatVisibleState by mutableStateOf(false)
     /** The open conversation is on screen, so its finished replies count as read. */
-    var chatVisible by mutableStateOf(false)
+    var chatVisible: Boolean
+        get() = chatVisibleState
+        set(value) {
+            if (chatVisibleState == value) return
+            chatVisibleState = value
+            if (!value) speech.stopAll()
+        }
     var liveParts by mutableStateOf<List<MessagePart>>(emptyList())
     var liveCitationSources by mutableStateOf<List<CitationSource>>(emptyList())
     var pendingApprovals by mutableStateOf<List<ApprovalRequest>>(emptyList())
@@ -317,6 +330,24 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private val retiredClients = mutableListOf<MobileClient>()
     val voice = VoiceSession(application, viewModelScope, { error = text(it) }, { refresh() },
         onChatBound = { bindVoiceChat(it) }, onEnded = { settleVoiceChat() })
+    val speech = SpeechPlaybackController(application, viewModelScope) { chatId, item -> mediaFile(chatId, item) }
+        .apply { setAutoplay(AppPreferences.autoplaySpeech) }
+    private var seedSpeechOnNextRefresh = false
+
+    fun setAutoplaySpeech(enabled: Boolean) {
+        AppPreferences.autoplaySpeech = enabled
+        speech.setAutoplay(enabled)
+    }
+
+    private fun canAutoplaySpeech(chatId: String): Boolean =
+        foreground && chatVisible && selected?.id == chatId && !voice.active
+
+    private fun handleSpeechTranscript(chatId: String, saved: Chat, allowAutoplay: Boolean) {
+        val shouldPlay = allowAutoplay && !seedSpeechOnNextRefresh && canAutoplaySpeech(chatId)
+        seedSpeechOnNextRefresh = false
+        if (shouldPlay) speech.enqueueAutomaticMessages(chatId, saved.messages)
+        else speech.seedMessages(saved.messages)
+    }
     // A call started from a new conversation: the composer it started from and
     // the chat the desktop created for it once the call is ready.
     private var voiceComposer: Chat? = null
@@ -565,6 +596,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         error = null
         val current = generation
         voiceComposer = null; voiceChatId = null
+        speech.stopAll()
         voice.start {
             var id = chat.id
             if (id.isEmpty()) {
@@ -749,6 +781,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (desktops.activeId in pushAlerts.refresh()) desktops.activeId?.let(::showPushAlerts)
         }
+        networkMonitor.start()
     }
 
     fun startDemo() {
@@ -851,6 +884,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         val invitation = try { PairingInvitation.parse(value, BuildConfig.DEBUG) }
         catch (failure: Exception) { handle(failure); return }
+        cancelReconnect()
         invitationText = ""
         pairingInvitation = null
         pairingPreview = null
@@ -884,7 +918,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (current == generation) { pairingPreview = selected.second.second; pairingInvitation = selected.first.copy(tls = selected.second.first) }
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (current == generation) handle(failure) }
-            finally { if (current == generation) { busy = false; pairingStatus = null } }
+            finally { if (current == generation) { busy = false; pairingStatus = null; pairingJob = null } }
             // The user chose this computer from their own devices, so there is nothing left to confirm.
             if (confirm && current == generation) {
                 if (pairingInvitation != null) approveDestination() else connectingComputer = null
@@ -907,6 +941,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun approveDestination() {
         val invitation = pairingInvitation ?: return
         if (busy) return
+        cancelReconnect()
         busy = true
         error = null
         val current = generation
@@ -954,7 +989,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                                 credential, nodeToken = if (recognized) known?.nodeToken.orEmpty() else "", clientProtocol = 1, previousToken = if (recognized && !reused) previous.orEmpty() else "",
                                 previousOrigin = if (recognized && !reused) known?.origin.orEmpty() else "",
                                 origins = invitation.origins, tls = invitation.tls, previousTLS = known?.tls, previousOrigins = known?.origins.orEmpty(),
-                                relay = invitation.relay ?: known?.relay)
+                                relay = invitation.relay ?: known?.relay,
+                                lastRoute = if (invitation.viaRelay) PreferredRoute.RELAY else PreferredRoute.DIRECT)
                             val name = desktopName ?: target?.name ?: defaultDesktopName(saved.origin)
                             val desktop = target?.copy(name = name, connection = saved) ?: SavedDesktop.create(name, saved)
                             var updated = desktops.upserting(desktop)
@@ -962,6 +998,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                             if (!connected) updated = updated.copy(activeId = desktop.id)
                             persist(updated)
                             if (!connected) { origin = saved.origin; canReconnect = true }
+                            val pendingReconnect = reconnectJob
+                            cancelReconnect()
+                            pendingReconnect?.join()
                             try { activate(desktop.id) }
                             catch (failure: BackendClient.HttpFailure) {
                                 // The generic handler forgets the active desktop, which may still be another one.
@@ -990,7 +1029,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (generation == current) { pairingInvitation = null; handle(failure) }
             } finally {
                 bootstrap.close()
-                if (generation == current) { busy = false; awaitingDesktop = false; pairingStatus = null; connectingComputer = null }
+                if (generation == current) { busy = false; awaitingDesktop = false; pairingStatus = null; connectingComputer = null; pairingJob = null }
             }
         }
     }
@@ -1006,7 +1045,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         reconnectStage = 0
         reconnectStatus = text(R.string.reconnect_finding)
         val relay = saved.relay
-        val route = resolveConnectionRoute(listOf(saved.origin) + saved.origins, relay != null) { route ->
+        val route = resolveConnectionRoute(
+            listOf(saved.origin) + saved.origins,
+            relay != null,
+            preferred = saved.lastRoute,
+            probeTimeoutMs = ReconnectTimeouts.PROBE_TIMEOUT_MS,
+        ) { route ->
             val probe = when (route) {
                 is ConnectionRoute.Direct -> BackendClient(Backend.parse(route.origin, BuildConfig.DEBUG), "", probeOnly = true, deviceTrust = saved.tls)
                 ConnectionRoute.Relay -> relayClient(requireNotNull(relay), "", probeOnly = true)
@@ -1014,8 +1058,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             try { probe.capabilities() } finally { probe.close() }
         }
         when (route) {
-            is ConnectionRoute.Direct -> saved = saved.copy(origin = route.origin)
-            ConnectionRoute.Relay -> viaRelay = true
+            is ConnectionRoute.Direct -> saved = saved.copy(origin = route.origin, lastRoute = PreferredRoute.DIRECT)
+            ConnectionRoute.Relay -> {
+                viaRelay = true
+                saved = saved.copy(lastRoute = PreferredRoute.RELAY)
+            }
         }
         require(saved.clientProtocol == 1)
         reconnectStage = 2
@@ -1024,7 +1071,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             ?: BackendClient(Backend.parse(saved.origin, BuildConfig.DEBUG), saved.hostToken, deviceTrust = saved.tls)
         try {
             if (saved.previousToken.isNotEmpty()) {
-                try { candidate.confirmPairing() }
+                try { withTimeout(ReconnectTimeouts.SESSION_CHECK_TIMEOUT_MS) { candidate.confirmPairing() } }
                 catch (failure: BackendClient.HttpFailure) {
                     if (failure.code != 401) throw failure
                     currentCoroutineContext().ensureActive()
@@ -1039,10 +1086,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             } else {
                 // A grant replacing a forgotten one stays provisional until confirmed, so activation
                 // must not succeed without it. Confirming a finalized grant is a no-op.
-                candidate.confirmPairing()
+                withTimeout(ReconnectTimeouts.SESSION_CHECK_TIMEOUT_MS) { candidate.confirmPairing() }
             }
-            candidate.capabilities()
-            val session = candidate.session()
+            val session = withTimeout(ReconnectTimeouts.SESSION_CHECK_TIMEOUT_MS) {
+                candidate.capabilities()
+                candidate.session()
+            }
             reconnectStage = 3
             reconnectStatus = text(R.string.reconnect_syncing)
             val (navigation, taskList, initialChat) = coroutineScope {
@@ -1080,6 +1129,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
+            speech.reset(initialChat.id.ifEmpty { null })
+            speech.seedMessages(initialChat.messages)
             restoreModel(initialChat)
             connected = true
             nodeAutomatic = candidate.supportsPhoneNode
@@ -1161,7 +1212,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             },
             install = { direct ->
                 val latest = requireNotNull(desktops.desktop(id)).connection
-                val updated = latest.copy(origin = direct.backend.origin.toString())
+                val updated = latest.copy(origin = direct.backend.origin.toString(), lastRoute = PreferredRoute.DIRECT)
                 persist(desktops.updating(id, updated))
                 origin = updated.origin
                 retiredClients.add(relayed)
@@ -1172,26 +1223,269 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect() {
-        if (isDemo) return
+        if (isDemo || connected) return
         val id = desktops.activeId ?: return
-        if (busy || !canReconnect) return
-        busy = true
-        reconnecting = true
-        error = null
+        if (!canReconnect || checkingDesktop != null || (busy && !reconnecting)) return
+        reconnectDebounceJob?.cancel()
+        reconnectDebounceJob = null
+        val epoch = ++reconnectEpoch
+        val previous = reconnectJob
+        previous?.cancel()
         reconnectJob = viewModelScope.launch {
-            try { withTimeout(20_000) { activate(id) } }
-            catch (_: TimeoutCancellationException) { error = text(R.string.reconnect_unreachable) }
-            catch (failure: CancellationException) { throw failure }
-            catch (failure: java.io.IOException) {
-                if (failure is BackendClient.HttpFailure || failure is javax.net.ssl.SSLException) handle(failure)
-                else error = text(R.string.reconnect_unreachable)
+            try {
+                previous?.join()
+                if (epoch != reconnectEpoch || isDemo || connected || !canReconnect ||
+                    desktops.activeId != id || checkingDesktop != null || (busy && !reconnecting)) return@launch
+                busy = true
+                reconnecting = true
+                error = null
+                var retryAttempt = 0
+                while (currentCoroutineContext().isActive && foreground && !connected && epoch == reconnectEpoch) {
+                    if (desktops.desktop(id) == null || desktops.activeId != id) return@launch
+                    try {
+                        withTimeout(ReconnectTimeouts.ACTIVATE_TIMEOUT_MS) { activate(id) }
+                        return@launch
+                    } catch (failure: Exception) {
+                        if (epoch != reconnectEpoch) return@launch
+                        when (classifyReconnectError(failure)) {
+                            ReconnectFailureDisposition.CANCELLED -> throw failure
+                            ReconnectFailureDisposition.AUTH_REVOKED -> {
+                                forget()
+                                error = text(R.string.access_revoked)
+                                return@launch
+                            }
+                            ReconnectFailureDisposition.AUTH_FORBIDDEN,
+                            ReconnectFailureDisposition.NON_RETRYABLE -> {
+                                handle(failure)
+                                return@launch
+                            }
+                            ReconnectFailureDisposition.RETRYABLE -> {
+                                if (!foreground) return@launch
+                                reconnectStage = 0
+                                reconnectStatus = text(R.string.connection_retrying)
+                                val waitMs = reconnectBackoff.delayMillis(retryAttempt++)
+                                delay(waitMs)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (reconnectJob === currentCoroutineContext()[Job]) {
+                    busy = false; reconnecting = false; reconnectStatus = null; reconnectStage = 0; reconnectJob = null
+                }
             }
-            catch (failure: Exception) { handle(failure) }
-            finally { busy = false; reconnecting = false; reconnectStatus = null; reconnectStage = 0; reconnectJob = null }
         }
     }
 
-    fun cancelReconnect() { reconnectJob?.cancel() }
+    private fun scheduleReconnect() {
+        if (isDemo || !foreground || !canReconnect) return
+        val id = desktops.activeId ?: return
+        if (pairingJob?.isActive == true || checkingDesktop != null) return
+        reconnectDebounceJob?.cancel()
+        reconnectDebounceJob = null
+        val epoch = ++reconnectEpoch
+        val previous = reconnectJob
+        previous?.cancel()
+        reconnectDebounceJob = viewModelScope.launch {
+            delay(ReconnectTimeouts.DEBOUNCE_MS)
+            if (!foreground || epoch != reconnectEpoch) return@launch
+            previous?.join()
+            if (!foreground || epoch != reconnectEpoch || isDemo ||
+                pairingJob?.isActive == true || checkingDesktop != null ||
+                desktops.activeId != id || !canReconnect) return@launch
+            reconnectDebounceJob = null
+            if (!connected) {
+                connect()
+            } else {
+                recoverConnectedSession(id)
+            }
+        }
+    }
+
+    private fun handleNetworkChange() {
+        if (!foreground || isDemo || desktops.activeId == null || !canReconnect) return
+        client?.dropIdleConnections()
+        scheduleReconnect()
+    }
+
+    /**
+     * Checks and recovers an already-open session without resetting the open chat, drafts, or queue.
+     * Falls back across direct/relay routes and retries with exponential backoff while in the foreground.
+     */
+    private fun recoverConnectedSession(id: String) {
+        if (isDemo || !foreground || !connected || desktops.activeId != id ||
+            pairingJob?.isActive == true || checkingDesktop != null) return
+        reconnectDebounceJob?.cancel()
+        reconnectDebounceJob = null
+        val epoch = ++reconnectEpoch
+        val previous = reconnectJob
+        previous?.cancel()
+        reconnectJob = viewModelScope.launch {
+            try {
+                previous?.join()
+                if (!foreground || !connected || isDemo || epoch != reconnectEpoch || desktops.activeId != id) return@launch
+                val activeClient = client as? BackendClient ?: return@launch
+                val currentGen = generation
+                activeClient.dropIdleConnections()
+                val initialOk = try {
+                    withTimeout(ReconnectTimeouts.SESSION_CHECK_TIMEOUT_MS) { activeClient.session() }
+                    if (!foreground || !connected || generation != currentGen || epoch != reconnectEpoch || desktops.activeId != id) return@launch
+                    connectionStalled = false
+                    refreshOnce(activeClient, currentGen, poll = false)
+                    if (!foreground || !connected || generation != currentGen || epoch != reconnectEpoch) return@launch
+                    selected?.takeIf { it.running }?.let { chat -> if (!streaming) observe(chat.id) }
+                    resumeNode()
+                    val saved = desktops.desktop(id)?.connection
+                    if (activeClient.relay != null && saved != null) startDirectUpgrade(id, saved, activeClient)
+                    true
+                } catch (failure: Exception) {
+                    if (epoch != reconnectEpoch) return@launch
+                    when (classifyReconnectError(failure)) {
+                        ReconnectFailureDisposition.CANCELLED -> throw failure
+                        ReconnectFailureDisposition.AUTH_REVOKED -> {
+                            forget()
+                            error = text(R.string.access_revoked)
+                            return@launch
+                        }
+                        ReconnectFailureDisposition.AUTH_FORBIDDEN -> {
+                            handle(failure, R.string.refresh_forbidden)
+                            return@launch
+                        }
+                        ReconnectFailureDisposition.NON_RETRYABLE -> {
+                            handle(failure, R.string.refresh_error)
+                            return@launch
+                        }
+                        ReconnectFailureDisposition.RETRYABLE -> {
+                            connectionStalled = true
+                            false
+                        }
+                    }
+                }
+                if (initialOk) return@launch
+
+                val failedWasDirect = activeClient.relay == null
+                var retryAttempt = 0
+                while (currentCoroutineContext().isActive && foreground && connected && !isDemo &&
+                    epoch == reconnectEpoch && desktops.activeId == id) {
+                    val saved = desktops.desktop(id)?.connection ?: return@launch
+                    val preferred = if (retryAttempt == 0 && failedWasDirect && saved.relay != null) {
+                        PreferredRoute.RELAY
+                    } else {
+                        saved.lastRoute
+                    }
+                    try {
+                        rebindConnectedClient(id, preferred)
+                        return@launch
+                    } catch (failure: Exception) {
+                        if (epoch != reconnectEpoch) return@launch
+                        when (classifyReconnectError(failure)) {
+                            ReconnectFailureDisposition.CANCELLED -> throw failure
+                            ReconnectFailureDisposition.AUTH_REVOKED -> {
+                                forget()
+                                error = text(R.string.access_revoked)
+                                return@launch
+                            }
+                            ReconnectFailureDisposition.AUTH_FORBIDDEN -> {
+                                handle(failure, R.string.refresh_forbidden)
+                                return@launch
+                            }
+                            ReconnectFailureDisposition.NON_RETRYABLE -> {
+                                handle(failure, R.string.refresh_error)
+                                return@launch
+                            }
+                            ReconnectFailureDisposition.RETRYABLE -> {
+                                if (!foreground) return@launch
+                                connectionStalled = true
+                                val waitMs = reconnectBackoff.delayMillis(retryAttempt++)
+                                delay(waitMs)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                if (reconnectJob === currentCoroutineContext()[Job]) reconnectJob = null
+            }
+        }
+    }
+
+    private suspend fun rebindConnectedClient(id: String, preferredRoute: PreferredRoute?) {
+        var saved = desktops.desktop(id)?.connection ?: throw CancellationException("desktop missing")
+        var viaRelay = false
+        val relay = saved.relay
+        val route = resolveConnectionRoute(
+            listOf(saved.origin) + saved.origins,
+            relay != null,
+            preferred = preferredRoute,
+            probeTimeoutMs = ReconnectTimeouts.PROBE_TIMEOUT_MS,
+        ) { route ->
+            val probe = when (route) {
+                is ConnectionRoute.Direct -> BackendClient(Backend.parse(route.origin, BuildConfig.DEBUG), "", probeOnly = true, deviceTrust = saved.tls)
+                ConnectionRoute.Relay -> relayClient(requireNotNull(relay), "", probeOnly = true)
+            }
+            try { probe.capabilities() } finally { probe.close() }
+        }
+        when (route) {
+            is ConnectionRoute.Direct -> saved = saved.copy(origin = route.origin, lastRoute = PreferredRoute.DIRECT)
+            ConnectionRoute.Relay -> {
+                viaRelay = true
+                saved = saved.copy(lastRoute = PreferredRoute.RELAY)
+            }
+        }
+        val candidate = saved.relay?.takeIf { viaRelay }?.let { relayClient(it, saved.hostToken) }
+            ?: BackendClient(Backend.parse(saved.origin, BuildConfig.DEBUG), saved.hostToken, deviceTrust = saved.tls)
+        var installed = false
+        try {
+            val session = withTimeout(ReconnectTimeouts.SESSION_CHECK_TIMEOUT_MS) {
+                candidate.capabilities()
+                candidate.session()
+            }
+            val expectedDeviceId = device?.id
+            if (expectedDeviceId != null && session.id != expectedDeviceId) {
+                throw IllegalStateException("Unexpected desktop device")
+            }
+            // Do not swap the transport underneath an active send/approval/voice call.
+            while (busy || voice.active || approvalBusy || stopInFlight || checkingDesktop != null) {
+                delay(150)
+                currentCoroutineContext().ensureActive()
+            }
+            currentCoroutineContext().ensureActive()
+            if (!foreground || !connected || isDemo || desktops.activeId != id || desktops.desktop(id) == null) {
+                throw CancellationException("session changed")
+            }
+            if (candidate.sessionRelay != null && candidate.sessionRelay != saved.relay) saved = saved.copy(relay = candidate.sessionRelay)
+            candidate.sessionDirect?.let { saved = saved.following(it, viaRelay) }
+            persist(desktops.updating(id, saved))
+            origin = saved.origin
+            if (streaming) {
+                client?.cancelLive()
+                streamJob?.cancel()
+                streaming = false
+                liveParts = emptyList()
+            }
+            client?.let(retiredClients::add)
+            client = candidate
+            installed = true
+            connectionStalled = false
+            pushAlertsSupported = candidate.supportsPushAlerts && pushAlerts.available
+            pushCategoriesSupported = candidate.supportsAlertCategories
+            val currentGen = generation
+            refreshOnce(candidate, currentGen, poll = false)
+            if (!foreground || !connected || generation != currentGen) return
+            selected?.takeIf { it.running }?.let { chat -> if (!streaming) observe(chat.id) }
+            resumeNode()
+            if (viaRelay) startDirectUpgrade(id, saved, candidate)
+        } catch (failure: Exception) {
+            if (!installed) candidate.close()
+            throw failure
+        }
+    }
+
+    fun cancelReconnect() {
+        reconnectEpoch++
+        reconnectDebounceJob?.cancel()
+        reconnectDebounceJob = null
+        reconnectJob?.cancel()
+    }
 
     private fun handle(failure: Exception, fallback: Int = R.string.request_error) {
         if (BuildConfig.DEBUG) {
@@ -1217,7 +1511,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun watchNavigation() {
         while (currentCoroutineContext().isActive && connected) {
-            if (foreground && !busy) refreshNow(poll = true)
+            if (foreground && !busy && reconnectJob?.isActive != true) refreshNow(poll = true)
             delay(10000)
         }
     }
@@ -1444,45 +1738,44 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * [poll] runs once and stays quiet; other refreshes retry a dropped connection twice, because
-     * right after the phone wakes the network or relay link often fails the first try. A dropped
-     * connection only shows on the desktop label unless [quiet] is false; refusals still raise an error.
+     * Syncs the open session; retryable network/5xx errors mark the connection stalled and hand off
+     * to foreground recovery with exponential backoff, while 401/403 and other 4xx stop immediately.
      */
     private suspend fun refreshNow(poll: Boolean = false, quiet: Boolean = poll) {
         val api = client ?: return
         val current = generation
-        val attempts = if (poll) 1 else 3
-        for (attempt in 0 until attempts) {
-            try {
-                refreshOnce(api, current, poll)
-                if (current == generation && client === api) connectionStalled = false
-                return
-            } catch (error: CancellationException) { throw error }
-            catch (failure: Exception) {
-                if (BuildConfig.DEBUG) {
-                    val status = failure.message?.takeIf { it.matches(Regex("HTTP [0-9]{3}")) }
-                    android.util.Log.d("SuzentNetwork", "Refresh failure: ${failure.javaClass.simpleName} / ${status ?: failure.cause?.javaClass?.simpleName ?: "transport"}")
+        try {
+            refreshOnce(api, current, poll)
+            if (current == generation && client === api) connectionStalled = false
+        } catch (failure: Exception) {
+            if (BuildConfig.DEBUG && failure !is CancellationException) {
+                val status = failure.message?.takeIf { it.matches(Regex("HTTP [0-9]{3}")) }
+                android.util.Log.d("SuzentNetwork", "Refresh failure: ${failure.javaClass.simpleName} / ${status ?: failure.cause?.javaClass?.simpleName ?: "transport"}")
+            }
+            when (classifyReconnectError(failure)) {
+                ReconnectFailureDisposition.CANCELLED -> throw failure
+                ReconnectFailureDisposition.AUTH_REVOKED -> {
+                    if (current == generation && client === api) {
+                        forget()
+                        error = text(R.string.access_revoked)
+                    }
                 }
-                if (current != generation || client !== api) return
-                if (!isDroppedConnection(failure)) {
-                    handle(failure, if ((failure as? BackendClient.HttpFailure)?.code == 403) R.string.refresh_forbidden else R.string.refresh_error)
-                    return
+                ReconnectFailureDisposition.AUTH_FORBIDDEN -> {
+                    if (current == generation && client === api) handle(failure, R.string.refresh_forbidden)
                 }
-                if (attempt == attempts - 1) {
+                ReconnectFailureDisposition.NON_RETRYABLE -> {
+                    if (current == generation && client === api) handle(failure, R.string.refresh_error)
+                }
+                ReconnectFailureDisposition.RETRYABLE -> {
+                    if (current != generation || client !== api) return
                     connectionStalled = true
                     if (!quiet) error = text(R.string.refresh_unreachable)
-                    return
+                    if (foreground && !isDemo && reconnectJob?.isActive != true) {
+                        desktops.activeId?.let(::recoverConnectedSession)
+                    }
                 }
-                delay(1000L + 2000L * attempt)
             }
         }
-    }
-
-    /** A failure that retrying can fix, as opposed to the computer refusing the request. */
-    private fun isDroppedConnection(failure: Exception): Boolean = when (failure) {
-        is BackendClient.HttpFailure -> failure.code >= 500 || failure.code == 408 || failure.code == 429
-        is RelayCryptoFailure, is javax.net.ssl.SSLPeerUnverifiedException -> false
-        else -> failure is java.io.IOException
     }
 
     private suspend fun refreshOnce(api: MobileClient, current: Int, poll: Boolean) {
@@ -1536,6 +1829,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val status = api.chatStatuses(listOf(id)).firstOrNull()
                 if (status != null && status.running == shown.running) {
                     if (current == generation && selected?.id == id && !streaming) {
+                        seedSpeechOnNextRefresh = false
                         selected = shown.copy(title = status.title.ifEmpty { shown.title }, pinned = status.pinned)
                         if (chatVisible && foreground) clearUnread(api, id)
                         if (status.running) observe(id)
@@ -1546,6 +1840,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             when (val fetched = fetchChat(api, id, includeModels = !poll && shown?.models.isNullOrEmpty())) {
                 ChatFetch.NotModified -> {
                     if (current == generation && selected?.id == id && !streaming) {
+                        seedSpeechOnNextRefresh = false
                         if (chatVisible && foreground) clearUnread(api, id)
                         if (shown?.running == true) observe(id)
                     }
@@ -1554,12 +1849,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     val chat = applyFetchedChat(shown, fetched)
                     if (current == generation && selected?.id == id && !streaming) {
                         selected = chat
+                        handleSpeechTranscript(id, chat, allowAutoplay = poll)
                         if (chatVisible && foreground) clearUnread(api, id)
                         if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
                         if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
                     }
                 }
             }
+        } else if (id.isNullOrEmpty()) {
+            seedSpeechOnNextRefresh = false
         }
     }
 
@@ -1589,6 +1887,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     chats = chats.filterNot { it.id == chat.id }
                     if (selected?.id == chat.id) {
                         streamJob?.cancel(); api.cancelLive()
+                        speech.reset(null)
                         selected = null; streaming = false
                         liveParts = emptyList(); pendingApprovals = emptyList(); draft = ""; discardAttachments()
                     }
@@ -1634,6 +1933,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         olderMessagesJob?.cancel()
         loadingOlderMessages = false
         voice.stop()
+        speech.reset(chat.id)
+        seedSpeechOnNextRefresh = false
         selected?.id?.let { drafts[it] = draft }
         generation++
         client?.cancelLive()
@@ -1655,6 +1956,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             else -> null
         }
         selected = instant ?: chat
+        instant?.let { speech.seedMessages(it.messages) }
         var hadCachedContent = instant != null
         openingChatId = if (hadCachedContent) null else chat.id
         if (hadCachedContent) openedVersion++
@@ -1676,6 +1978,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                             pinned = chat.pinned,
                             running = chat.running || diskCached.chat.running,
                         )
+                        speech.seedMessages(diskCached.chat.messages)
                         hadCachedContent = true
                         openingChatId = null
                         openedVersion++
@@ -1696,6 +1999,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (current == generation && selected?.id == chat.id) {
                             val saved = applyFetchedChat(selected, fetched)
                             selected = saved
+                            speech.seedMessages(saved.messages)
                             restoreModel(saved)
                             openingChatId = null
                             if (!hadCachedContent) openedVersion++
@@ -1732,6 +2036,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     val latest = selected
                     if (latest != null && latest.id == requestedChatId && latest.messageOffset == requestedBefore) {
                         val merged = prependOlderMessages(latest, result.chat)
+                        speech.seedMessages(result.chat.messages)
                         selected = merged
                         cacheDesktopId?.let { desktopId ->
                             val existingEtag = chatCache.getMemory(desktopId, requestedChatId)?.etag
@@ -1828,6 +2133,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 pendingApprovals = emptyList(); approvalChoices = emptyMap()
                 decidedApprovalIds = emptySet(); approvalEpoch++
                 liveParts = emptyList()
+                speech.reset(null)
                 selected = if (projectId == null) composer else composer.copy(projectId = projectId, projectName = projects.firstOrNull { it.id == projectId }?.name)
                 restoreModel(composer)
                 draft = ""
@@ -1951,6 +2257,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val id = selected?.id?.takeIf { it.isNotEmpty() } ?: return done(false)
         if (busy || message.isEmpty() || device?.permissions?.send != true || !redirectSupported) return done(false)
         var delivered = false
+        seedSpeechOnNextRefresh = false
         busy = true
         error = null
         val current = generation
@@ -2025,6 +2332,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             pendingStep = step.id
         }
         var delivered = false
+        if (!background) seedSpeechOnNextRefresh = false
         busy = true
         error = null
         val current = generation
@@ -2036,6 +2344,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     if (current != generation) return@launch
                     selected = created
                     id = created.id
+                    speech.reset(id)
+                    seedSpeechOnNextRefresh = false
                     modelPreferences.edit().putString("chatModel.$origin.$id", selectedModel).apply()
                     chats = listOf(created) + chats
                 }
@@ -2119,7 +2429,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val seen = received.get()
                 val next = buffer.drain()
                 val nextSources = buffer.citationSources()
-                next?.let { liveParts = it }
+                next?.let { parts ->
+                    liveParts = parts
+                    if (canAutoplaySpeech(id)) speech.enqueueAutomatic(id, parts)
+                }
                 if (liveCitationSources != nextSources) liveCitationSources = nextSources
                 // An empty drain can be a snapshot caught between its reset and its events; a quiet
                 // tick after it means the run really has nothing to show yet.
@@ -2160,6 +2473,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (current == generation && selected?.id == id) {
                             val saved = applyFetchedChat(selected, fetched)
                             selected = saved
+                            handleSpeechTranscript(id, saved, allowAutoplay = true)
                             chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = it.unread) else it }
                             liveParts = emptyList()
                             liveCitationSources = emptyList()
@@ -2206,7 +2520,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                                 val fetched = fetchChat(api, id, includeModels = false)
                                 if (selected?.id != id || generation != current) return
                                 if (fetched is ChatFetch.Updated && !streaming) {
-                                    selected = applyFetchedChat(selected, fetched)
+                                    val saved = applyFetchedChat(selected, fetched)
+                                    selected = saved
+                                    handleSpeechTranscript(id, saved, allowAutoplay = true)
                                     liveParts = emptyList()
                                 }
                             }
@@ -2215,7 +2531,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (!state.running && !streaming && (previousRunning || previousPending && visiblePending.isEmpty()) && !fetchedWithin(id, 3_000)) {
                             val fetched = fetchChat(api, id, includeModels = false)
                             if (selected?.id == id && generation == current && !streaming) {
-                                if (fetched is ChatFetch.Updated) selected = applyFetchedChat(selected, fetched)
+                                if (fetched is ChatFetch.Updated) {
+                                    val saved = applyFetchedChat(selected, fetched)
+                                    selected = saved
+                                    handleSpeechTranscript(id, saved, allowAutoplay = true)
+                                }
                                 liveParts = emptyList()
                             }
                         }
@@ -2280,6 +2600,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (!active) {
             connectionUpgrade.cancel()
             voice.stop()
+            speech.stopAll()
             cancelReconnect()
             client?.cancelLive()
             streamJob?.cancel()
@@ -2287,17 +2608,18 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             liveParts = emptyList()
             disconnectNode()
         } else {
-            val relayed = client as? BackendClient
-            val saved = connection
-            val id = desktops.activeId
-            if (relayed?.relay != null && saved != null && id != null) startDirectUpgrade(id, saved, relayed)
+            seedSpeechOnNextRefresh = true
+            if (isDemo) {
+                viewModelScope.launch {
+                    refreshNow(quiet = true)
+                    selected?.takeIf { it.running }?.let { chat -> observe(chat.id) }
+                }
+                return
+            }
             // Sockets idle while the app slept may be dead without knowing it yet.
             client?.dropIdleConnections()
-            if (!connected && canReconnect) connect()
-            viewModelScope.launch {
-                refreshNow(quiet = true)
-                selected?.takeIf { it.running }?.let { chat -> observe(chat.id) }
-                resumeNode()
+            if (desktops.activeId != null && canReconnect) {
+                scheduleReconnect()
             }
         }
     }
@@ -2445,6 +2767,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             // Nothing open to protect: abandon the reconnect in progress and try this desktop instead.
             viewModelScope.launch {
                 // A second tap must also cancel the attempt the first tap started, or two desktops race.
+                cancelReconnect()
                 while (true) { val pending = reconnectJob ?: break; pending.cancel(); pending.join() }
                 if (busy || connected) return@launch
                 persist(desktops.copy(activeId = id)); origin = desktop.connection.origin
@@ -2456,8 +2779,13 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         checkingDesktop = id
         error = null
+        val pendingRecovery = reconnectJob
+        cancelReconnect()
         switchJob = viewModelScope.launch {
-            try { withTimeout(20_000) { activate(id) } }
+            try {
+                pendingRecovery?.join()
+                withTimeout(ReconnectTimeouts.ACTIVATE_TIMEOUT_MS) { activate(id) }
+            }
             catch (_: TimeoutCancellationException) { error = text(R.string.desktop_unreachable, desktop.name) }
             catch (failure: CancellationException) { throw failure }
             catch (failure: BackendClient.HttpFailure) {
@@ -2552,6 +2880,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         retiredClients.forEach { it.close() }
         retiredClients.clear()
         voice.stop()
+        speech.reset(null)
         scheduledTasks = emptyList()
         regentBoard = RegentBoard()
         mailbox = MailboxPage(); mailboxLoading = false; mailboxChats = emptyMap(); mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
@@ -2587,7 +2916,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     private fun clearSession() {
         pairingJob?.cancel()
-        reconnectJob?.cancel()
+        cancelReconnect()
         resetSession()
         busy = false
         canReconnect = connection?.clientProtocol == 1
@@ -2598,10 +2927,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        networkMonitor.stop()
+        cancelReconnect()
         connectionUpgrade.cancel()
         retiredClients.forEach { it.close() }
         retiredClients.clear()
-        voice.stop(); disconnectNode(); client?.close()
+        voice.stop(); speech.release(); disconnectNode(); client?.close()
     }
 }
 

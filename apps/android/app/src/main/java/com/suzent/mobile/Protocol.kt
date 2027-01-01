@@ -68,8 +68,7 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                                 outcome = part.opt("outcome") as? String ?: "", truncated = part.optBoolean("truncated"),
                                 surface = part.optJSONObject("surface")?.let(A2UISurface::parse),
                                 media = part.optJSONArray("media")?.let { items -> (0 until items.length()).mapNotNull { mediaIndex ->
-                                    items.optJSONObject(mediaIndex)?.let { item -> MediaItem(item.optString("id"), item.optString("kind"), item.optString("name")) }
-                                        ?.takeIf { it.id.matches(Regex("^[0-9a-f]{32}$")) && it.kind in setOf("image", "video", "audio", "file") }
+                                    items.optJSONObject(mediaIndex)?.let(MediaItem::parse)
                                 } } ?: emptyList(),
                                 citationSources = (0 until sources.length()).mapNotNull { sourceIndex ->
                                     sources.optJSONObject(sourceIndex)?.let { source -> CitationSource(

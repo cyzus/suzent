@@ -85,7 +85,7 @@ public final class SuzentClient: Sendable {
     /// Reaches the desktop through its owner's relay. The relay's TLS ends at the relay, so the
     /// desktop is authenticated by the end-to-end handshake against the key from pairing instead.
     public convenience init(relay: RelayRoute, token: String, probeOnly: Bool = false) throws {
-        let tunnel = try RelayTunnel(route: relay)
+        let tunnel = try RelayTunnel(route: relay, handshakeTimeout: probeOnly ? ReconnectTimeouts.probe : .seconds(15))
         try self.init(backend: tunnel.backend, token: token, probeOnly: probeOnly, deviceTrust: nil, tunnel: tunnel)
     }
 
@@ -96,8 +96,7 @@ public final class SuzentClient: Sendable {
         self.token = token
         self.tunnel = tunnel
         let config = URLSessionConfiguration.ephemeral
-        // A relay adds a round trip through the internet and a handshake before the first request.
-        let probe: TimeInterval = tunnel == nil ? 3 : 10
+        let probe: TimeInterval = 4.5
         config.timeoutIntervalForRequest = probeOnly ? probe : 90
         config.timeoutIntervalForResource = probeOnly ? probe : 3600
         config.urlCache = nil

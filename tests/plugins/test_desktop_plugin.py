@@ -259,6 +259,19 @@ def test_desktop_reads_are_read_only_and_act_requires_approval() -> None:
 
 
 def test_desktop_validates_invalid_calls_before_approval() -> None:
+    for verb in ("wait_change", "wait_stable"):
+        wait = f"{verb} 0 0 500 500 1000"
+        for lines in ([wait], ["click 20 30", wait]):
+            assert (
+                DesktopTool.invalid_call_reason({"action": "act", "lines": lines})
+                is None
+            )
+        assert (
+            DesktopTool.invalid_call_reason(
+                {"action": "act", "lines": [wait, "click 20 30"]}
+            )
+            is not None
+        )
     assert DesktopTool.invalid_call_reason({"action": "bogus"}) is not None
     assert DesktopTool.invalid_call_reason({"action": "find"}) is not None
     assert DesktopTool.invalid_call_reason({"action": "act"}) is not None
