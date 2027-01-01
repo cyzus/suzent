@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.16.4] - 2027-01-02
+## [mobile-v0.16.4] - 2027-01-01
 
 ### Release notes
 - Edit suggested replies below the conversation and see Regent’s next steps on your phone
