@@ -400,11 +400,20 @@ private fun RegentWakeupsSection(
 }
 
 /**
- * Desktop's ChatStatusMark, as a dot: a blocking question or approval is yellow, an ordinary wait a grey outline,
- * running a pulsing blue, idle a quiet grey and resolved green.
+ * Desktop's ChatStatusMark: a blocking question or approval is a yellow dot, an ordinary wait a grey outline,
+ * running a pulsing blue dot, idle a quiet grey dot and resolved a muted borderless checkmark.
  */
 @Composable
 fun ChatStatusMark(kind: String) {
+    if (kind == "resolved") {
+        Icon(
+            painterResource(R.drawable.ic_message_check),
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
     val shape = androidx.compose.foundation.shape.CircleShape
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val base = Modifier.size(8.dp)
@@ -418,7 +427,6 @@ fun ChatStatusMark(kind: String) {
             } else 1f
             Box(base.graphicsLayer { this.alpha = alpha }.background(suzentLink, shape))
         }
-        "resolved" -> Box(base.background(suzentSuccess.copy(alpha = .8f), shape))
         "idle" -> Box(base.background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f), shape))
         else -> Box(base.border(2.dp, Color(if (dark) 0xFFA3A3A3 else 0xFF737373), shape))
     }
