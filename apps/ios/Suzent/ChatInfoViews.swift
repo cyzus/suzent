@@ -380,7 +380,7 @@ struct ChatStatusMark: View {
                         withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dimmed = true }
                     }
             case "resolved":
-                shape.fill(Color(presentation: PresentationTokens.green)).overlay(shape.strokeBorder(Color.black.opacity(0.15), lineWidth: 1))
+                shape.fill(Color.suzentSuccess.opacity(0.8))
             case "idle":
                 shape.fill(Color.suzentMuted.opacity(0.35))
             default:

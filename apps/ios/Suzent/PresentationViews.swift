@@ -32,6 +32,7 @@ extension Color {
     static let suzentTableStripe = Color(uiColor: .suzentAdaptive(light: PresentationTokens.table_stripe_light, dark: PresentationTokens.table_stripe_dark))
     static let suzentTableBorder = Color(uiColor: .suzentAdaptive(light: PresentationTokens.table_border_light, dark: PresentationTokens.table_border_dark))
     static let suzentDanger = Color(uiColor: .suzentAdaptive(light: PresentationTokens.danger, dark: PresentationTokens.danger_dark))
+    static let suzentSuccess = Color(uiColor: .suzentAdaptive(light: PresentationTokens.success, dark: PresentationTokens.success_dark))
     /// The shared accent. Light mode keeps the bright yellow; dark mode uses the deeper one.
     static let suzentYellow = Color(uiColor: .suzentAdaptive(light: PresentationTokens.yellow, dark: PresentationTokens.yellow_dark))
     static let suzentCountBadge = Color(uiColor: .suzentAdaptive(light: PresentationTokens.count_badge_light, dark: PresentationTokens.count_badge_dark))
