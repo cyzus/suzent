@@ -28,6 +28,8 @@ public enum PresentationTokens {
     public static let selection_dark: UInt32 = 0x3F3F46
     public static let danger: UInt32 = 0xC93B3B
     public static let danger_dark: UInt32 = 0xD85E5E
+    public static let success: UInt32 = 0x10B981
+    public static let success_dark: UInt32 = 0x34D399
     public static let error_surface: UInt32 = 0xFFE1E1
     public static let error_surface_dark: UInt32 = 0x4A1D1D
     public static let info: UInt32 = 0x0369A1

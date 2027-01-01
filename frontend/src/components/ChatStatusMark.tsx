@@ -16,7 +16,7 @@ const colors: Record<ChatStatusMarkKind, string> = {
   reply: waitingOutline,
   task: waitingOutline,
   idle: 'bg-neutral-300 dark:bg-zinc-600',
-  resolved: 'bg-brutal-green ring-1 ring-inset ring-black/15',
+  resolved: 'bg-emerald-500/80 dark:bg-emerald-400/80',
 };
 
 export function ChatStatusMark({

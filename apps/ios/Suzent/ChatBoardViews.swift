@@ -595,9 +595,9 @@ struct DailyBriefCard: View {
             }
             ForEach(brief.items) { row in
                 Button { open(row) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: row.state == .resolved || row.todo?.kind == "review" ? "checkmark.circle" : "circle")
-                            .font(.system(size: 12)).foregroundStyle(Color.suzentMuted)
+                    HStack(alignment: .top, spacing: 8) {
+                        ChatStatusMark(kind: row.state == .resolved || row.todo?.kind == "review" ? "resolved" : "idle")
+                            .padding(.top, 5)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.title).suzentFont(14, weight: .medium).lineLimit(2)
                             if let summary = row.todo?.outcome ?? row.summary, !summary.isEmpty {
@@ -605,8 +605,10 @@ struct DailyBriefCard: View {
                             }
                         }
                         Spacer(minLength: 2)
-                        if let number = row.pr?.number { Text("#\(number)").suzentFont(12) }
-                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Color.suzentMuted)
+                        if let number = row.pr?.number {
+                            Text("#\(number)").suzentFont(12).foregroundStyle(Color.suzentMuted)
+                        }
+                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Color.suzentMuted).padding(.top, 4)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }

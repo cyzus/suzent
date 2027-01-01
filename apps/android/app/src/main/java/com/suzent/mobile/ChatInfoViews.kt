@@ -418,7 +418,7 @@ fun ChatStatusMark(kind: String) {
             } else 1f
             Box(base.graphicsLayer { this.alpha = alpha }.background(suzentLink, shape))
         }
-        "resolved" -> Box(base.background(Color(PresentationTokens.green), shape).border(1.dp, Color.Black.copy(alpha = .15f), shape))
+        "resolved" -> Box(base.background(suzentSuccess.copy(alpha = .8f), shape))
         "idle" -> Box(base.background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .35f), shape))
         else -> Box(base.border(2.dp, Color(if (dark) 0xFFA3A3A3 else 0xFF737373), shape))
     }
