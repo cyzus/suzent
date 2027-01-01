@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - React to screen changes and interrupt desktop tasks by voice
+- Align daily brief and resolved status mark colors across desktop and mobile
 
 ## [v0.34.6] - 2026-12-31
 
