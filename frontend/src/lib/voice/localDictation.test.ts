@@ -1,27 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { LocalDictation } from './localDictation';
 
-class WorkerStub {
-  postMessage = vi.fn();
-  terminate = vi.fn();
-  onmessage!: (event: { data: { type: string; text?: string } }) => void;
-}
-
 function start() {
-  const worker = new WorkerStub();
-  vi.stubGlobal(
-    'Worker',
-    class {
-      constructor() {
-        return worker;
-      }
-    }
-  );
-  vi.stubGlobal('document', { baseURI: 'https://localhost/' });
+  const invoke = vi.fn().mockResolvedValue(undefined);
+  const off = vi.fn();
+  const on = vi.fn().mockReturnValue(off);
+  vi.stubGlobal('window', { suzentDesktop: { invoke, on } });
   const text = vi.fn();
   const error = vi.fn();
   const session = new LocalDictation('zh-Hans', text, error);
-  return { worker, session, text, error };
+  const id = invoke.mock.calls[0][1].id;
+  const receive = (type: string, value?: string) => on.mock.calls[0][1]({ type, text: value, id });
+  return { session, invoke, receive, text, error, off };
 }
 
 afterEach(() => {
@@ -29,32 +19,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('orders audio before stop and accepts revisions until finalization', async () => {
-  const { worker, session, text } = start();
+it('orders PCM before stop and accepts revisions until finalization', async () => {
+  const { session, invoke, receive, text, off } = start();
   const pcm = new Int16Array([1, 2]);
   session.send(pcm);
-  worker.onmessage({ data: { type: 'text', text: '你' } });
+  receive('text', '你');
   expect(text).toHaveBeenCalledWith('你');
   const result = session.stop();
-  expect(worker.postMessage.mock.calls).toEqual([[{ language: 'zh-Hans' }], [pcm], ['stop']]);
-  worker.onmessage({ data: { type: 'done', text: '你好' } });
+  expect(invoke.mock.calls.map(([, args]) => args.action)).toEqual(['start', 'audio', 'stop']);
+  expect(new Int16Array(invoke.mock.calls[1][1].pcm)).toEqual(pcm);
+  receive('done', '你好');
   expect(await result).toBe('你好');
-  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(off).toHaveBeenCalledOnce();
 });
 
-it('terminates a stalled worker even when it becomes ready after stop', async () => {
+it('terminates a stalled native session even when ready arrives after stop', async () => {
   vi.useFakeTimers();
-  const { worker, session } = start();
+  const { session, receive, invoke } = start();
   const result = session.stop();
-  worker.onmessage({ data: { type: 'ready' } });
+  receive('ready');
   vi.advanceTimersByTime(180000);
   expect(await result).toBeNull();
-  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(invoke.mock.calls.at(-1)?.[1].action).toBe('cancel');
 });
 
-it('reports model errors and releases the worker', () => {
-  const { worker, error } = start();
-  worker.onmessage({ data: { type: 'error' } });
+it('reports local errors once and ignores late results', () => {
+  const { receive, error, text } = start();
+  receive('error');
+  receive('text', 'stale');
   expect(error).toHaveBeenCalledOnce();
-  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(text).not.toHaveBeenCalled();
 });

@@ -17,16 +17,18 @@ fun firebaseOption(name: String): String {
     return "\"$value\""
 }
 
-val dictationAssets = layout.buildDirectory.dir("generated/dictationAssets")
+val dictationOutput = layout.buildDirectory.dir("generated/nativeDictation")
 val prepareDictation by tasks.registering(Exec::class) {
     val source = rootProject.file("../../packages/dictation")
-    inputs.dir(source)
-    outputs.dir(dictationAssets)
-    commandLine("python3", source.resolve("build.py"), dictationAssets.get().dir("TinyASR").asFile)
+    inputs.files(fileTree(source) { include("build.py", "SHA256SUMS", "NOTICE.txt") })
+    outputs.dirs(dictationOutput.map { it.dir("assets") }, dictationOutput.map { it.dir("jni") })
+    commandLine("python3", source.resolve("build.py"), "android", dictationOutput.get().asFile)
 }
 
 android {
-    sourceSets["main"].assets.srcDir(dictationAssets)
+    androidResources { noCompress += listOf("tzf", "onnx") }
+    sourceSets["main"].assets.srcDir(dictationOutput.map { it.dir("assets") })
+    sourceSets["main"].jniLibs.srcDir(dictationOutput.map { it.dir("jni") })
     namespace = "com.suzent.mobile"
     compileSdk = 36
     defaultConfig {

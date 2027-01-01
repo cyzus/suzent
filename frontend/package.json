@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prepare:dictation": "python3 ../packages/dictation/build.py public/TinyASR",
+    "prepare:dictation": "uv run --no-project python ../packages/dictation/build.py desktop ../apps/desktop/resources/TinyASR",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",

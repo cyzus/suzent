@@ -1,4 +1,9 @@
-import { localLanguage, languages, preference } from '../../lib/voice/localDictation';
+import {
+  hasLocalDictation,
+  localLanguage,
+  languages,
+  preference,
+} from '../../lib/voice/localDictation';
 import { BrutalRange } from '../BrutalRange';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import {
@@ -477,6 +482,10 @@ export function VoiceSettingsCard({
     ttsSliders.length === 3 ? 'sm:grid-cols-3' : ttsSliders.length === 2 ? 'sm:grid-cols-2' : '';
 
   const [dictationLanguage, setDictationLanguage] = useState(localLanguage);
+  const [localAvailable, setLocalAvailable] = useState(false);
+  useEffect(() => {
+    void hasLocalDictation().then(setLocalAvailable);
+  }, []);
   const hasRealtimeSpeed = realtimeVoiceOptions.speed;
   const hasRealtimeSensitivity =
     !effectiveRealtimeModel || effectiveRealtimeModel.startsWith('gemini/');
@@ -484,7 +493,7 @@ export function VoiceSettingsCard({
 
   return (
     <div className="space-y-4">
-      {(__TINYASR__ || dictationLanguage) && (
+      {(localAvailable || dictationLanguage) && (
         <SettingsCard>
           <SectionCardHeader
             title={t('voice.dictation.button')}

@@ -3,6 +3,8 @@
 import gzip
 import hashlib
 import os
+import platform
+import zipfile
 from pathlib import Path
 import shutil
 import sys
@@ -12,7 +14,6 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 REV = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 FILES = {
-    "web/tinyasr.wasm": "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7",
     "models/silero_vad.onnx.gz": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
     "models/zh.tzf.gz": "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea",
     "models/en-es-it-pt.tzf.gz": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
@@ -20,14 +21,17 @@ FILES = {
 CACHE = Path(os.getenv("TINYASR_CACHE", Path.home() / ".cache/suzent/tinyasr" / REV))
 
 
-def artifact(name):
+TAG = "tinyasr-v3"
+
+
+def artifact(name: str, digest: str, base: str) -> Path:
     path = CACHE / Path(name).name
-    if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == FILES[name]:
+    if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
         return path
-    url = f"https://raw.githubusercontent.com/dkaraush/tinyasr/{REV}/{name}"
+    url = f"{base}/{name}"
     with urllib.request.urlopen(url, timeout=180) as response:
         data = response.read()
-    if hashlib.sha256(data).hexdigest() != FILES[name]:
+    if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"Wrong checksum for {name}")
     with tempfile.NamedTemporaryFile(dir=CACHE, delete=False) as tmp:
         tmp.write(data)
@@ -35,19 +39,57 @@ def artifact(name):
     return path
 
 
-def build(out):
+def desktop_target() -> str:
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    arch = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(machine, machine)
+    return f"{system}-{arch}"
+
+
+def install_native(target: str, out: Path) -> None:
+    hashes = {}
+    for line in (HERE / "SHA256SUMS").read_text().splitlines():
+        digest, filename = line.split()
+        hashes[filename] = digest
+    name = f"{target}.zip"
+    if name not in hashes:
+        raise ValueError(f"Unsupported dictation target: {target}")
+    archive = artifact(
+        name, hashes[name], f"https://github.com/cyzus/suzent/releases/download/{TAG}"
+    )
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(out)
+
+
+def build(mode: str, out: Path) -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
+    match mode:
+        case "ios":
+            install_native("ios", out)
+            return
+        case "android":
+            install_native("android", out)
+            out = out / "assets/TinyASR"
+        case "desktop":
+            install_native(desktop_target(), out)
+            if os.name != "nt":
+                (out / "suzent-dictation").chmod(0o755)
+        case "models":
+            pass
+        case _:
+            raise ValueError(mode)
+
     out.mkdir(parents=True, exist_ok=True)
     for name in FILES:
-        path = artifact(name)
-        if name.endswith(".wasm"):
-            shutil.copyfile(path, out / path.name)
-            continue
+        path = artifact(
+            name,
+            FILES[name],
+            f"https://raw.githubusercontent.com/dkaraush/tinyasr/{REV}",
+        )
         with gzip.open(path) as src, (out / path.stem).open("wb") as dest:
             shutil.copyfileobj(src, dest)
-    for name in ("engine.js", "worker.js", "NOTICE.txt"):
-        shutil.copyfile(HERE / name, out / name)
+    shutil.copyfile(HERE / "NOTICE.txt", out / "NOTICE.txt")
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    build(sys.argv[1], Path(sys.argv[2]))

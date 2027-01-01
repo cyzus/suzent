@@ -146,9 +146,16 @@ jobs:
         working-directory: apps/android
       - name: Smoke test packaged offline speech models
         run: |
-          for language in zh-Hans en; do
-            node packages/dictation/test.mjs apps/android/app/build/generated/dictationAssets/TinyASR "$language"
+          apk=apps/android/app/build/outputs/apk/debug/app-debug.apk
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -tq "$apk" "lib/$abi/libsuzent_dictation.so"
           done
+          unzip -q "$apk" 'assets/TinyASR/*' -d "$RUNNER_TEMP"
+          python3 packages/dictation/build.py desktop "$RUNNER_TEMP/helper"
+          for language in zh-Hans en; do
+            "$RUNNER_TEMP/helper/suzent-dictation" "$language" </dev/null | grep '^done $'
+          done
+          diff -r "$RUNNER_TEMP/assets/TinyASR" "$RUNNER_TEMP/helper" -x suzent-dictation
       - uses: actions/upload-artifact@v7
         with:
           name: suzent-android-${{ needs.version.outputs.name }}-${{ needs.version.outputs.build }}-debug
