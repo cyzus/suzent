@@ -1,6 +1,9 @@
 export const en = {
   voice: {
     dictation: {
+      downloading: 'Downloading…',
+      verifying: 'Verifying…',
+      unpacking: 'Unpacking…',
       chinese: 'Chinese · 36 MiB',
       western: 'English, Spanish, Italian, Portuguese · 31 MiB',
       updating: 'Updating…',

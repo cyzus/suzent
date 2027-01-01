@@ -7,7 +7,13 @@ import { gunzip } from 'node:zlib';
 const unpack = promisify(gunzip);
 const vad = 'silero_vad.onnx';
 const packs = { zh: 'zh.tzf', en: 'en-es-it-pt.tzf' };
-type Catalog = { base: string; files: Record<string, { size: number; sha256: string }> };
+type Catalog = { base: string; files: Record<string, { size: number; archiveSize: number; sha256: string }> };
+
+export type PackProgress = {
+  stage: 'downloading' | 'verifying' | 'unpacking';
+  received: number;
+  total: number;
+};
 
 let updating = false;
 
@@ -15,21 +21,46 @@ export async function managePacks(
   root: string,
   cache: string,
   action: string,
-  pack: unknown
+  pack: unknown,
+  report?: (progress: PackProgress) => void
 ): Promise<string[]> {
   const catalog: Catalog = JSON.parse(await readFile(path.join(root, 'models.json'), 'utf8'));
   const cached = async (name: string): Promise<boolean> =>
     (await stat(path.join(cache, name)).catch(() => null))?.size === catalog.files[name].size;
 
+  let received = 0;
+  let total = 0;
   async function download(name: string): Promise<void> {
-    if (await cached(name)) return;
+    report?.({stage: 'downloading', received, total});
     const response = await fetch(catalog.base + name + '.gz', { signal: AbortSignal.timeout(900000) });
     if (!response.ok) throw new Error('Model download failed');
-    const archive = Buffer.from(await response.arrayBuffer());
+    if (!response.body) throw new Error('Missing model stream');
     const entry = catalog.files[name];
+    const archive = Buffer.alloc(entry.archiveSize);
+    let offset = 0;
+    let last = received;
+    const reader = response.body.getReader();
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      if (offset + value.length > archive.length) {
+        await reader.cancel();
+        throw new Error('Unexpected archive size');
+      }
+      archive.set(value, offset);
+      offset += value.length;
+      received += value.length;
+      if (received - last >= 65536) {
+        report?.({stage: 'downloading', received, total});
+        last = received;
+      }
+    }
+    if (offset !== archive.length) throw new Error('Incomplete model archive');
+    report?.({stage: 'verifying', received, total});
     if (createHash('sha256').update(archive).digest('hex') !== entry.sha256) {
       throw new Error('Model checksum mismatch');
     }
+    report?.({stage: 'unpacking', received, total});
     const bytes = await unpack(archive, { maxOutputLength: entry.size });
     if (bytes.length !== entry.size) throw new Error('Incomplete model');
     const tmp = path.join(cache, randomUUID() + '.part');
@@ -50,8 +81,12 @@ export async function managePacks(
       if (action === 'download') {
         await mkdir(cache, { recursive: true });
         try {
-          await download(file);
-          await download(vad);
+          const pending = [];
+          for (const name of [file, vad]) {
+            if (!(await cached(name))) pending.push(name);
+          }
+          total = pending.reduce((sum, name) => sum + catalog.files[name].archiveSize, 0);
+          for (const name of pending) await download(name);
         } catch (error) {
           await rm(path.join(cache, file), { force: true });
           throw error;

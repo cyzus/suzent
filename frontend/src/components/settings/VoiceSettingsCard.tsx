@@ -1,4 +1,4 @@
-import { invoke } from '../../lib/desktop';
+import { invoke, listen, type Unlisten } from '../../lib/desktop';
 import {
   hasLocalDictation,
   localLanguage,
@@ -35,6 +35,12 @@ import { useI18n } from '../../i18n';
 import { useSystemVoices } from '../chat/SpeechPlayer';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { VOICE_SETTINGS_EVENT } from '../../hooks/useWakeWord';
+
+interface PackProgress {
+  received: number;
+  total: number;
+  stage: 'downloading' | 'verifying' | 'unpacking';
+}
 
 interface VoiceSettings {
   autoplay: boolean;
@@ -489,17 +495,24 @@ export function VoiceSettingsCard({
   const [dictationLanguage, setDictationLanguage] = useState(localLanguage);
   const [localAvailable, setLocalAvailable] = useState(false);
   const [installed, setInstalled] = useState<string[]>([]);
+  const [progress, setProgress] = useState<PackProgress | null>(null);
   const [pendingPack, setPendingPack] = useState('');
   const [packError, setPackError] = useState(false);
   const packFor = (language: string): string => (language.startsWith('zh') ? 'zh' : 'en');
   const updatePacks = async (action: 'packs' | 'download' | 'delete', pack = ''): Promise<void> => {
     setPendingPack(pack);
     setPackError(false);
+    let unsubscribe: Unlisten | undefined;
     try {
+      if (action === 'download') {
+        unsubscribe = await listen<PackProgress>('dictation-progress', setProgress);
+      }
       setInstalled(await invoke<string[]>('dictation', { action, pack }));
     } catch {
       setPackError(true);
     } finally {
+      unsubscribe?.();
+      setProgress(null);
       setPendingPack('');
     }
   };
@@ -574,6 +587,24 @@ export function VoiceSettingsCard({
               <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
                 {t('voice.dictation.packHint')}
               </p>
+              {progress && (
+                <div className="mt-3 space-y-1 text-xs tabular-nums">
+                  <div className="flex justify-between gap-2">
+                    <span>{t(`voice.dictation.${progress.stage}`)}</span>
+                    <span>
+                      {Math.floor((progress.received * 100) / progress.total)}% ·{' '}
+                      {(progress.received / 1048576).toFixed(1)} /{' '}
+                      {(progress.total / 1048576).toFixed(1)} MiB
+                    </span>
+                  </div>
+                  <progress
+                    className="block h-1.5 w-full accent-neutral-800 dark:accent-zinc-200"
+                    aria-label={t(`voice.dictation.${progress.stage}`)}
+                    value={progress.received}
+                    max={progress.total}
+                  />
+                </div>
+              )}
               {packError && (
                 <p role="alert" className="text-sm text-red-600">
                   {t('voice.dictation.packError')}

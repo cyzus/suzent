@@ -16,14 +16,17 @@ REV = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 FILES = {
     "silero_vad.onnx": (
         2204103,
+        1936861,
         "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
     ),
     "zh.tzf": (
         49852403,
+        37248441,
         "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea",
     ),
     "en-es-it-pt.tzf": (
         36923569,
+        32201841,
         "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
     ),
 }
@@ -89,8 +92,8 @@ def build(mode: str, out: Path) -> None:
     manifest = {
         "base": f"https://raw.githubusercontent.com/dkaraush/tinyasr/{REV}/models/",
         "files": {
-            name: {"size": size, "sha256": digest}
-            for name, (size, digest) in FILES.items()
+            name: {"size": size, "archiveSize": archive_size, "sha256": digest}
+            for name, (size, archive_size, digest) in FILES.items()
         },
     }
     (out / "models.json").write_text(json.dumps(manifest), encoding="utf-8")

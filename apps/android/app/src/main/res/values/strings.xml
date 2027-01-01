@@ -643,6 +643,10 @@
     <string name="regent_no_command">Commands cannot be sent as suggested replies.</string>
     <string name="dictate">Dictate message</string>
     <string name="dictate_start">Preparing dictation…</string>
+    <string name="dictate_downloading">Downloading…</string>
+    <string name="dictate_verifying">Verifying…</string>
+    <string name="dictate_unpacking">Unpacking…</string>
+    <string name="dictate_progress">%1$d%% · %2$.1f / %3$.1f MiB</string>
     <string name="dictate_chinese">Chinese · 36 MiB</string>
     <string name="dictate_western">English, Spanish, Italian, Portuguese · 31 MiB</string>
     <string name="dictate_packs">Offline dictation</string>

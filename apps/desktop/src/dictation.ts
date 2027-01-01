@@ -72,7 +72,9 @@ export function dictate(root: string, sender: WebContents, args: Record<string, 
   const { action, id, language } = args;
   if (action === 'available') return existsSync(binary);
   if (action === 'packs' || action === 'download' || action === 'delete') {
-    return managePacks(root, cache, action, args.pack);
+    return managePacks(root, cache, action, args.pack, (progress) => {
+      if (!sender.isDestroyed()) sender.send('suzent:event', 'dictation-progress', progress);
+    });
   }
   if (typeof id !== 'string' || id.length > 64) throw new Error('Invalid session');
   const session = sessions.get(sender);

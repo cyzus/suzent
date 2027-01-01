@@ -63,3 +63,6 @@ def test_catalog_only(
     catalog = json.loads((out / "models.json").read_text())
     assert set(catalog["files"]) == {"zh.tzf", "en-es-it-pt.tzf", "silero_vad.onnx"}
     assert builder.REV in catalog["base"]
+    assert all(
+        0 < entry["archiveSize"] < entry["size"] for entry in catalog["files"].values()
+    )

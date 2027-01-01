@@ -640,6 +640,10 @@
     <string name="regent_no_command">建议回复不能以斜杠命令开头。</string>
     <string name="dictate">语音输入</string>
     <string name="dictate_start">正在准备听写…</string>
+    <string name="dictate_downloading">下载中…</string>
+    <string name="dictate_verifying">校验中…</string>
+    <string name="dictate_unpacking">解压中…</string>
+    <string name="dictate_progress">%1$d%% · %2$.1f / %3$.1f MiB</string>
     <string name="dictate_chinese">中文 · 36 MiB</string>
     <string name="dictate_western">英、西、意、葡语 · 31 MiB</string>
     <string name="dictate_packs">离线听写</string>

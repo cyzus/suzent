@@ -698,3 +698,6 @@
 "Offline dictation" = "离线听写";
 "The first download includes an additional 2 MiB for speech detection." = "首次下载还需约 2 MiB 的语音检测模型。";
 "Download a language pack to dictate offline." = "下载语言包后即可离线听写。";
+"Downloading…" = "下载中…";
+"Verifying…" = "校验中…";
+"Unpacking…" = "解压中…";

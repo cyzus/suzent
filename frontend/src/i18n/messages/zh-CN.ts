@@ -1,6 +1,9 @@
 export const zhCN = {
   voice: {
     dictation: {
+      downloading: '下载中…',
+      verifying: '校验中…',
+      unpacking: '解压中…',
       chinese: '中文 · 36 MiB',
       western: '英、西、意、葡语 · 31 MiB',
       updating: '正在更新…',
