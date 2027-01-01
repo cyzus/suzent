@@ -56,7 +56,7 @@ security unlock-keychain -p "$keychain_password" "$keychain"
 security import "$signing_dir/certificate.p12" -k "$keychain" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
 security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$keychain_password" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
-xcodegen generate --spec apps/ios/project.yml
+(cd apps/ios && xcodegen generate)
 xcodebuild -project apps/ios/Suzent.xcodeproj -scheme Suzent -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Suzent.xcarchive" \
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY='Apple Distribution' \

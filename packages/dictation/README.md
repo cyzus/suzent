@@ -20,7 +20,8 @@ A final flush revises the last partial result. Cancelling drops the session.
 Gradle downloads the four JNI libraries during preBuild. XcodeGen stages the
 static XCFramework in apps/ios/Vendor before project generation. Regenerate the
 project after updating the pins. Xcode bundles the models at build time.
-Both builds need Python 3.10+ and network access on the first run.
+Both builds need Python 3.9+ and network access on the first run.
+
 ## Desktop
 
 Run `npm run prepare:dictation` in `frontend/` on the target desktop OS and
@@ -55,6 +56,7 @@ After preparing desktop dictation, run `npm test` in apps/desktop.
 Set SUZENT_TEST_PCM to a raw 16 kHz mono PCM16LE Chinese recording and
 SUZENT_TEST_PHRASE to a phrase expected in the final transcript to test speech.
 The default test covers silence and a short final frame.
+
 On hardware test both paths offline after opening a chat. Deny Speech
 Recognition but allow Microphone on iOS, or use Android without an installed
 on-device speech service. Check preview revisions, final punctuation, draft

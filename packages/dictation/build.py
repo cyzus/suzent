@@ -63,21 +63,18 @@ def install_native(target: str, out: Path) -> None:
 
 def build(mode: str, out: Path) -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
-    match mode:
-        case "ios":
-            install_native("ios", out)
-            return
-        case "android":
-            install_native("android", out)
-            out = out / "assets/TinyASR"
-        case "desktop":
-            install_native(desktop_target(), out)
-            if os.name != "nt":
-                (out / "suzent-dictation").chmod(0o755)
-        case "models":
-            pass
-        case _:
-            raise ValueError(mode)
+    if mode == "ios":
+        install_native("ios", out)
+        return
+    if mode == "android":
+        install_native("android", out)
+        out = out / "assets/TinyASR"
+    elif mode == "desktop":
+        install_native(desktop_target(), out)
+        if os.name != "nt":
+            (out / "suzent-dictation").chmod(0o755)
+    elif mode != "models":
+        raise ValueError(mode)
 
     out.mkdir(parents=True, exist_ok=True)
     for name in FILES:

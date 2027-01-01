@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 import io
 import hashlib
@@ -44,3 +45,7 @@ def test_reject_unverified_archive(
     with pytest.raises(ValueError, match="Wrong checksum"):
         builder.build("android", tmp_path / "app")
     assert not list(tmp_path.iterdir())
+
+
+def test_xcode_system_python_syntax(builder: ModuleType) -> None:
+    ast.parse(Path(builder.__file__).read_text(), feature_version=(3, 9))
