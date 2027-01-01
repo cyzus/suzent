@@ -6,13 +6,14 @@ use std::{
 use suzent_dictation::Recognizer;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let language = env::args().nth(1).ok_or("missing language")?;
+    let mut args = env::args().skip(1);
+    let language = args.next().ok_or("missing language")?;
     let root = env::current_dir()?;
-    let model = if language.starts_with("zh") {
-        "zh.tzf"
-    } else {
-        "en-es-it-pt.tzf"
-    };
+    let pack = args.next().ok_or("missing model pack")?;
+    if !valid_pack(&pack) {
+        return Err("invalid model pack".into());
+    }
+    let model = format!("{pack}.tzf");
     let mut session = Recognizer::open(
         &fs::read(root.join(model))?,
         &fs::read(root.join("silero_vad.onnx"))?,
@@ -53,4 +54,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writeln!(output, "done {}", result.replace(['\n', '\r'], " "))?;
     output.flush()?;
     Ok(())
+}
+
+fn valid_pack(pack: &str) -> bool {
+    pack.split('-')
+        .all(|code| !code.is_empty() && code.bytes().all(|byte| byte.is_ascii_lowercase()))
+}
+
+#[test]
+fn accepts_only_model_identifiers() {
+    for pack in ["zh", "en-es-it-pt", "nl-sv-no-da-is-af"] {
+        assert!(valid_pack(pack));
+    }
+    for pack in ["", "../other", "a/b", "zh.tzf", "a--b", "-a", "c:foo"] {
+        assert!(!valid_pack(pack));
+    }
 }
