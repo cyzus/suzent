@@ -117,6 +117,7 @@ Full documentation: https://suzent.com/zh-Hans/llms-full.txt
 - [Node Mesh — Security & Identity](https://suzent.com/zh-Hans/docs/developing/protocols/node-security)
 - [Relay protocol](https://suzent.com/zh-Hans/docs/developing/protocols/relay)
 - [Roadmap & known gaps](https://suzent.com/zh-Hans/docs/developing/roadmap)
+- [Desktop benchmarks](https://suzent.com/zh-Hans/docs/cua-benchmarks)
 - [Documentation](https://suzent.com/zh-Hans/docs)
 - [What Is a Sovereign AI Agent?](https://suzent.com/zh-Hans/sovereign)
 
