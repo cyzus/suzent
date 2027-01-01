@@ -137,8 +137,8 @@ class DesktopTool(Tool):
                     if ln.split()[0].lower() in {"wait_stable", "wait_change"}:
                         from suzent.desktop.conditions import RegionWait
 
-                        if not i or i != len(raw_lines) - 1:
-                            return "region wait must follow an action and end the batch"
+                        if i != len(raw_lines) - 1:
+                            return "region wait must end the batch"
                         RegionWait.parse(ln)
                         continue
                     parse_command_line(ln, allow_raw_coords=True)
