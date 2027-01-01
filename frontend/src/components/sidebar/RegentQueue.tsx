@@ -181,7 +181,7 @@ export function RegentQueueView({
           onContextMenu={(event) => openMenu(event, row)}
           title={reason ? `${row.title}\n${reason}` : row.title}
           aria-current={isSelected ? 'true' : undefined}
-          className={`grid w-full grid-cols-[12px_minmax(0,1fr)] gap-x-2.5 px-2.5 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${
+          className={`grid w-full grid-cols-[14px_minmax(0,1fr)] gap-x-2.5 px-2.5 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${
             isResolved ? 'py-1.5' : 'py-2'
           } ${
             isSelected

@@ -90,7 +90,8 @@ describe('RegentBoardSummary status marks', () => {
     const html = renderToStaticMarkup(<RegentBoardCounts />);
     expect(html).toContain('bg-brutal-yellow ring-1 ring-inset ring-black/25');
     expect(html).toContain('bg-brutal-blue motion-safe:animate-pulse dark:bg-blue-400');
-    expect(html).toContain('bg-emerald-500/80 dark:bg-emerald-400/80');
+    expect(html).toContain('text-neutral-500 dark:text-zinc-400');
+    expect(html).toContain('<svg');
   });
 
   it('renders RegentBoardList with ChatStatusMark and sorts blocking waits before ordinary waits and running', () => {

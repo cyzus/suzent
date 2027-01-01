@@ -306,7 +306,7 @@ internal fun RegentDailyBrief(brief: RegentBrief, folded: Boolean, enabled: Bool
             brief.items.forEach { row ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button) { open(row.chatId, row.title) }
                     .heightIn(min = 48.dp).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.padding(top = 6.dp)) {
+                    Box(Modifier.padding(top = 3.dp).size(14.dp), contentAlignment = Alignment.Center) {
                         ChatStatusMark(if (row.finished) "resolved" else "idle")
                     }
                     Column(Modifier.weight(1f)) {

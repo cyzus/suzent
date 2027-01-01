@@ -30,7 +30,7 @@ const row = (chatId: string, extra: Partial<ChatStateRow> = {}): ChatStateRow =>
 });
 
 describe('DailyBriefView status colors', () => {
-  it('uses shared calm emerald resolved marks for finished rows and idle grey for moved rows', () => {
+  it('uses neutral borderless checkmarks for finished rows, idle grey for moved rows, and shared PR state colors', () => {
     const brief: DailyBrief = {
       since: new Date(2026, 11, 31, 5, 0),
       sinceYesterday: true,
@@ -53,7 +53,15 @@ describe('DailyBriefView status colors', () => {
             url: 'https://github.com/cyzus/suzent/pull/1149',
           },
         }),
-        row('moved', { state: 'idle' }),
+        row('moved', {
+          state: 'idle',
+          pr: {
+            number: 1278,
+            title: 'Open PR',
+            state: 'OPEN',
+            url: 'https://github.com/cyzus/suzent/pull/1278',
+          },
+        }),
       ],
       more: 8,
       running: 0,
@@ -62,11 +70,15 @@ describe('DailyBriefView status colors', () => {
 
     const html = renderToStaticMarkup(<DailyBriefView brief={brief} onOpenChat={() => {}} />);
 
-    expect(html).toContain('bg-emerald-500/80 dark:bg-emerald-400/80');
+    expect(html).toContain('text-neutral-500 dark:text-zinc-400');
+    expect(html).toContain('<svg');
     expect(html).toContain('bg-neutral-300 dark:bg-zinc-600');
+    expect(html).not.toContain('bg-emerald-500/80');
     expect(html).not.toContain('bg-brutal-green');
     expect(html).toContain('#1149');
     expect(html).toContain('text-purple-600 dark:text-purple-400');
+    expect(html).toContain('#1278');
+    expect(html).toContain('text-emerald-600 dark:text-emerald-400');
     expect(html).toContain('dailyBrief.more:8');
     expect(html).toContain('dailyBrief.waiting:1');
   });
