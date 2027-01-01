@@ -1286,8 +1286,9 @@ async def test_voice_enforces_chat_desktop_denial_policy(
     }
 
     class _FakeDB:
-        def get_chat(self, cid: str):
-            return policies_by_chat.get(cid)
+        def get_chat_config(self, cid: str):
+            chat = policies_by_chat.get(cid)
+            return chat.config if chat is not None else None
 
     monkeypatch.setattr(db_mod, "get_database", lambda: _FakeDB())
 

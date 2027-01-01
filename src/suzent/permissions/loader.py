@@ -435,10 +435,8 @@ def upsert_permission_rule(
     if destination == "session":
         if database is None or not chat_id:
             raise ValueError("session rules require a database and chat_id")
-        chat = database.get_chat(chat_id)
-        existing = list(
-            ((chat.config or {}) if chat else {}).get("permission_rules") or []
-        )
+        config = database.get_chat_config(chat_id) or {}
+        existing = list(config.get("permission_rules") or [])
         database.merge_chat_config(
             chat_id, {"permission_rules": _dedup_append(existing, rule)}
         )

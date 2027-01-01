@@ -462,8 +462,9 @@ def resolve_chat_permission_mode(chat_id: str | None) -> PermissionMode:
     try:
         from suzent.database import get_database
 
-        chat = get_database().get_chat(chat_id)
-        cfg = (chat.config or {}) if chat else {}
+        # Only the config column is needed; loading the chat log and agent state
+        # made every desktop policy check wait seconds on long conversations.
+        cfg = get_database().get_chat_config(chat_id) or {}
         raw = cfg.get("permission_mode")
         if isinstance(raw, str) and raw.strip():
             return PermissionMode(raw.strip())
@@ -484,8 +485,7 @@ def resolve_chat_desktop_denial(
     try:
         from suzent.database import get_database
 
-        chat = get_database().get_chat(chat_id)
-        cfg = (chat.config or {}) if chat else {}
+        cfg = get_database().get_chat_config(chat_id) or {}
         policy = cfg.get("tool_approval_policy")
         if isinstance(policy, dict) and (
             policy.get("DesktopTool") == "always_deny"
