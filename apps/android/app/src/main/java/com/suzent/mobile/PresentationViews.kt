@@ -211,6 +211,9 @@ val suzentInfo: Color
 val suzentWarning: Color
     @Composable get() = Color(if (isSystemInDarkTheme()) PresentationTokens.warning_dark else PresentationTokens.warning)
 
+val suzentSuccess: Color
+    @Composable get() = Color(if (isSystemInDarkTheme()) PresentationTokens.success_dark else PresentationTokens.success)
+
 val suzentLink: Color
     @Composable get() = Color(if (isSystemInDarkTheme()) PresentationTokens.link_dark else PresentationTokens.blue)
 

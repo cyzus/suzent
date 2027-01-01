@@ -30,6 +30,8 @@ object PresentationTokens {
     const val selection_dark: Long = 0xFF3F3F46
     const val danger: Long = 0xFFC93B3B
     const val danger_dark: Long = 0xFFD85E5E
+    const val success: Long = 0xFF10B981
+    const val success_dark: Long = 0xFF34D399
     const val error_surface: Long = 0xFFFFE1E1
     const val error_surface_dark: Long = 0xFF4A1D1D
     const val info: Long = 0xFF0369A1
