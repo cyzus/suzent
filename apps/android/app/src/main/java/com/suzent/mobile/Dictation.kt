@@ -164,7 +164,11 @@ internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
                         if (change.isConsumed || hold.current !== started) break
                         dy += change.positionChange().y
                         change.consume()
-                        hold.slide(dy <= -limit)
+                        val cancel = dy <= -limit
+                        if (cancel != hold.armed && AppPreferences.haptics) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        hold.slide(cancel)
                         if (!change.pressed) {
                             hold.release()
                             break

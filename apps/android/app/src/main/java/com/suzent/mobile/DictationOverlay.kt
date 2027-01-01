@@ -4,6 +4,11 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,40 +36,52 @@ internal fun DictationOverlay(hold: HoldDictation) {
     val session = hold.current ?: return
     if (session.finishing) return
     BackHandler { hold.cancel() }
-    val accent by animateColorAsState(if (hold.armed) Color(0xFFFF8078) else Color(0xFFFFDC62), label = "dictation")
-    val background by animateColorAsState(if (hold.armed) Color(0xFF35191D) else Color(0xFF17181B), label = "backdrop")
+    val colors = MaterialTheme.colorScheme
+    val accent by animateColorAsState(if (hold.armed) colors.error else colors.onSurface, label = "dictation")
     val listening = session.status == R.string.dictate_local || session.status == R.string.dictate_listen
     val status = if (listening) session.status else R.string.dictate_title
-    BoxWithConstraints(Modifier.fillMaxSize().background(background)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .38f))
         .pointerInput(Unit) {
             // The original pointer stays captured by the mic. Block new touches underneath.
             awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
-        }.safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        }.safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+        val transcriptLimit = maxHeight * .55f
         val compact = maxHeight < 440.dp
-        val padding = if (compact) 12.dp else 28.dp
-        Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(horizontal = 28.dp, vertical = padding)) {
+        val gap = if (compact) 8.dp else 20.dp
+        val shape = RoundedCornerShape(MobileRadius.card)
+        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+            .shadow(6.dp, shape).background(colors.surface, shape)
+            .border(1.dp, if (hold.armed) accent else suzentHairline, shape)
+            .padding(horizontal = 20.dp, vertical = gap), verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_dictate), null, Modifier.size(21.dp), tint = accent)
-                Text(stringResource(status), Modifier.weight(1f).padding(horizontal = 10.dp), color = accent,
-                    fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Icon(painterResource(R.drawable.ic_dictate), null, Modifier.size(18.dp), tint = accent)
+                Text(stringResource(status), Modifier.weight(1f).padding(horizontal = 8.dp), color = colors.onSurfaceVariant,
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 DictationClock(session)
             }
             val scroll = rememberScrollState()
             LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = padding).verticalScroll(scroll)) {
+            Box(Modifier.weight(1f, fill = false).fillMaxWidth()
+                .heightIn(min = if (compact) 32.dp else 94.dp, max = transcriptLimit).verticalScroll(scroll)) {
                 Text(session.text.ifBlank { stringResource(if (listening) R.string.dictate_placeholder else session.status) },
-                    color = Color.White.copy(alpha = if (session.text.isBlank()) .45f else if (hold.armed) .62f else 1f),
-                    fontSize = if (compact) 22.sp else 28.sp, lineHeight = if (compact) 31.sp else 41.sp,
+                    color = if (session.text.isBlank() || hold.armed) colors.onSurfaceVariant else colors.onSurface,
+                    fontSize = if (compact) 20.sp else 24.sp, lineHeight = if (compact) 28.sp else 34.sp,
                     fontWeight = FontWeight.Medium)
             }
-            DictationMeter(session, accent, Modifier.fillMaxWidth().height(if (compact) 36.dp else 72.dp))
-            Text(stringResource(when {
-                hold.armed -> R.string.dictate_cancel_release
-                else -> R.string.dictate_release
-            }), Modifier.align(Alignment.CenterHorizontally).padding(top = padding),
-                fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = if (hold.armed) accent else Color.White)
-            Text(stringResource(if (hold.armed) R.string.dictate_back else R.string.dictate_slide),
-                Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp), fontSize = 14.sp, color = Color.White.copy(alpha = .7f))
+            Column(Modifier.fillMaxWidth().background(accent.copy(alpha = if (hold.armed) .1f else .05f),
+                RoundedCornerShape(MobileRadius.control)).padding(vertical = if (compact) 6.dp else 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(if (hold.armed) R.string.dictate_cancel_release else R.string.dictate_release),
+                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = accent)
+                Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_chevron_down), null,
+                        Modifier.size(16.dp).rotate(if (hold.armed) 0f else 180f), tint = colors.onSurfaceVariant)
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(if (hold.armed) R.string.dictate_back else R.string.dictate_slide),
+                        fontSize = 14.sp, color = colors.onSurfaceVariant)
+                }
+                DictationMeter(session, accent, Modifier.fillMaxWidth().padding(top = gap).height(if (compact) 22.dp else 42.dp))
+            }
         }
     }
 }
@@ -80,7 +97,7 @@ private fun DictationClock(session: Dictation) {
         }
     }
     Text(String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60),
-        fontFamily = FontFamily.Monospace, fontSize = 15.sp, color = Color.White)
+        fontFamily = FontFamily.Monospace, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

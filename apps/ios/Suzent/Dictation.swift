@@ -152,63 +152,90 @@ struct DictationButton: View {
 struct DictationOverlay: View {
     let hold: HoldDictation
     @State private var started = Date()
+    @State private var transcriptHeight: CGFloat = 0
     @Environment(\.verticalSizeClass) private var sizeClass
 
-    private var accent: Color {
-        hold.armed ? Color(red: 1, green: 0.50, blue: 0.47) : Color(red: 1, green: 0.86, blue: 0.38)
-    }
+    private var accent: Color { hold.armed ? .red : .suzentText }
+    private var compact: Bool { sizeClass == .compact }
+    private var gap: CGFloat { compact ? 8 : 20 }
 
     var body: some View {
-        if let session = hold.session {
-            let compact = sizeClass == .compact
-            VStack(spacing: compact ? 12 : 28) {
-                HStack {
-                    Image(systemName: "mic.fill")
-                    Text(session.listening ? session.status : "Dictation")
-                    Spacer()
-                    Text(started, style: .timer).monospacedDigit().foregroundStyle(.white)
-                }
-                .foregroundStyle(accent).font(.subheadline.weight(.medium))
-                ScrollViewReader { reader in
-                    ScrollView {
-                        Group {
-                            if session.text.isEmpty {
-                                Text(session.listening ? "Speak now…" : session.status).opacity(0.5)
-                            } else {
-                                Text(verbatim: session.text).opacity(hold.armed ? 0.62 : 1)
-                            }
-                        }
-                        .font(compact ? .title2 : .title).fontWeight(.medium).lineSpacing(6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .id("transcript")
+        GeometryReader { bounds in
+            if let session = hold.session {
+                let shape = RoundedRectangle(cornerRadius: MobileRadius.card)
+                VStack(spacing: gap) {
+                    HStack {
+                        Image(systemName: "mic.fill").foregroundStyle(accent)
+                        Text(session.listening ? session.status : "Dictation")
+                        Spacer()
+                        Text(started, style: .timer).monospacedDigit()
                     }
-                    .onChange(of: session.text) { reader.scrollTo("transcript", anchor: .bottom) }
+                    .foregroundStyle(Color.suzentMuted).font(.subheadline.weight(.medium))
+                    transcript(session, limit: bounds.size.height * 0.55)
+                    guidance(session)
                 }
-                HStack(spacing: 3) {
-                    ForEach(session.levels.indices, id: \.self) { index in
-                        let level = session.levels[index]
-                        Capsule().fill(accent.opacity(0.4 + level * 0.6))
-                            .frame(maxWidth: 4)
-                            .frame(height: 4 + CGFloat(level) * (compact ? 28 : 60))
-                    }
-                }
-                .frame(height: compact ? 36 : 72)
-                VStack(spacing: 6) {
-                    Text(hold.armed ? LocalizedStringKey("Release to cancel") : "Release to insert")
-                        .font(.headline).foregroundStyle(hold.armed ? accent : .white)
-                    Text(hold.armed ? LocalizedStringKey("Slide back to keep dictating") : "Slide up to cancel")
-                        .font(.subheadline).opacity(0.7)
+                .padding(.horizontal, 20).padding(.vertical, gap)
+                .background(Color.suzentSurface, in: shape)
+                .overlay(shape.stroke(hold.armed ? accent : Color.suzentHairline, lineWidth: 1))
+                .shadow(color: Color.suzentShadow.opacity(0.12), radius: 8, y: 2)
+                .frame(maxWidth: 600)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .animation(.easeOut(duration: 0.15), value: hold.armed)
+                .suzentFeedback(.selection, trigger: hold.armed)
+            }
+        }
+        .background(Color.black.opacity(0.38).ignoresSafeArea())
+        .allowsHitTesting(false)
+    }
+
+    private func transcript(_ session: DictationSession, limit: CGFloat) -> some View {
+        let content = Group {
+            if session.text.isEmpty {
+                Text(session.listening ? "Speak now…" : session.status).foregroundStyle(Color.suzentMuted)
+            } else {
+                Text(verbatim: session.text).foregroundStyle(hold.armed ? Color.suzentMuted : Color.suzentText)
+            }
+        }
+        .font(compact ? .title3 : .title2).fontWeight(.medium).lineSpacing(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+
+        return ScrollViewReader { reader in
+            ScrollView {
+                content
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptHeight = $0 }
+                    .id("transcript")
+            }
+            .frame(height: min(limit, max(compact ? 32 : 94, transcriptHeight)))
+            .onChange(of: session.text) { reader.scrollTo("transcript", anchor: .bottom) }
+            .onChange(of: transcriptHeight) { reader.scrollTo("transcript", anchor: .bottom) }
+        }
+    }
+
+    private func guidance(_ session: DictationSession) -> some View {
+        VStack(spacing: 3) {
+            Text(hold.armed ? LocalizedStringKey("Release to cancel") : "Release to insert")
+                .font(.headline).foregroundStyle(accent)
+            HStack(spacing: 4) {
+                Image(systemName: hold.armed ? "chevron.down" : "chevron.up")
+                Text(hold.armed ? LocalizedStringKey("Slide back to keep dictating") : "Slide up to cancel")
+            }
+            .font(.subheadline).foregroundStyle(Color.suzentMuted)
+            HStack(spacing: 3) {
+                ForEach(session.levels.indices, id: \.self) { index in
+                    let level = session.levels[index]
+                    Capsule().fill(accent.opacity(0.4 + level * 0.6))
+                        .frame(maxWidth: 4)
+                        .frame(height: 4 + CGFloat(level) * (compact ? 16 : 36))
                 }
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 28).padding(.vertical, compact ? 12 : 28)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background((hold.armed ? Color(red: 0.21, green: 0.10, blue: 0.11)
-                         : Color(red: 0.09, green: 0.09, blue: 0.11)).ignoresSafeArea())
-            .animation(.easeOut(duration: 0.15), value: hold.armed)
-            .allowsHitTesting(false)
+            .frame(height: compact ? 22 : 42)
+            .padding(.top, gap)
         }
+        .padding(.vertical, compact ? 6 : 14)
+        .frame(maxWidth: .infinity)
+        .background(accent.opacity(hold.armed ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: MobileRadius.control))
     }
 }
 
