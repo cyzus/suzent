@@ -21,7 +21,7 @@ ANDROID = {
 
 def prepare() -> None:
     # The published 0.1.0 crate predates the Apache-licensed v10 API.
-    # Fetch just the sources, skipping the upstream repository's 1+ GiB of models.
+    # Fetch small blobs up front for Git for Windows, skipping the upstream repository's 1+ GiB of models.
     vendor = NATIVE / "vendor"
     dest = vendor / "tinyasr"
     if (dest / REV).exists():
@@ -34,7 +34,7 @@ def prepare() -> None:
 
         git("init", "-q")
         git("remote", "add", "origin", "https://github.com/dkaraush/tinyasr.git")
-        git("fetch", "--depth=1", "--filter=blob:none", "origin", REV)
+        git("fetch", "--depth=1", "--filter=blob:limit=2m", "origin", REV)
         git("checkout", REV, "--", "Cargo.toml", "src", "LICENSE")
 
         (Path(tmp) / REV).touch()
