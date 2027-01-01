@@ -636,6 +636,15 @@
     <string name="regent_no_command">Commands cannot be sent as suggested replies.</string>
     <string name="dictate">Dictate message</string>
     <string name="dictate_start">Preparing dictation…</string>
+    <string name="dictate_chinese">Chinese · 36 MiB</string>
+    <string name="dictate_western">English, Spanish, Italian, Portuguese · 31 MiB</string>
+    <string name="dictate_packs">Offline dictation</string>
+    <string name="dictate_restart">Start offline dictation</string>
+    <string name="dictate_missing">Download a language pack to dictate offline.</string>
+    <string name="dictate_download">Download</string>
+    <string name="dictate_delete">Delete</string>
+    <string name="dictate_vad">The first download includes an additional 2 MiB for speech detection.</string>
+    <string name="dictate_pack_error">Could not update the offline pack. Try again.</string>
     <string name="dictate_load">Loading offline model…</string>
     <string name="dictate_listen">Listening on device…</string>
     <string name="dictate_local">Listening with TinyASR…</string>

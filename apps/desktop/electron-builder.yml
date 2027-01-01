@@ -16,6 +16,7 @@ asar: true
 extraResources:
   - from: resources/TinyASR
     to: TinyASR
+    filter: [suzent-dictation, suzent-dictation.exe, models.json, NOTICE.txt]
   - from: resources/runtime
     to: runtime
   - from: resources/suzent

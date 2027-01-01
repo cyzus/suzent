@@ -1511,6 +1511,8 @@ private fun PreferencesSettingsView(back: () -> Unit) {
         SettingsSubpageHeader(stringResource(R.string.preferences), back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
             PreferencesSection(showHeader = false)
+            SettingsSection(stringResource(R.string.dictate_packs))
+            DictationPacks()
         }
     }
 }

@@ -49,3 +49,17 @@ def test_reject_unverified_archive(
 
 def test_xcode_system_python_syntax(builder: ModuleType) -> None:
     ast.parse(Path(builder.__file__).read_text(), feature_version=(3, 9))
+
+
+def test_catalog_only(
+    builder: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    monkeypatch.setattr(builder, "CACHE", tmp_path / "cache")
+    out = tmp_path / "TinyASR"
+    builder.build("metadata", out)
+    assert {entry.name for entry in out.iterdir()} == {"models.json", "NOTICE.txt"}
+    catalog = json.loads((out / "models.json").read_text())
+    assert set(catalog["files"]) == {"zh.tzf", "en-es-it-pt.tzf", "silero_vad.onnx"}
+    assert builder.REV in catalog["base"]

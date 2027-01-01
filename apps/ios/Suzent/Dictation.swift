@@ -30,11 +30,18 @@ private struct DictationSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var session = DictationSession()
+    @State private var offlineAttempt = 0
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
                 Text(session.status).foregroundStyle(.secondary)
+                if let pack = session.missing {
+                    DictationPacks(requested: pack) {
+                        session = DictationSession()
+                        offlineAttempt += 1
+                    }
+                }
                 ScrollViewReader { reader in
                     ScrollView {
                         Text(session.text).frame(maxWidth: .infinity, alignment: .leading).id("preview")
@@ -53,7 +60,7 @@ private struct DictationSheet: View {
             .navigationTitle("Dictate message").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-        .task { await session.run() }
+        .task(id: offlineAttempt) { await session.run(offlineOnly: offlineAttempt > 0) }
         .onChange(of: phase) { if phase == .background { session.stop(); dismiss() } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
             session.stop()
@@ -67,6 +74,7 @@ private struct DictationSheet: View {
     var status: LocalizedStringKey = "Preparing dictation…"
     var listening = false
     var done = false
+    var missing: DictationPack?
     private var endCapture: (() -> Void)?
     private var stopped = false
     private enum Failure: Error { case unavailable }
@@ -79,7 +87,7 @@ private struct DictationSheet: View {
         endCapture = nil
     }
 
-    func run() async {
+    func run(offlineOnly: Bool) async {
         guard await AVAudioApplication.requestRecordPermission() else {
             status = "Allow microphone access in Settings to use voice."
             return
@@ -94,7 +102,7 @@ private struct DictationSheet: View {
             try Task.checkCancellation()
             try audio.setCategory(.record, mode: .measurement)
             try audio.setActive(true)
-            if let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition,
+            if !offlineOnly, let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition,
                recognizer.isAvailable, await authorized() {
                 try Task.checkCancellation()
                 try? await system(recognizer)
@@ -102,6 +110,7 @@ private struct DictationSheet: View {
             try Task.checkCancellation()
             if text.isEmpty && !stopped { try await offline() }
             stop()
+            if missing != nil { return }
             status = text.isEmpty ? "No speech detected" : "Review your transcript"
         } catch {
             stop()
@@ -185,6 +194,12 @@ private struct DictationSheet: View {
         let code = language.components(separatedBy: "-")[0]
         let lang = code == "zh" ? (language.contains("Hant") ? "zh-Hant" : "zh-Hans")
             : (["es", "it", "pt"].contains(code) ? code : "en")
+        let pack: DictationPack = code == "zh" ? .chinese : .western
+        guard pack.installed else {
+            missing = pack
+            status = "Download a language pack to dictate offline."
+            return
+        }
         let recognizer = NativeDictation()
         try await recognizer.open(lang)
         try Task.checkCancellation()
@@ -212,10 +227,9 @@ private actor NativeDictation {
     private var handle: Handle?
 
     func open(_ language: String) throws {
-        let name = language.hasPrefix("zh") ? "zh" : "en-es-it-pt"
-        guard let modelURL = Bundle.main.url(forResource: name, withExtension: "tzf", subdirectory: "TinyASR"),
-              let vadURL = Bundle.main.url(forResource: "silero_vad", withExtension: "onnx", subdirectory: "TinyASR")
-        else { throw Failure.unavailable }
+        let pack: DictationPack = language.hasPrefix("zh") ? .chinese : .western
+        let modelURL = DictationPack.file(pack.rawValue)
+        let vadURL = DictationPack.file(DictationPack.vad)
         let model = try Data(contentsOf: modelURL, options: .mappedIfSafe)
         let vad = try Data(contentsOf: vadURL, options: .mappedIfSafe)
         let result = model.withUnsafeBytes { (m: UnsafeRawBufferPointer) in

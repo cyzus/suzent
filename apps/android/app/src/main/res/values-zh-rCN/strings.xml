@@ -633,6 +633,15 @@
     <string name="regent_no_command">建议回复不能以斜杠命令开头。</string>
     <string name="dictate">语音输入</string>
     <string name="dictate_start">正在准备听写…</string>
+    <string name="dictate_chinese">中文 · 36 MiB</string>
+    <string name="dictate_western">英、西、意、葡语 · 31 MiB</string>
+    <string name="dictate_packs">离线听写</string>
+    <string name="dictate_restart">开始离线听写</string>
+    <string name="dictate_missing">下载语言包后即可离线听写。</string>
+    <string name="dictate_download">下载</string>
+    <string name="dictate_delete">删除</string>
+    <string name="dictate_vad">首次下载还需约 2 MiB 的语音检测模型。</string>
+    <string name="dictate_pack_error">无法更新离线语言包，请重试。</string>
     <string name="dictate_load">正在加载离线模型…</string>
     <string name="dictate_listen">正在本机听写…</string>
     <string name="dictate_local">正在使用 TinyASR 听写…</string>

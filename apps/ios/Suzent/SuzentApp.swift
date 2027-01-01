@@ -1616,6 +1616,7 @@ struct ContentView: View {
     private var preferencesSettingsPage: some View {
         Form {
             PreferencesSection()
+            DictationPacks()
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

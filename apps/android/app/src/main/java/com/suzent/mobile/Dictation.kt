@@ -44,9 +44,10 @@ fun DictationButton(onInsert: (String) -> Unit) {
     val close = { allowed = null }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
     val context = LocalContext.current
-    val session = remember { Dictation() }
+    var retry by remember { mutableIntStateOf(0) }
+    val session = remember(retry) { Dictation() }
     if (allowed == true) {
-        LaunchedEffect(session) { session.run(context) }
+        LaunchedEffect(session) { session.run(context, retry > 0) }
     }
     AlertDialog(
         onDismissRequest = close,
@@ -54,6 +55,7 @@ fun DictationButton(onInsert: (String) -> Unit) {
         text = {
             Column {
                 Text(stringResource(if (allowed == true) session.status else R.string.voice_permission))
+                session.missing?.let { DictationPacks(it) { retry++ } }
                 val scroll = rememberScrollState()
                 Text(session.text, Modifier.heightIn(max = 240.dp).verticalScroll(scroll))
                 LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
@@ -77,10 +79,12 @@ private class Dictation {
     var done by mutableStateOf(false)
     val stop = CompletableDeferred<Unit>()
 
-    suspend fun run(context: Context) {
+    var missing by mutableStateOf<DictationPack?>(null)
+
+    suspend fun run(context: Context, offlineOnly: Boolean) {
         try {
             val recognized = try {
-                system(context)
+                !offlineOnly && system(context)
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 false
@@ -88,6 +92,7 @@ private class Dictation {
             if (!recognized && !stop.isCompleted && text.isBlank()) {
                 listening = false
                 offline(context)
+                if (missing != null) return
             }
             status = if (text.isBlank()) R.string.dictate_empty else R.string.dictate_review
         } catch (e: Exception) {
@@ -150,9 +155,16 @@ private class Dictation {
             "es", "it", "pt" -> locale.language
             else -> "en"
         }
+        val pack = if (lang.startsWith("zh")) DictationPack.Chinese else DictationPack.Western
+        val models = DictationModels(context)
+        if (!models.installed(pack)) {
+            missing = pack
+            status = R.string.dictate_missing
+            return
+        }
         // Acquire and release within the same coroutine even if loading is cancelled.
         withContext(Dispatchers.Default) {
-            val handle = NativeDictation.create(context, lang)
+            val handle = NativeDictation.create(models, pack, lang)
             try {
                 ensureActive()
                 record(handle)
@@ -213,17 +225,14 @@ private class Dictation {
 private object NativeDictation {
     private val loaded = runCatching { System.loadLibrary("suzent_dictation") }.isSuccess
 
-    private fun map(context: Context, name: String): ByteBuffer =
-        context.assets.openFd("TinyASR/$name").use { asset ->
-            FileInputStream(asset.fileDescriptor).use {
-                it.channel.map(FileChannel.MapMode.READ_ONLY, asset.startOffset, asset.length)
-            }
+    private fun map(models: DictationModels, name: String): ByteBuffer =
+        FileInputStream(models.file(name)).use {
+            it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.channel.size())
         }
 
-    fun create(context: Context, language: String): Long {
+    fun create(models: DictationModels, pack: DictationPack, language: String): Long {
         check(loaded)
-        val model = if (language.startsWith("zh")) "zh.tzf" else "en-es-it-pt.tzf"
-        return open(map(context, model), map(context, "silero_vad.onnx"), language).also { check(it != 0L) }
+        return open(map(models, pack.file), map(models, "silero_vad.onnx"), language).also { check(it != 0L) }
     }
 
     private external fun open(model: ByteBuffer, vad: ByteBuffer, language: String): Long

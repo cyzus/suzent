@@ -1,6 +1,15 @@
 export const en = {
   voice: {
     dictation: {
+      chinese: 'Chinese · 36 MiB',
+      western: 'English, Spanish, Italian, Portuguese · 31 MiB',
+      updating: 'Updating…',
+      inUse: 'In use',
+      remove: 'Delete',
+      download: 'Download',
+      packHint:
+        'The first download adds 2 MiB for speech detection. Switch dictation models before deleting an active pack.',
+      packError: 'Could not update the language packs. Try again.',
       server: 'Configured dictation model',
       offline: 'TinyASR runs on this device and never uploads recordings.',
       localError: 'Local dictation failed. Check that TinyASR is installed.',

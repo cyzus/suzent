@@ -1,3 +1,4 @@
+import { managePacks } from './dictationPacks';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -8,8 +9,8 @@ const languages = new Set(['zh-Hans', 'zh-Hant', 'en', 'es', 'it', 'pt']);
 const maxBytes = 181 * 16000 * 2;
 const sessions = new WeakMap<WebContents, ReturnType<typeof start>>();
 
-function start(sender: WebContents, binary: string, id: string, language: string) {
-  const child = spawn(binary, [language], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+function start(sender: WebContents, binary: string, cache: string, id: string, language: string) {
+  const child = spawn(binary, [language], { cwd: cache, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   const lines = createInterface({ input: child.stdout });
   let size = 0;
   let closed = false;
@@ -63,13 +64,16 @@ function start(sender: WebContents, binary: string, id: string, language: string
 
 // Each window owns at most one process. The renderer can select a language,
 // never an executable, filesystem path, shell argument or another window.
-export function dictate(root: string, sender: WebContents, args: Record<string, unknown>) {
+export function dictate(root: string, sender: WebContents, args: Record<string, unknown>, cache: string) {
   const binary = path.join(
     root,
     process.platform === 'win32' ? 'suzent-dictation.exe' : 'suzent-dictation'
   );
   const { action, id, language } = args;
   if (action === 'available') return existsSync(binary);
+  if (action === 'packs' || action === 'download' || action === 'delete') {
+    return managePacks(root, cache, action, args.pack);
+  }
   if (typeof id !== 'string' || id.length > 64) throw new Error('Invalid session');
   const session = sessions.get(sender);
   if (action === 'start') {
@@ -77,7 +81,7 @@ export function dictate(root: string, sender: WebContents, args: Record<string, 
       throw new Error('Local dictation unavailable');
     }
     session?.cancel();
-    sessions.set(sender, start(sender, binary, id, language));
+    sessions.set(sender, start(sender, binary, cache, id, language));
   } else if (session?.id === id) {
     if (action === 'audio') session.write(args.pcm);
     else if (action === 'stop') session.stop();

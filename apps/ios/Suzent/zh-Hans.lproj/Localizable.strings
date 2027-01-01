@@ -681,3 +681,12 @@
 "Dictation interrupted" = "听写中断";
 "Stop dictation" = "停止听写";
 "Insert into draft" = "插入草稿";
+
+"Chinese · 36 MiB" = "中文 · 36 MiB";
+"English, Spanish, Italian, Portuguese · 31 MiB" = "英、西、意、葡语 · 31 MiB";
+"Start offline dictation" = "开始离线听写";
+"Download" = "下载";
+"Could not update the offline pack. Try again." = "无法更新离线语言包，请重试。";
+"Offline dictation" = "离线听写";
+"The first download includes an additional 2 MiB for speech detection." = "首次下载还需约 2 MiB 的语音检测模型。";
+"Download a language pack to dictate offline." = "下载语言包后即可离线听写。";

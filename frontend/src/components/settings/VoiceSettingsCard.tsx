@@ -1,3 +1,4 @@
+import { invoke } from '../../lib/desktop';
 import {
   hasLocalDictation,
   localLanguage,
@@ -483,8 +484,26 @@ export function VoiceSettingsCard({
 
   const [dictationLanguage, setDictationLanguage] = useState(localLanguage);
   const [localAvailable, setLocalAvailable] = useState(false);
+  const [installed, setInstalled] = useState<string[]>([]);
+  const [pendingPack, setPendingPack] = useState('');
+  const [packError, setPackError] = useState(false);
+  const packFor = (language: string): string => (language.startsWith('zh') ? 'zh' : 'en');
+  const updatePacks = async (action: 'packs' | 'download' | 'delete', pack = ''): Promise<void> => {
+    setPendingPack(pack);
+    setPackError(false);
+    try {
+      setInstalled(await invoke<string[]>('dictation', { action, pack }));
+    } catch {
+      setPackError(true);
+    } finally {
+      setPendingPack('');
+    }
+  };
   useEffect(() => {
-    void hasLocalDictation().then(setLocalAvailable);
+    void hasLocalDictation().then((available) => {
+      setLocalAvailable(available);
+      if (available) void updatePacks('packs');
+    });
   }, []);
   const hasRealtimeSpeed = realtimeVoiceOptions.speed;
   const hasRealtimeSensitivity =
@@ -508,16 +527,56 @@ export function VoiceSettingsCard({
             }}
             options={[
               { value: '', label: t('voice.dictation.server') },
-              ...languages.map((value) => ({
-                value,
-                label:
-                  'TinyASR · ' + new Intl.DisplayNames([value], { type: 'language' }).of(value),
-              })),
+              ...languages
+                .filter(
+                  (value) => installed.includes(packFor(value)) || value === dictationLanguage
+                )
+                .map((value) => ({
+                  value,
+                  label:
+                    'TinyASR · ' + new Intl.DisplayNames([value], { type: 'language' }).of(value),
+                })),
             ]}
           />
           <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
             {t('voice.dictation.offline')}
           </p>
+          {localAvailable && (
+            <>
+              {(['zh', 'en'] as const).map((pack) => {
+                const cached = installed.includes(pack);
+                const active = Boolean(dictationLanguage) && packFor(dictationLanguage) === pack;
+                return (
+                  <div key={pack} className="mt-3 flex items-center justify-between gap-2 text-sm">
+                    <span>
+                      {t(pack === 'zh' ? 'voice.dictation.chinese' : 'voice.dictation.western')}
+                    </span>
+                    <BrutalButton
+                      type="button"
+                      size="xs"
+                      surface="flat"
+                      disabled={Boolean(pendingPack) || (active && cached)}
+                      onClick={() => void updatePacks(cached ? 'delete' : 'download', pack)}
+                    >
+                      {pendingPack === pack
+                        ? t('voice.dictation.updating')
+                        : cached
+                          ? t(active ? 'voice.dictation.inUse' : 'voice.dictation.remove')
+                          : t('voice.dictation.download')}
+                    </BrutalButton>
+                  </div>
+                );
+              })}
+              <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
+                {t('voice.dictation.packHint')}
+              </p>
+              {packError && (
+                <p role="alert" className="text-sm text-red-600">
+                  {t('voice.dictation.packError')}
+                </p>
+              )}
+            </>
+          )}
         </SettingsCard>
       )}
       <SettingsCard>

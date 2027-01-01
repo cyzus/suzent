@@ -1,6 +1,6 @@
-"""Build the network-free ASR resources, never fetching at runtime."""
+"""Stage the native engine and catalog without downloading speech models."""
 
-import gzip
+import json
 import hashlib
 import os
 import platform
@@ -14,14 +14,23 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 REV = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 FILES = {
-    "models/silero_vad.onnx.gz": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
-    "models/zh.tzf.gz": "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea",
-    "models/en-es-it-pt.tzf.gz": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+    "silero_vad.onnx": (
+        2204103,
+        "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+    ),
+    "zh.tzf": (
+        49852403,
+        "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea",
+    ),
+    "en-es-it-pt.tzf": (
+        36923569,
+        "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+    ),
 }
 CACHE = Path(os.getenv("TINYASR_CACHE", Path.home() / ".cache/suzent/tinyasr" / REV))
 
 
-TAG = "tinyasr-v3"
+TAG = "tinyasr-v4"
 
 
 def artifact(name: str, digest: str, base: str) -> Path:
@@ -73,18 +82,18 @@ def build(mode: str, out: Path) -> None:
         install_native(desktop_target(), out)
         if os.name != "nt":
             (out / "suzent-dictation").chmod(0o755)
-    elif mode != "models":
+    elif mode != "metadata":
         raise ValueError(mode)
 
     out.mkdir(parents=True, exist_ok=True)
-    for name in FILES:
-        path = artifact(
-            name,
-            FILES[name],
-            f"https://raw.githubusercontent.com/dkaraush/tinyasr/{REV}",
-        )
-        with gzip.open(path) as src, (out / path.stem).open("wb") as dest:
-            shutil.copyfileobj(src, dest)
+    manifest = {
+        "base": f"https://raw.githubusercontent.com/dkaraush/tinyasr/{REV}/models/",
+        "files": {
+            name: {"size": size, "sha256": digest}
+            for name, (size, digest) in FILES.items()
+        },
+    }
+    (out / "models.json").write_text(json.dumps(manifest), encoding="utf-8")
     shutil.copyfile(HERE / "NOTICE.txt", out / "NOTICE.txt")
 
 

@@ -498,7 +498,7 @@ type Handler = (args: Record<string, unknown>, event: IpcMainInvokeEvent) => unk
 const commands: Record<string, Handler> = {
   dictation: (args, event) => dictate(
     path.join(app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources"), "TinyASR"),
-    event.sender, args,
+    event.sender, args, path.join(app.getPath('userData'), 'TinyASR'),
   ),
   // 0 until the backend passed its health check; the page keeps polling.
   get_backend_port: () => backend?.port ?? 0,

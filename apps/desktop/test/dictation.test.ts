@@ -7,17 +7,18 @@ import type { WebContents } from 'electron';
 import { dictate } from '../src/dictation';
 
 const root = path.resolve('resources/TinyASR');
+const cache = process.env.SUZENT_TEST_MODELS ?? root;
 
 test('rejects unknown languages before starting a local process', () => {
   assert.throws(() =>
-    dictate(root, {} as WebContents, { action: 'start', id: 'a', language: 'invalid' })
+    dictate(root, {} as WebContents, { action: 'start', id: 'a', language: 'invalid' }, cache)
   );
 });
 
 test(
   'a native decoder flushes the last short frame and only replies to its owner',
   {
-    skip: !existsSync(path.join(root, 'zh.tzf')),
+    skip: !existsSync(path.join(cache, 'zh.tzf')),
     timeout: 90000,
   },
   async () => {
@@ -36,13 +37,13 @@ test(
         if (message.type === 'error') reject(new Error('decoder failed'));
       };
     });
-    dictate(root, sender, { action: 'start', id: 'a', language: 'zh-Hans' });
-    dictate(root, sender, { action: 'cancel', id: 'stale' });
+    dictate(root, sender, { action: 'start', id: 'a', language: 'zh-Hans' }, cache);
+    dictate(root, sender, { action: 'cancel', id: 'stale' }, cache);
     for (let i = 0; i < bytes.length; i += 960) {
       const pcm = Uint8Array.from(bytes.subarray(i, i + 960)).buffer;
-      dictate(root, sender, { action: 'audio', id: 'a', pcm });
+      dictate(root, sender, { action: 'audio', id: 'a', pcm }, cache);
     }
-    dictate(root, sender, { action: 'stop', id: 'a' });
+    dictate(root, sender, { action: 'stop', id: 'a' }, cache);
     const text = await result;
     assert.equal(messages[0], 'ready');
     assert.equal(messages.at(-1), 'done');

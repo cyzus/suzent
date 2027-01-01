@@ -23,10 +23,10 @@ targets:
     platform: iOS
     sources: [Suzent]
     preBuildScripts:
-      - name: Bundle offline dictation
+      - name: Bundle dictation catalog
         basedOnDependencyAnalysis: false
         script: |
-          python3 "$SRCROOT/../../packages/dictation/build.py" models "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TinyASR"
+          python3 "$SRCROOT/../../packages/dictation/build.py" metadata "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TinyASR"
     dependencies:
       - package: SuzentCore
       - package: MarkdownUI

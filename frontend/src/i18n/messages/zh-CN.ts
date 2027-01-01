@@ -1,6 +1,14 @@
 export const zhCN = {
   voice: {
     dictation: {
+      chinese: '中文 · 36 MiB',
+      western: '英、西、意、葡语 · 31 MiB',
+      updating: '正在更新…',
+      inUse: '使用中',
+      remove: '删除',
+      download: '下载',
+      packHint: '首次下载还需约 2 MiB 的语音检测模型。删除使用中的语言包前，请先切换听写模型。',
+      packError: '无法更新语言包，请重试。',
       server: '使用已配置的听写模型',
       offline: '选择 TinyASR 后，听写仅在本机运行，录音不会上传。',
       localError: '本地听写失败，请检查 TinyASR 模型是否已安装。',
