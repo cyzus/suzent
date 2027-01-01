@@ -13,7 +13,9 @@ from .elements import (
     THUMB_HEIGHT,
     frame_has_major_layout_shift,
 )
-from .session import DesktopSession
+from .conditions import matches_canvas
+from .elements import ElementTable
+from .session import CanvasStream, DesktopSession
 
 
 def _target_changed(before: DesktopFrame, after: DesktopFrame, line: str) -> bool:
@@ -31,6 +33,79 @@ def _target_changed(before: DesktopFrame, after: DesktopFrame, line: str) -> boo
     return False
 
 
+async def _sample_canvas(
+    session: DesktopSession,
+    stream: CanvasStream,
+    table: ElementTable,
+    source: DesktopFrame,
+    version: DesktopFrame | None,
+    candidates: tuple[str, ...],
+    prediction: asyncio.Task[int],
+    invalid: set[str],
+    epoch: int,
+) -> bool:
+    """Latch changes per candidate for this prediction, even past ring eviction."""
+    app, wid = stream.app, stream.window_id
+    args = {"action": "observe", "app": app, "window_id": wid}
+    ring = session.store.ring
+    if version and version.captured_at > source.captured_at:
+        return False
+
+    def blocked() -> bool:
+        return session._aborted_since(epoch) or bool(
+            session.denial_reason(action="observe", args=args)
+        )
+
+    while not prediction.done():
+        # Skip extra work for fast selectors. Pace after completion, not start.
+        await asyncio.wait((prediction,), timeout=0.2)
+        if prediction.done():
+            break
+        try:
+            async with session._lock:
+                if (
+                    blocked()
+                    or (table.pid, wid) not in session.driver._zero_uia_windows
+                ):
+                    return False
+                win = await session._resolve_active_scope_window(app, wid)
+                if (
+                    not win
+                    or win.window_id != wid
+                    or win.pid != table.pid
+                    or not await session._is_window_foreground(win)
+                    or blocked()
+                    or ring.newest() is not version
+                ):
+                    return False
+                since = time.monotonic()
+                sample = await session.driver.capture_frame_only(
+                    session.store, app=app, window_id=wid, full_desktop_frame=False
+                )
+                if (
+                    not sample
+                    or not matches_canvas(sample, table, since)
+                    or sample.window_title != source.window_title
+                    or not await session._is_window_foreground(win)
+                    or blocked()
+                ):
+                    return False
+                # Native capture publishes directly. Support return-only drivers too.
+                if ring.newest() is version:
+                    ring.push(sample)
+                if ring.newest() is not sample:
+                    return False
+                version = sample
+                invalid.update(
+                    line for line in candidates if _target_changed(source, sample, line)
+                )
+                stream.latest = sample
+                stream.ready.set()
+        except Exception:
+            return False
+    return ring.newest() is version
+
+
 async def perform(
     session: DesktopSession,
     actor: Callable[[WorkingContext, bytes], Awaitable[int]],
@@ -40,7 +115,11 @@ async def perform(
     window_id: int,
     mode: PermissionMode,
 ) -> tuple[str, DesktopFrame | None]:
-    if session.reactive_owner is not None or session._lock.locked():
+    if (
+        session.reactive_owner is not None
+        or session._lock.locked()
+        or session._capture_lock.locked()
+    ):
         return "stopped: desktop busy", None
     if mode not in (PermissionMode.AUTO, PermissionMode.FULL_ACCESS):
         return "denied: use act for individually reviewed steps", None
@@ -81,21 +160,53 @@ async def perform(
             session.reactive_status = (
                 f"Checking screen after {len(ctx.executed)} actions"
             )
+            capture = getattr(session.driver, "capture_frame_only", None)
+            canvas = (
+                not len(table)
+                and callable(capture)
+                and (table.pid, window_id)
+                in getattr(session.driver, "_zero_uia_windows", ())
+            )
+            invalid: set[str] = set()
             prediction = asyncio.create_task(actor(ctx, frame.jpeg))
             stop = asyncio.create_task(session._abort_event.wait())
+            tasks = [prediction, stop]
+            if canvas:
+                stream = CanvasStream(app, window_id, asyncio.Event())
+                session._canvas_stream = stream
+                sampler = asyncio.create_task(
+                    _sample_canvas(
+                        session,
+                        stream,
+                        table,
+                        frame,
+                        session.store.ring.newest(),
+                        ctx.remaining,
+                        prediction,
+                        invalid,
+                        epoch,
+                    )
+                )
+                tasks.append(sampler)
             try:
-                await asyncio.wait(
-                    (prediction, stop),
+                # Drain any in-flight sample before rechecking, never race dispatch.
+                done, _ = await asyncio.wait(
+                    (sampler if canvas else prediction, stop),
                     timeout=max(0, deadline - time.monotonic()),
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-                if session._aborted_since(epoch) or not prediction.done():
+                if session._aborted_since(epoch) or not done:
                     break
+                if canvas and not sampler.result():
+                    return "stopped: canvas or target changed", None
                 index = prediction.result()
             finally:
-                prediction.cancel()
-                stop.cancel()
-                await asyncio.gather(prediction, stop, return_exceptions=True)
+                if canvas:
+                    session._canvas_stream = None
+                    stream.ready.set()
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
             if session._aborted_since(epoch):
                 return "stopped: interrupted", None
             if index == 0:
@@ -105,13 +216,9 @@ async def perform(
                 )
             if not 1 <= index <= len(ctx.remaining):
                 return "stopped: replan or verify manually", frame
-            capture = getattr(session.driver, "capture_frame_only", None)
-            if (
-                not len(table)
-                and callable(capture)
-                and (table.pid, window_id)
-                in getattr(session.driver, "_zero_uia_windows", ())
-            ):
+            if canvas:
+                if ctx.remaining[index - 1] in invalid:
+                    return "stopped: canvas or target changed", None
                 # Only recheck pixels on a known foreground canvas. Do not reuse
                 # the actor's old image or accept a desktop-sized fallback crop.
                 args = {"action": "observe", "app": app, "window_id": window_id}

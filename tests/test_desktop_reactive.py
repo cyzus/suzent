@@ -169,3 +169,88 @@ async def test_canvas_crop_fallback(case, changed):
     assert s.observe_for_planner.await_count == 2
     assert status.startswith("stopped:" if changed else "ok:")
     assert s.execute_lines.await_count == int(not changed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transient", [True, False])
+async def test_inference_shares_watch_and_latches_target(case, transient):
+    s = case["session"]
+    frame, _, _ = s.observe_for_planner.return_value
+    restored = asyncio.Event()
+    samples = []
+
+    async def capture(store, **kwargs):
+        assert kwargs == dict(app="Test", window_id=8, full_desktop_frame=False)
+        pixels = bytearray(frame.thumb_luma)
+        if not samples:
+            pixels[12 * THUMB_WIDTH + 10 if transient else -1] = 255
+        snap = replace(
+            frame,
+            seq=len(samples) + 2,
+            captured_at=time.monotonic(),
+            thumb_luma=bytes(pixels),
+        )
+        samples.append(snap)
+        if len(samples) == 2:
+            restored.set()
+        return store.ring.push(snap)
+
+    async def choose(ctx, jpeg):
+        if ctx.executed:
+            return 0
+        assert await s.capture_watch_frame(app="Other") == (None, None)
+        watches = await asyncio.gather(
+            *(s.capture_watch_frame(app="test") for _ in range(3))
+        )
+        assert len(samples) == 1 and all(f is samples[0] for f, _ in watches)
+        await restored.wait()
+        return 1
+
+    async def dispatch(*args, **kwargs):
+        s.last_post_action_frame = replace(frame, seq=5, captured_at=time.monotonic())
+        return "ok: clicked"
+
+    s.execute_lines.side_effect = dispatch
+    s.driver.capture_frame_only.side_effect = capture
+    case["actor"] = choose
+    status, _ = await asyncio.wait_for(perform(**case), 3)
+    assert status.startswith("stopped:" if transient else "ok:")
+    assert len(samples) == (2 if transient else 3)
+    assert s.execute_lines.await_count == int(not transient)
+    assert s._canvas_stream is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["abort", "denied", "pid", "version"])
+async def test_inference_stream_fails_closed(case, reason):
+    s = case["session"]
+    frame, _, _ = s.observe_for_planner.return_value
+    cancelled = asyncio.Event()
+
+    async def capture(*args, **kwargs):
+        if reason == "abort":
+            s.request_abort()
+            try:
+                await asyncio.sleep(30)
+            finally:
+                cancelled.set()
+        return replace(frame, window_pid=99, captured_at=time.monotonic())
+
+    async def choose(*args):
+        if reason == "version":
+            s.store.ring.push(replace(frame, seq=2))
+            return 1
+        if reason == "denied":
+            s.denial_reason = lambda **kwargs: "blocked"
+        await asyncio.sleep(30)
+
+    s.driver.capture_frame_only.side_effect = capture
+    case["actor"] = choose
+    status, _ = await asyncio.wait_for(perform(**case), 2)
+    assert status.startswith("stopped:")
+    assert cancelled.is_set() == (reason == "abort")
+    assert s.driver.capture_frame_only.await_count == int(reason in ("abort", "pid"))
+    assert (
+        s._canvas_stream is None and s.reactive_owner is None and not s._lock.locked()
+    )
+    s.execute_lines.assert_not_called()
