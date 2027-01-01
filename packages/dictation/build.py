@@ -19,16 +19,6 @@ FILES = {
         1936861,
         "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
     ),
-    "zh.tzf": (
-        49852403,
-        37248441,
-        "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea",
-    ),
-    "en-es-it-pt.tzf": (
-        36923569,
-        32201841,
-        "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
-    ),
 }
 CACHE = Path(os.getenv("TINYASR_CACHE", Path.home() / ".cache/suzent/tinyasr" / REV))
 
@@ -96,13 +86,12 @@ def build(mode: str, out: Path) -> None:
             for name, (size, archive_size, digest) in FILES.items()
         },
     }
-    if mode == "desktop":
-        models = json.loads((HERE / "desktop-models.json").read_text(encoding="utf-8"))
-        for pack, entry in models["files"].items():
-            entry["languages"] = [
-                code for code, model in models["languages"].items() if model == pack
-            ]
-            manifest["files"][f"{pack}.tzf"] = entry
+    models = json.loads((HERE / "catalog.json").read_text(encoding="utf-8"))
+    for pack, entry in models["files"].items():
+        entry["languages"] = [
+            code for code, model in models["languages"].items() if model == pack
+        ]
+        manifest["files"][f"{pack}.tzf"] = entry
     (out / "models.json").write_text(json.dumps(manifest), encoding="utf-8")
     shutil.copyfile(HERE / "NOTICE.txt", out / "NOTICE.txt")
 

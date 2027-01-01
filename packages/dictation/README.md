@@ -16,16 +16,18 @@ Choose Recognition method in Settings → Preferences → Offline dictation.
 Automatic tries the on-device system recognizer first and falls back to
 TinyASR if it cannot start. Select system recognition or TinyASR to use
 only that engine. Audio from a failed system session is not replayed.
-The phone locale selects
-Simplified or Traditional Chinese, Spanish, Italian, Portuguese or English
-(the default for other locales).
+Choose TinyASR to search the same 94 language, script and dialect options
+as on desktop. Search by code or by name. Download selects the language
+after verification. Use switches languages within a cached pack. Automatic
+also uses this selection for offline fallback. Before the first selection,
+the phone locale determines the default, with English as the fallback.
 
 The Swift actor calls a C ABI in a static Rust library. Kotlin calls JNI in
 a shared library for the device ABI. Both stream mono PCM16LE at 16 kHz
 on background threads. Each recording owns its decoder, model and transcript.
 A final flush revises the last partial result. Cancelling drops the session.
 
-Manage packs in Settings → Preferences → Offline dictation. The Chinese
+Each of the 37 packs can be removed from the TinyASR list. The Chinese
 pack downloads about 36 MiB. English, Spanish, Italian and Portuguese share
 a 31 MiB pack. The first pack adds a shared 2 MiB speech detector. Deleting
 the last pack removes that detector too. Download before going offline.
@@ -72,13 +74,13 @@ The [TinyASR](https://github.com/dkaraush/tinyasr) model archives and Silero
 VAD are pinned separately from the platform binaries. Set TINYASR_CACHE to
 override the build-time engine archive cache.
 
-The desktop catalog maps the 94 selectable language, script and dialect
+The shared catalog maps the 94 selectable language, script and dialect
 codes in the [upstream demo](https://github.com/dkaraush/tinyasr/blob/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/web/index.html)
 to 37 packs. English continues to use the existing English / Spanish /
 Italian / Portuguese pack. Bengali uses the dedicated Bengali model.
 When updating, verify the archive SHA-256 and unpacked length at the pinned
 revision and check each code against the decoder before editing
-`desktop-models.json`. Only the packaged catalog can select a model filename.
+`catalog.json`. Only the packaged catalog can select a model filename.
 See [NOTICE.txt](NOTICE.txt).
 
 ## Tests

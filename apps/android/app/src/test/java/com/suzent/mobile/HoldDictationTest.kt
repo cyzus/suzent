@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HoldDictationTest {
+    @Test fun selectsSupportedLocaleAndScriptVariants() {
+        val supported = setOf("en", "fr", "zh-Hant", "sr_latn", "no-Bokmål", "uz-Cyrl")
+        for ((tag, code) in mapOf("fr-CA" to "fr", "zh-TW" to "zh-Hant", "sr-Latn" to "sr_latn",
+            "nb-NO" to "no-Bokmål", "uz-Cyrl" to "uz-Cyrl", "xx" to "en")) {
+            assertEquals(code, preferredDictationCode(java.util.Locale.forLanguageTag(tag), supported))
+        }
+    }
+
     @Test fun partialRevisionsNeverChangeTheOriginalDraft() {
         val hold = HoldDictation()
         hold.begin()

@@ -1,4 +1,4 @@
-import catalog from '../../../../packages/dictation/desktop-models.json';
+import catalog from '../../../../packages/dictation/catalog.json';
 import { desktopShell, invoke, listen, type Unlisten } from '../desktop';
 
 export const preference = 'suzent.dictation.language';

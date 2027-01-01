@@ -1,6 +1,7 @@
 """Exercise the same C ABI as Swift with silence or an optional PCM16LE recording."""
 
 import ctypes as c
+import json
 from pathlib import Path
 import sys
 import time
@@ -20,9 +21,11 @@ def run_stream(library, root, language, recording=None, expected=""):
     lib.suzent_asr_step.restype = c.c_char_p
     lib.suzent_asr_close.argtypes = [c.c_void_p]
     lib.suzent_asr_close.restype = None
-    model = (
-        Path(root) / ("zh.tzf" if language.startswith("zh") else "en-es-it-pt.tzf")
-    ).read_bytes()
+    catalog = json.loads(
+        Path(__file__).with_name("catalog.json").read_text(encoding="utf-8")
+    )
+    pack = catalog["languages"][language]
+    model = (Path(root) / f"{pack}.tzf").read_bytes()
     vad = (Path(root) / "silero_vad.onnx").read_bytes()
     pcm = Path(recording).read_bytes() if recording else bytes(32000)
     assert len(pcm) % 2 == 0

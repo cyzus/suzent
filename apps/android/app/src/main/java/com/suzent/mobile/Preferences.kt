@@ -26,12 +26,16 @@ object AppPreferences {
     private const val FILE = "app_preferences"
     private var store: android.content.SharedPreferences? = null
 
+    private val dictationLanguageState = mutableStateOf("")
     private val recognitionState = mutableStateOf(RecognitionMode.AUTO)
     private val appearanceState = mutableStateOf(AppearancePreference.SYSTEM)
     private val textSizeState = mutableStateOf(TextSizePreference.SYSTEM)
     private val hapticsState = mutableStateOf(true)
     private val autoplaySpeechState = mutableStateOf(true)
 
+    var dictationLanguage: String
+        get() = dictationLanguageState.value
+        set(value) { dictationLanguageState.value = value; store?.edit()?.putString("dictation_language", value)?.apply() }
     var recognition: RecognitionMode
         get() = recognitionState.value
         set(value) { recognitionState.value = value; store?.edit()?.putString("recognition", value.name)?.apply() }
@@ -50,6 +54,7 @@ object AppPreferences {
 
     fun load(context: Context) {
         val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { store = it }
+        dictationLanguageState.value = preferences.getString("dictation_language", "").orEmpty()
         recognitionState.value = enumValueOrNull<RecognitionMode>(preferences.getString("recognition", null)) ?: RecognitionMode.AUTO
         appearanceState.value = enumValueOrNull<AppearancePreference>(preferences.getString("appearance", null)) ?: AppearancePreference.SYSTEM
         textSizeState.value = enumValueOrNull<TextSizePreference>(preferences.getString("text_size", null)) ?: TextSizePreference.SYSTEM

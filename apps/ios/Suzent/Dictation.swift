@@ -381,11 +381,8 @@ struct DictationOverlay: View {
 
     private func offline() async throws {
         status = "Loading offline model…"
-        let language = Locale.preferredLanguages.first ?? "en"
-        let code = language.components(separatedBy: "-")[0]
-        let lang = code == "zh" ? (language.contains("Hant") ? "zh-Hant" : "zh-Hans")
-            : (["es", "it", "pt"].contains(code) ? code : "en")
-        let pack: DictationPack = code == "zh" ? .chinese : .western
+        guard let pack = DictationPack.selected(UserDefaults.standard.string(forKey: DictationPack.preference))
+        else { throw Failure.unavailable }
         guard pack.installed else {
             missing = pack
             status = "Download a language pack to dictate offline."
@@ -394,7 +391,7 @@ struct DictationOverlay: View {
         let recognizer = NativeDictation()
         let stream = try capture()
         status = "Listening with TinyASR…"
-        try await recognizer.open(lang)
+        try await recognizer.open(pack)
         try Task.checkCancellation()
         for await data in stream {
             try Task.checkCancellation()
@@ -418,8 +415,8 @@ private actor NativeDictation {
     }
     private var handle: Handle?
 
-    func open(_ language: String) throws {
-        let pack: DictationPack = language.hasPrefix("zh") ? .chinese : .western
+    func open(_ pack: DictationPack) throws {
+        let language = pack.code
         let modelURL = DictationPack.file(pack.rawValue)
         let vadURL = DictationPack.file(DictationPack.vad)
         let model = try Data(contentsOf: modelURL, options: .mappedIfSafe)

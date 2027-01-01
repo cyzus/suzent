@@ -20,7 +20,7 @@ fun firebaseOption(name: String): String {
 val dictationOutput = layout.buildDirectory.dir("generated/dictationEngine")
 val prepareDictation by tasks.registering(Exec::class) {
     val source = rootProject.file("../../packages/dictation")
-    inputs.files(fileTree(source) { include("build.py", "SHA256SUMS", "NOTICE.txt") })
+    inputs.files(fileTree(source) { include("build.py", "catalog.json", "SHA256SUMS", "NOTICE.txt") })
     outputs.dirs(dictationOutput.map { it.dir("assets") }, dictationOutput.map { it.dir("jni") })
     commandLine("python3", source.resolve("build.py"), "android", dictationOutput.get().asFile)
 }

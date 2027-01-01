@@ -151,6 +151,15 @@ jobs:
             unzip -tq "$apk" "lib/$abi/libsuzent_dictation.so"
           done
           unzip -tq "$apk" assets/TinyASR/models.json
+          python3 - "$apk" <<'PY'
+          import json, pathlib, sys, zipfile
+          source = json.loads(pathlib.Path("packages/dictation/catalog.json").read_text())
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              files = json.loads(apk.read("assets/TinyASR/models.json"))["files"]
+          languages = {code: name.removesuffix(".tzf") for name, entry in files.items()
+                       for code in entry.get("languages", [])}
+          assert languages == source["languages"]
+          PY
           if unzip -Z1 "$apk" | grep -E '^assets/TinyASR/.*\.(tzf|onnx|gz)$'; then
             exit 1
           fi

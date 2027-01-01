@@ -44,7 +44,6 @@ import kotlinx.coroutines.channels.Channel
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
-import java.util.Locale
 
 internal fun appendDictation(draft: String, transcript: String): String {
     val text = transcript.trim()
@@ -267,14 +266,9 @@ internal class Dictation {
 
     private suspend fun offline(context: Context) {
         status = R.string.dictate_load
-        val locale = Locale.getDefault()
-        val lang = when (locale.language) {
-            "zh" -> if (locale.script == "Hant" || locale.country in listOf("TW", "HK", "MO")) "zh-Hant" else "zh-Hans"
-            "es", "it", "pt" -> locale.language
-            else -> "en"
-        }
-        val pack = if (lang.startsWith("zh")) DictationPack.Chinese else DictationPack.Western
         val models = DictationModels(context)
+        val pack = models.selected()
+        val lang = pack.code
         if (!models.installed(pack)) {
             missing = pack
             status = R.string.dictate_missing

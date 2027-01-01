@@ -1531,8 +1531,11 @@ private fun PreferencesSettingsView(model: MobileModel, back: () -> Unit) {
                 AppPreferences.recognition = RecognitionMode.valueOf(picked)
                 choosing = false
             }
-            SettingsFooter(stringResource(R.string.dictate_auto_hint))
-            DictationPacks()
+            when (AppPreferences.recognition) {
+                RecognitionMode.AUTO -> SettingsFooter(stringResource(R.string.dictate_auto_hint))
+                RecognitionMode.TINYASR -> DictationPacks()
+                RecognitionMode.SYSTEM -> Unit
+            }
         }
     }
 }
