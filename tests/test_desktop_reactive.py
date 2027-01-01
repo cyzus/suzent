@@ -60,6 +60,79 @@ def case():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kind", ["match", "wrong", "stale", "foreign", "abort", "timeout"]
+)
+async def test_title_proof_and_wait(case, kind):
+    s = case["session"]
+    f, _, _ = s.observe_for_planner.return_value
+    wait = "wait_stable 0 0 1000 1000 500 100"
+    case["ctx"] = replace(case["ctx"], expected_title="Ready", after_action_wait=wait)
+
+    async def dispatch(lines, **kwargs):
+        assert lines == ["click 100 200", wait]
+        assert kwargs["approved_by_tool_gate"] is False
+        post = replace(
+            f,
+            captured_at=1 if kind == "stale" else time.monotonic(),
+            window_pid=99 if kind == "foreign" else 7,
+            window_title="ready" if kind == "wrong" else "Ready",
+        )
+        s.last_post_action_frame = post
+        s.store.ring.push(post)
+        s.store.latest_frame = post
+        if kind == "abort":
+            s.request_abort()
+        return (
+            "completed [click]; stopped -> timeout: wait_stable"
+            if kind == "timeout"
+            else "ok: clicked"
+        )
+
+    s.execute_lines.side_effect = dispatch
+    status, _ = await perform(**case)
+    assert status.startswith("ok:") == (kind == "match")
+    case["actor"].assert_awaited_once()
+    s.execute_lines.assert_awaited_once()
+    assert s.store.ring.newest() is None and s.store.latest_frame is None
+    assert s.last_post_action_frame is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [0, 100, THUMB_WIDTH * THUMB_HEIGHT])
+async def test_visual_change_only_controls_comparison(case, size):
+    s = case["session"]
+    f, _, _ = s.observe_for_planner.return_value
+
+    async def dispatch(*args, **kwargs):
+        s.last_post_action_frame = replace(
+            f,
+            captured_at=time.monotonic(),
+            jpeg=b"post",
+            thumb_luma=b"\xff" * size + f.thumb_luma[size:],
+        )
+        return "ok: clicked"
+
+    s.execute_lines.side_effect = dispatch
+    case["actor"].side_effect = [1, -1]
+    assert (await perform(**case))[0].startswith("stopped:")
+    first, last = case["actor"].await_args_list
+    assert first.args[0].previous_jpeg is None
+    assert last.args[0].previous_jpeg == (f.jpeg if size == 100 else None)
+    assert last.args[1] == b"post"
+
+
+@pytest.mark.asyncio
+async def test_wait_cannot_smuggle_an_input(case):
+    case["ctx"] = replace(
+        case["ctx"], after_action_wait="wait_change 0 0 100 100\nclick 10 20"
+    )
+    assert (await perform(**case))[0].startswith("invalid_argument:")
+    case["actor"].assert_not_called()
+    case["session"].execute_lines.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_actor_image_order_and_reset(case):
     actor = FastActor.__new__(FastActor)
     actor.agent = SimpleNamespace(
@@ -192,76 +265,3 @@ async def test_canvas_crop_fallback(case, changed):
     assert s.observe_for_planner.await_count == 2
     assert status.startswith("stopped:" if changed else "ok:")
     assert s.execute_lines.await_count == int(not changed)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "kind", ["match", "wrong", "stale", "foreign", "abort", "timeout"]
-)
-async def test_title_proof_and_wait(case, kind):
-    s = case["session"]
-    f, _, _ = s.observe_for_planner.return_value
-    wait = "wait_stable 0 0 1000 1000 500 100"
-    case["ctx"] = replace(case["ctx"], expected_title="Ready", after_action_wait=wait)
-
-    async def dispatch(lines, **kwargs):
-        assert lines == ["click 100 200", wait]
-        assert kwargs["approved_by_tool_gate"] is False
-        post = replace(
-            f,
-            captured_at=1 if kind == "stale" else time.monotonic(),
-            window_pid=99 if kind == "foreign" else 7,
-            window_title="ready" if kind == "wrong" else "Ready",
-        )
-        s.last_post_action_frame = post
-        s.store.ring.push(post)
-        s.store.latest_frame = post
-        if kind == "abort":
-            s.request_abort()
-        return (
-            "completed [click]; stopped -> timeout: wait_stable"
-            if kind == "timeout"
-            else "ok: clicked"
-        )
-
-    s.execute_lines.side_effect = dispatch
-    status, _ = await perform(**case)
-    assert status.startswith("ok:") == (kind == "match")
-    case["actor"].assert_awaited_once()
-    s.execute_lines.assert_awaited_once()
-    assert s.store.ring.newest() is None and s.store.latest_frame is None
-    assert s.last_post_action_frame is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("size", [0, 100, THUMB_WIDTH * THUMB_HEIGHT])
-async def test_visual_change_only_controls_comparison(case, size):
-    s = case["session"]
-    f, _, _ = s.observe_for_planner.return_value
-
-    async def dispatch(*args, **kwargs):
-        s.last_post_action_frame = replace(
-            f,
-            captured_at=time.monotonic(),
-            jpeg=b"post",
-            thumb_luma=b"\xff" * size + f.thumb_luma[size:],
-        )
-        return "ok: clicked"
-
-    s.execute_lines.side_effect = dispatch
-    case["actor"].side_effect = [1, -1]
-    assert (await perform(**case))[0].startswith("stopped:")
-    first, last = case["actor"].await_args_list
-    assert first.args[0].previous_jpeg is None
-    assert last.args[0].previous_jpeg == (f.jpeg if size == 100 else None)
-    assert last.args[1] == b"post"
-
-
-@pytest.mark.asyncio
-async def test_wait_cannot_smuggle_an_input(case):
-    case["ctx"] = replace(
-        case["ctx"], after_action_wait="wait_change 0 0 100 100\nclick 10 20"
-    )
-    assert (await perform(**case))[0].startswith("invalid_argument:")
-    case["actor"].assert_not_called()
-    case["session"].execute_lines.assert_not_called()
