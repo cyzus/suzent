@@ -7,10 +7,7 @@ use suzent_dictation::Recognizer;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let language = env::args().nth(1).ok_or("missing language")?;
-    let root = env::current_exe()?
-        .parent()
-        .ok_or("missing model directory")?
-        .to_owned();
+    let root = env::current_dir()?;
     let model = if language.starts_with("zh") {
         "zh.tzf"
     } else {
