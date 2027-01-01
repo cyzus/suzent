@@ -1,5 +1,7 @@
 import asyncio
+import time
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -25,8 +27,18 @@ def case():
         1, b"jpeg", region, 1.0, bytes(THUMB_HEIGHT * THUMB_WIDTH), 7, 8
     )
     table = ElementTable("initial", 1, 7, 8, "Test", "Test", region, {})
+    session._resolve_active_scope_window = AsyncMock(
+        return_value=SimpleNamespace(window_id=8, pid=7, minimized=False)
+    )
+    session._is_window_foreground = AsyncMock(return_value=True)
     session.observe_for_planner = AsyncMock(return_value=(frame, table, ""))
     session.execute_lines = AsyncMock(return_value="ok: clicked")
+
+    async def snap(*args, **kwargs):
+        return replace(frame, captured_at=time.monotonic())
+
+    session.driver._zero_uia_windows = {(7, 8)}
+    session.driver.capture_frame_only = AsyncMock(side_effect=snap)
     session.last_post_action_frame = frame
     return dict(
         session=session,
@@ -55,11 +67,7 @@ async def test_limited_selector(case):
 async def test_reject_before_input(case, kind):
     session = case["session"]
     if kind == "changed":
-        frame, table, _ = session.observe_for_planner.return_value
-        session.observe_for_planner.side_effect = [
-            (frame, table, ""),
-            (replace(frame, window_pid=9), table, ""),
-        ]
+        session._is_window_foreground.return_value = False
     elif kind == "invalid":
         case["actor"] = AsyncMock(return_value=2)
     elif kind == "unsupported":
@@ -70,6 +78,26 @@ async def test_reject_before_input(case, kind):
         session.reactive_owner = asyncio.current_task()
     assert not (await perform(**case))[0].startswith("ok:")
     session.execute_lines.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_animated_canvas_skips_second_observe(case):
+    # A 0-UIA menu animates between frames; the actor's frame is still usable
+    # while the same window stays focused, so no second (3.7s) observe runs.
+    from suzent.desktop.elements import frame_has_major_layout_shift
+
+    session = case["session"]
+    frame, table, _ = session.observe_for_planner.return_value
+    pixels = bytearray(frame.thumb_luma)
+    pixels[len(pixels) // 2 :] = bytes([255]) * (len(pixels) // 2)
+    moved = replace(frame, thumb_luma=bytes(pixels))
+    assert frame_has_major_layout_shift(frame, moved)
+    session.driver.capture_frame_only.side_effect = lambda *a, **kw: replace(
+        moved, captured_at=time.monotonic()
+    )
+    assert (await perform(**case))[0].startswith("ok:")
+    assert session.observe_for_planner.await_count == 1
+    session.execute_lines.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -87,4 +115,36 @@ async def test_interrupt_selector(case):
     session.request_abort()
     assert (await asyncio.wait_for(run, 1))[0].startswith("stopped:")
     assert not session.reactive_status and session.reactive_owner is None
+    session.execute_lines.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["pid", "pixel", "stale", "missing", "unknown"])
+async def test_canvas_recheck_rejects_stale_target(case, reason):
+    session = case["session"]
+    frame, table, _ = session.observe_for_planner.return_value
+
+    def snap(*a, **kw):
+        if reason == "missing":
+            return None
+        if reason == "stale":
+            return frame
+        pixels = bytearray(frame.thumb_luma)
+        if reason == "pixel":
+            pixels[12 * THUMB_WIDTH + 10] = 255
+        return replace(
+            frame,
+            thumb_luma=bytes(pixels),
+            window_pid=9 if reason == "pid" else 7,
+            captured_at=time.monotonic(),
+        )
+
+    session.driver.capture_frame_only.side_effect = snap
+    if reason == "unknown":
+        session.driver._zero_uia_windows.clear()
+        session.observe_for_planner.side_effect = [
+            (frame, table, ""),
+            (replace(frame, window_pid=9), table, ""),
+        ]
+    assert (await perform(**case))[0].startswith("stopped:")
     session.execute_lines.assert_not_called()

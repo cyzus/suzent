@@ -22,6 +22,10 @@ class FakeDatabase:
     def __init__(self) -> None:
         self.chat = SimpleNamespace(id="chat-1", config={}, agent_state=None)
 
+    def get_chat_config(self, chat_id):
+        chat = self.get_chat(chat_id)
+        return getattr(chat, "config", {}) if chat is not None else None
+
     def get_chat(self, chat_id: str):
         return self.chat if chat_id == "chat-1" else None
 

@@ -16,6 +16,21 @@ from .elements import (
 from .session import DesktopSession
 
 
+def _target_changed(before: DesktopFrame, after: DesktopFrame, line: str) -> bool:
+    """Ignore distant animation, never a changed pointer destination."""
+    if line.startswith("scroll "):
+        return frame_has_major_layout_shift(before, after)
+    _, x, y = line.split()
+    cx = round(int(x) * (THUMB_WIDTH - 1) / 1000)
+    cy = round(int(y) * (THUMB_HEIGHT - 1) / 1000)
+    for row in range(max(0, cy - 2), min(THUMB_HEIGHT, cy + 3)):
+        for col in range(max(0, cx - 3), min(THUMB_WIDTH, cx + 4)):
+            i = row * THUMB_WIDTH + col
+            if abs(before.thumb_luma[i] - after.thumb_luma[i]) > 12:
+                return True
+    return False
+
+
 async def perform(
     session: DesktopSession,
     actor: Callable[[WorkingContext, bytes], Awaitable[int]],
@@ -40,7 +55,7 @@ async def perform(
     session.reactive_owner = asyncio.current_task()
     session._abort_event.clear()
     session.reactive_status = "Observing target window"
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + 30
     try:
         frame, table, _ = await session.observe_for_planner(
             app=app, window_id=window_id, include_screenshot=True
@@ -90,11 +105,48 @@ async def perform(
                 )
             if not 1 <= index <= len(ctx.remaining):
                 return "stopped: replan or verify manually", frame
-            fresh, _, _ = await session.observe_for_planner(
-                app=app, window_id=window_id, include_screenshot=True
-            )
-            if not matches(fresh) or frame_has_major_layout_shift(frame, fresh):
-                return "stopped: window or layout changed", None
+            capture = getattr(session.driver, "capture_frame_only", None)
+            if (
+                not len(table)
+                and callable(capture)
+                and (table.pid, window_id)
+                in getattr(session.driver, "_zero_uia_windows", ())
+            ):
+                # Only recheck pixels on a known foreground canvas. Do not reuse
+                # the actor's old image or accept a desktop-sized fallback crop.
+                args = {"action": "observe", "app": app, "window_id": window_id}
+                if session.denial_reason(action="observe", args=args):
+                    return "denied: observation blocked", None
+                async with session._lock:
+                    win = await session._resolve_active_scope_window(app, window_id)
+                    if (
+                        win is None
+                        or win.window_id != window_id
+                        or win.pid != table.pid
+                        or not await session._is_window_foreground(win)
+                    ):
+                        return "stopped: window or focus changed", None
+                    since = time.monotonic()
+                    fresh = await capture(
+                        session.store,
+                        app=app,
+                        window_id=window_id,
+                        full_desktop_frame=False,
+                    )
+                    if (
+                        not matches(fresh)
+                        or fresh.captured_at < since
+                        or fresh.window_title != frame.window_title
+                        or not await session._is_window_foreground(win)
+                        or _target_changed(frame, fresh, ctx.remaining[index - 1])
+                    ):
+                        return "stopped: canvas or target changed", None
+            else:
+                fresh, _, _ = await session.observe_for_planner(
+                    app=app, window_id=window_id, include_screenshot=True
+                )
+                if not matches(fresh) or frame_has_major_layout_shift(frame, fresh):
+                    return "stopped: window or layout changed", None
             if session._aborted_since(epoch) or time.monotonic() >= deadline:
                 break
             line = ctx.remaining[index - 1]
