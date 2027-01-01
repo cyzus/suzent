@@ -33,6 +33,12 @@ from suzent.desktop.driver import (
     is_blocked_shell_window,
     normalize_key_combo,
 )
+from suzent.desktop.conditions import (
+    RegionWait,
+    matches_canvas,
+    wait_canvas_frame,
+    wait_region,
+)
 from suzent.desktop.elements import (
     THUMB_HEIGHT,
     THUMB_WIDTH,
@@ -901,6 +907,8 @@ class DesktopSession:
         self._watched_window_id: int | None = None
         # Maps a followed dialog to the window that opened it.
         self._opened_from: dict[int, int] = {}
+        self.reactive_owner: asyncio.Task | None = None
+        self.reactive_status: str = ""
         self._abort_epoch: int = 0
         self._abort_reason: str = ""
         self._abort_event = asyncio.Event()
@@ -1329,24 +1337,35 @@ class DesktopSession:
             and not explicit_app
             and window_id is None
         ):
-            ring_post_frame = await self.store.ring.wait_for(
-                lambda f: (
-                    f.captured_at >= min_post_ts
-                    and last_tbl is not None
-                    and abs(f.region.x - last_tbl.region.x) <= 6.0
-                    and abs(f.region.y - last_tbl.region.y) <= 6.0
-                    and abs(f.region.width - last_tbl.region.width) <= 6.0
-                    and abs(f.region.height - last_tbl.region.height) <= 6.0
-                ),
-                timeout_s=min(max_settle_s, max(0.28, settle_s + 0.20)),
-            )
+            if (
+                last_tbl is not None
+                and not len(last_tbl)
+                and self._acting_window_id() == last_tbl.window_id
+            ):
+                ring_post_frame = await wait_canvas_frame(
+                    self.store.ring,
+                    last_tbl,
+                    since=min_post_ts,
+                    timeout=min(max_settle_s, max(0.28, settle_s + 0.20)),
+                    abort=self._abort_event,
+                )
+                if self._abort_event.is_set():
+                    return None, None, "stopped: Interrupted by user"
         if ring_post_frame is None and settle_s > 0:
             elapsed_wait = time.perf_counter() - t0
             if elapsed_wait < settle_s:
                 await asyncio.sleep(settle_s - elapsed_wait)
 
         async with self._lock:
-            if ring_post_frame is not None and last_tbl is not None:
+            if (
+                ring_post_frame is not None
+                and last_tbl is not None
+                and self.store.latest_table is last_tbl
+                and self.store.ring.newest(max_age_s=0.5) is ring_post_frame
+                and self._acting_window_id() == last_tbl.window_id
+                and self._last_action_finished_at <= ring_post_frame.captured_at
+                and not self._abort_event.is_set()
+            ):
                 notices = await self._build_post_action_notices(
                     ring_post_frame, last_tbl
                 )
@@ -2897,6 +2916,67 @@ class DesktopSession:
             f"Action '{safe_raw}' on '{label_check or 'desktop'}' may have external or irreversible effects",
         )
 
+    @contextlib.asynccontextmanager
+    async def _execution_owner(self, spec: RegionWait | None):
+        previous = self.reactive_owner, self.reactive_status
+        self.reactive_owner = asyncio.current_task()
+        if spec:
+            self.reactive_status = spec.verb
+        try:
+            yield
+        finally:
+            self.reactive_owner, self.reactive_status = previous
+
+    async def _wait_for_region(
+        self,
+        spec: RegionWait,
+        app: str | None,
+        window_id: int | None,
+        baseline: DesktopFrame | None,
+        epoch: int,
+    ) -> str:
+        table = self.store.latest_table
+        if table is None or not table.pid or not table.window_id:
+            return "not_found: observe a scoped window before waiting"
+        wid = table.window_id
+        if window_id is not None and window_id != wid:
+            return "not_found: observed window does not match wait scope"
+        if not app and window_id is None and self._active_window_id not in (None, wid):
+            return "not_found: active window changed"
+        args = {"action": "observe", "app": app, "window_id": wid}
+
+        def check_access() -> None:
+            if self.denial_reason(action="observe", args=args):
+                raise PermissionError("Region observation denied")
+
+        check_access()
+        win = await self._require_explicit_app_window(app, wid)
+        if win.pid != table.pid or win.window_id != wid:
+            return "not_found: observed window changed"
+
+        async def capture() -> DesktopFrame | None:
+            check_access()
+            frame, live = await self.driver.observe(
+                ElementStore(),
+                window_id=wid,
+                full_desktop_frame=False,
+                include_screenshot=True,
+            )
+            if live is None or (live.pid, live.window_id, live.region) != (
+                table.pid,
+                wid,
+                table.region,
+            ):
+                return None
+            return frame
+
+        matched = await wait_region(
+            spec, self.store.ring, table, capture, self._abort_event, baseline
+        )
+        if self._aborted_since(epoch):
+            return f"stopped: {self._abort_reason or 'Interrupted by user'}"
+        return f"ok: {spec.verb}" if matched else f"timeout: {spec.verb}"
+
     async def execute_lines(
         self,
         lines: list[str] | str,
@@ -2911,6 +2991,11 @@ class DesktopSession:
         return_post_screenshot: bool = False,
     ) -> str:
         """Validate, ground, gate, and execute a batch of Freefall-style command lines."""
+        if (
+            self.reactive_owner is not None
+            and self.reactive_owner is not asyncio.current_task()
+        ):
+            return "busy: desktop session has another owner"
         t_batch = time.perf_counter()
         self.last_post_action_frame = None
         self.last_action_timings = {}
@@ -2937,8 +3022,14 @@ class DesktopSession:
             return f"denied: {denial}"
 
         parsed: list[DesktopCommand] = []
-        for raw_ln in raw_lines:
+        region_wait = None
+        for index, raw_ln in enumerate(raw_lines):
             try:
+                if raw_ln.split()[0].lower() in {"wait_stable", "wait_change"}:
+                    if index != len(raw_lines) - 1:
+                        return "invalid_argument: Region wait must be the last line."
+                    region_wait = RegionWait.parse(raw_ln)
+                    continue
                 parsed.append(
                     parse_command_line(raw_ln, allow_raw_coords=allow_raw_coords)
                 )
@@ -2955,7 +3046,11 @@ class DesktopSession:
 
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
         t_lock_req = time.perf_counter()
-        async with self._lock, acquire_physical_input_lock():
+        async with (
+            self._execution_owner(region_wait),
+            self._lock,
+            acquire_physical_input_lock(),
+        ):
             lock_ms = (time.perf_counter() - t_lock_req) * 1000.0
             observe_ms = 0.0
             ground_ms = 0.0
@@ -2997,6 +3092,11 @@ class DesktopSession:
                         "DesktopSession gate deny (0:shell): explicit_app_blocked=True"
                     )
                     return msg
+
+                if not parsed and region_wait is not None:
+                    return await self._wait_for_region(
+                        region_wait, explicit_app, window_id, None, batch_abort_epoch
+                    )
 
                 mutating_cmds = [c for c in parsed if c.verb != "wait"]
                 batch_display = tuple(
@@ -3680,6 +3780,21 @@ class DesktopSession:
                 self._last_action_abort_epoch = self._abort_epoch
                 self._post_action_evaluated = paused_notice is not None
 
+                if region_wait is not None and paused_notice is None:
+                    started = time.perf_counter()
+                    outcome = await self._wait_for_region(
+                        region_wait,
+                        batch_app,
+                        batch_window_id,
+                        pre_frame,
+                        batch_abort_epoch,
+                    )
+                    wait_ms += (time.perf_counter() - started) * 1000
+                    if not outcome.startswith("ok:"):
+                        return self._summarize_partial(done_steps, outcome)
+                    done_steps.append(outcome)
+
+                ring_hits = 0
                 window_notice = paused_notice
                 tail = f"\n{paused_notice}" if paused_notice else ""
                 if observe_after:
@@ -3735,18 +3850,34 @@ class DesktopSession:
                             await _sleep_until(
                                 settle_from + (140 - trailing_wait_ms) / 1000.0
                             )
+                        # Reuse only a confirmed canvas after the initial fresh window observation.
+                        reaction: DesktopFrame | None = None
                         while not self._aborted_since(batch_abort_epoch):
-                            vis_f, vis_t = await self.driver.observe(
-                                self.store,
-                                app=None
-                                if post_wid is not None
-                                else self._active_app_hint,
-                                window_id=post_wid,
-                                full_desktop_frame=not bool(
-                                    post_wid is not None or self._active_app_hint
-                                ),
-                                include_screenshot=True,
-                            )
+                            if (
+                                reaction is not None
+                                and table is not None
+                                and window_notice is None
+                                and post_wid == table.window_id
+                                and self.store.latest_table is table
+                                and self.store.ring.newest(max_age_s=0.25) is reaction
+                                and matches_canvas(
+                                    reaction, table, self._last_action_finished_at
+                                )
+                            ):
+                                vis_f, vis_t = reaction, table
+                                ring_hits += 1
+                            else:
+                                vis_f, vis_t = await self.driver.observe(
+                                    self.store,
+                                    app=None
+                                    if post_wid is not None
+                                    else self._active_app_hint,
+                                    window_id=post_wid,
+                                    full_desktop_frame=not bool(
+                                        post_wid is not None or self._active_app_hint
+                                    ),
+                                    include_screenshot=True,
+                                )
                             verify_frame = vis_f
                             if vis_t is not None:
                                 table = vis_t
@@ -3762,7 +3893,27 @@ class DesktopSession:
                                 or (time.perf_counter() - t_vis0) >= 0.60
                             ):
                                 break
-                            await asyncio.sleep(0.20)
+                            reaction = None
+                            if (
+                                table is not None
+                                and not len(table)
+                                and post_wid == table.window_id
+                                and (table.pid, post_wid)
+                                in getattr(self.driver, "_zero_uia_windows", ())
+                                and time.monotonic() - self._watch_last_pushed_at <= 2.5
+                            ):
+                                reaction = await wait_canvas_frame(
+                                    self.store.ring,
+                                    table,
+                                    since=time.monotonic(),
+                                    timeout=0.20,
+                                    abort=self._abort_event,
+                                    changed_from=pre_frame,
+                                )
+                            else:
+                                await asyncio.sleep(0.20)
+                            if self._aborted_since(batch_abort_epoch):
+                                break
                             window_notice = await self._follow_window_change()
                             post_wid = self._active_window_id
                     elif return_post_screenshot and verify_frame is None:
@@ -3826,6 +3977,7 @@ class DesktopSession:
                     "dispatch_ms": round(dispatch_ms, 1),
                     "wait_ms": round(wait_ms, 1),
                     "verify_ms": round(verify_ms, 1),
+                    "ring_hits": ring_hits,
                     "via": dict(via_counts),
                 }
                 summary = (

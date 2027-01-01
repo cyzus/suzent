@@ -27,7 +27,7 @@ from suzent.tools.filesystem.file_tool_utils import (
 
 logger = get_logger(__name__)
 
-DesktopAction = Literal["observe", "windows", "find", "check", "act"]
+DesktopAction = Literal["observe", "windows", "find", "check", "act", "perform"]
 _READONLY_ACTIONS: frozenset[str] = frozenset({"observe", "windows", "find", "check"})
 
 _SESSIONS: dict[str, DesktopSession] = _CHAT_DESKTOP_SESSIONS
@@ -90,8 +90,28 @@ class DesktopTool(Tool):
     @classmethod
     def invalid_call_reason(cls, args: dict[str, Any]) -> str | None:
         action = str(args.get("action") or "").strip()
-        if action not in {"observe", "windows", "find", "check", "act"}:
-            return "action must be one of: observe, windows, find, check, act"
+        if action not in {"observe", "windows", "find", "check", "act", "perform"}:
+            return "action must be one of: observe, windows, find, check, act, perform"
+        if action == "perform":
+            from suzent.desktop.actor import valid_line
+
+            choices = args.get("lines")
+            if (
+                not isinstance(choices, list)
+                or not 1 <= len(choices) <= 5
+                or not all(isinstance(c, str) and valid_line(c) for c in choices)
+                or len(set(choices)) != len(choices)
+            ):
+                return "perform needs 1-5 distinct click/hover grid points or scroll up/down 1-5 lines"
+            if (
+                not all(
+                    isinstance(args.get(k), str) and 0 < len(args[k].strip()) <= 400
+                    for k in ("app", "objective", "expected")
+                )
+                or not isinstance(args.get("window_id"), int)
+                or args["window_id"] <= 0
+            ):
+                return "perform requires app, window_id, objective and visible expected outcome"
         if action == "find":
             target = args.get("target")
             if not isinstance(target, str) or not target.strip():
@@ -112,8 +132,15 @@ class DesktopTool(Tool):
                 return "act requires at least one command line in 'lines'"
             if len(raw_lines) > ACT_LINE_LIMIT:
                 return f"act accepts at most {ACT_LINE_LIMIT} lines per call"
-            for ln in raw_lines:
+            for i, ln in enumerate(raw_lines):
                 try:
+                    if ln.split()[0].lower() in {"wait_stable", "wait_change"}:
+                        from suzent.desktop.conditions import RegionWait
+
+                        if i != len(raw_lines) - 1:
+                            return "region wait must end the batch"
+                        RegionWait.parse(ln)
+                        continue
                     parse_command_line(ln, allow_raw_coords=True)
                 except ValueError as exc:
                     return str(exc)
@@ -122,7 +149,7 @@ class DesktopTool(Tool):
     @classmethod
     def remember_as(cls, args: dict[str, Any]) -> RememberAs:
         action = str(args.get("action") or "").strip()
-        if not action:
+        if not action or action == "perform":
             return RememberAs(None)
         if action == "observe" and str(args.get("screenshot_path") or "").strip():
             return RememberAs(None)
@@ -138,7 +165,7 @@ class DesktopTool(Tool):
                     "'observe' (capture window/desktop #N element table + optional screenshot), "
                     "'windows' (list open windows), 'find' (locate a target via 3-tier grounding), "
                     "'check' (verify a yes/no outcome question on the live screen), "
-                    "or 'act' (execute 1-12 batched command lines)."
+                    "'act' (execute known steps), or 'perform' (vision Auto/Full only: choose among 1-5 single-use low-risk click/hover x y or scroll up/down 1-5 lines; requires app, window_id, objective, expected)."
                 )
             ),
         ],
@@ -194,6 +221,8 @@ class DesktopTool(Tool):
                 description="For `observe`: optional file path to save the captured JPEG screenshot."
             ),
         ] = None,
+        objective: str | None = None,
+        expected: str | None = None,
     ) -> ToolResult | ToolReturn:
         reason = self.invalid_call_reason(
             {
@@ -201,6 +230,10 @@ class DesktopTool(Tool):
                 "target": target,
                 "question": question,
                 "lines": lines,
+                "app": app,
+                "window_id": window_id,
+                "objective": objective,
+                "expected": expected,
             }
         )
         if reason:
@@ -384,7 +417,7 @@ class DesktopTool(Tool):
                 )
                 return ToolResult.success_result(msg, metadata=checked)
 
-            # action == "act"
+            # Mutating operations
             assert lines is not None
             policy = getattr(ctx.deps, "tool_approval_policy", None) or {}
             if (
@@ -400,6 +433,42 @@ class DesktopTool(Tool):
                 )
 
             effective_mode = _resolve_deps_permission_mode(ctx.deps)
+            if action == "perform":
+                from suzent.desktop.actor import FastActor, WorkingContext
+                from suzent.desktop.runtime import perform
+
+                if (
+                    not _context_supports_vision(ctx)
+                    or not getattr(ctx, "model", None)
+                    or policy.get("DesktopTool") == "always_deny"
+                ):
+                    return ToolResult.error_result(
+                        ToolErrorCode.PERMISSION_DENIED,
+                        "perform requires an authorized vision model",
+                    )
+                status, shot = await perform(
+                    session,
+                    FastActor(ctx.model, getattr(ctx.deps, "model_id", None) or ""),
+                    WorkingContext(objective, expected, tuple(lines)),
+                    app=app,
+                    window_id=window_id,
+                    mode=effective_mode,
+                )
+                ok = status.startswith("ok:")
+                Tool.audit_operation("desktop", "perform", "ok" if ok else "stopped")
+                result = (
+                    ToolResult.success_result(status)
+                    if ok
+                    else ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, status)
+                )
+                if shot and observe_after:
+                    return ToolReturn(
+                        return_value=result,
+                        content=[
+                            BinaryContent(data=shot.jpeg, media_type="image/jpeg")
+                        ],
+                    )
+                return result
             wants_post_shot = bool(observe_after and _context_supports_vision(ctx))
             # DesktopTool has requires_approval=True, so non-readonly planner calls only reach
             # forward() after PermissionEngine authorizes them (interactive user approval,
@@ -416,6 +485,8 @@ class DesktopTool(Tool):
                 return_post_screenshot=wants_post_shot,
             )
             failed_prefixes = (
+                "busy:",
+                "timeout:",
                 "invalid_argument:",
                 "denied:",
                 "confirmation_required:",
