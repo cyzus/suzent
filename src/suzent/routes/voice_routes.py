@@ -27,12 +27,8 @@ async def voice_websocket_endpoint(websocket: WebSocket) -> None:
 
     db = get_database()
     requested_chat_id = (websocket.query_params.get("chat_id") or "").strip()
-    chat_id = (
-        requested_chat_id
-        if requested_chat_id and db.get_chat(requested_chat_id)
-        else uuid.uuid4().hex
-    )
-    created = db.get_chat(chat_id) is None
+    created = not requested_chat_id or db.get_chat_config(requested_chat_id) is None
+    chat_id = uuid.uuid4().hex if created else requested_chat_id
     if created:
         from suzent.permissions.context import seed_default_permission_mode
 

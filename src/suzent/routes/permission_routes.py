@@ -109,10 +109,10 @@ def _serialized_rules(raw_rules: Any) -> list[dict[str, Any]]:
 def _session_rules(chat_id: str | None) -> tuple[list[dict[str, Any]], bool]:
     if not chat_id:
         return [], True
-    chat = get_database().get_chat(chat_id)
-    if chat is None:
+    config = get_database().get_chat_config(chat_id)
+    if config is None:
         return [], False
-    return _serialized_rules((chat.config or {}).get("permission_rules")), True
+    return _serialized_rules(config.get("permission_rules")), True
 
 
 async def get_permissions(request: Request) -> JSONResponse:
@@ -302,7 +302,7 @@ async def create_permission_rule(request: Request) -> JSONResponse:
                 status_code=400,
             )
         db = get_database()
-        if db.get_chat(chat_id) is None:
+        if db.get_chat_config(chat_id) is None:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
 
     upsert_permission_rule(
@@ -355,10 +355,10 @@ async def delete_permission_rule(request: Request) -> JSONResponse:
                 status_code=400,
             )
         db = get_database()
-        chat = db.get_chat(chat_id)
-        if chat is None:
+        config = db.get_chat_config(chat_id)
+        if config is None:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
-        rules = list((chat.config or {}).get("permission_rules") or [])
+        rules = list(config.get("permission_rules") or [])
         filtered = [
             rule
             for rule in rules
@@ -521,14 +521,12 @@ async def resolve_chat_approvals(request: Request) -> JSONResponse:
             }
         )
 
-    chat = await asyncio.to_thread(get_database().get_chat, chat_id)
-    if chat is None:
+    config = await asyncio.to_thread(get_database().get_chat_config, chat_id)
+    if config is None:
         return JSONResponse({"status": "already_resolved", "reason": "chat_not_found"})
 
     chat_config = {
-        key: value
-        for key, value in (chat.config or {}).items()
-        if not key.startswith("_")
+        key: value for key, value in config.items() if not key.startswith("_")
     }
     raw_policy = chat_config.get("tool_approval_policy")
     if isinstance(raw_policy, dict):

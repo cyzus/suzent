@@ -2669,11 +2669,9 @@ async def stream_agent_responses(
 
                             def _save_pending_approval():
                                 _db = get_database()
-                                _chat = _db.get_chat(chat_id)
-                                if _chat is not None:
-                                    existing = (_chat.config or {}).get(
-                                        "_pending_approvals"
-                                    ) or []
+                                _config = _db.get_chat_config(chat_id)
+                                if _config is not None:
+                                    existing = _config.get("_pending_approvals") or []
                                     if isinstance(existing, list):
                                         existing = [
                                             a
