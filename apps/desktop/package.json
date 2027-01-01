@@ -8,6 +8,7 @@
   "author": "SUZENT Team",
   "license": "Apache-2.0",
   "scripts": {
+    "prebuild": "uv run --no-project python ../../packages/dictation/build.py desktop resources/TinyASR",
     "build": "node scripts/assets.mjs && tsc -p tsconfig.json",
     "dev": "npm run build && node scripts/dev.mjs",
     "start": "npm run build && electron .",

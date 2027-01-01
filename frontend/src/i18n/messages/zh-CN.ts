@@ -1,6 +1,10 @@
 export const zhCN = {
   voice: {
     dictation: {
+      method: '识别方式',
+      language: '听写语言',
+      local: 'TinyASR（本机）',
+      needPack: '请先在下方下载语言包。',
       downloading: '下载中…',
       verifying: '校验中…',
       unpacking: '解压中…',

@@ -1,6 +1,10 @@
 export const en = {
   voice: {
     dictation: {
+      method: 'Recognition method',
+      language: 'Dictation language',
+      local: 'TinyASR (on device)',
+      needPack: 'Download a language pack below first.',
       downloading: 'Downloading…',
       verifying: 'Verifying…',
       unpacking: 'Unpacking…',

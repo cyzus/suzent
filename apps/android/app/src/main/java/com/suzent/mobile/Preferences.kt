@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 
+enum class RecognitionMode { AUTO, SYSTEM, TINYASR }
+
 enum class AppearancePreference { SYSTEM, LIGHT, DARK }
 
 /** Multiplies the system font scale, so accessibility sizes keep growing from the chosen step. */
@@ -24,11 +26,15 @@ object AppPreferences {
     private const val FILE = "app_preferences"
     private var store: android.content.SharedPreferences? = null
 
+    private val recognitionState = mutableStateOf(RecognitionMode.AUTO)
     private val appearanceState = mutableStateOf(AppearancePreference.SYSTEM)
     private val textSizeState = mutableStateOf(TextSizePreference.SYSTEM)
     private val hapticsState = mutableStateOf(true)
     private val autoplaySpeechState = mutableStateOf(true)
 
+    var recognition: RecognitionMode
+        get() = recognitionState.value
+        set(value) { recognitionState.value = value; store?.edit()?.putString("recognition", value.name)?.apply() }
     var appearance: AppearancePreference
         get() = appearanceState.value
         set(value) { appearanceState.value = value; store?.edit()?.putString("appearance", value.name)?.apply() }
@@ -44,6 +50,7 @@ object AppPreferences {
 
     fun load(context: Context) {
         val preferences = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { store = it }
+        recognitionState.value = enumValueOrNull<RecognitionMode>(preferences.getString("recognition", null)) ?: RecognitionMode.AUTO
         appearanceState.value = enumValueOrNull<AppearancePreference>(preferences.getString("appearance", null)) ?: AppearancePreference.SYSTEM
         textSizeState.value = enumValueOrNull<TextSizePreference>(preferences.getString("text_size", null)) ?: TextSizePreference.SYSTEM
         hapticsState.value = preferences.getBoolean("haptics", true)

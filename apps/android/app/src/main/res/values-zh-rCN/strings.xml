@@ -639,6 +639,17 @@
     <string name="regent_reply_sent">已发送回复</string>
     <string name="regent_no_command">建议回复不能以斜杠命令开头。</string>
     <string name="dictate">语音输入</string>
+    <string name="dictate_method">识别方式</string>
+    <string name="dictate_auto">自动</string>
+    <string name="dictate_system">系统本机识别</string>
+    <string name="dictate_auto_hint">自动模式优先使用系统本机识别，不可用时使用 TinyASR。</string>
+    <string name="dictate_system_error">系统本机识别不可用，请切换到自动或 TinyASR。</string>
+    <string name="dictate_hold">按住说话</string>
+    <string name="dictate_slide">上滑取消</string>
+    <string name="dictate_cancel_release">松开取消</string>
+    <string name="dictate_ready">完成</string>
+    <string name="dictate_again">按住麦克风即可听写。</string>
+    <string name="dictate_release">松开插入草稿</string>
     <string name="dictate_start">正在准备听写…</string>
     <string name="dictate_downloading">下载中…</string>
     <string name="dictate_verifying">校验中…</string>
@@ -647,7 +658,6 @@
     <string name="dictate_chinese">中文 · 36 MiB</string>
     <string name="dictate_western">英、西、意、葡语 · 31 MiB</string>
     <string name="dictate_packs">离线听写</string>
-    <string name="dictate_restart">开始离线听写</string>
     <string name="dictate_missing">下载语言包后即可离线听写。</string>
     <string name="dictate_download">下载</string>
     <string name="dictate_delete">删除</string>
@@ -657,10 +667,7 @@
     <string name="dictate_listen">正在本机听写…</string>
     <string name="dictate_local">正在使用 TinyASR 听写…</string>
     <string name="dictate_finish">正在整理听写结果…</string>
-    <string name="dictate_review">请确认听写内容</string>
     <string name="dictate_empty">未检测到语音</string>
     <string name="dictate_error">听写中断</string>
-    <string name="dictate_stop">停止听写</string>
-    <string name="dictate_insert">插入草稿</string>
     <string name="dictate_cancel">取消</string>
 </resources>

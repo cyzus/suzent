@@ -2,70 +2,150 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-struct DictationButton: View {
-    @Binding var draft: String
-    @State private var presented = false
+enum RecognitionMode: String, CaseIterable {
+    case automatic, system, tinyASR
+    static let key = "dictation.recognition"
+}
 
-    var body: some View {
-        Button { presented = true } label: {
-            Image(systemName: "mic").font(.system(size: 19)).foregroundStyle(Color.suzentMuted)
-                .frame(width: 44, height: 44)
+@MainActor @Observable final class HoldDictation {
+    fileprivate var session: DictationSession?
+    var armed = false
+    var released = false
+    var notice: LocalizedStringKey?
+    var missing: DictationPack?
+
+    var active: Bool { session != nil }
+
+    func preview(_ draft: String) -> String {
+        guard let text = session?.text.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return draft }
+        if let last = draft.last, last.isLetter || last.isNumber,
+           let first = text.first, first.isASCII, first.isLetter || first.isNumber {
+            return draft + " " + text
         }
-        .buttonStyle(.plain).accessibilityLabel("Dictate message")
-        .sheet(isPresented: $presented) {
-            DictationSheet { text in
-                if let last = draft.last, last.isLetter || last.isNumber,
-                   let first = text.first, first.isASCII, first.isLetter || first.isNumber {
-                    draft.append(" ")
-                }
-                draft += text
-            }
-            .presentationDetents([.medium, .large])
-        }
+        return draft + text
+    }
+
+    func cancel() {
+        session?.stop()
+        session = nil
+        released = false
+        armed = false
+        notice = nil
     }
 }
 
-private struct DictationSheet: View {
-    let insert: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var phase
-    @State private var session = DictationSession()
-    @State private var offlineAttempt = 0
+struct DictationHint: View {
+    let hold: HoldDictation
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Text(session.status).foregroundStyle(.secondary)
-                if let pack = session.missing {
-                    DictationPacks(requested: pack) {
-                        session = DictationSession()
-                        offlineAttempt += 1
-                    }
+        Group {
+            if hold.armed {
+                Text("Release to cancel").foregroundStyle(Color.red)
+            } else if hold.released {
+                Text("Finishing dictation…")
+            } else if let session = hold.session {
+                HStack {
+                    Text(session.status)
+                    Spacer()
+                    Text("Slide up to cancel")
                 }
-                ScrollViewReader { reader in
-                    ScrollView {
-                        Text(session.text).frame(maxWidth: .infinity, alignment: .leading).id("preview")
-                    }.onChange(of: session.text) { reader.scrollTo("preview", anchor: .bottom) }
-                }
-                if session.listening {
-                    Button("Stop dictation") { session.stop() }.buttonStyle(.borderedProminent)
-                } else if session.done && !session.text.isEmpty {
-                    Button("Insert into draft") {
-                        insert(session.text)
-                        dismiss()
-                    }.buttonStyle(.borderedProminent)
+            } else if let notice = hold.notice {
+                Text(notice).task {
+                    try? await Task.sleep(for: .seconds(4))
+                    if !Task.isCancelled { hold.notice = nil }
                 }
             }
-            .padding()
-            .navigationTitle("Dictate message").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-        .task(id: offlineAttempt) { await session.run(offlineOnly: offlineAttempt > 0) }
-        .onChange(of: phase) { if phase == .background { session.stop(); dismiss() } }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
-            session.stop()
-        }
-        .onDisappear { session.stop() }
+        .font(.caption).foregroundStyle(Color.suzentMuted).padding(.horizontal, 12)
+    }
+}
+
+struct DictationButton: View {
+    let hold: HoldDictation
+    @Binding var draft: String
+    @AppStorage(RecognitionMode.key) private var mode: RecognitionMode = .automatic
+    @Environment(\.scenePhase) private var phase
+    @GestureState private var touching = false
+    @State private var tracking = false
+
+    var body: some View {
+        Image(systemName: hold.active ? "mic.fill" : "mic")
+            .font(.system(size: 19))
+            .foregroundStyle(hold.armed ? Color.red : hold.active ? Color.suzentLink : Color.suzentMuted)
+            .frame(width: 44, height: 44)
+            .background(hold.active ? (hold.armed ? Color.red : Color.suzentLink).opacity(0.12) : Color.clear, in: Circle())
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating($touching) { _, state, _ in state = true }
+                .onChanged { value in
+                    if !tracking && !hold.active {
+                        tracking = true
+                        begin()
+                    }
+                    if tracking { hold.armed = value.translation.height <= -64 }
+                }
+                .onEnded { value in
+                    guard tracking else { return }
+                    tracking = false
+                    if value.translation.height <= -64 { hold.cancel() }
+                    else { release() }
+                })
+            .onChange(of: touching) {
+                if !touching && tracking { tracking = false; hold.cancel() }
+            }
+            .accessibilityLabel("Hold to dictate")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if hold.active { release() } else { begin() } }
+            .suzentFeedback(trigger: hold.active) { _, active in active ? .impact(weight: .light) : nil }
+            .task(id: hold.session.map { ObjectIdentifier($0) }) {
+                guard let session = hold.session else { return }
+                await session.run(mode: mode)
+                guard !Task.isCancelled, hold.session === session else { return }
+                if hold.released { finish(session) }
+            }
+            .sheet(isPresented: Binding(get: { hold.missing != nil }, set: { if !$0 { hold.missing = nil } })) {
+                if let pack = hold.missing {
+                    NavigationStack {
+                        Form {
+                            Text("Download a language pack to dictate offline.")
+                            DictationPacks(requested: pack) {
+                                hold.missing = nil
+                                hold.notice = "Hold to dictate"
+                            }
+                        }
+                        .toolbar { Button("Cancel") { hold.missing = nil } }
+                    }.presentationDetents([.medium, .large])
+                }
+            }
+            .onChange(of: phase) { if phase == .background { cancel() } }
+            .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in cancel() }
+            .onDisappear { cancel(); hold.missing = nil }
+    }
+
+    private func begin() {
+        hold.notice = nil
+        hold.session = DictationSession()
+    }
+
+    private func release() {
+        guard let session = hold.session else { return }
+        hold.armed = false
+        hold.released = true
+        session.stop()
+        if session.done { finish(session) }
+    }
+
+    private func finish(_ session: DictationSession) {
+        let result = hold.preview(draft)
+        hold.cancel()
+        if let pack = session.missing { hold.missing = pack }
+        else if result != draft { draft = result }
+        else { hold.notice = session.status }
+    }
+
+    private func cancel() {
+        tracking = false
+        hold.cancel()
     }
 }
 
@@ -87,31 +167,41 @@ private struct DictationSheet: View {
         endCapture = nil
     }
 
-    func run(offlineOnly: Bool) async {
+    func run(mode: RecognitionMode) async {
+        defer { done = true }
         guard await AVAudioApplication.requestRecordPermission() else {
             status = "Allow microphone access in Settings to use voice."
+            return
+        }
+        guard !stopped, !Task.isCancelled else {
+            status = "Hold to dictate"
             return
         }
         let audio = AVAudioSession.sharedInstance()
         defer {
             stop()
             try? audio.setActive(false, options: .notifyOthersOnDeactivation)
-            done = true
         }
         do {
             try Task.checkCancellation()
             try audio.setCategory(.record, mode: .measurement)
             try audio.setActive(true)
-            if !offlineOnly, let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition,
+            if mode != .tinyASR, let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition,
                recognizer.isAvailable, await authorized() {
                 try Task.checkCancellation()
-                try? await system(recognizer)
+                if !stopped { try? await system(recognizer) }
             }
             try Task.checkCancellation()
-            if text.isEmpty && !stopped { try await offline() }
+            if text.isEmpty && !stopped {
+                guard mode != .system else {
+                    status = "System recognition unavailable. Try Automatic or TinyASR."
+                    return
+                }
+                try await offline()
+            }
             stop()
             if missing != nil { return }
-            status = text.isEmpty ? "No speech detected" : "Review your transcript"
+            status = text.isEmpty ? "No speech detected" : "Release to insert"
         } catch {
             stop()
             status = "Dictation interrupted"
@@ -201,10 +291,10 @@ private struct DictationSheet: View {
             return
         }
         let recognizer = NativeDictation()
-        try await recognizer.open(lang)
-        try Task.checkCancellation()
         let stream = try capture()
         status = "Listening with TinyASR…"
+        try await recognizer.open(lang)
+        try Task.checkCancellation()
         for await data in stream {
             try Task.checkCancellation()
             text = try await recognizer.step(data)

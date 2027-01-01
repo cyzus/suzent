@@ -642,6 +642,17 @@
     <string name="regent_reply_sent">Reply sent</string>
     <string name="regent_no_command">Commands cannot be sent as suggested replies.</string>
     <string name="dictate">Dictate message</string>
+    <string name="dictate_method">Recognition method</string>
+    <string name="dictate_auto">Automatic</string>
+    <string name="dictate_system">On-device system recognition</string>
+    <string name="dictate_auto_hint">Automatic tries on-device system recognition first, then TinyASR if unavailable.</string>
+    <string name="dictate_system_error">On-device recognition unavailable. Try Automatic or TinyASR.</string>
+    <string name="dictate_hold">Hold to dictate</string>
+    <string name="dictate_slide">Slide up to cancel</string>
+    <string name="dictate_cancel_release">Release to cancel</string>
+    <string name="dictate_ready">Done</string>
+    <string name="dictate_again">Hold the microphone to dictate.</string>
+    <string name="dictate_release">Release to insert</string>
     <string name="dictate_start">Preparing dictation…</string>
     <string name="dictate_downloading">Downloading…</string>
     <string name="dictate_verifying">Verifying…</string>
@@ -650,7 +661,6 @@
     <string name="dictate_chinese">Chinese · 36 MiB</string>
     <string name="dictate_western">English, Spanish, Italian, Portuguese · 31 MiB</string>
     <string name="dictate_packs">Offline dictation</string>
-    <string name="dictate_restart">Start offline dictation</string>
     <string name="dictate_missing">Download a language pack to dictate offline.</string>
     <string name="dictate_download">Download</string>
     <string name="dictate_delete">Delete</string>
@@ -660,10 +670,7 @@
     <string name="dictate_listen">Listening on device…</string>
     <string name="dictate_local">Listening with TinyASR…</string>
     <string name="dictate_finish">Finishing dictation…</string>
-    <string name="dictate_review">Review your transcript</string>
     <string name="dictate_empty">No speech detected</string>
     <string name="dictate_error">Dictation interrupted</string>
-    <string name="dictate_stop">Stop dictation</string>
-    <string name="dictate_insert">Insert into draft</string>
     <string name="dictate_cancel">Cancel</string>
 </resources>

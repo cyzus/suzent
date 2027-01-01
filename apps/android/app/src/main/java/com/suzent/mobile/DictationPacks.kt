@@ -101,7 +101,7 @@ internal class DictationModels(context: Context) {
 }
 
 @Composable
-internal fun DictationPacks(requested: DictationPack? = null, start: (() -> Unit)? = null) {
+internal fun DictationPacks(requested: DictationPack? = null, done: (() -> Unit)? = null) {
     val context = LocalContext.current
     val models = remember(context) { DictationModels(context) }
     val scope = rememberCoroutineScope()
@@ -118,8 +118,8 @@ internal fun DictationPacks(requested: DictationPack? = null, start: (() -> Unit
                     val current = progress
                     if (current == null) CircularProgressIndicator(Modifier.size(24.dp))
                     else Text(stringResource(current.stage), style = MaterialTheme.typography.labelMedium)
-                } else if (cached && start != null) {
-                    TextButton(onClick = start) { Text(stringResource(R.string.dictate_restart)) }
+                } else if (cached && done != null) {
+                    TextButton(onClick = done) { Text(stringResource(R.string.dictate_ready)) }
                 } else {
                     TextButton(enabled = busy == null, onClick = {
                         busy = pack

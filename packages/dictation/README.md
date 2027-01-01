@@ -1,15 +1,21 @@
 # Native dictation
 
-The microphone beside the message field starts a dictation preview. Stop to
-insert text into the draft, or cancel to discard. Recordings are limited to
-three minutes. Voice conversations keep their own microphone controls.
+Dictation previews words inside the message field. Only the final transcript
+is appended to the draft. Send the message separately after reviewing it.
+Recording is limited to three minutes. Voice calls have separate controls.
 
 ## Mobile
 
-iOS and Android try on-device system recognition first. If it is unavailable
-or cannot start, download the requested pack if needed, then start offline
-dictation. Wait for “Listening with TinyASR…” before speaking. Audio
-from a failed system session is not replayed. The phone locale selects
+Press and hold the microphone to speak. Release to insert the text, or
+slide up until “Release to cancel” appears and release to discard. Sliding
+back down resumes the normal release action. If prompted for permission or
+a language pack, grant access or download first, then hold again.
+
+Choose Recognition method in Settings → Preferences → Offline dictation.
+Automatic tries the on-device system recognizer first and falls back to
+TinyASR if it cannot start. Select system recognition or TinyASR to use
+only that engine. Audio from a failed system session is not replayed.
+The phone locale selects
 Simplified or Traditional Chinese, Spanish, Italian, Portuguese or English
 (the default for other locales).
 
@@ -30,13 +36,16 @@ Both builds need Python 3.9+ and network access on the first run.
 
 ## Desktop
 
-Run `npm run prepare:dictation` in `frontend/` on the target desktop OS and
-architecture before starting or packaging Electron. This stages the Rust
-helper, catalog and notices in the ignored `apps/desktop/resources/TinyASR/` directory.
-Without this step the default build keeps the configured transcription service.
+The Electron build automatically verifies and stages the precompiled helper,
+catalog and notices in the ignored `apps/desktop/resources/TinyASR/` directory.
+Run `npm run build` in apps/desktop on the target OS and architecture with
+uv installed. No language models ship in the installer.
 
-In Voice settings download a pack under Dictation, then choose a TinyASR
-language. Switch away from an active pack before deleting it. The selection
+Click the microphone to start, then click it again to insert text. Esc
+discards the recording. Live-capable models show interim text in the draft.
+The configured transcription model is the default. To use local recognition,
+go to Settings → Voice & audio → Dictation, download a pack, select TinyASR
+under Recognition method, and choose the language. Switch away from an active pack before deleting it. The selection
 stays on this computer. Local mode uses an isolated process per recording,
 with PCM on stdin and partial and final transcripts on stdout. Audio never
 goes to the server, including on failure. Switch back to the configured model

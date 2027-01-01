@@ -15,8 +15,21 @@ import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import android.content.pm.PackageManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -33,74 +46,171 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.Locale
 
-@Composable
-fun DictationButton(onInsert: (String) -> Unit) {
-    var allowed by remember { mutableStateOf<Boolean?>(null) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    IconButton(onClick = { permission.launch(Manifest.permission.RECORD_AUDIO) }) {
-        Icon(painterResource(R.drawable.ic_dictate), stringResource(R.string.dictate))
-    }
-    if (allowed == null) return
-    val close = { allowed = null }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
-    val context = LocalContext.current
-    var retry by remember { mutableIntStateOf(0) }
-    val session = remember(retry) { Dictation() }
-    if (allowed == true) {
-        LaunchedEffect(session) { session.run(context, retry > 0) }
-    }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(stringResource(R.string.dictate)) },
-        text = {
-            Column {
-                Text(stringResource(if (allowed == true) session.status else R.string.voice_permission))
-                session.missing?.let { DictationPacks(it) { retry++ } }
-                val scroll = rememberScrollState()
-                Text(session.text, Modifier.heightIn(max = 240.dp).verticalScroll(scroll))
-                LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-            }
-        },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.dictate_cancel)) } },
-        confirmButton = {
-            if (session.listening) {
-                TextButton(onClick = { session.stop.complete(Unit) }) { Text(stringResource(R.string.dictate_stop)) }
-            } else if (session.done && session.text.isNotBlank()) {
-                TextButton(onClick = { onInsert(session.text.trim()); close() }) { Text(stringResource(R.string.dictate_insert)) }
-            }
-        }
-    )
+internal fun appendDictation(draft: String, transcript: String): String {
+    val text = transcript.trim()
+    if (text.isEmpty()) return draft
+    val space = draft.lastOrNull()?.isLetterOrDigit() == true && text.first().isLetterOrDigit() && text.first().code < 128
+    return draft + (if (space) " " else "") + text
 }
 
-private class Dictation {
+internal class HoldDictation {
+    var current by mutableStateOf<Dictation?>(null)
+        private set
+    var armed by mutableStateOf(false)
+        private set
+    var notice by mutableIntStateOf(0)
+    var missing by mutableStateOf<DictationPack?>(null)
+    val active get() = current != null
+
+    fun preview(draft: String) = appendDictation(draft, current?.text.orEmpty())
+
+    fun begin() {
+        if (active) return
+        notice = 0
+        current = Dictation()
+    }
+
+    fun slide(cancel: Boolean) { armed = active && cancel }
+
+    fun release() {
+        if (armed) cancel() else current?.let {
+            it.stop.complete(Unit)
+            it.finishing = true
+            it.released.complete(Unit)
+        }
+    }
+
+    fun cancel() {
+        current?.stop?.complete(Unit)
+        current = null
+        armed = false
+    }
+}
+
+@Composable
+internal fun DictationHint(hold: HoldDictation) {
+    val session = hold.current
+    val message = when {
+        hold.armed -> stringResource(R.string.dictate_cancel_release)
+        session == null -> if (hold.notice != 0) stringResource(hold.notice) else return
+        session.finishing -> stringResource(R.string.dictate_finish)
+        else -> stringResource(session.status) + " · " + stringResource(R.string.dictate_slide)
+    }
+    Text(message, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        color = if (hold.armed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium)
+}
+
+@Composable
+internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hold.notice = if (it) R.string.dictate_again else R.string.voice_permission
+    }
+    val session = hold.current
+    val insert by rememberUpdatedState(onInsert)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { hold.cancel() }
+    DisposableEffect(hold) { onDispose { hold.cancel() } }
+    LaunchedEffect(hold.notice) {
+        if (hold.notice != 0) {
+            delay(4000)
+            hold.notice = 0
+        }
+    }
+    LaunchedEffect(session) {
+        if (session == null) return@LaunchedEffect
+        session.run(context, AppPreferences.recognition)
+        session.released.await()
+        if (session !== hold.current) return@LaunchedEffect
+        hold.cancel()
+        if (session.missing != null) hold.missing = session.missing
+        else if (session.text.isNotBlank()) insert(session.text)
+        else hold.notice = session.status
+    }
+    fun start() {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        if (AppPreferences.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        hold.begin()
+    }
+    val label = stringResource(R.string.dictate_hold)
+    Box(Modifier.size(44.dp)
+        .background(when {
+            hold.armed -> MaterialTheme.colorScheme.errorContainer
+            hold.active -> MaterialTheme.colorScheme.secondaryContainer
+            else -> Color.Transparent
+        }, CircleShape)
+        .semantics {
+            role = Role.Button
+            onClick { if (hold.active) hold.release() else start(); true }
+        }
+        .pointerInput(hold) {
+            val limit = 64.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                if (hold.active) return@awaitEachGesture
+                down.consume()
+                start()
+                val started = hold.current ?: return@awaitEachGesture
+                var dy = 0f
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.isConsumed || hold.current !== started) break
+                        dy += change.positionChange().y
+                        change.consume()
+                        hold.slide(dy <= -limit)
+                        if (!change.pressed) {
+                            hold.release()
+                            break
+                        }
+                    }
+                } finally {
+                    if (hold.current === started && !started.released.isCompleted) hold.cancel()
+                }
+            }
+        }, contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_dictate), label)
+    }
+    hold.missing?.let { pack ->
+        AlertDialog(onDismissRequest = { hold.missing = null },
+            title = { Text(stringResource(R.string.dictate_missing)) },
+            text = { DictationPacks(pack) { hold.missing = null; hold.notice = R.string.dictate_again } },
+            confirmButton = { TextButton(onClick = { hold.missing = null }) { Text(stringResource(R.string.dictate_cancel)) } })
+    }
+}
+
+internal class Dictation {
+    val stop = CompletableDeferred<Unit>()
+    val released = CompletableDeferred<Unit>()
+    var finishing by mutableStateOf(false)
     var text by mutableStateOf("")
     var status by mutableIntStateOf(R.string.dictate_start)
-    var listening by mutableStateOf(false)
-    var done by mutableStateOf(false)
-    val stop = CompletableDeferred<Unit>()
+    var missing: DictationPack? = null
 
-    var missing by mutableStateOf<DictationPack?>(null)
-
-    suspend fun run(context: Context, offlineOnly: Boolean) {
+    suspend fun run(context: Context, mode: RecognitionMode) {
         try {
+            if (stop.isCompleted) return
             val recognized = try {
-                !offlineOnly && system(context)
+                mode != RecognitionMode.TINYASR && system(context)
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 false
             }
             if (!recognized && !stop.isCompleted && text.isBlank()) {
-                listening = false
+                if (mode == RecognitionMode.SYSTEM) {
+                    status = R.string.dictate_system_error
+                    return
+                }
                 offline(context)
-                if (missing != null) return
             }
-            status = if (text.isBlank()) R.string.dictate_empty else R.string.dictate_review
+            status = if (text.isBlank()) R.string.dictate_empty else R.string.dictate_release
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             status = R.string.dictate_error
-        } finally {
-            listening = false
-            done = true
         }
     }
 
@@ -130,13 +240,11 @@ private class Dictation {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             })
-            withTimeout(8000) { while (!ready.isCompleted && !result.isCompleted) delay(50) }
+            withTimeout(8000) { while (!stop.isCompleted && !ready.isCompleted && !result.isCompleted) delay(50) }
             status = R.string.dictate_listen
-            listening = true
             withTimeoutOrNull(180000) { while (!stop.isCompleted && !result.isCompleted) delay(50) }
             if (!result.isCompleted) {
                 stop.complete(Unit)
-                listening = false
                 status = R.string.dictate_finish
                 recognizer.stopListening()
             }
@@ -162,20 +270,11 @@ private class Dictation {
             status = R.string.dictate_missing
             return
         }
-        // Acquire and release within the same coroutine even if loading is cancelled.
-        withContext(Dispatchers.Default) {
-            val handle = NativeDictation.create(models, pack, lang)
-            try {
-                ensureActive()
-                record(handle)
-            } finally {
-                NativeDictation.close(handle)
-            }
-        }
+        withContext(Dispatchers.Default) { record(models, pack, lang) }
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun record(handle: Long) {
+    private suspend fun record(models: DictationModels, pack: DictationPack, lang: String) {
         val mono = AudioFormat.CHANNEL_IN_MONO
         val format = AudioFormat.ENCODING_PCM_16BIT
         val min = AudioRecord.getMinBufferSize(16000, mono, format)
@@ -185,13 +284,16 @@ private class Dictation {
         coroutineScope {
             val chunks = Channel<ByteArray>(Channel.UNLIMITED)
             launch(Dispatchers.IO) {
+                if (stop.isCompleted) {
+                    chunks.close()
+                    return@launch
+                }
                 val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, mono, format, maxOf(64000, min))
                 try {
                     recorder.startRecording()
                     check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                     withContext(Dispatchers.Main) {
                         status = R.string.dictate_local
-                        listening = true
                     }
                     val pcm = ByteArray(3200)
                     var count = 0
@@ -206,19 +308,24 @@ private class Dictation {
                     chunks.close()
                 }
                 withContext(Dispatchers.Main) {
-                    listening = false
                     status = R.string.dictate_finish
                 }
             }
-            for (pcm in chunks) {
+            // Start capturing while the decoder loads so the first syllables are queued.
+            val handle = NativeDictation.create(models, pack, lang)
+            try {
+                for (pcm in chunks) {
+                    ensureActive()
+                    val preview = checkNotNull(NativeDictation.step(handle, pcm))
+                    if (preview != text) withContext(Dispatchers.Main) { text = preview }
+                }
                 ensureActive()
-                val preview = checkNotNull(NativeDictation.step(handle, pcm))
-                if (preview != text) withContext(Dispatchers.Main) { text = preview }
+                val finalText = checkNotNull(NativeDictation.step(handle, null))
+                withContext(Dispatchers.Main) { text = finalText }
+            } finally {
+                NativeDictation.close(handle)
             }
         }
-        currentCoroutineContext().ensureActive()
-        val finalText = checkNotNull(NativeDictation.step(handle, null))
-        withContext(Dispatchers.Main) { text = finalText }
     }
 }
 

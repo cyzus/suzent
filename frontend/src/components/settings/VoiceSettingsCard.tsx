@@ -499,6 +499,11 @@ export function VoiceSettingsCard({
   const [pendingPack, setPendingPack] = useState('');
   const [packError, setPackError] = useState(false);
   const packFor = (language: string): string => (language.startsWith('zh') ? 'zh' : 'en');
+  const selectDictation = (value: string): void => {
+    localStorage.setItem(preference, value);
+    setDictationLanguage(value);
+  };
+  const availableLanguages = languages.filter((value) => installed.includes(packFor(value)));
   const updatePacks = async (action: 'packs' | 'download' | 'delete', pack = ''): Promise<void> => {
     setPendingPack(pack);
     setPackError(false);
@@ -536,25 +541,46 @@ export function VoiceSettingsCard({
             icon={<MicrophoneIcon className="h-5 w-5" />}
           />
           <BrutalSelect
-            ariaLabel={t('voice.dictation.button')}
-            value={dictationLanguage}
+            label={t('voice.dictation.method')}
+            ariaLabel={t('voice.dictation.method')}
+            value={dictationLanguage ? 'local' : 'configured'}
             onChange={(value) => {
-              localStorage.setItem(preference, value);
-              setDictationLanguage(value);
+              if (value === 'configured') selectDictation('');
+              else {
+                const preferred = new Intl.Locale(navigator.language).maximize();
+                const language =
+                  preferred.language === 'zh' ? 'zh-' + preferred.script : preferred.language;
+                selectDictation(
+                  availableLanguages.includes(language) ? language : availableLanguages[0]
+                );
+              }
             }}
             options={[
-              { value: '', label: t('voice.dictation.server') },
-              ...languages
+              { value: 'configured', label: t('voice.dictation.server') },
+              {
+                value: 'local',
+                label: t('voice.dictation.local'),
+                disabled: !availableLanguages.length,
+                hint: !availableLanguages.length ? t('voice.dictation.needPack') : undefined,
+              },
+            ]}
+          />
+          {dictationLanguage && (
+            <BrutalSelect
+              label={t('voice.dictation.language')}
+              ariaLabel={t('voice.dictation.language')}
+              value={dictationLanguage}
+              onChange={selectDictation}
+              options={languages
                 .filter(
-                  (value) => installed.includes(packFor(value)) || value === dictationLanguage
+                  (value) => availableLanguages.includes(value) || value === dictationLanguage
                 )
                 .map((value) => ({
                   value,
-                  label:
-                    'TinyASR · ' + new Intl.DisplayNames([value], { type: 'language' }).of(value),
-                })),
-            ]}
-          />
+                  label: new Intl.DisplayNames([value], { type: 'language' }).of(value) ?? value,
+                }))}
+            />
+          )}
           <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
             {t('voice.dictation.offline')}
           </p>

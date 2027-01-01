@@ -120,6 +120,7 @@ enum DictationPack: String, CaseIterable {
 struct DictationPacks: View {
     var requested: DictationPack? = nil
     var ready: (() -> Void)? = nil
+    @AppStorage(RecognitionMode.key) private var mode: RecognitionMode = .automatic
     @State private var busy: DictationPack?
     @State private var progress: PackProgress?
     @State private var failed = false
@@ -127,6 +128,15 @@ struct DictationPacks: View {
 
     var body: some View {
         Section {
+            if requested == nil {
+                Picker("Recognition method", selection: $mode) {
+                    Text("Automatic").tag(RecognitionMode.automatic)
+                    Text("On-device system recognition").tag(RecognitionMode.system)
+                    Text(verbatim: "TinyASR").tag(RecognitionMode.tinyASR)
+                }
+                Text("Automatic tries on-device system recognition first, then TinyASR if unavailable.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             ForEach(requested.map { [$0] } ?? DictationPack.allCases, id: \.self) { pack in
                 HStack {
                     Text(pack.label)
@@ -136,7 +146,7 @@ struct DictationPacks: View {
                         else { ProgressView() }
                     } else if installed.contains(pack) {
                         if let ready {
-                            Button("Start offline dictation", action: ready)
+                            Button("Done", action: ready)
                         } else {
                             Button("Delete", role: .destructive) {
                                 do {

@@ -496,6 +496,7 @@ struct ContentView: View {
     @State private var mailboxPath: [String] = []
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .all
     @FocusState private var composing: Bool
+    @State private var dictation = HoldDictation()
     @State private var keyboardVisible = false
     @State private var attachmentsExpanded = false
     @State private var railChoices = RailChoices()
@@ -1980,6 +1981,7 @@ struct ContentView: View {
                 }.padding(.horizontal, 4)
             }
             PendingAttachmentStrip(model: model)
+            DictationHint(hold: dictation)
             HStack(alignment: .center) {
                 if model.attachmentsSupported && model.device?.permissions.send == true {
                     Button {
@@ -1994,12 +1996,16 @@ struct ContentView: View {
                     }.buttonStyle(.plain).accessibilityLabel("Attach")
                         .disabled(model.busy || model.attachments.count >= maxAttachments)
                 }
-                TextField("Message", text: $model.draft, axis: .vertical).lineLimit(composing ? 1...6 : 1...1).focused($composing)
+                TextField("Message", text: Binding(
+                    get: { dictation.preview(model.draft) },
+                    set: { if !dictation.active { model.draft = $0 } }
+                ), axis: .vertical).lineLimit(composing || dictation.active ? 1...6 : 1...1).focused($composing)
+                    .allowsHitTesting(!dictation.active)
                     .tint(Color.suzentLink)
                     // One line is exactly 44pt, the height of the buttons beside it, so the send button lines up with it.
                     .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 10).frame(minHeight: 44).disabled(model.busy)
                 if !model.voice.active && !model.busy && model.device?.permissions.send == true {
-                    DictationButton(draft: $model.draft).id(chat.id)
+                    DictationButton(hold: dictation, draft: $model.draft).id(chat.id)
                 }
                 Color.clear.frame(width: actionWidth, height: 44)
             }
@@ -2025,11 +2031,11 @@ struct ContentView: View {
             // The keyboard's own spring, so the second row grows with the keyboard instead of racing it.
             .animation(reduceMotion ? nil : .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500), value: composing)
             .overlay(alignment: .bottomTrailing) {
-                HStack(spacing: 0) {
+                if !dictation.active { HStack(spacing: 0) {
                     // Redirect is the main action mid-turn, as Enter is on desktop; waiting for the turn to end sits beside it.
                     if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
                     sendAction(chat, action: composerAction(chat))
-                }.padding(inset)
+                }.padding(inset) }
             }
             .task(id: QueueRelease(chat: chat.id, queued: model.queued.map(\.id), busy: model.busy || model.approvalBusy,
                                    running: model.streaming || chat.isRunning == true, waiting: !model.pendingApprovals.isEmpty)) {

@@ -701,3 +701,12 @@
 "Downloading…" = "下载中…";
 "Verifying…" = "校验中…";
 "Unpacking…" = "解压中…";
+"Hold to dictate" = "按住说话";
+"Slide up to cancel" = "上滑取消";
+"Release to cancel" = "松开取消";
+"Release to insert" = "松开插入草稿";
+"Recognition method" = "识别方式";
+"Automatic" = "自动";
+"On-device system recognition" = "系统本机识别";
+"Automatic tries on-device system recognition first, then TinyASR if unavailable." = "自动模式优先使用系统本机识别，不可用时使用 TinyASR。";
+"System recognition unavailable. Try Automatic or TinyASR." = "系统本机识别不可用，请切换到自动或 TinyASR。";
