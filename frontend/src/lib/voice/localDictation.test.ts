@@ -1,5 +1,42 @@
+import { tForLocale } from '../../i18n';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LocalDictation } from './localDictation';
+import {
+  dictationFiles,
+  dictationLanguages,
+  isDictationLanguage,
+  languagePacks,
+  languages,
+  LocalDictation,
+  localLanguage,
+} from './localDictation';
+
+it('accepts every supported language and maps each to its shared offline pack', () => {
+  expect(languages).toHaveLength(94);
+  expect(new Set(Object.values(languagePacks)).size).toBe(37);
+  expect(languagePacks).toMatchObject({
+    'zh-Hans': 'zh',
+    'zh-Hant': 'zh',
+    yue: 'yue',
+    'ja-Hira': 'ja',
+    fr: 'fr-de',
+    es: 'en-es-it-pt',
+  });
+  for (const locale of ['en', 'zh-CN'] as const) {
+    const options = dictationLanguages(locale, (key) => tForLocale(locale, key));
+    expect(options).toHaveLength(languages.length);
+    expect(options.every(({ label }) => label && !label.includes('voice.dictation.'))).toBe(true);
+    expect(options.find(({ code }) => code === 'ja')?.search).toContain('日本語');
+  }
+  for (const language of languages) {
+    vi.stubGlobal('localStorage', { getItem: () => language });
+    expect(localLanguage()).toBe(language);
+    expect(dictationFiles).toHaveProperty(languagePacks[language]);
+  }
+  vi.stubGlobal('localStorage', { getItem: () => 'tinyasr' });
+  expect(localLanguage()).toBe('tinyasr');
+  expect(isDictationLanguage('xx')).toBe(false);
+  expect(isDictationLanguage('constructor')).toBe(false);
+});
 
 function start() {
   const invoke = vi.fn().mockResolvedValue(undefined);

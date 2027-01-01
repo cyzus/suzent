@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -6,8 +7,22 @@ import { gunzip } from 'node:zlib';
 
 const unpack = promisify(gunzip);
 const vad = 'silero_vad.onnx';
-const packs = { zh: 'zh.tzf', en: 'en-es-it-pt.tzf' };
-type Catalog = { base: string; files: Record<string, { size: number; archiveSize: number; sha256: string }> };
+type Catalog = {
+  base: string;
+  files: Record<string, { size: number; archiveSize: number; sha256: string; languages?: string[] }>;
+};
+
+function modelFiles(catalog: Catalog): string[] {
+  return Object.keys(catalog.files).filter((name) => /^[a-z]+(?:-[a-z]+)*\.tzf$/.test(name));
+}
+
+// Resolve identifiers exclusively against the bundled catalog, never renderer paths.
+export function modelForLanguage(root: string, language: string): string {
+  const catalog: Catalog = JSON.parse(readFileSync(path.join(root, 'models.json'), 'utf8'));
+  const name = modelFiles(catalog).find((file) => catalog.files[file].languages?.includes(language));
+  if (!name) throw new Error('Unsupported dictation language');
+  return name.slice(0, -4);
+}
 
 export type PackProgress = {
   stage: 'downloading' | 'verifying' | 'unpacking';
@@ -25,6 +40,7 @@ export async function managePacks(
   report?: (progress: PackProgress) => void
 ): Promise<string[]> {
   const catalog: Catalog = JSON.parse(await readFile(path.join(root, 'models.json'), 'utf8'));
+  const models = modelFiles(catalog);
   const cached = async (name: string): Promise<boolean> =>
     (await stat(path.join(cache, name)).catch(() => null))?.size === catalog.files[name].size;
 
@@ -73,11 +89,11 @@ export async function managePacks(
   }
 
   if (action !== 'packs') {
-    if (pack !== 'zh' && pack !== 'en') throw new Error('Invalid pack');
+    if (typeof pack !== 'string' || !models.includes(pack + '.tzf')) throw new Error('Invalid pack');
     if (updating) throw new Error('Model update in progress');
     updating = true;
     try {
-      const file = packs[pack];
+      const file = pack + '.tzf';
       if (action === 'download') {
         await mkdir(cache, { recursive: true });
         try {
@@ -93,19 +109,14 @@ export async function managePacks(
         }
       } else if (action === 'delete') {
         await rm(path.join(cache, file), { force: true });
-        if (!(await cached(pack === 'zh' ? packs.en : packs.zh))) {
-          await rm(path.join(cache, vad), { force: true });
-        }
+        const remaining = await Promise.all(models.map(cached));
+        if (!remaining.some(Boolean)) await rm(path.join(cache, vad), { force: true });
       } else throw new Error('Unknown pack action');
     } finally {
       updating = false;
     }
   }
-  const installed: string[] = [];
-  if (await cached(vad)) {
-    for (const [key, file] of Object.entries(packs)) {
-      if (await cached(file)) installed.push(key);
-    }
-  }
-  return installed;
+  if (!(await cached(vad))) return [];
+  const installed = await Promise.all(models.map(cached));
+  return models.filter((_, i) => installed[i]).map((file) => file.slice(0, -4));
 }

@@ -118,10 +118,10 @@ it('preserves realtime voice within a provider and resets incompatible voices ac
 it('resolves voice customization i18n keys in both English and Simplified Chinese', () => {
   const keys = [
     'voice.dictation.tab',
-    'voice.dictation.switchFirst',
+    'voice.dictation.confirmRemove',
     'voice.dictation.use',
     'voice.dictation.noServer',
-    'voice.dictation.packs',
+    'voice.dictation.needPack',
     'voice.settings.providerDefault',
     'voice.settings.customVoicePlaceholder',
     'voice.settings.searchVoices',

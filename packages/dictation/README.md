@@ -45,9 +45,12 @@ uv installed. No language models ship in the installer.
 Click the microphone to start, then click it again to insert text. Esc
 discards the recording. Live-capable models show interim text in the draft.
 The configured transcription model is the default. To use local recognition,
-go to Settings → Voice & audio → Dictation, download a pack, select TinyASR
-under Recognition method, and choose the language. Switch away from an active pack before deleting it. The selection
-stays on this computer. Local mode uses an isolated process per recording,
+go to Settings → Voice & audio → Dictation and choose TinyASR. Search by
+language name or code. Select Download beside a language to install its
+shared pack and use that language.
+Other languages in the same pack become available immediately. Deleting the
+active pack keeps TinyASR selected and pauses dictation until another language
+is chosen. The selection stays on this computer. Local mode uses an isolated process per recording,
 with PCM on stdin and partial and final transcripts on stdout. Audio never
 goes to the server, including on failure. Switch back to the configured model
 to use the server again.
@@ -67,7 +70,15 @@ sizes, then atomically install each file in private app storage. Subsequent
 sessions use the stored files without a network check.
 The [TinyASR](https://github.com/dkaraush/tinyasr) model archives and Silero
 VAD are pinned separately from the platform binaries. Set TINYASR_CACHE to
-override the build-time engine archive cache. The models occupy about 85 MiB uncompressed.
+override the build-time engine archive cache.
+
+The desktop catalog maps the 94 selectable language, script and dialect
+codes in the [upstream demo](https://github.com/dkaraush/tinyasr/blob/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/web/index.html)
+to 37 packs. English continues to use the existing English / Spanish /
+Italian / Portuguese pack. Bengali uses the dedicated Bengali model.
+When updating, verify the archive SHA-256 and unpacked length at the pinned
+revision and check each code against the decoder before editing
+`desktop-models.json`. Only the packaged catalog can select a model filename.
 See [NOTICE.txt](NOTICE.txt).
 
 ## Tests

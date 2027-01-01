@@ -2,12 +2,24 @@ import { invoke, isDesktop, listen, type Unlisten } from '../../lib/desktop';
 import {
   hasLocalDictation,
   localLanguage,
-  languages,
+  languagePacks,
+  type DictationPreference,
+  type DictationLanguage,
+  dictationLanguages,
+  dictationFiles,
+  type DictationPack,
   preference,
 } from '../../lib/voice/localDictation';
+import { BrutalDialog } from '../BrutalDialog';
 import { BrutalRange } from '../BrutalRange';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
-import { PlayIcon, StopIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import {
+  MagnifyingGlassIcon,
+  PlayIcon,
+  StopIcon,
+  TrashIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
 import { BrutalSelect } from '../BrutalSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { SettingsCard } from './SettingsCard';
@@ -19,7 +31,7 @@ import {
   speechModelOptions,
 } from './speechModels';
 import { speechQueue } from '../../lib/speechPlayback';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ShortcutRecorder } from './ShortcutRecorder';
 import { MAX_WAKE_PHRASES, WakePhraseEditor } from './WakePhraseEditor';
 import { getApiBase } from '../../lib/api';
@@ -490,26 +502,46 @@ export function VoiceSettingsCard({
     ttsSliders.length === 3 ? 'sm:grid-cols-3' : ttsSliders.length === 2 ? 'sm:grid-cols-2' : '';
 
   const [section, setSection] = useState<'tts' | 'realtime' | 'dictation'>('tts');
-  const [dictationLanguage, setDictationLanguage] = useState(localLanguage);
+  const [dictationLanguage, setDictationLanguage] = useState<DictationPreference>(localLanguage);
   const [localAvailable, setLocalAvailable] = useState(false);
   const [installed, setInstalled] = useState<string[]>([]);
   const [progress, setProgress] = useState<PackProgress | null>(null);
   const [pendingPack, setPendingPack] = useState('');
   const [packError, setPackError] = useState(false);
-  const packFor = (language: string): string => (language.startsWith('zh') ? 'zh' : 'en');
-  const selectDictation = (value: string): void => {
+  const [pendingLanguage, setPendingLanguage] = useState('');
+  const [removePack, setRemovePack] = useState<DictationPack | null>(null);
+  const [query, setQuery] = useState('');
+  const options = useMemo(
+    () => (section === 'dictation' && dictationLanguage ? dictationLanguages(locale, t) : []),
+    [locale, t, section, dictationLanguage]
+  );
+  const matching = options.filter(({ search }) => search.includes(query.trim().toLowerCase()));
+  const list = useRef<HTMLDivElement>(null);
+  const preferred = locale === 'zh-CN' ? ['zh-Hans', 'zh-Hant', 'yue', 'en'] : ['en'];
+  const rank = (code: DictationLanguage, pack: string): number => {
+    if (code === dictationLanguage) return 0;
+    if (installed.includes(pack)) return 1;
+    const index = preferred.indexOf(code);
+    return index < 0 ? 2 + preferred.length : 2 + index;
+  };
+  matching.sort((a, b) => rank(a.code, a.pack) - rank(b.code, b.pack));
+  const packName = (pack: DictationPack): string =>
+    new Intl.ListFormat(locale).format(
+      options.filter((item) => item.pack === pack).map((item) => item.label)
+    );
+  const selectDictation = (value: DictationPreference): void => {
+    setPackError(false);
     localStorage.setItem(preference, value);
     setDictationLanguage(value);
+    list.current?.scrollTo(0, 0);
     if (!value && !localAvailable) setSection('tts');
   };
-  const availableLanguages = languages.filter((value) => installed.includes(packFor(value)));
-  const activateLocalPack = (pack?: string): void => {
-    const choices = availableLanguages.filter((value) => !pack || packFor(value) === pack);
-    const preferred = new Intl.Locale(navigator.language).maximize();
-    const language = preferred.language === 'zh' ? 'zh-' + preferred.script : preferred.language;
-    if (choices.length) selectDictation(choices.includes(language) ? language : choices[0]);
-  };
-  const updatePacks = async (action: 'packs' | 'download' | 'delete', pack = ''): Promise<void> => {
+  const updatePacks = async (
+    action: 'packs' | 'download' | 'delete',
+    pack = '',
+    activate?: DictationLanguage
+  ): Promise<void> => {
+    setPendingLanguage(activate ?? '');
     setPendingPack(pack);
     setPackError(false);
     let unsubscribe: Unlisten | undefined;
@@ -517,12 +549,27 @@ export function VoiceSettingsCard({
       if (action === 'download') {
         unsubscribe = await listen<PackProgress>('dictation-progress', setProgress);
       }
-      setInstalled(await invoke<string[]>('dictation', { action, pack }));
+      const packs = await invoke<string[]>('dictation', { action, pack });
+      setInstalled(packs);
+      if (
+        action === 'delete' &&
+        dictationLanguage &&
+        dictationLanguage !== 'tinyasr' &&
+        languagePacks[dictationLanguage] === pack &&
+        localLanguage() === dictationLanguage
+      ) {
+        selectDictation('tinyasr');
+      }
+      if (activate && localLanguage() === dictationLanguage) {
+        if (!packs.includes(languagePacks[activate])) throw new Error('Missing language pack');
+        selectDictation(activate);
+      }
     } catch {
       setPackError(true);
     } finally {
       unsubscribe?.();
       setProgress(null);
+      setPendingLanguage('');
       setPendingPack('');
     }
   };
@@ -573,153 +620,157 @@ export function VoiceSettingsCard({
       </div>
       {section === 'dictation' && (
         <SettingsCard className="space-y-5">
-          <div className={dictationLanguage ? 'grid gap-4 sm:grid-cols-2' : ''}>
-            <label className={fieldLabelClass}>
-              {t('voice.dictation.method')}
-              <BrutalSelect
-                className="mt-1.5"
-                ariaLabel={t('voice.dictation.method')}
-                value={dictationLanguage ? 'local' : 'configured'}
-                onChange={(value) => {
-                  if (value === 'configured') selectDictation('');
-                  else activateLocalPack();
-                }}
-                disabled={Boolean(pendingPack)}
-                options={[
-                  {
-                    value: 'configured',
-                    label:
-                      serverModel === ''
-                        ? t('voice.dictation.noServer')
-                        : (serverModel ?? t('voice.dictation.server')),
-                  },
-                  {
-                    value: 'local',
-                    label: t('voice.dictation.local'),
-                    disabled: !availableLanguages.length,
-                    hint: !availableLanguages.length ? t('voice.dictation.needPack') : undefined,
-                  },
-                ]}
-              />
-            </label>
-            {dictationLanguage && (
-              <label className={fieldLabelClass}>
-                {t('voice.dictation.language')}
-                <BrutalSelect
-                  className="mt-1.5"
-                  ariaLabel={t('voice.dictation.language')}
-                  value={dictationLanguage}
-                  disabled={Boolean(pendingPack)}
-                  onChange={selectDictation}
-                  options={languages
-                    .filter(
-                      (value) => availableLanguages.includes(value) || value === dictationLanguage
-                    )
-                    .map((value) => ({
-                      value,
-                      label:
-                        new Intl.DisplayNames([locale], { type: 'language' }).of(value) ?? value,
-                    }))}
-                />
-              </label>
-            )}
-          </div>
-          {localAvailable ? (
-            <div>
-              <h3 className="pb-2 text-sm font-semibold">{t('voice.dictation.packs')}</h3>
-              <div className="divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-zinc-800 dark:border-zinc-800">
-                {(['zh', 'en'] as const).map((pack) => {
-                  const cached = installed.includes(pack);
-                  const active =
-                    cached && Boolean(dictationLanguage) && packFor(dictationLanguage) === pack;
-                  const name = t(
-                    pack === 'zh' ? 'voice.dictation.chinese' : 'voice.dictation.western'
-                  );
-                  const busy = pendingPack === pack;
-                  return (
-                    <div key={pack} className="py-3 text-sm">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="min-w-0 wrap-anywhere">{name}</span>
-                        <span className="ml-auto shrink-0 text-xs tabular-nums text-neutral-500 dark:text-zinc-400">
-                          {busy && progress
-                            ? t(`voice.dictation.${progress.stage}`)
-                            : pack === 'zh'
-                              ? '36 MiB'
-                              : '31 MiB'}
-                        </span>
-                        {active ? (
-                          <span
-                            className="min-w-16 shrink-0 text-center text-xs font-medium"
-                            title={t('voice.dictation.switchFirst')}
-                          >
-                            {t('voice.dictation.inUse')}
-                          </span>
-                        ) : cached ? (
-                          <div className="flex shrink-0 items-center gap-1">
+          <label className={fieldLabelClass}>
+            {t('voice.dictation.method')}
+            <BrutalSelect
+              className="mt-1.5"
+              ariaLabel={t('voice.dictation.method')}
+              value={dictationLanguage ? 'local' : 'configured'}
+              onChange={(value) => {
+                if (value === 'configured') selectDictation('');
+                else if (!dictationLanguage) selectDictation('tinyasr');
+              }}
+              disabled={Boolean(pendingPack)}
+              options={[
+                {
+                  value: 'configured',
+                  label:
+                    serverModel === ''
+                      ? t('voice.dictation.noServer')
+                      : (serverModel ?? t('voice.dictation.server')),
+                },
+                {
+                  value: 'local',
+                  label: t('voice.dictation.local'),
+                  disabled: !localAvailable,
+                },
+              ]}
+            />
+          </label>
+          {dictationLanguage &&
+            (localAvailable ? (
+              <div className="space-y-4">
+                <div className="relative">
+                  <MagnifyingGlassIcon
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500"
+                  />
+                  <input
+                    type="search"
+                    className={fieldClass + ' pl-9!'}
+                    value={query}
+                    aria-label={t('voice.dictation.search')}
+                    placeholder={t('voice.dictation.search')}
+                    disabled={Boolean(pendingPack)}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      list.current?.scrollTo(0, 0);
+                    }}
+                  />
+                </div>
+                {packError && (
+                  <p role="alert" className="text-sm text-brutal-red">
+                    {t('voice.dictation.packError')}
+                  </p>
+                )}
+                <div
+                  ref={list}
+                  className="max-h-[min(52vh,28rem)] divide-y divide-neutral-200 overflow-y-auto overscroll-contain border-y border-neutral-200 dark:divide-zinc-800 dark:border-zinc-800"
+                >
+                  {!matching.length && (
+                    <p className="py-4 text-center text-sm text-neutral-500">
+                      {t('voice.dictation.empty')}
+                    </p>
+                  )}
+                  {matching.map(({ code, label, pack }) => {
+                    const cached = installed.includes(pack);
+                    const active = cached && code === dictationLanguage;
+                    const busy = pendingLanguage === code;
+                    const action = t(cached ? 'voice.dictation.use' : 'voice.dictation.download');
+                    return (
+                      <div key={code} className="py-2 pr-2 text-sm">
+                        <div className="flex min-h-8 items-center gap-3">
+                          <span className="min-w-0 flex-1">{label}</span>
+                          {cached ? (
+                            <BrutalIconButton
+                              type="button"
+                              label={t('voice.dictation.remove') + ' ' + packName(pack)}
+                              disabled={Boolean(pendingPack)}
+                              onClick={() => setRemovePack(pack)}
+                            >
+                              <TrashIcon className="h-4 w-4" aria-hidden="true" />
+                            </BrutalIconButton>
+                          ) : (
+                            <span className="shrink-0 text-xs tabular-nums text-neutral-500 dark:text-zinc-400">
+                              {busy && progress
+                                ? t('voice.dictation.' + progress.stage)
+                                : Math.round(dictationFiles[pack].archiveSize / 1048576) + ' MiB'}
+                            </span>
+                          )}
+                          {active ? (
+                            <span className="min-w-16 text-center text-xs font-medium">
+                              {t('voice.dictation.inUse')}
+                            </span>
+                          ) : (
                             <BrutalButton
                               type="button"
                               size="xs"
                               surface="flat"
+                              className="min-w-16 shrink-0"
+                              aria-label={action + ' ' + label}
                               disabled={Boolean(pendingPack)}
-                              onClick={() => activateLocalPack(pack)}
+                              onClick={() =>
+                                cached
+                                  ? selectDictation(code)
+                                  : void updatePacks('download', pack, code)
+                              }
                             >
-                              {t('voice.dictation.use')}
+                              {busy
+                                ? percent === null
+                                  ? t('voice.dictation.updating')
+                                  : percent + '%'
+                                : action}
                             </BrutalButton>
-                            <BrutalIconButton
-                              type="button"
-                              label={t('voice.dictation.remove') + ' ' + name}
-                              disabled={Boolean(pendingPack)}
-                              onClick={() => void updatePacks('delete', pack)}
-                            >
-                              <TrashIcon className="h-4 w-4" aria-hidden="true" />
-                            </BrutalIconButton>
-                          </div>
-                        ) : (
-                          <BrutalButton
-                            type="button"
-                            size="xs"
-                            surface="flat"
-                            className="min-w-16 shrink-0"
-                            aria-label={t('voice.dictation.download') + ' ' + name}
-                            disabled={Boolean(pendingPack)}
-                            onClick={() => void updatePacks('download', pack)}
-                          >
-                            {busy
-                              ? percent === null
-                                ? t('voice.dictation.updating')
-                                : percent + '%'
-                              : t('voice.dictation.download')}
-                          </BrutalButton>
+                          )}
+                        </div>
+                        {busy && progress && (
+                          <progress
+                            className="mt-1 block h-1 w-full accent-neutral-800 dark:accent-zinc-200"
+                            aria-label={label}
+                            value={percent ?? undefined}
+                            max={100}
+                          />
                         )}
                       </div>
-                      {busy && progress && (
-                        <progress
-                          className="mt-2 block h-1 w-full accent-neutral-800 dark:accent-zinc-200"
-                          aria-label={name}
-                          value={percent ?? undefined}
-                          max={100}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+                {removePack && (
+                  <BrutalDialog
+                    open
+                    onClose={() => setRemovePack(null)}
+                    message={t('voice.dictation.confirmRemove', { name: packName(removePack) })}
+                    actions={[
+                      { label: t('common.cancel') },
+                      {
+                        label: t('voice.dictation.remove'),
+                        tone: 'danger',
+                        onClick: () => updatePacks('delete', removePack),
+                      },
+                    ]}
+                  />
+                )}
+                {!installed.length && !packError && (
+                  <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
+                    {t('voice.dictation.packHint')}
+                  </p>
+                )}
               </div>
-              {!installed.length && !packError && (
-                <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
-                  {t('voice.dictation.packHint')}
-                </p>
-              )}
-              {packError && (
-                <p role="alert" className="mt-2 text-sm text-brutal-red">
-                  {t('voice.dictation.packError')}
-                </p>
-              )}
-            </div>
-          ) : (
-            <p role="alert" className="text-sm text-brutal-red">
-              {t('voice.dictation.localError')}
-            </p>
-          )}
+            ) : (
+              <p role="alert" className="text-sm text-brutal-red">
+                {t('voice.dictation.localError')}
+              </p>
+            ))}
         </SettingsCard>
       )}
       {section === 'tts' && (

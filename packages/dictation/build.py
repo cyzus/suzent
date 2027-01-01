@@ -33,7 +33,7 @@ FILES = {
 CACHE = Path(os.getenv("TINYASR_CACHE", Path.home() / ".cache/suzent/tinyasr" / REV))
 
 
-TAG = "tinyasr-v4"
+TAG = "tinyasr-v5"
 
 
 def artifact(name: str, digest: str, base: str) -> Path:
@@ -96,6 +96,13 @@ def build(mode: str, out: Path) -> None:
             for name, (size, archive_size, digest) in FILES.items()
         },
     }
+    if mode == "desktop":
+        models = json.loads((HERE / "desktop-models.json").read_text(encoding="utf-8"))
+        for pack, entry in models["files"].items():
+            entry["languages"] = [
+                code for code, model in models["languages"].items() if model == pack
+            ]
+            manifest["files"][f"{pack}.tzf"] = entry
     (out / "models.json").write_text(json.dumps(manifest), encoding="utf-8")
     shutil.copyfile(HERE / "NOTICE.txt", out / "NOTICE.txt")
 

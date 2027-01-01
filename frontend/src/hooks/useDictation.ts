@@ -206,6 +206,11 @@ export function useDictation(onText: (text: string) => void) {
   const start = useCallback(async () => {
     if (status !== 'idle') return;
     setErrorKey(null);
+    const language = localLanguage();
+    if (language === 'tinyasr') {
+      setErrorKey('voice.dictation.needPack');
+      return;
+    }
     if (!voiceSupported()) {
       setErrorKey('voice.dictation.errors.micUnavailable');
       return;
@@ -215,7 +220,6 @@ export function useDictation(onText: (text: string) => void) {
     setStatus('recording');
     setStartedAt(Date.now());
     // Asked every time: the model can change in Model Roles or Models at any point.
-    const language = localLanguage();
     const config = language
       ? null
       : await fetch(`${getApiBase()}/config/voice`)
