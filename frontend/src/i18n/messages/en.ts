@@ -505,7 +505,9 @@ export const en = {
     play: 'Play',
     stop: 'Stop',
     previewSample: 'Hi, I am Suzent. This is a quick preview of the current voice.',
-    unavailable: 'No system voices found.',
+    unavailable:
+      'No local voices are available. Install a system voice or open Suzent on a supported device.',
+    noSystemVoices: 'No system voices found.',
     failed: 'Unable to complete this action. Check your settings and try again.',
     systemHelp: 'Device audio cannot be exported.',
     apiHelp:

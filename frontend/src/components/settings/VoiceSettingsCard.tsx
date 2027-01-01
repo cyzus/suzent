@@ -352,7 +352,7 @@ export function VoiceSettingsCard({
 
     if (target === 'tts' && settings.engine === 'system') {
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        setPreviewError({ target, message: t('speech.unavailable') });
+        setPreviewError({ target, message: t('speech.noSystemVoices') });
         return;
       }
       const utterance = new SpeechSynthesisUtterance(t('speech.previewSample'));
@@ -853,7 +853,7 @@ export function VoiceSettingsCard({
                         role="status"
                         className="text-xs text-neutral-500 dark:text-zinc-400 sm:col-span-2"
                       >
-                        {t('speech.unavailable')}
+                        {t('speech.noSystemVoices')}
                       </p>
                     )}
                   </>
