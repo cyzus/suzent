@@ -133,14 +133,32 @@ async def perform(
                         window_id=window_id,
                         full_desktop_frame=False,
                     )
+                # A partial/off-primary window can yield a desktop-sized frame.
+                # Reacquire the scoped observation outside the non-reentrant lock.
+                if (
+                    fresh is not None
+                    and fresh.window_id == window_id
+                    and fresh.window_pid == table.pid
+                    and fresh.region != table.region
+                ):
+                    fresh, scoped, _ = await session.observe_for_planner(
+                        app=app, window_id=window_id, include_screenshot=True
+                    )
                     if (
-                        not matches(fresh)
-                        or fresh.captured_at < since
-                        or fresh.window_title != frame.window_title
-                        or not await session._is_window_foreground(win)
-                        or _target_changed(frame, fresh, ctx.remaining[index - 1])
+                        scoped is None
+                        or len(scoped)
+                        or scoped.window_id != window_id
+                        or scoped.pid != table.pid
                     ):
-                        return "stopped: canvas or target changed", None
+                        return "stopped: canvas scope changed", None
+                if (
+                    not matches(fresh)
+                    or fresh.captured_at < since
+                    or fresh.window_title != frame.window_title
+                    or not await session._is_window_foreground(win)
+                    or _target_changed(frame, fresh, ctx.remaining[index - 1])
+                ):
+                    return "stopped: canvas or target changed", None
             else:
                 fresh, _, _ = await session.observe_for_planner(
                     app=app, window_id=window_id, include_screenshot=True

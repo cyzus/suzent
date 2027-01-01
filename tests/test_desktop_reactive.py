@@ -148,3 +148,24 @@ async def test_canvas_recheck_rejects_stale_target(case, reason):
         ]
     assert (await perform(**case))[0].startswith("stopped:")
     session.execute_lines.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [True, False])
+async def test_canvas_crop_fallback(case, changed):
+    s = case["session"]
+    f, t, _ = s.observe_for_planner.return_value
+    s.driver.capture_frame_only.side_effect = lambda *a, **kw: replace(
+        f, region=replace(f.region, width=2000), captured_at=time.monotonic()
+    )
+    s.observe_for_planner.side_effect = lambda **kw: (
+        replace(f, captured_at=time.monotonic(), window_pid=9 if changed else 7)
+        if s.observe_for_planner.await_count > 1
+        else f,
+        t,
+        "",
+    )
+    status, _ = await asyncio.wait_for(perform(**case), 2)
+    assert s.observe_for_planner.await_count == 2
+    assert status.startswith("stopped:" if changed else "ok:")
+    assert s.execute_lines.await_count == int(not changed)
