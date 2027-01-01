@@ -597,7 +597,7 @@ struct DailyBriefCard: View {
                 Button { open(row) } label: {
                     HStack(alignment: .top, spacing: 8) {
                         ChatStatusMark(kind: row.state == .resolved || row.todo?.kind == "review" ? "resolved" : "idle")
-                            .padding(.top, 5)
+                            .frame(width: 14, height: 18)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.title).suzentFont(14, weight: .medium).lineLimit(2)
                             if let summary = row.todo?.outcome ?? row.summary, !summary.isEmpty {

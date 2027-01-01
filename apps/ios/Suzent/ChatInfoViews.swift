@@ -359,8 +359,8 @@ private struct RegentWakeupRow: View {
     }
 }
 
-/// Desktop's ChatStatusMark, as a dot: a blocking question or approval is yellow, an ordinary wait a grey outline,
-/// running a pulsing blue, idle a quiet grey and resolved green.
+/// Desktop's ChatStatusMark: a blocking question or approval is a yellow dot, an ordinary wait a grey outline,
+/// running a pulsing blue dot, idle a quiet grey dot and resolved a muted borderless checkmark.
 struct ChatStatusMark: View {
     let kind: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -370,24 +370,31 @@ struct ChatStatusMark: View {
     var body: some View {
         let shape = Circle()
         Group {
-            switch kind {
-            case "approval", "question":
-                shape.fill(Color.suzentYellow)
-            case "running":
-                shape.fill(Color.suzentLink).opacity(dimmed ? 0.5 : 1)
-                    .onAppear {
-                        guard !reduceMotion else { return }
-                        withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dimmed = true }
+            if kind == "resolved" {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.suzentMuted)
+                    .frame(width: 14, height: 14)
+            } else {
+                Group {
+                    switch kind {
+                    case "approval", "question":
+                        shape.fill(Color.suzentYellow)
+                    case "running":
+                        shape.fill(Color.suzentLink).opacity(dimmed ? 0.5 : 1)
+                            .onAppear {
+                                guard !reduceMotion else { return }
+                                withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dimmed = true }
+                            }
+                    case "idle":
+                        shape.fill(Color.suzentMuted.opacity(0.35))
+                    default:
+                        shape.strokeBorder(Color(presentation: colorScheme == .dark ? 0xA3A3A3 : 0x737373), lineWidth: 2)
                     }
-            case "resolved":
-                shape.fill(Color.suzentSuccess.opacity(0.8))
-            case "idle":
-                shape.fill(Color.suzentMuted.opacity(0.35))
-            default:
-                shape.strokeBorder(Color(presentation: colorScheme == .dark ? 0xA3A3A3 : 0x737373), lineWidth: 2)
+                }
+                .frame(width: 8, height: 8)
             }
         }
-        .frame(width: 8, height: 8)
         .accessibilityHidden(true)
     }
 }

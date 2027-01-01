@@ -1,4 +1,5 @@
 import React from 'react';
+import { CheckIcon } from '@heroicons/react/24/outline';
 import { useEventBus } from '../hooks/useEventBus';
 import { useChatStates } from '../hooks/useChatStates';
 import { useI18n } from '../i18n';
@@ -9,14 +10,13 @@ import type { ChatSummary } from '../types/api';
 
 const waitingOutline = 'border-2 border-neutral-500 dark:border-neutral-400';
 const needsInput = 'bg-brutal-yellow ring-1 ring-inset ring-black/25';
-const colors: Record<ChatStatusMarkKind, string> = {
+const dotColors: Record<Exclude<ChatStatusMarkKind, 'resolved'>, string> = {
   approval: needsInput,
   running: 'bg-brutal-blue motion-safe:animate-pulse dark:bg-blue-400',
   question: needsInput,
   reply: waitingOutline,
   task: waitingOutline,
   idle: 'bg-neutral-300 dark:bg-zinc-600',
-  resolved: 'bg-emerald-500/80 dark:bg-emerald-400/80',
 };
 
 export function ChatStatusMark({
@@ -28,17 +28,30 @@ export function ChatStatusMark({
   decorative?: boolean;
 }): React.ReactElement {
   const { t } = useI18n();
-  const className = `inline-block h-2 w-2 shrink-0 rounded-xs ${colors[status]}`;
-  if (decorative) {
-    return <span className={className} aria-hidden="true" />;
-  }
-  const label =
-    status === 'running'
+  const label = decorative
+    ? undefined
+    : status === 'running'
       ? t('chatList.labels.running')
       : status === 'idle' || status === 'resolved'
         ? t(`chatBoard.groups.${status}`)
         : t(`chatBoard.reason.${status}`);
-  return <span className={className} role="img" aria-label={label} title={label} />;
+  const accessibility = decorative
+    ? { 'aria-hidden': true as const }
+    : { role: 'img' as const, 'aria-label': label, title: label };
+
+  if (status === 'resolved') {
+    return (
+      <span
+        className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-500 dark:text-zinc-400"
+        {...accessibility}
+      >
+        <CheckIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
+      </span>
+    );
+  }
+
+  const className = `inline-block h-2 w-2 shrink-0 rounded-xs ${dotColors[status]}`;
+  return <span className={className} {...accessibility} />;
 }
 
 export function CurrentChatStatusMark({

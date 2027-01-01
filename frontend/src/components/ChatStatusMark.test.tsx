@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { CurrentChatStatusMark } from './ChatStatusMark';
+import { ChatStatusMark, CurrentChatStatusMark } from './ChatStatusMark';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
 import {
   MAX_CHAT_TREE_VISUAL_DEPTH,
@@ -491,4 +491,19 @@ it('promotes forks of scheduled subagents to visible roots', () => {
   const groups = buildChatDisplayGroups([cron, cronSub, forkFromCronSub], undefined, new Map());
   expect(groups.map((g) => g.lead.id)).toEqual(['fork-from-cron-sub']);
   expect(groups[0].treeRows[0].depth).toBe(0);
+});
+
+it('renders resolved status as a neutral borderless checkmark with proper accessibility attributes', () => {
+  const labeled = renderToStaticMarkup(<ChatStatusMark status="resolved" />);
+  expect(labeled).toContain('role="img"');
+  expect(labeled).toContain('aria-label="chatBoard.groups.resolved"');
+  expect(labeled).toContain('title="chatBoard.groups.resolved"');
+  expect(labeled).toContain('text-neutral-500 dark:text-zinc-400');
+  expect(labeled).toContain('<svg');
+
+  const decorative = renderToStaticMarkup(<ChatStatusMark status="resolved" decorative />);
+  expect(decorative).toContain('aria-hidden="true"');
+  expect(decorative).not.toContain('role="img"');
+  expect(decorative).toContain('text-neutral-500 dark:text-zinc-400');
+  expect(decorative).toContain('<svg');
 });
