@@ -1,4 +1,4 @@
-import { invoke, listen, type Unlisten } from '../../lib/desktop';
+import { invoke, isDesktop, listen, type Unlisten } from '../../lib/desktop';
 import {
   hasLocalDictation,
   localLanguage,
@@ -7,17 +7,10 @@ import {
 } from '../../lib/voice/localDictation';
 import { BrutalRange } from '../BrutalRange';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
-import {
-  BoltIcon,
-  MicrophoneIcon,
-  PlayIcon,
-  SpeakerWaveIcon,
-  StopIcon,
-  XMarkIcon,
-} from '@heroicons/react/24/outline';
+import { PlayIcon, StopIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { BrutalSelect } from '../BrutalSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
-import { SettingsCard, SectionCardHeader } from './SettingsCard';
+import { SettingsCard } from './SettingsCard';
 import { ModelDropdown, stripModelPrefix } from './ModelRolesTab';
 import {
   realtimeModelVoiceOptions,
@@ -175,6 +168,7 @@ export function VoiceSettingsCard({
   const [models, setModelsState] = useState<string[]>([]);
   const [customVoice, setCustomVoice] = useState(false);
   const [customRealtimeVoice, setCustomRealtimeVoice] = useState(false);
+  const [serverModel, setServerModel] = useState<string>();
   const [defaultRealtimeModel, setDefaultRealtimeModel] = useState('');
   const modelOptions = speechModelOptions(models[0] || '');
   const { locale, t } = useI18n();
@@ -226,11 +220,13 @@ export function VoiceSettingsCard({
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const {
+          dictation_model,
           tts_models = [],
           realtime_options = [],
           default_realtime_model = '',
           ...rawData
         } = (await response.json()) as Partial<VoiceSettings> & {
+          dictation_model?: string;
           tts_models?: string[];
           realtime_options?: RealtimeOption[];
           default_realtime_model?: string;
@@ -245,6 +241,7 @@ export function VoiceSettingsCard({
             compatible.speed !== data.speed ||
             compatible.response_format !== data.response_format ||
             compatible.instructions !== data.instructions;
+          setServerModel(dictation_model);
           setSettings(compatible);
           setModelsState(tts_models);
           setRealtimeOptions(realtime_options);
@@ -492,6 +489,7 @@ export function VoiceSettingsCard({
   const ttsSliderGrid =
     ttsSliders.length === 3 ? 'sm:grid-cols-3' : ttsSliders.length === 2 ? 'sm:grid-cols-2' : '';
 
+  const [section, setSection] = useState<'tts' | 'realtime' | 'dictation'>('tts');
   const [dictationLanguage, setDictationLanguage] = useState(localLanguage);
   const [localAvailable, setLocalAvailable] = useState(false);
   const [installed, setInstalled] = useState<string[]>([]);
@@ -502,8 +500,15 @@ export function VoiceSettingsCard({
   const selectDictation = (value: string): void => {
     localStorage.setItem(preference, value);
     setDictationLanguage(value);
+    if (!value && !localAvailable) setSection('tts');
   };
   const availableLanguages = languages.filter((value) => installed.includes(packFor(value)));
+  const activateLocalPack = (pack?: string): void => {
+    const choices = availableLanguages.filter((value) => !pack || packFor(value) === pack);
+    const preferred = new Intl.Locale(navigator.language).maximize();
+    const language = preferred.language === 'zh' ? 'zh-' + preferred.script : preferred.language;
+    if (choices.length) selectDictation(choices.includes(language) ? language : choices[0]);
+  };
   const updatePacks = async (action: 'packs' | 'download' | 'delete', pack = ''): Promise<void> => {
     setPendingPack(pack);
     setPackError(false);
@@ -530,364 +535,426 @@ export function VoiceSettingsCard({
   const hasRealtimeSpeed = realtimeVoiceOptions.speed;
   const hasRealtimeSensitivity =
     !effectiveRealtimeModel || effectiveRealtimeModel.startsWith('gemini/');
-  const realtimeModelSpansFull = hasRealtimeSpeed !== hasRealtimeSensitivity;
+  const showDictation = localAvailable || Boolean(dictationLanguage);
+  const percent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.floor((progress.received * 100) / progress.total))
+      : null;
 
   return (
     <div className="space-y-4">
-      {(localAvailable || dictationLanguage) && (
-        <SettingsCard>
-          <SectionCardHeader
-            title={t('voice.dictation.button')}
-            icon={<MicrophoneIcon className="h-5 w-5" />}
-          />
-          <BrutalSelect
-            label={t('voice.dictation.method')}
-            ariaLabel={t('voice.dictation.method')}
-            value={dictationLanguage ? 'local' : 'configured'}
-            onChange={(value) => {
-              if (value === 'configured') selectDictation('');
-              else {
-                const preferred = new Intl.Locale(navigator.language).maximize();
-                const language =
-                  preferred.language === 'zh' ? 'zh-' + preferred.script : preferred.language;
-                selectDictation(
-                  availableLanguages.includes(language) ? language : availableLanguages[0]
-                );
-              }
-            }}
-            options={[
-              { value: 'configured', label: t('voice.dictation.server') },
-              {
-                value: 'local',
-                label: t('voice.dictation.local'),
-                disabled: !availableLanguages.length,
-                hint: !availableLanguages.length ? t('voice.dictation.needPack') : undefined,
-              },
-            ]}
-          />
-          {dictationLanguage && (
-            <BrutalSelect
-              label={t('voice.dictation.language')}
-              ariaLabel={t('voice.dictation.language')}
-              value={dictationLanguage}
-              onChange={selectDictation}
-              options={languages
-                .filter(
-                  (value) => availableLanguages.includes(value) || value === dictationLanguage
-                )
-                .map((value) => ({
-                  value,
-                  label: new Intl.DisplayNames([value], { type: 'language' }).of(value) ?? value,
-                }))}
-            />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BrutalSegmentedTabs<typeof section>
+          ariaLabel={t('speech.title')}
+          value={section}
+          size="sm"
+          className="max-w-full"
+          tabClassName="min-w-0 px-3 py-1.5 text-sm font-medium normal-case tracking-normal"
+          tabs={[
+            { id: 'tts', label: t('speech.controls') },
+            { id: 'realtime', label: t('voice.settings.title') },
+            ...(showDictation
+              ? [{ id: 'dictation' as const, label: t('voice.dictation.tab') }]
+              : []),
+          ]}
+          onChange={(next) => {
+            if (section === next) return;
+            if (previewState) stopPreview();
+            setPreviewError(null);
+            setSection(next);
+          }}
+        />
+        {settings &&
+          section !== 'dictation' &&
+          renderPreviewButton(
+            section,
+            section === 'tts' ? ttsPreviewDisabled : realtimePreviewDisabled
           )}
-          <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
-            {t('voice.dictation.offline')}
-          </p>
-          {localAvailable && (
-            <>
-              {(['zh', 'en'] as const).map((pack) => {
-                const cached = installed.includes(pack);
-                const active = Boolean(dictationLanguage) && packFor(dictationLanguage) === pack;
-                return (
-                  <div key={pack} className="mt-3 flex items-center justify-between gap-2 text-sm">
-                    <span>
-                      {t(pack === 'zh' ? 'voice.dictation.chinese' : 'voice.dictation.western')}
-                    </span>
-                    <BrutalButton
-                      type="button"
-                      size="xs"
-                      surface="flat"
-                      disabled={Boolean(pendingPack) || (active && cached)}
-                      onClick={() => void updatePacks(cached ? 'delete' : 'download', pack)}
-                    >
-                      {pendingPack === pack
-                        ? t('voice.dictation.updating')
-                        : cached
-                          ? t(active ? 'voice.dictation.inUse' : 'voice.dictation.remove')
-                          : t('voice.dictation.download')}
-                    </BrutalButton>
-                  </div>
-                );
-              })}
-              <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
-                {t('voice.dictation.packHint')}
-              </p>
-              {progress && (
-                <div className="mt-3 space-y-1 text-xs tabular-nums">
-                  <div className="flex justify-between gap-2">
-                    <span>{t(`voice.dictation.${progress.stage}`)}</span>
-                    <span>
-                      {Math.floor((progress.received * 100) / progress.total)}% ·{' '}
-                      {(progress.received / 1048576).toFixed(1)} /{' '}
-                      {(progress.total / 1048576).toFixed(1)} MiB
-                    </span>
-                  </div>
-                  <progress
-                    className="block h-1.5 w-full accent-neutral-800 dark:accent-zinc-200"
-                    aria-label={t(`voice.dictation.${progress.stage}`)}
-                    value={progress.received}
-                    max={progress.total}
-                  />
-                </div>
+      </div>
+      {section === 'dictation' && (
+        <SettingsCard className="space-y-5">
+          <div className={dictationLanguage ? 'grid gap-4 sm:grid-cols-2' : ''}>
+            <label className={fieldLabelClass}>
+              {t('voice.dictation.method')}
+              <BrutalSelect
+                className="mt-1.5"
+                ariaLabel={t('voice.dictation.method')}
+                value={dictationLanguage ? 'local' : 'configured'}
+                onChange={(value) => {
+                  if (value === 'configured') selectDictation('');
+                  else activateLocalPack();
+                }}
+                disabled={Boolean(pendingPack)}
+                options={[
+                  {
+                    value: 'configured',
+                    label:
+                      serverModel === ''
+                        ? t('voice.dictation.noServer')
+                        : (serverModel ?? t('voice.dictation.server')),
+                  },
+                  {
+                    value: 'local',
+                    label: t('voice.dictation.local'),
+                    disabled: !availableLanguages.length,
+                    hint: !availableLanguages.length ? t('voice.dictation.needPack') : undefined,
+                  },
+                ]}
+              />
+            </label>
+            {dictationLanguage && (
+              <label className={fieldLabelClass}>
+                {t('voice.dictation.language')}
+                <BrutalSelect
+                  className="mt-1.5"
+                  ariaLabel={t('voice.dictation.language')}
+                  value={dictationLanguage}
+                  disabled={Boolean(pendingPack)}
+                  onChange={selectDictation}
+                  options={languages
+                    .filter(
+                      (value) => availableLanguages.includes(value) || value === dictationLanguage
+                    )
+                    .map((value) => ({
+                      value,
+                      label:
+                        new Intl.DisplayNames([locale], { type: 'language' }).of(value) ?? value,
+                    }))}
+                />
+              </label>
+            )}
+          </div>
+          {localAvailable ? (
+            <div>
+              <h3 className="pb-2 text-sm font-semibold">{t('voice.dictation.packs')}</h3>
+              <div className="divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-zinc-800 dark:border-zinc-800">
+                {(['zh', 'en'] as const).map((pack) => {
+                  const cached = installed.includes(pack);
+                  const active =
+                    cached && Boolean(dictationLanguage) && packFor(dictationLanguage) === pack;
+                  const name = t(
+                    pack === 'zh' ? 'voice.dictation.chinese' : 'voice.dictation.western'
+                  );
+                  const busy = pendingPack === pack;
+                  return (
+                    <div key={pack} className="py-3 text-sm">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 wrap-anywhere">{name}</span>
+                        <span className="ml-auto shrink-0 text-xs tabular-nums text-neutral-500 dark:text-zinc-400">
+                          {busy && progress
+                            ? t(`voice.dictation.${progress.stage}`)
+                            : pack === 'zh'
+                              ? '36 MiB'
+                              : '31 MiB'}
+                        </span>
+                        {active ? (
+                          <span
+                            className="min-w-16 shrink-0 text-center text-xs font-medium"
+                            title={t('voice.dictation.switchFirst')}
+                          >
+                            {t('voice.dictation.inUse')}
+                          </span>
+                        ) : cached ? (
+                          <div className="flex shrink-0 items-center gap-1">
+                            <BrutalButton
+                              type="button"
+                              size="xs"
+                              surface="flat"
+                              disabled={Boolean(pendingPack)}
+                              onClick={() => activateLocalPack(pack)}
+                            >
+                              {t('voice.dictation.use')}
+                            </BrutalButton>
+                            <BrutalIconButton
+                              type="button"
+                              label={t('voice.dictation.remove') + ' ' + name}
+                              disabled={Boolean(pendingPack)}
+                              onClick={() => void updatePacks('delete', pack)}
+                            >
+                              <TrashIcon className="h-4 w-4" aria-hidden="true" />
+                            </BrutalIconButton>
+                          </div>
+                        ) : (
+                          <BrutalButton
+                            type="button"
+                            size="xs"
+                            surface="flat"
+                            className="min-w-16 shrink-0"
+                            aria-label={t('voice.dictation.download') + ' ' + name}
+                            disabled={Boolean(pendingPack)}
+                            onClick={() => void updatePacks('download', pack)}
+                          >
+                            {busy
+                              ? percent === null
+                                ? t('voice.dictation.updating')
+                                : percent + '%'
+                              : t('voice.dictation.download')}
+                          </BrutalButton>
+                        )}
+                      </div>
+                      {busy && progress && (
+                        <progress
+                          className="mt-2 block h-1 w-full accent-neutral-800 dark:accent-zinc-200"
+                          aria-label={name}
+                          value={percent ?? undefined}
+                          max={100}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {!installed.length && !packError && (
+                <p className="mt-2 text-xs text-neutral-500 dark:text-zinc-400">
+                  {t('voice.dictation.packHint')}
+                </p>
               )}
               {packError && (
-                <p role="alert" className="text-sm text-red-600">
+                <p role="alert" className="mt-2 text-sm text-brutal-red">
                   {t('voice.dictation.packError')}
                 </p>
               )}
-            </>
+            </div>
+          ) : (
+            <p role="alert" className="text-sm text-brutal-red">
+              {t('voice.dictation.localError')}
+            </p>
           )}
         </SettingsCard>
       )}
-      <SettingsCard>
-        <SectionCardHeader
-          title={t('speech.controls')}
-          icon={<SpeakerWaveIcon className="h-5 w-5" />}
-          iconTone="blue"
-          actions={settings ? renderPreviewButton('tts', ttsPreviewDisabled) : undefined}
-        />
-        {settings && (
-          <fieldset className="space-y-4 text-sm">
-            {/* Autoplay toggle */}
-            <label className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-4 dark:border-zinc-800">
-              <span className="font-medium text-neutral-900 dark:text-zinc-100">
-                {t('speech.autoplay')}
-              </span>
-              <BrutalOnOff
-                checked={settings.autoplay !== false}
-                onChange={(autoplay) => update({ autoplay })}
-              />
-            </label>
-
-            {/* Engine selector */}
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-              <div className="min-w-0">
-                <span className="block font-medium text-neutral-900 dark:text-zinc-100">
-                  {t('speech.engine')}
+      {section === 'tts' && (
+        <SettingsCard>
+          {settings && (
+            <fieldset className="space-y-4 text-sm">
+              {/* Autoplay toggle */}
+              <label className="flex items-center justify-between gap-4 border-b border-neutral-200 pb-4 dark:border-zinc-800">
+                <span className="font-medium text-neutral-900 dark:text-zinc-100">
+                  {t('speech.autoplay')}
                 </span>
-                {settings.engine === 'system' && (
-                  <p className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
-                    {t('speech.systemHelp')}
-                  </p>
-                )}
-              </div>
-              <BrutalSegmentedTabs<'system' | 'api'>
-                ariaLabel={t('speech.engine')}
-                size="sm"
-                className="w-fit shrink-0"
-                value={settings.engine}
-                tabs={[
-                  { id: 'system', label: t('speech.system') },
-                  { id: 'api', label: t('speech.api') },
-                ]}
-                onChange={(engine) => {
-                  setCustomVoice(false);
-                  update(
-                    engine === 'api'
-                      ? { ...resetSpeechForModel(settings, models[0] || ''), engine: 'api' }
-                      : { engine: 'system', voice: '' }
-                  );
-                }}
-              />
-            </div>
+                <BrutalOnOff
+                  checked={settings.autoplay !== false}
+                  onChange={(autoplay) => update({ autoplay })}
+                />
+              </label>
 
-            {/* Engine-specific controls */}
-            <div className="grid grid-cols-1 gap-4 border-t border-neutral-200 pt-4 dark:border-zinc-800 sm:grid-cols-2">
-              {settings.engine === 'api' && (
-                <div className="space-y-1.5 sm:col-span-2">
-                  <span className={fieldLabelClass}>{t('speech.model')}</span>
-                  <div className="flex items-center gap-1.5">
-                    <div className="min-w-0 flex-1">
-                      <ModelDropdown
-                        label={
-                          models[0] ? stripModelPrefix(models[0]) : t('settings.roles.chooseModel')
-                        }
-                        title={models[0]}
-                        selectedValue={models[0]}
-                        options={[...new Set([...suggestions, ...unregisteredModels])]}
-                        unregisteredModels={new Set(unregisteredModels)}
-                        starredModels={starredModels}
-                        providerLabels={providerLabels}
-                        onSelect={(model) => {
-                          if (model === models[0]) return;
-                          setModels([model, ...models.slice(1).filter((id) => id !== model)]);
-                          update(resetSpeechForModel(settings, model));
-                          setCustomVoice(false);
-                        }}
-                      />
+              {/* Engine selector */}
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                <div className="min-w-0">
+                  <span className="block font-medium text-neutral-900 dark:text-zinc-100">
+                    {t('speech.engine')}
+                  </span>
+                </div>
+                <BrutalSegmentedTabs<'system' | 'api'>
+                  ariaLabel={t('speech.engine')}
+                  size="sm"
+                  className="w-fit shrink-0"
+                  value={settings.engine}
+                  tabs={[
+                    { id: 'system', label: t('speech.system'), title: t('speech.systemHelp') },
+                    { id: 'api', label: t('speech.api') },
+                  ]}
+                  onChange={(engine) => {
+                    setCustomVoice(false);
+                    update(
+                      engine === 'api'
+                        ? { ...resetSpeechForModel(settings, models[0] || ''), engine: 'api' }
+                        : { engine: 'system', voice: '' }
+                    );
+                  }}
+                />
+              </div>
+
+              {/* Engine-specific controls */}
+              <div className="grid grid-cols-1 gap-4 border-t border-neutral-200 pt-4 dark:border-zinc-800 sm:grid-cols-2">
+                {settings.engine === 'api' && (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <span className={fieldLabelClass}>{t('speech.model')}</span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <ModelDropdown
+                          label={
+                            models[0]
+                              ? stripModelPrefix(models[0])
+                              : t('settings.roles.chooseModel')
+                          }
+                          title={models[0]}
+                          selectedValue={models[0]}
+                          options={[...new Set([...suggestions, ...unregisteredModels])]}
+                          unregisteredModels={new Set(unregisteredModels)}
+                          starredModels={starredModels}
+                          providerLabels={providerLabels}
+                          onSelect={(model) => {
+                            if (model === models[0]) return;
+                            setModels([model, ...models.slice(1).filter((id) => id !== model)]);
+                            update(resetSpeechForModel(settings, model));
+                            setCustomVoice(false);
+                          }}
+                        />
+                      </div>
+                      {models.length > 0 && (
+                        <BrutalIconButton
+                          variant="default"
+                          onClick={() => {
+                            setModels([]);
+                            update({ voice: '' });
+                            setCustomVoice(false);
+                          }}
+                          label={t('settings.roles.clearRole')}
+                          className="h-[30px]! w-[30px]! text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
+                        >
+                          <XMarkIcon className="h-4 w-4" aria-hidden="true" />
+                        </BrutalIconButton>
+                      )}
                     </div>
-                    {models.length > 0 && (
-                      <BrutalIconButton
-                        variant="default"
-                        onClick={() => {
-                          setModels([]);
-                          update({ voice: '' });
-                          setCustomVoice(false);
-                        }}
-                        label={t('settings.roles.clearRole')}
-                        className="h-[30px]! w-[30px]! text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
-                      >
-                        <XMarkIcon className="h-4 w-4" aria-hidden="true" />
-                      </BrutalIconButton>
+                    {models.length > 1 && (
+                      <p className="text-xs text-neutral-500 dark:text-zinc-400">
+                        {t('speech.savedBackups', { count: models.length - 1 })}
+                      </p>
                     )}
                   </div>
-                  {models.length > 1 && (
-                    <p className="text-xs text-neutral-500 dark:text-zinc-400">
-                      {t('speech.savedBackups', { count: models.length - 1 })}
-                    </p>
-                  )}
-                </div>
-              )}
+                )}
 
-              {settings.engine === 'system' ? (
-                <>
-                  <label className={fieldLabelClass}>
-                    {t('speech.voice')}
-                    <BrutalSelect
-                      className="mt-1.5"
-                      menuSize="compact"
-                      value={settings.voice}
-                      searchable={voices.length > 10}
-                      searchPlaceholder={t('voice.settings.searchVoices')}
-                      onChange={(voice) => update({ voice })}
-                      options={[
-                        { value: '', label: t('speech.defaultVoice') },
-                        ...(settings.voice &&
-                        !voices.some((voice) => voice.voiceURI === settings.voice)
-                          ? [{ value: settings.voice, label: settings.voice }]
-                          : []),
-                        ...voices.map((voice) => ({
-                          value: voice.voiceURI,
-                          label: `${voice.name} (${voice.lang})`,
-                        })),
-                      ]}
-                    />
-                  </label>
-                  <label className={fieldLabelClass}>
-                    {t('speech.language')}
-                    <input
-                      className={fieldClass}
-                      value={settings.language}
-                      maxLength={40}
-                      onChange={(e) => update({ language: e.target.value })}
-                    />
-                  </label>
-                  {!voices.length && (
-                    <p
-                      role="status"
-                      className="text-xs text-neutral-500 dark:text-zinc-400 sm:col-span-2"
-                    >
-                      {t('speech.unavailable')}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  <label className={fieldLabelClass}>
-                    {t('speech.voice')}
-                    {modelOptions.voices.length > 0 && (
+                {settings.engine === 'system' ? (
+                  <>
+                    <label className={fieldLabelClass}>
+                      {t('speech.voice')}
                       <BrutalSelect
                         className="mt-1.5"
                         menuSize="compact"
-                        value={customVoice ? '__custom__' : settings.voice}
-                        searchable={modelOptions.voices.length > 10}
+                        value={settings.voice}
+                        searchable={voices.length > 10}
                         searchPlaceholder={t('voice.settings.searchVoices')}
-                        onChange={(value) => {
-                          setCustomVoice(value === '__custom__');
-                          update({ voice: value === '__custom__' ? '' : value });
-                        }}
+                        onChange={(voice) => update({ voice })}
                         options={[
-                          { value: '', label: t('speech.providerDefault') },
-                          ...modelOptions.voices.map((voice) => ({ value: voice, label: voice })),
-                          { value: '__custom__', label: t('speech.customVoice') },
+                          { value: '', label: t('speech.defaultVoice') },
+                          ...(settings.voice &&
+                          !voices.some((voice) => voice.voiceURI === settings.voice)
+                            ? [{ value: settings.voice, label: settings.voice }]
+                            : []),
+                          ...voices.map((voice) => ({
+                            value: voice.voiceURI,
+                            label: `${voice.name} (${voice.lang})`,
+                          })),
                         ]}
                       />
-                    )}
-                    {(customVoice || !modelOptions.voices.length) && (
+                    </label>
+                    <label className={fieldLabelClass}>
+                      {t('speech.language')}
                       <input
-                        aria-label={t('speech.customVoice')}
                         className={fieldClass}
-                        value={settings.voice}
-                        maxLength={200}
-                        placeholder={t('voice.settings.customVoicePlaceholder')}
-                        onChange={(event) => update({ voice: event.target.value })}
-                      />
-                    )}
-                  </label>
-                  <label className={fieldLabelClass}>
-                    {t('speech.format')}
-                    <BrutalSelect
-                      className="mt-1.5"
-                      value={settings.response_format}
-                      onChange={(response_format) => update({ response_format })}
-                      options={modelOptions.formats.map((format) => ({
-                        value: format,
-                        label: format === 'auto' ? t('speech.autoFormat') : format.toUpperCase(),
-                      }))}
-                    />
-                  </label>
-                  {modelOptions.instructions && (
-                    <label className={`${fieldLabelClass} sm:col-span-2`}>
-                      {t('speech.instructions')}
-                      <textarea
-                        className={fieldClass}
-                        value={settings.instructions}
-                        rows={2}
-                        maxLength={4000}
-                        onChange={(e) => update({ instructions: e.target.value })}
+                        value={settings.language}
+                        placeholder={locale}
+                        maxLength={40}
+                        onChange={(e) => update({ language: e.target.value })}
                       />
                     </label>
-                  )}
-                </>
+                    {!voices.length && (
+                      <p
+                        role="status"
+                        className="text-xs text-neutral-500 dark:text-zinc-400 sm:col-span-2"
+                      >
+                        {t('speech.unavailable')}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <label className={fieldLabelClass}>
+                      {t('speech.voice')}
+                      {modelOptions.voices.length > 0 && (
+                        <BrutalSelect
+                          className="mt-1.5"
+                          menuSize="compact"
+                          value={customVoice ? '__custom__' : settings.voice}
+                          searchable={modelOptions.voices.length > 10}
+                          searchPlaceholder={t('voice.settings.searchVoices')}
+                          onChange={(value) => {
+                            setCustomVoice(value === '__custom__');
+                            update({ voice: value === '__custom__' ? '' : value });
+                          }}
+                          options={[
+                            { value: '', label: t('speech.providerDefault') },
+                            ...modelOptions.voices.map((voice) => ({ value: voice, label: voice })),
+                            { value: '__custom__', label: t('speech.customVoice') },
+                          ]}
+                        />
+                      )}
+                      {(customVoice || !modelOptions.voices.length) && (
+                        <input
+                          aria-label={t('speech.customVoice')}
+                          className={fieldClass}
+                          value={settings.voice}
+                          maxLength={200}
+                          placeholder={t('voice.settings.customVoicePlaceholder')}
+                          onChange={(event) => update({ voice: event.target.value })}
+                        />
+                      )}
+                    </label>
+                    <label className={fieldLabelClass}>
+                      {t('speech.format')}
+                      <BrutalSelect
+                        className="mt-1.5"
+                        value={settings.response_format}
+                        onChange={(response_format) => update({ response_format })}
+                        options={modelOptions.formats.map((format) => ({
+                          value: format,
+                          label: format === 'auto' ? t('speech.autoFormat') : format.toUpperCase(),
+                        }))}
+                      />
+                    </label>
+                    {modelOptions.instructions && (
+                      <label className={`${fieldLabelClass} sm:col-span-2`}>
+                        {t('speech.instructions')}
+                        <textarea
+                          className={fieldClass}
+                          value={settings.instructions}
+                          rows={2}
+                          maxLength={4000}
+                          onChange={(e) => update({ instructions: e.target.value })}
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {/* Playback sliders */}
+              <div
+                className={`grid grid-cols-1 gap-x-6 gap-y-4 border-t border-neutral-200 pt-4 dark:border-zinc-800 ${ttsSliderGrid}`}
+              >
+                {ttsSliders.map((key) => (
+                  <BrutalRange
+                    key={key}
+                    label={t(`speech.${key}`)}
+                    value={settings[key]}
+                    valueText={
+                      key === 'volume'
+                        ? `${Math.round(settings[key] * 100)}%`
+                        : key === 'speed'
+                          ? `${settings[key].toFixed(2)}×`
+                          : settings[key].toFixed(2)
+                    }
+                    min={key === 'speed' ? 0.25 : 0}
+                    max={key === 'speed' ? 4 : key === 'pitch' ? 2 : 1}
+                    step={0.05}
+                    onChange={(value) => update({ [key]: value })}
+                  />
+                ))}
+              </div>
+
+              {previewError?.target === 'tts' && (
+                <p role="alert" className="text-xs font-normal text-brutal-red">
+                  {previewError.message}
+                </p>
               )}
-            </div>
-
-            {/* Playback sliders */}
-            <div
-              className={`grid grid-cols-1 gap-x-6 gap-y-4 border-t border-neutral-200 pt-4 dark:border-zinc-800 ${ttsSliderGrid}`}
-            >
-              {ttsSliders.map((key) => (
-                <BrutalRange
-                  key={key}
-                  label={t(`speech.${key}`)}
-                  value={settings[key]}
-                  valueText={
-                    key === 'volume'
-                      ? `${Math.round(settings[key] * 100)}%`
-                      : key === 'speed'
-                        ? `${settings[key].toFixed(2)}×`
-                        : settings[key].toFixed(2)
-                  }
-                  min={key === 'speed' ? 0.25 : 0}
-                  max={key === 'speed' ? 4 : key === 'pitch' ? 2 : 1}
-                  step={0.05}
-                  onChange={(value) => update({ [key]: value })}
-                />
-              ))}
-            </div>
-
-            {previewError?.target === 'tts' && (
-              <p role="alert" className="text-xs font-normal text-brutal-red">
-                {previewError.message}
-              </p>
-            )}
-          </fieldset>
-        )}
-      </SettingsCard>
-
-      {settings && (
+            </fieldset>
+          )}
+        </SettingsCard>
+      )}
+      {section === 'realtime' && settings && (
         <SettingsCard>
-          <SectionCardHeader
-            className="mb-4"
-            title={t('voice.settings.title')}
-            icon={<MicrophoneIcon className="h-5 w-5" aria-hidden="true" />}
-            actions={renderPreviewButton('realtime', realtimePreviewDisabled)}
-          />
           <fieldset className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-            <label
-              className={`${fieldLabelClass} ${realtimeModelSpansFull ? 'sm:col-span-2' : ''}`}
-            >
+            <label className={fieldLabelClass}>
               {t('voice.settings.model')}
               <BrutalSelect
                 className="mt-1.5"
@@ -981,7 +1048,11 @@ export function VoiceSettingsCard({
               )}
             </label>
             {hasRealtimeSpeed && (
-              <div className="flex flex-col justify-center">
+              <div
+                className={
+                  hasRealtimeSensitivity ? 'flex flex-col justify-center' : 'sm:col-span-2'
+                }
+              >
                 <BrutalRange
                   label={t('voice.settings.speed')}
                   value={settings.realtime_speed ?? 1}
@@ -994,7 +1065,7 @@ export function VoiceSettingsCard({
               </div>
             )}
             {hasRealtimeSensitivity && (
-              <label className={fieldLabelClass}>
+              <label className={fieldLabelClass + (hasRealtimeSpeed ? '' : ' sm:col-span-2')}>
                 {t('voice.settings.sensitivity')}
                 <BrutalSelect
                   className="mt-1.5"
@@ -1025,7 +1096,7 @@ export function VoiceSettingsCard({
               />
             </label>
             {!realtimeOptions.some((option) => option.configured) && (
-              <p className="text-xs text-brutal-red sm:col-span-2">
+              <p className="text-xs text-neutral-500 dark:text-zinc-400 sm:col-span-2">
                 {t('voice.settings.noneConfigured')}
               </p>
             )}
@@ -1038,12 +1109,8 @@ export function VoiceSettingsCard({
         </SettingsCard>
       )}
 
-      {settings && (
+      {section === 'realtime' && settings && (
         <SettingsCard>
-          <SectionCardHeader
-            title={t('voice.wake.title')}
-            icon={<BoltIcon className="h-5 w-5" aria-hidden="true" />}
-          />
           <fieldset className="space-y-4 text-sm">
             {/* Wake word toggle */}
             <div className="flex items-start justify-between gap-4">
@@ -1107,37 +1174,34 @@ export function VoiceSettingsCard({
                     step={0.05}
                     onChange={(wake_sensitivity) => update({ wake_sensitivity })}
                   />
-                  <p className="mt-1.5 text-xs text-neutral-500 dark:text-zinc-400">
-                    {t('voice.wake.sensitivityHint')}
-                  </p>
                 </div>
               </div>
             )}
 
-            {/* Global voice shortcut */}
-            <div className="flex flex-col gap-2.5 border-t border-neutral-200 pt-4 dark:border-zinc-800 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-              <div className="min-w-0">
+            {isDesktop() && (
+              <div className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-zinc-800 sm:flex-row sm:items-center sm:justify-between">
                 <span
                   id="voice-shortcut-label"
-                  className="block font-medium text-neutral-900 dark:text-zinc-100"
+                  className="font-medium"
+                  title={t('voice.wake.hotkeyHint')}
                 >
                   {t('voice.wake.hotkey')}
                 </span>
-                <p className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
-                  {t('voice.wake.hotkeyHint')}
-                </p>
+                <ShortcutRecorder
+                  labelledBy="voice-shortcut-label"
+                  value={settings.voice_hotkey ?? ''}
+                  onChange={(voice_hotkey) => update({ voice_hotkey })}
+                  className="shrink-0 sm:w-64"
+                />
               </div>
-              <ShortcutRecorder
-                labelledBy="voice-shortcut-label"
-                value={settings.voice_hotkey ?? ''}
-                onChange={(voice_hotkey) => update({ voice_hotkey })}
-                className="shrink-0 sm:w-64"
-              />
-            </div>
+            )}
           </fieldset>
         </SettingsCard>
       )}
 
+      {!settings && !failed && section !== 'dictation' && (
+        <div role="status" className="h-20 animate-pulse bg-neutral-100 dark:bg-zinc-800" />
+      )}
       {failed && (
         <p role="alert" className="text-right text-sm text-red-600 dark:text-red-400">
           {t('speech.failed')}
