@@ -7,11 +7,13 @@ import time
 
 from suzent.permissions.models import PermissionMode
 from .actor import WorkingContext, valid_line
+from .conditions import validate_perform_options
 from .elements import (
     DesktopFrame,
     THUMB_WIDTH,
     THUMB_HEIGHT,
     frame_has_major_layout_shift,
+    frame_has_visual_change,
 )
 from .session import DesktopSession
 
@@ -51,11 +53,18 @@ async def perform(
         or not all(map(valid_line, ctx.remaining))
     ):
         return "invalid_argument: invalid action scope", None
+    try:
+        validate_perform_options(ctx.expected_title, ctx.after_action_wait)
+    except ValueError as exc:
+        return f"invalid_argument: {exc}", None
+    if ctx.previous_jpeg is not None:
+        return "invalid_argument: external history", None
     epoch = session._abort_epoch
     session.reactive_owner = asyncio.current_task()
     session._abort_event.clear()
     session.reactive_status = "Observing target window"
-    deadline = time.monotonic() + 30
+    since_action = time.monotonic()
+    deadline = since_action + 30
     try:
         frame, table, _ = await session.observe_for_planner(
             app=app, window_id=window_id, include_screenshot=True
@@ -76,8 +85,18 @@ async def perform(
         for _ in range(6):
             if not matches(frame) or session._aborted_since(epoch):
                 return "stopped: cancelled or scope changed", None
+            if not since_action <= frame.captured_at <= time.monotonic():
+                return "stopped: stale observation", None
             if time.monotonic() >= deadline:
                 break
+            if ctx.expected_title is not None:
+                if frame.window_title == ctx.expected_title:
+                    return (
+                        f"ok: exact window title verified after {len(ctx.executed)} actions",
+                        frame,
+                    )
+                if not ctx.remaining:
+                    return "stopped: expected window title not verified", frame
             session.reactive_status = (
                 f"Checking screen after {len(ctx.executed)} actions"
             )
@@ -98,7 +117,7 @@ async def perform(
                 await asyncio.gather(prediction, stop, return_exceptions=True)
             if session._aborted_since(epoch):
                 return "stopped: interrupted", None
-            if index == 0:
+            if index == 0 and ctx.expected_title is None:
                 return (
                     f"ok: actor reports expected outcome after {len(ctx.executed)} actions; check image",
                     frame,
@@ -169,8 +188,12 @@ async def perform(
                 break
             line = ctx.remaining[index - 1]
             session.reactive_status = f"Action {len(ctx.executed) + 1}: {line}"
+            batch = [line]
+            if ctx.after_action_wait:
+                batch.append(ctx.after_action_wait)
+            since_action = time.monotonic()
             result = await session.execute_lines(
-                [line],
+                batch,
                 app=app,
                 window_id=window_id,
                 allow_raw_coords=True,
@@ -183,13 +206,24 @@ async def perform(
                 tag in result for tag in ("[NO_CHANGE", "[WARN", "[NEW_WINDOW")
             ):
                 return "stopped: " + result[:200], None
+            post = session.last_post_action_frame
+            # Small updates can be hard to interpret in isolation. Never send a
+            # duplicate, a different view, or history from an earlier step.
+            compare = (
+                matches(post)
+                and post.window_title == fresh.window_title
+                and frame_has_visual_change(fresh, post)
+                and not frame_has_major_layout_shift(fresh, post)
+            )
             ctx = replace(
                 ctx,
+                previous_jpeg=fresh.jpeg if compare else None,
                 remaining=ctx.remaining[: index - 1] + ctx.remaining[index:],
                 executed=(*ctx.executed, line),
             )
-            frame = session.last_post_action_frame
+            frame = post
         return "stopped: interrupted or dispatch budget exhausted", None
     finally:
+        session.clear_perform_frames()
         session.reactive_status = ""
         session.reactive_owner = None

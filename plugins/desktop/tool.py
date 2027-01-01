@@ -95,6 +95,14 @@ class DesktopTool(Tool):
         if action == "perform":
             from suzent.desktop.actor import valid_line
 
+            from suzent.desktop.conditions import validate_perform_options
+
+            try:
+                validate_perform_options(
+                    args.get("expected_title"), args.get("after_action_wait")
+                )
+            except ValueError as exc:
+                return str(exc)
             choices = args.get("lines")
             if (
                 not isinstance(choices, list)
@@ -223,6 +231,18 @@ class DesktopTool(Tool):
         ] = None,
         objective: str | None = None,
         expected: str | None = None,
+        expected_title: Annotated[
+            str | None,
+            Field(
+                description="perform: exact case-sensitive window title only when sufficient to prove the entire goal locally."
+            ),
+        ] = None,
+        after_action_wait: Annotated[
+            str | None,
+            Field(
+                description="perform: one wait_change or wait_stable region line after each input. Not proof of success."
+            ),
+        ] = None,
     ) -> ToolResult | ToolReturn:
         reason = self.invalid_call_reason(
             {
@@ -234,6 +254,8 @@ class DesktopTool(Tool):
                 "window_id": window_id,
                 "objective": objective,
                 "expected": expected,
+                "expected_title": expected_title,
+                "after_action_wait": after_action_wait,
             }
         )
         if reason:
@@ -449,7 +471,13 @@ class DesktopTool(Tool):
                 status, shot = await perform(
                     session,
                     FastActor(ctx.model, getattr(ctx.deps, "model_id", None) or ""),
-                    WorkingContext(objective, expected, tuple(lines)),
+                    WorkingContext(
+                        objective,
+                        expected,
+                        tuple(lines),
+                        expected_title=expected_title,
+                        after_action_wait=after_action_wait,
+                    ),
                     app=app,
                     window_id=window_id,
                     mode=effective_mode,
