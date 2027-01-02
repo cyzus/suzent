@@ -939,7 +939,9 @@ private fun MessageFooter(message: DisplayMessage, timestamp: String?, fallbackM
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (showBot) Box(Modifier.width(48.dp).heightIn(min = 48.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
-                RobotBadge(message.parts, streaming = false, size = 40.dp)
+                // Pending approvals use the rail. The idle footer doesn't need to
+                // parse every tool result again to detect newly arriving errors.
+                RobotBadge(emptyList(), streaming = false, size = 40.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (showActions || hasSources) 2.dp else 0.dp),
                 horizontalAlignment = androidx.compose.ui.Alignment.End) {
@@ -1718,8 +1720,8 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
                     .background(if (allow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                     .then(if (allow) Modifier else Modifier.border(1.dp, suzentLine, buttonShape))
                     // The tapped choice stays lit with a spinner while it is sent; the others step back.
-                    .alpha(if (model.approvalBusy && chosen != action.id) DisabledAlpha else 1f)
-                    .clickable(enabled = !model.approvalBusy, role = androidx.compose.ui.semantics.Role.Button) {
+                    .alpha(if (model.checkingApprovals || model.approvalBusy && chosen != action.id) DisabledAlpha else 1f)
+                    .clickable(enabled = !model.approvalBusy && !model.checkingApprovals, role = androidx.compose.ui.semantics.Role.Button) {
                         view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
                         model.chooseApproval(request, action)
                     }.padding(horizontal = 12.dp, vertical = 8.dp),

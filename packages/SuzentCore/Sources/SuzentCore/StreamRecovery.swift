@@ -10,7 +10,7 @@ struct StreamFrame: Decodable {
     let superseded: Bool?
 }
 
-struct StreamRecovery {
+struct StreamRecovery: Sendable {
     private(set) var runID: String?
     private(set) var sequence = 0
     private(set) var ended = false
