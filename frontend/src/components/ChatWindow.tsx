@@ -47,6 +47,7 @@ import { isForkCommand } from '../lib/forkCommand';
 import {
   buildMessageRenderPlan,
   buildTurnWorkedSeconds,
+  joinRestartActivity,
   initialTranscriptStart,
 } from '../lib/messageRenderPlan';
 import {
@@ -109,7 +110,7 @@ import { PageLoading } from './PageLoading';
 import { SuzentBotMark } from './chat/SuzentBotMark';
 import { RegentStage } from './regent/RegentStage';
 import { parseCanvasActionMessage } from '../lib/canvasAction';
-import { buildTriggerPlan } from '../lib/triggerRows';
+import { buildTriggerPlan, parseTrigger } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
 import { ChatChecklistStrip } from './chat/ChatChecklistStrip';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
@@ -670,8 +671,28 @@ const MessageList: React.FC<{
     [chatId, messages, reactionParts]
   );
   const { t, locale } = useI18n();
-  const renderPlan = useMemo(() => buildMessageRenderPlan(messages), [messages]);
-  const { groupRenders } = renderPlan;
+  // hideLiveTriggerRows removes the stored restart while the stream displays it.
+  const liveRestart = liveTurn?.parts.some(
+    (part) =>
+      part.type === 'incoming-message' &&
+      part.persisted &&
+      parseTrigger(part.text).kind === 'restart'
+  );
+  const { renderPlan, histories } = useMemo(() => {
+    const renderPlan = buildMessageRenderPlan(messages, liveRestart);
+    const histories =
+      chatId === FOCAL_CHAT_ID
+        ? undefined
+        : joinRestartActivity(
+            messages,
+            renderPlan,
+            !!liveRestart,
+            messageIndexOffset,
+            turnWorkedSeconds
+          );
+    return { renderPlan, histories };
+  }, [messages, liveRestart, chatId, messageIndexOffset, turnWorkedSeconds]);
+  const { groupRenders, beforeRestart } = renderPlan;
   const rows = useMemo(
     () => (liveTurn ? [...messages, liveTurn.message] : messages),
     [messages, liveTurn]
@@ -769,7 +790,7 @@ const MessageList: React.FC<{
         );
         const isUser = m.role === 'user';
         const isNotice = m.role === 'notice';
-        const isLastMessage = live ? true : idx === messages.length - 1;
+        const isLastMessage = live ? true : idx === messages.length - 1 && !beforeRestart.has(idx);
         const group = groupRenders.get(idx);
         const repliedTrigger = triggerPlan.replies.get(idx);
         // Elsewhere the line goes inside the reply so it lines up with the badge
@@ -804,6 +825,7 @@ const MessageList: React.FC<{
                   regent={chatId === FOCAL_CHAT_ID}
                   showRegentIdentity={false}
                   message={groupedMessage}
+                  resumedAfterRestart={beforeRestart.has(idx)}
                   workedDurationSeconds={turnWorkedSeconds?.get(globalIdx)}
                   messageIndex={globalIdx}
                   isStreaming={false}
@@ -935,7 +957,9 @@ const MessageList: React.FC<{
                         ? idx === 0 || messages[idx - 1]?.role !== 'user'
                         : undefined
                     }
-                    message={m}
+                    message={beforeRestart.get(idx) ?? m}
+                    restartHistory={histories?.get(idx)}
+                    resumedAfterRestart={beforeRestart.has(idx)}
                     aguiParts={live?.parts}
                     streamStartedAtMs={live?.startedAtMs}
                     usage={live?.usage}
@@ -1851,6 +1875,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               : errorMessage || t('chatWindow.genericError');
 
       if (!wasHeartbeat) {
+        const errorRow = {
+          content: `\u26a0\ufe0f Error: ${displayMessage}`,
+          metadata:
+            error instanceof StreamRecoveryError && error.reason === 'interrupted'
+              ? { kind: 'stream-interrupted' }
+              : undefined,
+        };
         const partialMessage = aguiPartsToStoreMessage(
           parts,
           currentUsage,
@@ -1859,12 +1890,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         );
         if (partialMessage.content.trim()) {
           addMessage(partialMessage, chatId);
-          addMessage({ role: 'notice', content: `\u26a0\ufe0f Error: ${displayMessage}` }, chatId);
+          addMessage({ role: 'notice', ...errorRow }, chatId);
         } else {
-          addMessage(
-            { role: 'assistant', content: `\u26a0\ufe0f Error: ${displayMessage}` },
-            chatId
-          );
+          addMessage({ role: 'assistant', ...errorRow }, chatId);
         }
       }
       clearParts();

@@ -3,6 +3,7 @@ import type { Message } from '../types/api';
 import {
   buildMessageRenderPlan,
   buildTurnWorkedSeconds,
+  joinRestartActivity,
   initialTranscriptStart,
 } from './messageRenderPlan';
 
@@ -13,6 +14,81 @@ function assistant(content: string, stepInfo?: string): Message {
 function user(content: string): Message {
   return { role: 'user', content };
 }
+
+describe('restart recovery', () => {
+  const restart: Message = { role: 'system_triggered', content: '[Suzent restarted]\nContinue' };
+  const interruption: Message = {
+    role: 'notice',
+    content: 'offline',
+    metadata: { kind: 'stream-interrupted' },
+  };
+  const pending: Message = {
+    ...assistant(''),
+    parts: [{ type: 'tool', toolCallId: 'a', state: 'approval-requested', approvalId: 'a' }],
+  };
+
+  it('folds overlapping activity snapshots only before the restart', () => {
+    const partial: Message = {
+      ...assistant(''),
+      parts: [{ type: 'tool', toolCallId: 'a', state: 'completed', output: 'ok' }],
+    };
+    const plan = buildMessageRenderPlan([
+      user('go'),
+      pending,
+      partial,
+      interruption,
+      restart,
+      pending,
+    ]);
+    expect(plan.skipIndices).toEqual(new Set([2, 3]));
+    expect([...plan.beforeRestart.keys()]).toEqual([1]);
+    expect(plan.beforeRestart.get(1)?.parts).toEqual(partial.parts);
+    expect(pending.parts?.[0].state).toBe('approval-requested');
+    const joined = joinRestartActivity(
+      [user('go'), pending, partial, interruption, restart, pending],
+      plan,
+      false,
+      10,
+      new Map([[11, 183]])
+    );
+    expect(joined.get(5)).toEqual({ parts: partial.parts, messageIndex: 11, seconds: 183 });
+    expect(plan.skipIndices).toEqual(new Set([1, 2, 3, 4]));
+  });
+
+  it('handles a restart carried only by the live stream', () => {
+    const plan = buildMessageRenderPlan([pending, interruption], true);
+    expect(plan.skipIndices).toEqual(new Set([1]));
+    expect(plan.beforeRestart.get(0)).toBe(pending);
+    const joined = joinRestartActivity([pending, interruption], plan, true, 0);
+    expect(joined.get(2)?.parts).toBe(pending.parts);
+    expect(plan.skipIndices).toEqual(new Set([0, 1]));
+  });
+
+  it('does not move assistant prose or hide an unanswered restart', () => {
+    for (const rows of [
+      [assistant('progress'), restart, pending],
+      [pending, restart],
+    ]) {
+      const plan = buildMessageRenderPlan(rows);
+      expect(joinRestartActivity(rows, plan, false, 0).size).toBe(0);
+      expect(plan.skipIndices.size).toBe(0);
+    }
+  });
+
+  it('preserves unresolved disconnects, unrelated errors and previous turns', () => {
+    expect(buildMessageRenderPlan([pending, interruption]).skipIndices.size).toBe(0);
+    const plan = buildMessageRenderPlan([
+      pending,
+      interruption,
+      user('next'),
+      assistant('progress'),
+      { role: 'notice', content: 'error' },
+      restart,
+    ]);
+    expect(plan.skipIndices.size).toBe(0);
+    expect([...plan.beforeRestart.keys()]).toEqual([3]);
+  });
+});
 
 describe('initial transcript window', () => {
   it('keeps the last prompt, compaction notice and tool continuation together', () => {
