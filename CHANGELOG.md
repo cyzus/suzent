@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stabilize DashScope Qwen-Omni realtime sessions and error recovery
 - Observe canvas changes while the actor is deciding
 - Verify explicit title goals locally and compare bounded observations
+- Choose models consistently across chat, Model Roles and Voice & audio
 
 ## [v0.34.7] - 2027-01-02
 
