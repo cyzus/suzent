@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../types/api';
-import { buildMessageRenderPlan, buildTurnWorkedSeconds } from './messageRenderPlan';
+import {
+  buildMessageRenderPlan,
+  buildTurnWorkedSeconds,
+  initialTranscriptStart,
+} from './messageRenderPlan';
 
 function assistant(content: string, stepInfo?: string): Message {
   return { role: 'assistant', content, stepInfo };
@@ -9,6 +13,45 @@ function assistant(content: string, stepInfo?: string): Message {
 function user(content: string): Message {
   return { role: 'user', content };
 }
+
+describe('initial transcript window', () => {
+  it('keeps the last prompt, compaction notice and tool continuation together', () => {
+    const messages: Message[] = [
+      user('earlier'),
+      assistant('long reply'),
+      user('ok'),
+      { role: 'notice', content: 'compressed' },
+      assistant('', 'tool step'),
+      user(''),
+      assistant('done'),
+    ];
+    expect(initialTranscriptStart(messages)).toBe(2);
+  });
+
+  it('handles empty history, attachments and background turns', () => {
+    expect(initialTranscriptStart([])).toBe(0);
+    expect(
+      initialTranscriptStart([
+        user('old'),
+        {
+          ...user(''),
+          images: [{ id: '1', filename: 'photo.png', mime_type: 'image/png', data: '' }],
+        },
+      ])
+    ).toBe(1);
+    expect(
+      initialTranscriptStart([
+        assistant('old'),
+        { role: 'system_triggered', content: 'wake' },
+        assistant('done'),
+      ])
+    ).toBe(1);
+  });
+
+  it('bounds the first render even if the whole page is one legacy turn', () => {
+    expect(initialTranscriptStart(Array.from({ length: 60 }, () => assistant('step')))).toBe(54);
+  });
+});
 
 describe('recorded run duration', () => {
   it('does not fall back to an overnight wall-clock span when human waiting is unknown', () => {

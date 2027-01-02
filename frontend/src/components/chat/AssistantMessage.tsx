@@ -124,6 +124,7 @@ interface AssistantMessageProps {
   messageIndex: number;
   isStreaming: boolean;
   isLastMessage: boolean;
+  refreshing?: boolean;
   onFileClick?: (filePath: string, fileName: string, shiftKey?: boolean) => void;
   /** Streaming usage data */
   usage?: unknown;
@@ -957,6 +958,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   messageIndex,
   isStreaming,
   isLastMessage,
+  refreshing,
   onFileClick,
   aguiParts,
   streamStartedAtMs,
@@ -1283,7 +1285,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
     />
   ) : null;
 
-  const messageFooter = conversational ? (
+  const messageFooter = refreshing ? null : conversational ? (
     !isThinking && (bottomSuzentBot || citationSourcesList.length > 0 || isLastMessage) ? (
       <div className="conversation-message-actions flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
         {bottomSuzentBot}

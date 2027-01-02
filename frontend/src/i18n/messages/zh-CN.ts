@@ -3076,6 +3076,7 @@ export const zhCN = {
     },
   },
   chatWindow: {
+    syncingReply: '正在同步回复',
     dragDropTitle: '将文件拖到这里',
     dragDropDesc: '支持图片、PDF、文档等',
     scrollToBottom: '滚动到底部',
@@ -4024,6 +4025,8 @@ export const zhCN = {
     viaEngine: '来自 {engine}',
   },
   permissionDock: {
+    checking: '正在确认是否仍需审批',
+    checkFailed: '暂时无法确认审批状态',
     allowOptions: '选择允许范围',
     once: '仅本次',
     runScript: '在 {site} 上运行代码',
