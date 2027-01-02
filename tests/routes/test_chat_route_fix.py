@@ -266,3 +266,30 @@ async def test_steer_during_pending_chat_send_supersedes_original_send(
     assert started == [("steer", "redirect")]
     assert chat_id not in chat_routes._in_flight_chat_sends
     assert chat_id not in chat_routes._in_flight_stream_tokens
+
+
+async def test_concurrent_append_chat_message_preserves_both_rows(temp_db):
+    """Concurrent worker-thread appends to the same chat must not drop either prompt."""
+    import asyncio
+
+    chat_id = temp_db.create_chat("Concurrent append", {})
+
+    r1, r2 = await asyncio.gather(
+        asyncio.to_thread(
+            temp_db.append_chat_message,
+            chat_id,
+            {"role": "user", "content": "steer-one"},
+        ),
+        asyncio.to_thread(
+            temp_db.append_chat_message,
+            chat_id,
+            {"role": "user", "content": "steer-two"},
+        ),
+    )
+
+    assert r1 is True
+    assert r2 is True
+    chat = temp_db.get_chat(chat_id)
+    contents = [m["content"] for m in chat.messages]
+    assert set(contents) == {"steer-one", "steer-two"}
+    assert len(contents) == 2

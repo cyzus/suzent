@@ -2,6 +2,7 @@ import copy
 import json
 import threading
 import uuid
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timezone
@@ -107,6 +108,31 @@ _HELD_KEY = "suzent_held_conversation"
 _BASE_QUEUE_LOCK = threading.Lock()
 _BASES_QUEUED: set[tuple[Any, str]] = set()
 _BASE_EXECUTOR: Optional[ThreadPoolExecutor] = None
+
+
+class _WeakLock:
+    """Weak-referenceable mutex wrapper for per-chat read-modify-write ops."""
+
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+
+
+_CHAT_APPEND_LOCKS_GUARD = threading.Lock()
+_CHAT_APPEND_LOCKS: weakref.WeakValueDictionary[tuple[int, str], _WeakLock] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def _chat_append_lock(db: Any, chat_id: str) -> _WeakLock:
+    key = (id(db), chat_id)
+    with _CHAT_APPEND_LOCKS_GUARD:
+        holder = _CHAT_APPEND_LOCKS.get(key)
+        if holder is None:
+            holder = _WeakLock()
+            _CHAT_APPEND_LOCKS[key] = holder
+        return holder
 
 
 def _base_executor() -> ThreadPoolExecutor:
@@ -1389,21 +1415,23 @@ class ChatOperationsMixin:
 
     def append_chat_message(self, chat_id: str, message: Dict[str, Any]) -> bool:
         """Append one display message to a chat."""
-        self._settle_chat_log(chat_id)
-        with self._session() as session:
-            chat = self._load_chat(session, chat_id, state=False)
-            if not chat:
-                return False
+        holder = _chat_append_lock(self, chat_id)
+        with holder.lock:
+            self._settle_chat_log(chat_id)
+            with self._session() as session:
+                chat = self._load_chat(session, chat_id, state=False)
+                if not chat:
+                    return False
 
-            messages = list(chat.messages or [])
-            messages.append(message)
-            chat.messages = messages
-            _set_config_keys(session, chat_id, _message_summary(messages))
-            chat.updated_at = datetime.now()
-            session.add(chat)
-            self._reindex_in_session(session, chat_id, messages)
-            self.commit_chat_changes(session, [chat_id])
-        return True
+                messages = list(chat.messages or [])
+                messages.append(message)
+                chat.messages = messages
+                _set_config_keys(session, chat_id, _message_summary(messages))
+                chat.updated_at = datetime.now()
+                session.add(chat)
+                self._reindex_in_session(session, chat_id, messages)
+                self.commit_chat_changes(session, [chat_id])
+            return True
 
     def merge_streamed_display_message(
         self, chat_id: str, message: Dict[str, Any]
@@ -1411,20 +1439,22 @@ class ChatOperationsMixin:
         """Upsert one run's assistant row, as the turn's own write would."""
         from suzent.core.display_log import merge_streamed_message
 
-        self._settle_chat_log(chat_id)
-        with self._session() as session:
-            chat = self._load_chat(session, chat_id, state=False)
-            if not chat:
-                return False
+        holder = _chat_append_lock(self, chat_id)
+        with holder.lock:
+            self._settle_chat_log(chat_id)
+            with self._session() as session:
+                chat = self._load_chat(session, chat_id, state=False)
+                if not chat:
+                    return False
 
-            messages = merge_streamed_message(list(chat.messages or []), message)
-            chat.messages = messages
-            _set_config_keys(session, chat_id, _message_summary(messages))
-            chat.updated_at = datetime.now()
-            session.add(chat)
-            self._reindex_in_session(session, chat_id, messages)
-            self.commit_chat_changes(session, [chat_id])
-        return True
+                messages = merge_streamed_message(list(chat.messages or []), message)
+                chat.messages = messages
+                _set_config_keys(session, chat_id, _message_summary(messages))
+                chat.updated_at = datetime.now()
+                session.add(chat)
+                self._reindex_in_session(session, chat_id, messages)
+                self.commit_chat_changes(session, [chat_id])
+            return True
 
     def append_voice_log(
         self, chat_id: str, entries: List[Dict[str, Any]], limit: int = 1000
@@ -1454,30 +1484,32 @@ class ChatOperationsMixin:
         self, chat_id: str, message: Dict[str, Any], client_message_id: str
     ) -> str:
         """Append a client-authored message once, returning its claim status."""
-        self._settle_chat_log(chat_id)
-        with self._session() as session:
-            chat = self._load_chat(session, chat_id, state=False)
-            if not chat:
-                return "missing"
+        holder = _chat_append_lock(self, chat_id)
+        with holder.lock:
+            self._settle_chat_log(chat_id)
+            with self._session() as session:
+                chat = self._load_chat(session, chat_id, state=False)
+                if not chat:
+                    return "missing"
 
-            messages = list(chat.messages or [])
-            if any(
-                isinstance(item, dict)
-                and item.get("_client_message_id") == client_message_id
-                for item in messages
-            ):
-                return "duplicate"
+                messages = list(chat.messages or [])
+                if any(
+                    isinstance(item, dict)
+                    and item.get("_client_message_id") == client_message_id
+                    for item in messages
+                ):
+                    return "duplicate"
 
-            entry = dict(message)
-            entry["_client_message_id"] = client_message_id
-            messages.append(entry)
-            chat.messages = messages
-            _set_config_keys(session, chat_id, _message_summary(messages))
-            chat.updated_at = datetime.now()
-            session.add(chat)
-            self._reindex_in_session(session, chat_id, messages)
-            self.commit_chat_changes(session, [chat_id])
-        return "created"
+                entry = dict(message)
+                entry["_client_message_id"] = client_message_id
+                messages.append(entry)
+                chat.messages = messages
+                _set_config_keys(session, chat_id, _message_summary(messages))
+                chat.updated_at = datetime.now()
+                session.add(chat)
+                self._reindex_in_session(session, chat_id, messages)
+                self.commit_chat_changes(session, [chat_id])
+            return "created"
 
     def has_client_message(self, chat_id: str, client_message_id: str) -> bool:
         """Return whether a chat already contains a mobile send receipt."""
