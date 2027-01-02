@@ -565,7 +565,6 @@ export function SettingsModal({
           starredModels={backendConfig?.starredModels}
           providerLabels={providerLabels}
           onChange={setRoleModels}
-          onOpenVoiceSettings={() => selectCategory('audio')}
           codeMode={codeMode}
           onCodeModeChange={handleCodeModeChange}
         />
@@ -575,9 +574,30 @@ export function SettingsModal({
         <SettingsPage>
           <SettingsHeader title={t('speech.title')} />
           <VoiceSettingsCard
+            transcriptionModels={roleModels.transcription}
+            transcriptionSuggestions={roleSuggestions.transcription}
+            onTranscriptionChange={(transcription) =>
+              setRoleModels((current) => ({ ...current, transcription }))
+            }
             suggestions={roleSuggestions.tts || []}
             unregisteredModels={roleSuggestions._unregistered || []}
-            starredModels={backendConfig?.starredModels}
+            starredModels={Object.values(userConfigs).flatMap((config) => config.enabled_models)}
+            onToggleStar={(model) => {
+              const provider = model.split('/')[0];
+              setUserConfigs((current) => {
+                const config = current[provider] ?? { enabled_models: [], custom_models: [] };
+                const ids = config.enabled_models;
+                return {
+                  ...current,
+                  [provider]: {
+                    ...config,
+                    enabled_models: ids.includes(model)
+                      ? ids.filter((id) => id !== model)
+                      : [...ids, model],
+                  },
+                };
+              });
+            }}
             providerLabels={providerLabels}
             onModelsSaved={(models) => setRoleModels((current) => ({ ...current, tts: models }))}
           />

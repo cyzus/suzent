@@ -23,7 +23,7 @@ import {
 import { BrutalSelect } from '../BrutalSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { SettingsCard } from './SettingsCard';
-import { ModelDropdown, stripModelPrefix } from './ModelRolesTab';
+import { ModelPicker, stripModelPrefix } from '../ModelPicker';
 import {
   realtimeModelVoiceOptions,
   resetRealtimeForModel,
@@ -165,12 +165,20 @@ interface PreviewError {
 }
 
 export function VoiceSettingsCard({
+  transcriptionModels = [],
+  transcriptionSuggestions = [],
+  onTranscriptionChange,
+  onToggleStar,
   suggestions = [],
   unregisteredModels = [],
   starredModels,
   providerLabels,
   onModelsSaved,
 }: {
+  transcriptionModels?: string[];
+  transcriptionSuggestions?: string[];
+  onTranscriptionChange?: (models: string[]) => void;
+  onToggleStar?: (model: string) => void;
   suggestions?: string[];
   unregisteredModels?: string[];
   starredModels?: string[];
@@ -180,7 +188,6 @@ export function VoiceSettingsCard({
   const [models, setModelsState] = useState<string[]>([]);
   const [customVoice, setCustomVoice] = useState(false);
   const [customRealtimeVoice, setCustomRealtimeVoice] = useState(false);
-  const [serverModel, setServerModel] = useState<string>();
   const [defaultRealtimeModel, setDefaultRealtimeModel] = useState('');
   const modelOptions = speechModelOptions(models[0] || '');
   const { locale, t } = useI18n();
@@ -232,13 +239,11 @@ export function VoiceSettingsCard({
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const {
-          dictation_model,
           tts_models = [],
           realtime_options = [],
           default_realtime_model = '',
           ...rawData
         } = (await response.json()) as Partial<VoiceSettings> & {
-          dictation_model?: string;
           tts_models?: string[];
           realtime_options?: RealtimeOption[];
           default_realtime_model?: string;
@@ -253,7 +258,6 @@ export function VoiceSettingsCard({
             compatible.speed !== data.speed ||
             compatible.response_format !== data.response_format ||
             compatible.instructions !== data.instructions;
-          setServerModel(dictation_model);
           setSettings(compatible);
           setModelsState(tts_models);
           setRealtimeOptions(realtime_options);
@@ -582,7 +586,30 @@ export function VoiceSettingsCard({
   const hasRealtimeSpeed = realtimeVoiceOptions.speed;
   const hasRealtimeSensitivity =
     !effectiveRealtimeModel || effectiveRealtimeModel.startsWith('gemini/');
-  const showDictation = localAvailable || Boolean(dictationLanguage);
+  const pickerProps = {
+    layout: 'expanded' as const,
+    providerLabels,
+    starredModels,
+    onToggleStar,
+    unregisteredModels: new Set(unregisteredModels),
+  };
+  const realtimeAuto = defaultRealtimeModel
+    ? t('voice.settings.auto') + ' · ' + stripModelPrefix(defaultRealtimeModel)
+    : t('voice.settings.auto');
+  const realtimeLabels = Object.fromEntries(
+    realtimeOptions.map((option) => [
+      option.id,
+      option.live_captions === false
+        ? option.label + ' · ' + t('voice.settings.captionsAfterSpeech')
+        : option.label,
+    ])
+  );
+  const realtimeIds = [
+    ...new Set([
+      ...realtimeOptions.map((option) => option.id),
+      ...(settings?.realtime_model ? [settings.realtime_model] : []),
+    ]),
+  ];
   const percent =
     progress && progress.total > 0
       ? Math.min(100, Math.floor((progress.received * 100) / progress.total))
@@ -600,9 +627,7 @@ export function VoiceSettingsCard({
           tabs={[
             { id: 'tts', label: t('speech.controls') },
             { id: 'realtime', label: t('voice.settings.title') },
-            ...(showDictation
-              ? [{ id: 'dictation' as const, label: t('voice.dictation.tab') }]
-              : []),
+            { id: 'dictation', label: t('voice.dictation.tab') },
           ]}
           onChange={(next) => {
             if (section === next) return;
@@ -620,33 +645,59 @@ export function VoiceSettingsCard({
       </div>
       {section === 'dictation' && (
         <SettingsCard className="space-y-5">
-          <label className={fieldLabelClass}>
-            {t('voice.dictation.method')}
-            <BrutalSelect
-              className="mt-1.5"
-              ariaLabel={t('voice.dictation.method')}
-              value={dictationLanguage ? 'local' : 'configured'}
-              onChange={(value) => {
-                if (value === 'configured') selectDictation('');
-                else if (!dictationLanguage) selectDictation('tinyasr');
-              }}
-              disabled={Boolean(pendingPack)}
-              options={[
-                {
-                  value: 'configured',
-                  label:
-                    serverModel === ''
-                      ? t('voice.dictation.noServer')
-                      : (serverModel ?? t('voice.dictation.server')),
-                },
-                {
-                  value: 'local',
-                  label: t('voice.dictation.local'),
-                  disabled: !localAvailable,
-                },
-              ]}
-            />
-          </label>
+          {(localAvailable || dictationLanguage) && (
+            <div>
+              <BrutalSegmentedTabs<'configured' | 'local'>
+                size="sm"
+                ariaLabel={t('voice.dictation.method')}
+                value={dictationLanguage ? 'local' : 'configured'}
+                tabs={[
+                  { id: 'configured', label: t('voice.dictation.server') },
+                  { id: 'local', label: t('voice.dictation.local') },
+                ]}
+                onChange={(value) => {
+                  if (pendingPack) return;
+                  if (value === 'configured') selectDictation('');
+                  else if (localAvailable && !dictationLanguage) selectDictation('tinyasr');
+                }}
+              />
+            </div>
+          )}
+          {!dictationLanguage && (
+            <div className="space-y-1.5">
+              <span className={fieldLabelClass}>{t('settings.roles.transcription')}</span>
+              <ModelPicker
+                {...pickerProps}
+                label={
+                  transcriptionModels[0]
+                    ? stripModelPrefix(transcriptionModels[0])
+                    : t('voice.settings.auto')
+                }
+                title={transcriptionModels[0]}
+                selectedValue={transcriptionModels[0] ?? ''}
+                autoLabel={t('voice.settings.auto')}
+                options={[
+                  ...new Set([
+                    ...transcriptionSuggestions,
+                    ...unregisteredModels,
+                    ...transcriptionModels,
+                  ]),
+                ]}
+                onSelect={(model) =>
+                  onTranscriptionChange?.(
+                    model
+                      ? [model, ...transcriptionModels.slice(1).filter((id) => id !== model)]
+                      : []
+                  )
+                }
+              />
+              {transcriptionModels.length > 1 && (
+                <p className="text-xs text-neutral-500 dark:text-zinc-400">
+                  {t('speech.savedBackups', { count: transcriptionModels.length - 1 })}
+                </p>
+              )}
+            </div>
+          )}
           {dictationLanguage &&
             (localAvailable ? (
               <div className="space-y-4">
@@ -822,7 +873,7 @@ export function VoiceSettingsCard({
                     <span className={fieldLabelClass}>{t('speech.model')}</span>
                     <div className="flex items-center gap-1.5">
                       <div className="min-w-0 flex-1">
-                        <ModelDropdown
+                        <ModelPicker
                           label={
                             models[0]
                               ? stripModelPrefix(models[0])
@@ -830,10 +881,8 @@ export function VoiceSettingsCard({
                           }
                           title={models[0]}
                           selectedValue={models[0]}
-                          options={[...new Set([...suggestions, ...unregisteredModels])]}
-                          unregisteredModels={new Set(unregisteredModels)}
-                          starredModels={starredModels}
-                          providerLabels={providerLabels}
+                          {...pickerProps}
+                          options={[...new Set([...suggestions, ...unregisteredModels, ...models])]}
                           onSelect={(model) => {
                             if (model === models[0]) return;
                             setModels([model, ...models.slice(1).filter((id) => id !== model)]);
@@ -1005,12 +1054,28 @@ export function VoiceSettingsCard({
       {section === 'realtime' && settings && (
         <SettingsCard>
           <fieldset className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-            <label className={fieldLabelClass}>
-              {t('voice.settings.model')}
-              <BrutalSelect
-                className="mt-1.5"
-                value={settings.realtime_model}
-                onChange={(realtime_model) => {
+            <div className="space-y-1.5 min-w-0 sm:col-span-2">
+              <span className={fieldLabelClass}>{t('voice.settings.model')}</span>
+              <ModelPicker
+                {...pickerProps}
+                label={
+                  settings.realtime_model ? stripModelPrefix(settings.realtime_model) : realtimeAuto
+                }
+                title={realtimeLabels[settings.realtime_model] ?? settings.realtime_model}
+                selectedValue={settings.realtime_model}
+                autoLabel={realtimeAuto}
+                modelLabels={realtimeLabels}
+                allowCustom={false}
+                options={realtimeIds}
+                disabledModels={
+                  new Set(
+                    realtimeIds.filter(
+                      (id) =>
+                        !realtimeOptions.some((option) => option.id === id && option.configured)
+                    )
+                  )
+                }
+                onSelect={(realtime_model) => {
                   const nextEffective =
                     realtime_model || defaultRealtimeModel || realtimeOptions[0]?.id || '';
                   const reset = resetRealtimeForModel(
@@ -1030,34 +1095,8 @@ export function VoiceSettingsCard({
                       )
                   );
                 }}
-                options={[
-                  {
-                    value: '',
-                    label: defaultRealtimeModel
-                      ? `${t('voice.settings.auto')} · ${stripModelPrefix(defaultRealtimeModel)}`
-                      : t('voice.settings.auto'),
-                  },
-                  ...(settings.realtime_model &&
-                  !realtimeOptions.some((option) => option.id === settings.realtime_model)
-                    ? [
-                        {
-                          value: settings.realtime_model,
-                          label: stripModelPrefix(settings.realtime_model),
-                          disabled: true,
-                        },
-                      ]
-                    : []),
-                  ...realtimeOptions.map((option) => ({
-                    value: option.id,
-                    label:
-                      option.live_captions === false
-                        ? `${option.label} · ${t('voice.settings.captionsAfterSpeech')}`
-                        : option.label,
-                    disabled: !option.configured,
-                  })),
-                ]}
-              />
-            </label>
+              />{' '}
+            </div>
             <label className={fieldLabelClass}>
               {t('voice.settings.voice')}
               {realtimeVoiceOptions.voices.length > 0 && (

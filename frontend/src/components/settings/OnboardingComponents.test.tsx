@@ -32,11 +32,10 @@ describe('onboarding component reuse', () => {
     expect(html).not.toContain('Add Provider');
     expect(html).toContain('Use another service');
   });
-  it('allows editing TTS assignments in place without opening voice settings', () => {
+  it('keeps voice assignments out of the role editor', () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
         <ModelRolesTab
-          inlineVoiceModel
           roleModels={{ tts: ['p/voice'] }}
           suggestions={{ tts: ['p/voice'] }}
           unregisteredModels={[]}
@@ -44,7 +43,7 @@ describe('onboarding component reuse', () => {
         />
       </I18nProvider>
     );
-    expect(html).toContain('aria-controls="role-editor-tts"');
-    expect(html).toContain('p/voice');
+    expect(html).not.toContain('aria-controls="role-editor-tts"');
+    expect(html).not.toContain('p/voice');
   });
 });
