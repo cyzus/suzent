@@ -30,7 +30,7 @@ import urllib.request
 from pathlib import Path
 
 SCOPE = "@suzent"
-VERSION = "2.2.1"
+VERSION = "3.0.0"
 UPSTREAM = "https://github.com/pimalaya/himalaya"
 REPOSITORY = "https://github.com/cyzus/suzent"
 BOOTSTRAP_VERSION = "0.0.0"
@@ -38,27 +38,27 @@ BOOTSTRAP_VERSION = "0.0.0"
 ARCHIVES = {
     "darwin-arm64": (
         "himalaya.aarch64-darwin.tgz",
-        "a5d97a1f7bbca45e58bddde3f9f17325f614c9cd6d5f17fabf38ddcb030869ab",
+        "9668e824c7d518ce0db4f01a10aa2f6a8d6c631b03a4ad20c4aba58f19d85ccb",
         "himalaya",
     ),
     "darwin-x64": (
         "himalaya.x86_64-darwin.tgz",
-        "24e226bc6bccfeadc89608953ffc0fcb46623d1d4cd4689734cbace243cc8d2e",
+        "1e25542b573d23072b03cf24869ecf44daad33ed5813f8fd4d6f8ca905e3c882",
         "himalaya",
     ),
     "linux-arm64": (
         "himalaya.aarch64-linux.tgz",
-        "1dc21c3dd6d948929e22e5cae49b9d0b3b30ff88fafd4493fd4460c6252e9d90",
+        "2045bb610f8c6829866a5f89f5e0e91606c3612c66533ff93c7eebbf36c1815f",
         "himalaya",
     ),
     "linux-x64": (
         "himalaya.x86_64-linux.tgz",
-        "5c5ba2724c162f82d0a0c71b6c03224ed44f8bef7b14ace5da0635d3af2665a0",
+        "508514408465f03578b36d2c57e7ad5bbcfd023193931d7524a3a36664a2128b",
         "himalaya",
     ),
     "win32-x64": (
         "himalaya.x86_64-windows.tgz",
-        "abea8ecbca5fbd566860941bbab91e40f1dde57e737091a451208b8c61b99523",
+        "07c8dcd7d5b01788661d3a2cb23aa4d683b14ff737370dad230df1a98480c103",
         "himalaya.exe",
     ),
 }
