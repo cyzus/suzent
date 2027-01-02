@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open long conversations and switch between chats faster
 - Unify Runtime & Context inspector rows and add Workspace back button
 - Show work before and after a restart in one activity timeline
+- Keep dictation in-place without top bar or layout shift
 
 ## [v0.34.7] - 2027-01-02
 
