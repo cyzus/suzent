@@ -3148,6 +3148,7 @@ export const zhCN = {
     heartbeatLastRun: '上次心跳 {time}',
     heartbeatLastLabel: '上次巡检',
     heartbeatNextLabel: '下次巡检',
+    heartbeatAutoCheckIn: '自动巡检',
     heartbeatOutcomeOk: '正常（无事可报）',
     heartbeatOutcomeAlert: '已发提醒',
     heartbeatOutcomeSkipped: '已跳过（无新变化）',
