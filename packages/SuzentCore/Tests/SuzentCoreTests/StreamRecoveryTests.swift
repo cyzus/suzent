@@ -2,6 +2,39 @@ import Foundation
 import Testing
 @testable import SuzentCore
 
+@Test func switchedChatResumesOnlyUnseenEventsAndReplacesAnExpiredRun() async throws {
+    let old = LiveActivityAccumulator()
+    var first = StreamRecovery()
+    func snapshot(_ id: String) throws -> StreamFrame {
+        try JSONDecoder().decode(StreamFrame.self, from: Data("""
+        {"type":"STREAM_SNAPSHOT","run_id":"\(id)","seq":1,"events":[{"type":"TEXT_MESSAGE_CONTENT","delta":"\(id)"}]}
+        """.utf8))
+    }
+    let initial = try first.consume(snapshot("saved"))
+    await old.applyFrame(initial, recovery: first)
+    let displayed = await old.drain()
+    #expect(displayed?.first?.text == "saved")
+    let resumed = await old.fork()
+    var cursor = await resumed.recovery()
+    #expect(cursor.runID == "saved")
+    #expect(cursor.sequence == 1)
+    let late = try first.consume(snapshot("late"))
+    await old.applyFrame(late, recovery: first)
+    let next = try JSONDecoder().decode(StreamFrame.self, from: Data("""
+    {"type":"STREAM_EVENT","run_id":"saved","seq":2,"event":{"type":"TEXT_MESSAGE_CONTENT","delta":" step"}}
+    """.utf8))
+    for _ in 0..<2 {
+        let events = try cursor.consume(next)
+        await resumed.applyFrame(events, recovery: cursor)
+    }
+    let updated = await resumed.drain()
+    #expect(updated?.first?.text == "saved step")
+    let replacement = try cursor.consume(snapshot("new"))
+    await resumed.applyFrame(replacement, recovery: cursor)
+    let replaced = await resumed.drain()
+    #expect(replaced?.first?.text == "new")
+}
+
 @Test func sharedRecoveryContract() throws {
     struct Fixture: Decodable {
         let frame: StreamFrame

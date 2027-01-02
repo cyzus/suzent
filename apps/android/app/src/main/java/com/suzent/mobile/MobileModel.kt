@@ -245,6 +245,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var pendingApprovals by mutableStateOf<List<ApprovalRequest>>(emptyList())
     var approvalChoices by mutableStateOf<Map<String, String>>(emptyMap())
     var approvalBusy by mutableStateOf(false)
+    var checkingApprovals by mutableStateOf(false)
+        private set
     private var approvalEpoch = 0L
     private var decidedApprovalIds: Set<String> = emptySet()
     var error by mutableStateOf<String?>(null)
@@ -671,9 +673,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PreparedMessages>?): Boolean = size > 12
     }
 
-    internal fun cachedPrepared(chat: Chat): PreparedMessages? = synchronized(preparedCache) {
+    internal fun cachedPrepared(chat: Chat, liveTools: Set<String>, liveShown: Boolean): PreparedMessages? = synchronized(preparedCache) {
         preparedCache[chat.id]?.takeIf {
-            it.chatId == chat.id && it.source === chat.messages && it.indexOffset == chat.messageOffset
+            it.source === chat.messages && it.indexOffset == chat.messageOffset &&
+                it.liveTools == liveTools && it.liveShown == liveShown
         }
     }
 
@@ -829,6 +832,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         generation++
         streamJob?.cancel(); streaming = false; liveParts = emptyList()
+        suspendedChats.clear()
+        activityBuffer = null
+        liveCitationSources = emptyList()
+        checkingApprovals = false
         pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++; drafts.clear(); draft = ""; error = null
         discardAttachments(); discardQueues()
         viewModelScope.launch {
@@ -1882,6 +1889,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (action == "delete") {
                     drafts.remove(chat.id)
                     cacheDesktopId?.let { chatCache.remove(it, chat.id) }
+                    suspendedChats.remove(cacheDesktopId to chat.id)
+                    synchronized(preparedCache) { preparedCache.remove(chat.id) }
                     queues.of(chat.id).flatMap { it.attachments }.forEach { it.file.delete() }
                     queues = queues.clear(chat.id)
                     chats = chats.filterNot { it.id == chat.id }
@@ -1889,6 +1898,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         streamJob?.cancel(); api.cancelLive()
                         speech.reset(null)
                         selected = null; streaming = false
+                        activityBuffer = null
+                        liveCitationSources = emptyList()
                         liveParts = emptyList(); pendingApprovals = emptyList(); draft = ""; discardAttachments()
                     }
                 }
@@ -1927,6 +1938,37 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private data class SuspendedChat(
+        val chat: Chat, val parts: List<MessagePart>, val sources: List<CitationSource>,
+        val activity: LiveActivityBuffer?, val approvals: List<ApprovalRequest>,
+    )
+    private val suspendedChats = linkedMapOf<Pair<String?, String>, SuspendedChat>()
+    private var activityBuffer: LiveActivityBuffer? = null
+
+    private fun suspendChat() {
+        val chat = selected ?: return
+        val key = cacheDesktopId to chat.id
+        suspendedChats.remove(key)
+        if (chat.id.isNotEmpty() && (liveParts.isNotEmpty() || pendingApprovals.isNotEmpty())) {
+            suspendedChats[key] = SuspendedChat(chat, liveParts, liveCitationSources, activityBuffer, pendingApprovals)
+            if (suspendedChats.size > 4) suspendedChats.remove(suspendedChats.keys.first())
+        }
+        activityBuffer = null
+        liveCitationSources = emptyList()
+        approvalBusy = false
+        approvalChoices = emptyMap()
+        checkingApprovals = false
+    }
+
+    private fun reconcileActivity(chat: Chat) {
+        if (chat.running) observe(chat.id)
+        else if (!streaming) {
+            liveParts = emptyList()
+            liveCitationSources = emptyList()
+            activityBuffer = null
+        }
+    }
+
     fun open(chat: Chat) {
         if (busy) return
         openChatJob?.cancel()
@@ -1936,11 +1978,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         speech.reset(chat.id)
         seedSpeechOnNextRefresh = false
         selected?.id?.let { drafts[it] = draft }
+        suspendChat()
+        val resume = suspendedChats.remove(cacheDesktopId to chat.id)
         generation++
         client?.cancelLive()
         streamJob?.cancel()
         streaming = false
-        pendingApprovals = emptyList()
+        pendingApprovals = resume?.approvals.orEmpty()
+        checkingApprovals = pendingApprovals.isNotEmpty()
         decidedApprovalIds = emptySet()
         approvalEpoch++
         if (chat.id != selected?.id) discardAttachments()
@@ -1952,6 +1997,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 pinned = chat.pinned,
                 running = chat.running || memCached.chat.running,
             )
+            resume != null -> resume.chat
             selected?.id == chat.id && selected?.messages?.isNotEmpty() == true -> selected
             else -> null
         }
@@ -1963,7 +2009,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val openingGeneration = generation
         selectedModel = modelPreferences.getString("chatModel.$origin.${chat.id}", null)
         draft = drafts[chat.id].orEmpty()
-        liveParts = emptyList()
+        liveParts = resume?.parts.orEmpty()
+        liveCitationSources = resume?.sources.orEmpty()
+        activityBuffer = resume?.activity
         openChatJob = viewModelScope.launch {
             try {
                 val api = client ?: return@launch
@@ -1989,7 +2037,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (current == generation && selected?.id == chat.id) {
                             openingChatId = null
                             val shown = selected ?: return@launch
-                            if (shown.running) observe(chat.id)
+                            reconcileActivity(shown)
                             if (shown.isRegent) api.markRead(shown.id) else clearUnread(api, shown.id)
                             if (current != generation || selected?.id != shown.id) return@launch
                             chats = chats.map { if (it.id == shown.id) shown.copy(messages = emptyList(), unread = 0) else it }
@@ -2003,7 +2051,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                             restoreModel(saved)
                             openingChatId = null
                             if (!hadCachedContent) openedVersion++
-                            if (saved.running) observe(chat.id)
+                            reconcileActivity(saved)
                             if (saved.isRegent) api.markRead(saved.id) else clearUnread(api, saved.id)
                             if (current != generation || selected?.id != saved.id) return@launch
                             chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = 0) else it }
@@ -2125,6 +2173,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 selected?.id?.let { drafts[it] = draft }
                 val composer = api.composer()
                 if (current != generation) return@launch
+                suspendChat()
                 generation++
                 api.cancelLive()
                 streamJob?.cancel()
@@ -2419,11 +2468,16 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (streaming || !foreground) return
         val current = generation
         streaming = true
-        liveParts = emptyList()
-        liveCitationSources = emptyList()
+        val previous = activityBuffer.takeIf { attaching && liveParts.isNotEmpty() }
+        if (previous == null) {
+            liveParts = emptyList()
+            liveCitationSources = emptyList()
+        }
         this.attaching = attaching
         streamJob = viewModelScope.launch {
-            val buffer = LiveActivityBuffer()
+            val buffer = previous?.let { withContext(Dispatchers.Default) { it.fork() } } ?: LiveActivityBuffer()
+            if (current != generation) return@launch
+            activityBuffer = buffer
             val received = java.util.concurrent.atomic.AtomicBoolean(false)
             fun publishActivity() {
                 val seen = received.get()
@@ -2448,8 +2502,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 // The local demo owns main-thread state; the network client can collect
                 // into the synchronized buffer without a UI-thread hop for every token.
                 withContext(if (api is DemoClient) Dispatchers.Main.immediate else Dispatchers.Default) {
-                    api.observe(id) { event ->
-                        buffer.consume(event)
+                    api.observe(id, buffer) { event ->
                         received.set(true)
                         if (event.optString("type") == "RUN_ERROR") withContext(Dispatchers.Main) {
                             if (current == generation && foreground) error = text(R.string.task_error)
@@ -2461,7 +2514,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 // Only throttle silent background probes (attaching == true). After an explicit
                 // send (attaching == false), a fast turn may finish before /live attaches (204),
                 // so always refresh the transcript immediately.
-                if (attaching && !received.get() && fetchedWithin(id, 10_000)) return@launch
+                if (current != generation || !foreground) return@launch
+                if (attaching && previous == null && !received.get() && fetchedWithin(id, 10_000)) return@launch
                 when (val fetched = fetchChat(api, id, includeModels = false)) {
                     ChatFetch.NotModified -> {
                         if (current == generation && selected?.id == id) {
@@ -2485,7 +2539,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             finally {
                 publisher.cancel()
                 if (current == generation) {
-                    if (foreground) publishActivity()
+                    if (foreground && liveParts.isNotEmpty()) publishActivity()
+                    if (liveParts.isEmpty()) activityBuffer = null
                     streaming = false
                     this@MobileModel.attaching = false
                 }
@@ -2495,7 +2550,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun watchApprovals(id: String) {
         if (id.isEmpty()) return
-        pendingApprovals = emptyList(); approvalChoices = emptyMap(); decidedApprovalIds = emptySet(); approvalEpoch++
+        checkingApprovals = pendingApprovals.isNotEmpty()
         val current = generation
         var previousRunning = false
         var previousPending = false
@@ -2513,6 +2568,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         val visiblePending = state.pending.filterNot { it.id in decidedApprovalIds }
                         if (visiblePending != pendingApprovals) approvalChoices = emptyMap()
                         pendingApprovals = visiblePending
+                        checkingApprovals = false
                         if (state.running && !streaming) {
                             // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
                             // in the transcript, so load that before following the stream, as opening a running chat does.
@@ -2543,8 +2599,13 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     }
                 } catch (failure: CancellationException) { throw failure }
                 catch (failure: Exception) {
-                    if (failure is BackendClient.HttpFailure && failure.code in listOf(401, 403)) { pendingApprovals = emptyList(); handle(failure); return }
-                    if (failure is BackendClient.HttpFailure && failure.code == 404) return
+                    if (generation != current || selected?.id != id) return
+                    if (failure is BackendClient.HttpFailure && failure.code in listOf(401, 403, 404)) {
+                        pendingApprovals = emptyList()
+                        checkingApprovals = false
+                        if (failure.code != 404) handle(failure)
+                        return
+                    }
                 }
             }
             delay(2500)
@@ -2554,7 +2615,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun chooseApproval(item: ApprovalRequest, action: ApprovalAction) {
         val id = selected?.id ?: return
         val api = client ?: return
-        if (approvalBusy || device?.permissions?.approveTools != true || item !in pendingApprovals || action !in item.actions) return
+        if (checkingApprovals || approvalBusy || device?.permissions?.approveTools != true || item !in pendingApprovals || action !in item.actions) return
         approvalChoices = approvalChoices + (item.id to action.id)
         if (!pendingApprovals.all { approvalChoices.containsKey(it.id) }) return
         val pending = pendingApprovals
@@ -2899,6 +2960,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         olderMessagesJob?.cancel(); olderMessagesJob = null; loadingOlderMessages = false
         prefetchJob?.cancel(); prefetchJob = null
         synchronized(preparedCache) { preparedCache.clear() }
+        suspendedChats.clear()
+        activityBuffer = null
+        liveCitationSources = emptyList()
+        checkingApprovals = false
         detailFetch = null; detailFetchedAt.clear()
         streamJob?.cancel()
         client?.close()

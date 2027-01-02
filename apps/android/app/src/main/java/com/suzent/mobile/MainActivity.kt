@@ -1718,25 +1718,23 @@ private fun ColumnScope.Conversation(
     val expanded = keyboardVisible && !attachmentsExpanded
     val liveTools = model.liveParts.filter { it.type == "tool" }.map { it.toolCallId }.toSet()
     val liveShown = model.liveParts.isNotEmpty()
-    val cachedPrepared = if (!liveShown) model.cachedPrepared(chat) else null
+    val cachedPrepared = model.cachedPrepared(chat, liveTools, liveShown)
     val prepared by produceState<PreparedMessages?>(cachedPrepared, chat.id, chat.messages, chat.messageOffset, liveTools, liveShown) {
         val source = chat.messages
         val id = chat.id
         val offset = chat.messageOffset
-        if (!liveShown) {
-            model.cachedPrepared(chat)?.let { hit ->
-                value = hit
-                return@produceState
-            }
+        cachedPrepared?.let { hit ->
+            value = hit
+            return@produceState
         }
         val computed = withContext(Dispatchers.Default) {
             val started = System.nanoTime()
             val rows = presentMessages(source, liveTools, offset, hideDrafts = liveShown)
             if (BuildConfig.DEBUG) android.util.Log.d("SuzentPerformance",
                 "chat prepare_ms=${(System.nanoTime() - started) / 1_000_000} messages=${source.size} offset=$offset")
-            PreparedMessages(id, source, rows, offset)
+            PreparedMessages(id, source, rows, offset, liveTools, liveShown)
         }
-        if (!liveShown) model.rememberPrepared(computed)
+        model.rememberPrepared(computed)
         value = computed
     }
     val activePrepared = cachedPrepared ?: prepared?.takeIf { it.chatId == chat.id }
@@ -1769,11 +1767,12 @@ private fun ColumnScope.Conversation(
     // Set during composition: effects run before the list lays out new items, so its layoutInfo is a pass behind.
     var lastItem by remember(chat.id) { mutableIntStateOf(-1) }
     suspend fun toEnd() {
-        if (lastItem < 0) return
-        // Lands the last item's top in view, then the list clamps the rest at its end. A huge delta overflows
-        // the list's integer scroll arithmetic, so the remainder is bounded by one (tall) item.
-        scroll.scrollToItem(lastItem)
-        scroll.scrollBy(1_000_000f)
+        val layout = scroll.layoutInfo
+        if (lastItem < 0 || layout.totalItemsCount <= lastItem || !scroll.canScrollForward) return
+        // Several effects can follow the same layout. Jumping back to the top
+        // of a tall reply rebuilds its Markdown even if the end is already visible.
+        if (layout.visibleItemsInfo.lastOrNull()?.index != lastItem) scroll.scrollToItem(lastItem)
+        if (scroll.canScrollForward) scroll.scrollBy(1_000_000f)
     }
     // Programmatic scrolls must not decide this: messages can arrive after the first scroll to the end.
     var dragged by remember(chat.id) { mutableStateOf(false) }
@@ -1788,7 +1787,7 @@ private fun ColumnScope.Conversation(
     LaunchedEffect(scroll) {
         var previous = -1
         snapshotFlow { scroll.layoutInfo.viewportSize.height }.collect { height ->
-            if (following) { if (previous > 0) scroll.scrollBy((previous - height).toFloat()) else toEnd() }
+            if (following && previous > 0) scroll.scrollBy((previous - height).toFloat())
             previous = height
         }
     }
@@ -1801,7 +1800,11 @@ private fun ColumnScope.Conversation(
             if (more && following && !dragged && (streaming || System.nanoTime() < settleUntil)) toEnd()
         }
     }
-    LaunchedEffect(model.openedVersion) { following = true; settleUntil = System.nanoTime() + 1_500_000_000L; toEnd() }
+    LaunchedEffect(model.openedVersion) {
+        following = true
+        settleUntil = System.nanoTime() + 1_500_000_000L
+        toEnd()
+    }
     var modelsExpanded by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(chat.id, model.openedVersion) { model.watchApprovals(chat.id) }
     LaunchedEffect(model.sentVersion) {
@@ -1865,7 +1868,7 @@ private fun ColumnScope.Conversation(
             positionedVersion = model.openedVersion
         }
     }
-    val preparedOffset = prepared?.takeIf { it.chatId == chat.id }?.indexOffset ?: chat.messageOffset
+    val preparedOffset = activePrepared?.indexOffset ?: chat.messageOffset
     var previousMessageOffset by remember(chat.id) { mutableIntStateOf(preparedOffset) }
     var previousRowCount by remember(chat.id) { mutableIntStateOf(messages.size) }
     if (!loadingHistory && preparedOffset < previousMessageOffset && messages.size > previousRowCount) {

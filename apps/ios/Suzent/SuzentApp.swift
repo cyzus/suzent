@@ -1740,12 +1740,17 @@ struct ContentView: View {
             liveTools: liveToolIDs,
             liveShown: !model.liveParts.isEmpty
         )
-        let savedMessages = preparedChatID == chat.id ? preparedRows : []
+        let cached = model.cachedRows(chat, tools: liveToolIDs, live: taskKey.liveShown)
+        // Seed the bottom-anchored scroll view with the latest exchange. SwiftUI
+        // otherwise measures offscreen Markdown before placing the bottom anchor.
+        let opening = preparedChatID != chat.id
+        let savedMessages = opening ? Array((cached ?? []).suffix(taskKey.liveShown ? 1 : 2))
+            : (cached ?? preparedRows)
         _ = handoffTick  // read so the hold's timeouts redraw the conversation
         let liveParts = withoutStoredTriggers(handoff.parts(live: model.liveParts, key: taskKey, preparedKey: preparedKey), messages: chat.messages ?? [])
         let holding = handoff.holding
         let foldNewest = handoff.foldNewest
-        let preparingHistory = !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
+        let preparingHistory = cached == nil && !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
         let loadingHistory = (model.openingChatID == chat.id && (chat.messages ?? []).isEmpty) || preparingHistory
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
@@ -1855,6 +1860,7 @@ struct ContentView: View {
                     }.padding(16).readingWidth()
                     .environment(\.surfaceHandler, surfaceHandler(chat))
             }.id(chat.id).environment(\.railChoices, railChoices)
+                .environment(\.chatMarkdownCache, model.markdownCache)
                 .environment(\.mediaLoader, MediaLoader(
                     load: { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) },
                     video: { [model, chatID = chat.id] item in model.mediaVideo(chatID, item: item) }))
@@ -1928,10 +1934,20 @@ struct ContentView: View {
                     }
                     return
                 }
-                let rows = await Task.detached(priority: .userInitiated) {
-                    presentMessages(source, liveToolIds: live, indexOffset: offset, hideDrafts: hideDrafts)
-                }.value
-                guard !Task.isCancelled else { return }
+                let rows: [DisplayMessage]
+                if let cached {
+                    if opening && savedMessages.count < cached.count {
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                    }
+                    rows = cached
+                } else {
+                    rows = await Task.detached(priority: .userInitiated) {
+                        presentMessages(source, liveToolIds: live, indexOffset: offset, hideDrafts: hideDrafts)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    model.rememberRows(rows, chat: chat, tools: live, live: hideDrafts)
+                }
                 preparedRows = rows
                 preparedChatID = id
                 preparedOffset = offset

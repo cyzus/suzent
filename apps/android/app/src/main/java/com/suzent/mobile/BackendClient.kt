@@ -541,8 +541,10 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         json(ResourceRequests.steer(WireSteerRequest(id, timeZone, text, model)))
     }
 
-    override suspend fun observe(id: String, event: suspend (JSONObject) -> Unit) = withContext(Dispatchers.IO) {
-        var recovery = StreamRecovery()
+    override suspend fun observe(id: String, event: suspend (JSONObject) -> Unit) = observe(id, null, event)
+
+    override suspend fun observe(id: String, activity: LiveActivityBuffer?, event: suspend (JSONObject) -> Unit) = withContext(Dispatchers.IO) {
+        var recovery = activity?.recovery() ?: StreamRecovery()
         repeat(5) { attempt ->
             currentCoroutineContext().ensureActive()
             val call = http.newCall(request(ResourceRequests.observe(WireObserveRequest(id)).copy(body = recovery.request(id))))
@@ -559,7 +561,9 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
                     while (!call.isCanceled()) {
                         val line = source.readUtf8Line() ?: break
                         val payload = decoder.consume(line) ?: continue
-                        recovery.consume(JSONObject(payload)).forEach { event(it) }
+                        val events = recovery.consume(JSONObject(payload))
+                        activity?.applyFrame(events, recovery)
+                        events.forEach { event(it) }
                         if (recovery.ended) break
                     }
                     if (call.isCanceled()) throw CancellationException("Observer detached")

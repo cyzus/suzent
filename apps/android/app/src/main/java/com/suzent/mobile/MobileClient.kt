@@ -72,6 +72,8 @@ interface MobileClient {
     suspend fun answerSurface(id: String, surfaceId: String, answer: Map<String, Any?>)
     suspend fun decideApprovals(id: String, pending: List<ApprovalRequest>, choices: Map<String, String>)
     suspend fun observe(id: String, event: suspend (JSONObject) -> Unit)
+    suspend fun observe(id: String, activity: LiveActivityBuffer?, event: suspend (JSONObject) -> Unit) =
+        observe(id) { activity?.consume(it); event(it) }
     /** Downloads a tool's image, video or audio into [destination]. */
     suspend fun media(chatId: String, mediaId: String, destination: File): Unit = throw UnsupportedOperationException()
     /** Part of a tool's video, as [artifactRange] reads a listed file. */
