@@ -483,6 +483,96 @@ def collect_citation_sources(messages: Iterable[object]) -> list[dict]:
     return list(collect_citation_sources_by_id(messages).values())
 
 
+_SOURCE_TURN_RE = re.compile(r"^t(\d+)_src_\d+$")
+
+
+def _source_turn(source_id: str) -> int | None:
+    """Turn index encoded in a ``t{turn}_src_{n}`` id, or None if unparseable."""
+    match = _SOURCE_TURN_RE.match(str(source_id))
+    return int(match.group(1)) if match else None
+
+
+def preserve_citation_sources(rebuilt: list, existing: list | None) -> list:
+    """Carry citation metadata from draft display rows into rebuilt rows.
+
+    A source belongs to the assistant message produced in its turn, whether or
+    not the model emitted an inline ``[[cite:...]]`` marker for it — this mirrors
+    the streaming path, which persists *every* registered source onto that turn's
+    message. Association is by the turn index encoded in the source id
+    (``t{turn}_src_n``): the k-th assistant message (0-based) in the rebuilt log
+    is turn k, matching how ``CitationManager`` is seeded in streaming.py (turn =
+    count of prior responses). Sources whose turn falls outside the rebuilt range
+    (or have an unparseable id) are attached to the last assistant message so
+    they are never silently dropped.
+    """
+    sources_by_id = collect_citation_sources_by_id(existing or [])
+    sources_by_id.update(collect_citation_sources_by_id(rebuilt))
+
+    if not sources_by_id:
+        return rebuilt
+
+    # assistant message index (0-based) -> its position in `rebuilt`.
+    assistant_positions = [
+        idx
+        for idx, message in enumerate(rebuilt)
+        if isinstance(message, dict) and message.get("role") == "assistant"
+    ]
+    if not assistant_positions:
+        return rebuilt
+
+    last_turn = len(assistant_positions) - 1
+    # Group sources by the assistant-message index they belong to.
+    sources_for_message: dict[int, list[dict]] = {}
+    for source_id, source in sources_by_id.items():
+        turn = _source_turn(source_id)
+        if turn is None or turn < 0 or turn > last_turn:
+            # Unparseable id or a turn outside the rebuilt range — fall back to
+            # the final assistant message rather than dropping the source.
+            turn = last_turn
+        sources_for_message.setdefault(turn, []).append(source)
+
+    result = list(rebuilt)
+    for turn, matched in sources_for_message.items():
+        pos = assistant_positions[turn]
+        message = result[pos]
+        raw_parts = message.get("parts")
+        if raw_parts is None:
+            parts: list = []
+        elif isinstance(raw_parts, list):
+            parts = list(raw_parts)
+        else:
+            continue
+
+        existing_idx = next(
+            (
+                idx
+                for idx, part in enumerate(parts)
+                if isinstance(part, dict) and part.get("type") == "citation-sources"
+            ),
+            None,
+        )
+        if existing_idx is None:
+            parts.append({"type": "citation-sources", "citationSources": matched})
+            result[pos] = {**message, "parts": parts}
+            continue
+
+        part = parts[existing_idx]
+        existing_sources = part.get("citationSources")
+        if not isinstance(existing_sources, list):
+            existing_sources = []
+        merged = {
+            str(source.get("id")): dict(source)
+            for source in existing_sources
+            if isinstance(source, dict) and source.get("id")
+        }
+        for source in matched:
+            merged[str(source["id"])] = dict(source)
+        parts[existing_idx] = {**part, "citationSources": list(merged.values())}
+        result[pos] = {**message, "parts": parts}
+
+    return result
+
+
 def _extract_sources_from_tool_content(message: dict) -> dict[str, dict]:
     content = message.get("content")
     if not isinstance(content, str) or not content.strip():

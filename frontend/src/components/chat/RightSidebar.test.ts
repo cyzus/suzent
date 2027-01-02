@@ -20,6 +20,12 @@ vi.mock('../../hooks/useBackgroundTasks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../hooks/useBackgroundTasks')>()),
   useChatBackgroundTasks: vi.fn(),
 }));
+vi.mock('../sidebar/TaskPanel', () => ({ TaskPanel: () => 'task-panel-mounted' }));
+vi.mock('./ToolsPanel', () => ({ ToolsPanel: () => 'tools-panel-mounted' }));
+vi.mock('../sidebar/SandboxFiles', () => ({ SandboxFiles: () => 'files-panel-mounted' }));
+vi.mock('../sidebar/RepositoryContextView', () => ({
+  RepositoryContextView: () => 'context-panel-mounted',
+}));
 vi.mock('../sidebar/BrowserView', () => ({ BrowserView: () => null }));
 
 describe('RightSidebar overview', () => {
@@ -57,6 +63,17 @@ describe('RightSidebar overview', () => {
       })
     );
   };
+
+  it('defers inactive panels without hiding the new chat tool picker', () => {
+    vi.mocked(useChatBackgroundTasks).mockReturnValue({ tasks: [], loading: false });
+    expect(renderSidebar()).not.toContain('-panel-mounted');
+    expect(renderSidebar({ currentChatId: null, isNewChat: true })).toContain(
+      'tools-panel-mounted'
+    );
+    expect(renderSidebar({ currentChatId: null, isNewChat: true, isOpen: false })).not.toContain(
+      '-panel-mounted'
+    );
+  });
 
   it('omits both sections in a chat with no current or historical tasks', () => {
     vi.mocked(useChatBackgroundTasks).mockReturnValue({ tasks: [], loading: false });

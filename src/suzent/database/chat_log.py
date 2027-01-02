@@ -49,6 +49,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 from typing import Any, Iterator, Optional
 
+from pydantic_core import from_json
+
 from suzent.logger import get_logger
 
 logger = get_logger(__name__)
@@ -954,18 +956,13 @@ class ChatEventLog:
             ):
                 run_ends.setdefault(row["_streaming_run_id"], ts)
 
-    @classmethod
-    def _apply_message_line(
-        cls,
-        line: bytes,
-        messages: Optional[list[dict[str, Any]]],
-        run_ends: dict[str, str],
-    ) -> Optional[list[dict[str, Any]]]:
+    @staticmethod
+    def _message_event(line: bytes) -> Event | None:
         if not line.strip() or _BASE_HEAD.match(line):
-            return messages
+            return None
         head = line[:200]
         if any(marker in head for marker in _NON_MESSAGE_TYPE_MARKERS):
-            return messages
+            return None
         event = json.loads(line)
         if not (
             isinstance(event, dict)
@@ -974,6 +971,18 @@ class ChatEventLog:
             and "data" in event
         ):
             raise ChatLogError("not a chat log event")
+        return event
+
+    @classmethod
+    def _apply_message_line(
+        cls,
+        line: bytes,
+        messages: Optional[list[dict[str, Any]]],
+        run_ends: dict[str, str],
+    ) -> Optional[list[dict[str, Any]]]:
+        event = cls._message_event(line)
+        if event is None:
+            return messages
         kind = event["type"]
         data = event["data"]
         if kind in ("chat.created", "chat.imported"):
@@ -1024,13 +1033,17 @@ class ChatEventLog:
     def _messages_cache_path(self, chat_id: str) -> Path:
         return self.cache_root / f"{self.path(chat_id).stem}.messages.json"
 
+    def page_index_path(self, chat_id: str) -> Path:
+        return self.cache_root / f"{self.path(chat_id).stem}.pages.sqlite"
+
     def _drop_messages_disk_cache(self, chat_id: str) -> None:
         with self._cache_lock:
             self._persisted_offsets.pop(chat_id, None)
-        try:
-            self._messages_cache_path(chat_id).unlink(missing_ok=True)
-        except OSError:
-            pass
+        for path in (self._messages_cache_path(chat_id), self.page_index_path(chat_id)):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     @staticmethod
     def _read_tail_marker(handle: Any, offset: int) -> bytes:
@@ -1049,7 +1062,9 @@ class ChatEventLog:
     ) -> Optional[tuple[list[dict[str, Any]], dict[str, str], int]]:
         cache_path = self._messages_cache_path(chat_id)
         try:
-            raw = json.loads(cache_path.read_bytes())
+            # Decode directly from bytes. A single non-BMP character can make
+            # json.loads allocate a four-byte-per-character copy of the whole log.
+            raw = from_json(cache_path.read_bytes(), cache_strings="keys")
         except (OSError, ValueError):
             return None
         if not isinstance(raw, dict) or raw.get("v") != _MESSAGE_DISK_CACHE_VERSION:
