@@ -238,7 +238,15 @@ async def test_typed_text_is_recorded_and_sent_to_the_model():
     assert bridge.take_transcript_delta() == [("user", "打字")]
 
 
-async def test_interrupted_and_errors():
+async def test_interrupted_and_errors(monkeypatch):
+    from suzent.voice import realtime
+
+    warnings = []
+    monkeypatch.setattr(
+        realtime.logger,
+        "warning",
+        lambda fmt, *args: warnings.append(fmt.format(*args)),
+    )
     ws = FakeWebSocket()
     session = FakeSession(
         events=[
@@ -248,15 +256,27 @@ async def test_interrupted_and_errors():
     )
     await run_for(make_bridge(ws, session), ws)
     assert ws.json("interrupted")
-    assert ws.json("error")[0]["message"] == "boom"
+    # Recoverable errors are logged server-side and must not kill the client UI.
+    assert ws.json("error") == []
+    assert any("boom" in line and "recoverable=True" in line for line in warnings)
     assert ws.sent[-1] == {"type": "closed"}
 
 
-async def test_fatal_session_error_ends_the_session():
+async def test_fatal_session_error_ends_the_session(monkeypatch):
+    from suzent.voice import realtime
+
+    warnings = []
+    monkeypatch.setattr(
+        realtime.logger,
+        "warning",
+        lambda fmt, *args: warnings.append(fmt.format(*args)),
+    )
     ws = FakeWebSocket()
     session = FakeSession(events=[RealtimeSessionErrorEvent("gone", recoverable=False)])
     bridge = make_bridge(ws, session)
     await asyncio.wait_for(bridge.run(), 2)
+    assert ws.json("error")[0]["message"] == "gone"
+    assert any("gone" in line and "recoverable=False" in line for line in warnings)
     assert ws.sent[-1] == {"type": "closed"}
     assert bridge.exited and ws.closed
 

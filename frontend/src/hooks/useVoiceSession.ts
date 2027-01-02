@@ -406,8 +406,13 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
       } else if (message.type === 'interrupted') {
         playerRef.current?.flush();
         dispatch({ type: 'interrupted' });
-      } else if (message.type === 'error') dispatch({ type: 'error', key: errorKey(message.code) });
-      else if (message.type === 'closed') {
+      } else if (message.type === 'error') {
+        if (message.message) {
+          console.warn('[voice] session error:', message.code, message.message);
+        }
+        dispatch({ type: 'error', key: errorKey(message.code) });
+        void cleanup();
+      } else if (message.type === 'closed') {
         void cleanup();
         dispatch({ type: 'closed' });
       }
