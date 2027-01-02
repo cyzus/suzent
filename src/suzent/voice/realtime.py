@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 import uuid
@@ -29,6 +30,7 @@ from pydantic_ai.realtime import (
     RealtimeOutputSpeechEndEvent,
     RealtimeResponseInterruptedEvent,
     RealtimeSessionErrorEvent,
+    RealtimeSessionReconnectEvent,
     RealtimeTurnCompleteEvent,
 )
 from pydantic_ai.realtime.model import RealtimeModel
@@ -77,6 +79,39 @@ _DASHSCOPE_PROFILE = {
     "audio_input_sample_rate": 16000,
     "supports_output_truncation": False,
 }
+# Recover from transient WebSocket drops (proxy flaps, keepalive timeouts,
+# server duration caps) by re-dialing and replaying finalized turns.
+_DEFAULT_RECONNECT_POLICY: dict[str, Any] = {
+    "max_attempts": 3,
+    "base_delay": 0.5,
+    "max_delay": 5.0,
+}
+
+
+def _resolve_provider_base_url(provider_id: str) -> str:
+    """Resolve a provider's configured base URL, honoring user overrides."""
+    from suzent.core.providers.catalog import PROVIDER_REGISTRY_BY_ID
+
+    spec = PROVIDER_REGISTRY_BY_ID.get(provider_id)
+    if spec is not None:
+        for field in spec.fields:
+            env_key = field.get("key", "")
+            if not env_key.endswith("BASE_URL"):
+                continue
+            try:
+                from suzent.core.secrets import get_secret_manager
+
+                val = get_secret_manager().get(env_key)
+                if val:
+                    return str(val).strip()
+            except Exception:
+                pass
+            val = os.environ.get(env_key)
+            if val:
+                return val.strip()
+        return (spec.base_url or "").strip()
+    return ""
+
 
 # Whether a model streams the user's words while they speak ("live captions").
 # Measured with real audio: Gemini 2.5 native audio emits one update per word;
@@ -205,7 +240,10 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
     if not api_key:
         raise MissingApiKey(f"No API key is configured for {provider_id}.")
 
-    model_settings: Any = {"input_transcription_model": "auto"}
+    model_settings: Any = {
+        "input_transcription_model": "auto",
+        "reconnect": dict(_DEFAULT_RECONNECT_POLICY),
+    }
     voice = settings.realtime_voice.strip()
     if voice:
         voice_key = {
@@ -257,10 +295,9 @@ def resolve_realtime_model(settings: VoiceSettings) -> tuple[str, RealtimeModel]
     elif provider_id == "dashscope":
         from pydantic_ai.providers.openai import OpenAIProvider
 
-        from suzent.core.providers.catalog import PROVIDER_REGISTRY_BY_ID
         from suzent.voice.dashscope import DashScopeRealtimeModel
 
-        chat_base = PROVIDER_REGISTRY_BY_ID["dashscope"].base_url or ""
+        chat_base = _resolve_provider_base_url("dashscope").rstrip("/")
         model_settings["input_transcription_model"] = _DASHSCOPE_TRANSCRIPTION_MODEL
         model = DashScopeRealtimeModel(
             model_name,
@@ -1462,14 +1499,20 @@ class VoiceBridge:
                     for task in done:
                         if not task.cancelled() and (exc := task.exception()):
                             raise exc
-        except WebSocketDisconnect:
-            pass
+        except WebSocketDisconnect as exc:
+            logger.info(
+                "Voice {} client disconnected (code={})",
+                self._key,
+                getattr(exc, "code", None),
+            )
         except RealtimeVoiceError as exc:
+            logger.warning("Voice {} setup error ({}): {}", self._key, exc.code, exc)
             await self._safe_error(exc.code, str(exc))
         except Exception as exc:
-            logger.warning("Realtime voice session failed: {}", exc)
+            logger.warning("Voice {} session failed: {}", self._key, exc)
             await self._safe_error("session_error", str(exc))
         finally:
+            logger.info("Voice {} closing", self._key)
             # The delegated turn is an ordinary chat turn and outlives the call.
             self.router.close()
             self._screen_watch_enabled = False
@@ -1823,7 +1866,22 @@ class VoiceBridge:
                 self._playback_end_at = 0.0
                 await self._send_json({"type": "interrupted"})
                 await self._set_state("listening")
+            elif isinstance(event, RealtimeSessionReconnectEvent):
+                logger.info(
+                    "Voice {} reconnected (state_restored={})",
+                    self._key,
+                    getattr(event, "state_restored", False),
+                )
             elif isinstance(event, RealtimeSessionErrorEvent):
-                await self._safe_error("session_error", event.message)
-                if not getattr(event, "recoverable", False):
+                recoverable = bool(getattr(event, "recoverable", False))
+                logger.warning(
+                    "Voice {} session error (recoverable={}, type={}, code={}): {}",
+                    self._key,
+                    recoverable,
+                    getattr(event, "type", None),
+                    getattr(event, "code", None),
+                    event.message,
+                )
+                if not recoverable:
+                    await self._safe_error("session_error", event.message)
                     self._stopping.set()

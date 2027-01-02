@@ -9,7 +9,11 @@ from typing import Any
 
 from PIL import Image
 from pydantic_ai.messages import BinaryAudio, BinaryImage
-from pydantic_ai.realtime.codec import RealtimeInput
+from pydantic_ai.realtime._openai_protocol import (
+    ACTIVE_RESPONSE_ERROR_CODE,
+    client_event_id,
+)
+from pydantic_ai.realtime.codec import InputRejected, RealtimeCodecEvent, RealtimeInput
 from pydantic_ai.realtime.openai import OpenAIRealtimeConnection, OpenAIRealtimeModel
 
 from suzent.logger import get_logger
@@ -48,6 +52,53 @@ class DashScopeRealtimeConnection(OpenAIRealtimeConnection):
     share_frames: Callable[[], bool] | None = None
     _audio_socket: object | None = None
     _next_frame_at = 0.0
+
+    def _normalize_error_frame(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Fill OpenAI error fields DashScope omits (code & echoed client event_id).
+
+        Live-verified against DashScope `qwen3.5-omni-plus-realtime`: concurrent
+        `response.create` frames return `{"type": "invalid_request_error",
+        "message": "Conversation already has an active response"}` with neither
+        `code` nor `event_id`. Without them, `OpenAIRealtimeConnection` cannot
+        match the refused request to retry it after the active turn ends and
+        surfaces a spurious session error instead.
+        """
+        raw_error = data.get("error")
+        if not isinstance(raw_error, dict):
+            return data
+        error = dict(raw_error)
+        error.setdefault("type", "server_error")
+        message = str(error.get("message") or "")
+        if (
+            not error.get("code")
+            and "already has an active response" in message.lower()
+        ):
+            error["code"] = ACTIVE_RESPONSE_ERROR_CODE
+            if not error.get("event_id"):
+                if self._request_in_flight is not None:
+                    error["event_id"] = client_event_id(
+                        "response", self._request_in_flight[0]
+                    )
+                elif (
+                    self._response_active
+                    and not self._response_started
+                    and self._response_request_inputs
+                ):
+                    error["event_id"] = client_event_id(
+                        "response", self._response_request_inputs
+                    )
+        normalized = dict(data)
+        normalized.setdefault("event_id", "")
+        normalized["error"] = error
+        return normalized
+
+    async def _handle_error(self, data: dict[str, Any]) -> list[InputRejected] | None:
+        return await super()._handle_error(self._normalize_error_frame(data))
+
+    def _map_event(self, data: dict[str, Any]) -> RealtimeCodecEvent | None:
+        if data.get("type") == "error":
+            data = self._normalize_error_frame(data)
+        return super()._map_event(data)
 
     async def send(self, content: RealtimeInput) -> None:
         socket = self._ws
