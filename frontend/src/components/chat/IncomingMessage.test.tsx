@@ -54,12 +54,15 @@ describe('a message taken in mid-turn', () => {
   it("shows the user's words Regent passed on as theirs, with Regent's note under them", () => {
     const handoff =
       '[Agent message from Regent (focal-suzent)]\n<!-- suzent-agent-inbox:m2 -->\n' +
-      "[The user's own words to Regent]\n帮我装 gcloud\n\n[Regent's note]\nUse winget.";
+      "[The user's own words to Regent]\n帮我装 gcloud\n\n[Regent's note]\nUse winget.\nVerify the installation.";
     const html = renderToStaticMarkup(<IncomingMessage text={handoff} />);
 
     expect(html).toContain('chatMessage.forwardedByRegent');
     expect(html).toContain('帮我装 gcloud');
     expect(html).toContain('data-regent-note');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('Use winget.');
+    expect(html).not.toContain('Verify the installation.');
     expect(html).not.toContain('[Regent&#x27;s note]');
   });
 
@@ -69,6 +72,8 @@ describe('a message taken in mid-turn', () => {
     );
 
     expect(html).not.toContain('data-user-bubble');
-    expect(html).toContain('Please check the deploy');
+    expect(html).toContain('Ops');
+    expect(html).not.toContain('Please check the deploy');
+    expect(html).toContain('aria-expanded="false"');
   });
 });

@@ -70,6 +70,7 @@ describe('TurnActivity with a pending approval', () => {
     expect(markup).toContain('pending rail');
     expect(markup).not.toContain('earlier work');
     expect(markup).toContain('Approval needed');
+    expect(markup).not.toContain('turn-chevron');
     expect(markup).not.toContain('Worked for');
   });
 
@@ -98,6 +99,7 @@ describe('TurnActivity with a pending approval', () => {
       </TurnActivity>
     );
     expect(markup).toContain('Worked for 1m 9s');
+    expect(markup).toContain('turn-chevron');
     expect(markup).not.toContain('pending rail');
   });
 });

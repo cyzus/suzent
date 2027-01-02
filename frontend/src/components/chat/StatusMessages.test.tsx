@@ -97,24 +97,34 @@ describe('NoticeMessage', () => {
 });
 
 describe('SystemTriggeredMessage', () => {
-  it('shows an agent message as its sender and a preview, without the chat id', () => {
+  it('keeps the sender and time visible with the message inside the disclosure', () => {
     const html = renderReminder(
       '[Agent message from Release check (ea0fd988-1234)]\n<!-- suzent-agent-inbox:abc -->\n## Status\n**v0.14.2** is out',
       '2026-11-13T06:14:00Z'
     );
 
     expect(html).toContain('Release check');
-    expect(html).toContain('v0.14.2 is out');
+    expect(html).not.toContain('v0.14.2');
     expect(html).not.toContain('suzent-agent-inbox');
     expect(html).not.toContain('Agent message from');
     expect(html).toContain('title="ea0fd988-1234"');
     expect(html).toContain('<time');
   });
 
+  it('leaves completion text out of a finished session row', () => {
+    const html = renderReminder(
+      '[Agent message from Logs (c1)]\nSession finished in project web.\nAll checks passed.'
+    );
+    expect(html).toContain('Logs');
+    expect(html).not.toMatch(/Finished|已完成|All checks passed/);
+    expect(html).toContain('aria-expanded="false"');
+  });
+
   it('starts collapsed with the body available on demand', () => {
     const html = renderReminder('**Scheduled Task: Stand-up reminder**\n\nRemind the user');
 
     expect(html).toContain('Stand-up reminder');
+    expect(html).toContain('trigger-chevron');
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain('uppercase');
   });
@@ -159,17 +169,35 @@ describe('TriggerBlock', () => {
       </I18nProvider>
     );
 
-  it('keeps the latest three and counts the rest', () => {
+  it('keeps every minimap target when the entire block is folded', () => {
     const html = block(6);
-    expect(html).toMatch(/3 earlier events|3 条更早的动态/);
+    expect(html).toMatch(/6 events|6 条动态/);
     expect(html).not.toContain('Job 2');
-    expect(html).toContain('Job 5');
+    expect(html).not.toContain('Job 5');
+    expect(html).toContain('data-message-index="10"');
     expect(html).toContain('data-message-index="15"');
   });
 
-  it('shows a short block whole', () => {
-    expect(block(4)).toContain('Job 0');
-    expect(block(4)).not.toMatch(/earlier events|更早的动态/);
+  it('folds two rows but leaves a single event visible', () => {
+    expect(block(1)).toContain('Job 0');
+    expect(block(2)).toMatch(/2 events|2 条动态/);
+    expect(block(2)).not.toContain('Job 0');
+  });
+
+  it('keeps blocked status visible without leaking the reason into the row', () => {
+    const trigger = parseTrigger(
+      '[Agent message from Logs (c1)]\nTask blocked in project web.\nReason: Missing input'
+    );
+    const runs = [0, 1].map((index) => [{ index, trigger, state: 'quiet' as const }]);
+    for (const entries of [runs.slice(0, 1), runs]) {
+      const html = renderToStaticMarkup(
+        <I18nProvider>
+          <TriggerBlock runs={entries} rowIndex={(index) => index} />
+        </I18nProvider>
+      );
+      expect(html).toMatch(/Blocked|已阻塞/);
+      expect(html).not.toContain('Missing input');
+    }
   });
 });
 
@@ -183,6 +211,8 @@ describe('TriggerReference', () => {
     );
 
     expect(html.replace(/<[^>]+>/g, '')).toMatch(/Replying to Release check|回应 Release check/);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('trigger-chevron');
   });
 
   it('says a scheduled task woke the agent instead of being answered', () => {
