@@ -152,7 +152,16 @@ async def test_canvas_recheck_rejects_stale_target(case, reason):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changed", [True, False])
-async def test_canvas_crop_fallback(case, changed):
+@pytest.mark.parametrize("slow", [True, False])
+async def test_canvas_crop_fallback(case, changed, slow):
+    if slow:
+        original = case["actor"]
+
+        async def delayed(ctx, jpeg):
+            await asyncio.sleep(0.28)
+            return await original(ctx, jpeg)
+
+        case["actor"] = delayed
     s = case["session"]
     f, t, _ = s.observe_for_planner.return_value
     s.driver.capture_frame_only.side_effect = lambda *a, **kw: replace(

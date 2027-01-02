@@ -83,6 +83,20 @@ async def _sample_canvas(
                     session.store, app=app, window_id=wid, full_desktop_frame=False
                 )
                 if (
+                    sample is not None
+                    and sample.window_pid == table.pid
+                    and sample.window_id == wid
+                    and sample.region != table.region
+                    and not blocked()
+                    and await session._is_window_foreground(win)
+                ):
+                    # Off-primary capture can return a desktop-sized frame. Never
+                    # share it. Defer to the scoped recheck before dispatch.
+                    if ring.newest() is not version and ring.newest() is not sample:
+                        return False
+                    version = ring.newest()
+                    break
+                if (
                     not sample
                     or not matches_canvas(sample, table, since)
                     or sample.window_title != source.window_title
@@ -103,7 +117,9 @@ async def _sample_canvas(
                 stream.ready.set()
         except Exception:
             return False
-    return ring.newest() is version
+    if not prediction.done():
+        await asyncio.wait((prediction,))
+    return not blocked() and ring.newest() is version
 
 
 async def perform(
