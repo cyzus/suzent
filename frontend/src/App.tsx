@@ -692,6 +692,10 @@ function AppInner(): React.ReactElement {
     () =>
       subscribeToBusPayloads((msg) => {
         if (typeof msg?.chat_id !== 'string') return;
+        if (msg.event === 'heartbeat_status' && msg.status && typeof msg.status === 'object') {
+          setChatHeartbeatStatusRef.current(msg.chat_id, msg.status);
+          return;
+        }
         if (msg.event === 'chat_title_updated' && typeof msg.title === 'string') {
           updateChatTitleLocally(msg.chat_id, msg.title);
           return;
@@ -856,6 +860,11 @@ function AppInner(): React.ReactElement {
     // chat moved on.
     let reloadedSummary: { chatId: string; version: string } | null = null;
 
+    // Seed Regent's heartbeat status immediately so top-bar alerts appear without waiting for the first 8s tick.
+    void fetchHeartbeatStatus(FOCAL_CHAT_ID)
+      .then((s) => setChatHeartbeatStatusRef.current(FOCAL_CHAT_ID, s))
+      .catch(() => {});
+
     const interval = setInterval(async () => {
       const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
       // Draining marks results delivered. A minimized desktop window can still
@@ -872,11 +881,9 @@ function AppInner(): React.ReactElement {
         fetchHeartbeatStatus()
           .then(setHeartbeatStatus)
           .catch(() => {}),
-        chatId
-          ? fetchHeartbeatStatus(chatId)
-              .then((s) => setChatHeartbeatStatusRef.current(chatId, s))
-              .catch(() => {})
-          : Promise.resolve(),
+        fetchHeartbeatStatus(FOCAL_CHAT_ID)
+          .then((s) => setChatHeartbeatStatusRef.current(FOCAL_CHAT_ID, s))
+          .catch(() => {}),
       ]);
       // If a platform chat (cron/social) is open, reload its messages from DB.
       // Skip if a live background stream is active — the SSE connection already delivers events.
@@ -1239,6 +1246,17 @@ function AppInner(): React.ReactElement {
                   onOpenMemorySettings={() => {
                     setMemoryEntry({ tab: 'organize' });
                     setMainView('memory');
+                  }}
+                  onOpenRegentHeartbeat={() => {
+                    setMainView('chat');
+                    if (currentChatId !== FOCAL_CHAT_ID) {
+                      void loadChat(
+                        FOCAL_CHAT_ID,
+                        isChatRunning(FOCAL_CHAT_ID) ? { force: true } : { authoritative: true }
+                      );
+                    }
+                    handleRightSidebarToggle(true);
+                    window.dispatchEvent(new CustomEvent('suzent:open-regent-heartbeat'));
                   }}
                 />
                 <UpdateButton />

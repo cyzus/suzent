@@ -525,6 +525,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       onOpen();
     }
   }, [currentChatId, isOpen, onOpen, viewportWidthPx]);
+  // Allow the top-bar heartbeat badge to jump straight to Regent's Runtime & environment tab.
+  useEffect(() => {
+    const onOpenRegentHeartbeat = () => {
+      selectedTabByChat.current.set(FOCAL_CHAT_ID, 'context');
+      regentStatusTabRef.current = 'context';
+      setOverlayMode(null);
+      setActiveTab('context');
+      if (!isOpen) onOpen();
+    };
+    window.addEventListener('suzent:open-regent-heartbeat', onOpenRegentHeartbeat);
+    return () => window.removeEventListener('suzent:open-regent-heartbeat', onOpenRegentHeartbeat);
+  }, [isOpen, onOpen]);
+
   // If the sidebar closes completely from outside (e.g. drag-to-collapse), dismiss overlay.
   useEffect(() => {
     if (!isOpen) {

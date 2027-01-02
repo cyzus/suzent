@@ -13,9 +13,7 @@ to claim and stream the turn before the server runs it headlessly.
 """
 
 import asyncio
-import time
 from datetime import datetime, timezone
-import dateutil.parser
 from typing import Any, Dict, Optional, Sequence
 
 from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolSearchCallPart
@@ -24,7 +22,7 @@ from suzent.config import CONFIG
 from suzent.core.base_brain import BaseBrain, get_active
 from suzent.database import get_database
 from suzent.logger import get_logger
-from suzent.core.stream_registry import stream_controls
+from suzent.core.stream_registry import emit_bus_event, stream_controls
 
 logger = get_logger(__name__)
 
@@ -111,13 +109,26 @@ class HeartbeatRunner(BaseBrain):
         self._last_run_at: Optional[datetime] = None
         self._last_result: Optional[str] = None
         self._last_error: Optional[str] = None
-        # Tracks chats whose heartbeat is due, pending frontend pickup.
-        # Maps chat_id → timestamp when it was marked pending.
+        # Retained as an empty dict for legacy chat_routes compatibility.
         self._pending_heartbeats: Dict[str, float] = {}
+        # Chats currently executing a heartbeat turn.
+        self._running_heartbeats: set[str] = set()
 
     @property
     def enabled(self) -> bool:
         return self._enabled
+
+    def _emit_status(self, chat_id: Optional[str] = None) -> None:
+        """Broadcast live heartbeat status changes over the event bus."""
+        try:
+            payload: dict[str, Any] = {
+                "event": "heartbeat_status",
+                "chat_id": chat_id,
+                "status": self.get_status(chat_id),
+            }
+            emit_bus_event(payload)
+        except Exception as e:
+            logger.debug(f"Could not broadcast heartbeat status for {chat_id}: {e}")
 
     async def start(self):
         """Register as the active runner. The scheduler drives the clock."""
@@ -134,6 +145,9 @@ class HeartbeatRunner(BaseBrain):
         self._enabled = True
         self._running = True
         logger.info("HeartbeatRunner enabled.")
+        from suzent.core.focal_agent import FOCAL_CHAT_ID
+
+        self._emit_status(FOCAL_CHAT_ID)
 
     async def disable(self):
         """Stop running heartbeats; scheduled rows stay armed but are skipped."""
@@ -141,6 +155,30 @@ class HeartbeatRunner(BaseBrain):
         self._running = False
         self._pending_heartbeats.clear()
         logger.info("HeartbeatRunner disabled.")
+        from suzent.core.focal_agent import FOCAL_CHAT_ID
+
+        self._emit_status(FOCAL_CHAT_ID)
+
+    @staticmethod
+    def _next_run_iso(db, chat_id: str) -> Optional[str]:
+        """Return the scheduler's next fire time for this chat's heartbeat, if armed."""
+        finder = getattr(db, "find_cron_job_by_source", None)
+        if finder is None:
+            return None
+        try:
+            row = finder("heartbeat", chat_id)
+        except Exception:
+            return None
+        if row is None or not getattr(row, "active", False):
+            return None
+        nxt = getattr(row, "next_run_at", None)
+        if nxt is None:
+            return None
+        if isinstance(nxt, datetime):
+            if nxt.tzinfo is None:
+                return nxt.astimezone().isoformat()
+            return nxt.isoformat()
+        return str(nxt)
 
     def get_status(self, chat_id: Optional[str] = None) -> dict:
         """Return system status or specific chat status if requested."""
@@ -151,23 +189,40 @@ class HeartbeatRunner(BaseBrain):
                 return {
                     "enabled": False,
                     "running": self._running,
+                    "runner_enabled": self._enabled,
+                    "is_running": False,
+                    "chat_busy": False,
                     "interval_minutes": 30,
                     "heartbeat_instructions": "",
+                    "last_run_at": None,
+                    "next_run_at": None,
+                    "last_result": None,
+                    "last_error": None,
+                    "last_outcome": None,
+                    "last_outcome_reason": None,
                 }
             cfg = chat.config or {}
 
             instructions = self.read_instructions(chat_id)
+            is_hb_running = chat_id in self._running_heartbeats
+            enabled = bool(cfg.get("heartbeat_enabled", False))
 
             return {
-                "enabled": cfg.get("heartbeat_enabled", False),
+                "enabled": enabled,
                 "running": self._running,
+                "runner_enabled": self._enabled,
+                "is_running": is_hb_running,
+                "chat_busy": chat_id in stream_controls and not is_hb_running,
                 "interval_minutes": cfg.get("heartbeat_interval_minutes", 30),
                 "heartbeat_instructions": instructions,
                 "last_run_at": cfg.get("heartbeat_last_run_at"),
-                "last_result": cfg.get("heartbeat_last_result") or self._last_result,
+                "next_run_at": self._next_run_iso(db, chat_id) if enabled else None,
+                "last_result": cfg.get("heartbeat_last_result"),
                 # Per chat and persisted: the runner-wide error named whichever
                 # chat failed last and was gone after a restart.
                 "last_error": cfg.get("heartbeat_last_error"),
+                "last_outcome": cfg.get("heartbeat_last_outcome"),
+                "last_outcome_reason": cfg.get("heartbeat_last_outcome_reason"),
                 "heartbeat_due": chat_id in self._pending_heartbeats,
             }
 
@@ -182,7 +237,13 @@ class HeartbeatRunner(BaseBrain):
                     "title": chat.title,
                     "interval_minutes": cfg.get("heartbeat_interval_minutes", 30),
                     "last_run_at": cfg.get("heartbeat_last_run_at"),
-                    "is_running": chat.id in stream_controls,
+                    "next_run_at": self._next_run_iso(db, chat.id),
+                    "last_outcome": cfg.get("heartbeat_last_outcome"),
+                    "last_error": cfg.get("heartbeat_last_error"),
+                    "is_running": (
+                        chat.id in self._running_heartbeats
+                        or chat.id in stream_controls
+                    ),
                     "unread_count": cfg.get("unread_count", 0),
                 }
             )
@@ -208,79 +269,63 @@ class HeartbeatRunner(BaseBrain):
             return ""
 
     def mark_heartbeat_pending(self, chat_id: str) -> None:
-        """Announce a due heartbeat, letting an attached frontend claim it.
+        """Dispatch a due heartbeat immediately on the backend.
 
-        Called by the scheduler when a heartbeat row comes due. The chat is
-        marked pending so a watching frontend can pick it up and stream the
-        turn where the user can see it; a fallback task runs it headlessly if
-        nobody claims it within 20 seconds.
+        Called by the scheduler when a heartbeat row comes due. Live state
+        changes are pushed to attached frontends over the event bus rather than
+        waiting for a frontend pickup window.
         """
         if not self._enabled:
             return
-        if chat_id in self._pending_heartbeats or chat_id in stream_controls:
+        if chat_id in self._running_heartbeats or chat_id in stream_controls:
             return
 
         instructions = self.read_instructions(chat_id)
         from suzent.core.focal_agent import (
+            focal_heartbeat_decision,
             is_focal_chat_id,
             record_skipped_heartbeat,
-            should_run_focal_heartbeat,
         )
 
-        if is_focal_chat_id(chat_id) and not should_run_focal_heartbeat(instructions):
-            record_skipped_heartbeat()
-            return
-        marked_ts = time.time()
-        self._pending_heartbeats[chat_id] = marked_ts
+        if is_focal_chat_id(chat_id):
+            should_run, skip_reason = focal_heartbeat_decision(instructions)
+            if not should_run:
+                self._last_run_at = datetime.now(timezone.utc)
+                record_skipped_heartbeat(reason=skip_reason or "no_new_findings")
+                self._emit_status(chat_id)
+                return
+
         asyncio.create_task(
-            self._deferred_run_task(chat_id, instructions, get_database(), marked_ts)
+            self._run_chat_heartbeat(chat_id, instructions, get_database())
         )
 
-    async def _deferred_run_task(
-        self, chat_id: str, instructions: str, db, marked_ts: float
-    ):
-        """Wait 20 s for the frontend to pick up the heartbeat; run directly if it doesn't."""
-        await asyncio.sleep(20)
+    async def trigger_now(self, chat_id: str) -> str:
+        """Run a heartbeat for a chat right now, bypassing its schedule.
 
-        # If the pending entry was cleared (frontend claimed it or a newer tick came), skip.
-        if self._pending_heartbeats.get(chat_id) != marked_ts:
-            return
-
-        self._pending_heartbeats.pop(chat_id, None)
-
-        # If the frontend already started a stream, the heartbeat is in progress.
-        if chat_id in stream_controls:
-            return
-
-        # Check whether the frontend updated heartbeat_last_run_at since we marked pending.
-        try:
-            chat = db.get_chat(chat_id)
-            cfg = (chat.config or {}) if chat else {}
-            last_run_iso = cfg.get("heartbeat_last_run_at")
-            if last_run_iso:
-                last_run_ts = dateutil.parser.isoparse(last_run_iso).timestamp()
-                if last_run_ts >= marked_ts - 5:
-                    # Frontend already ran the heartbeat
-                    return
-        except Exception:
-            pass
-
-        # Fall back to direct execution (app is backgrounded / frontend not watching).
-        asyncio.create_task(self._run_chat_heartbeat(chat_id, instructions, db))
-
-    async def trigger_now(self, chat_id: str):
-        """Run a heartbeat for a chat right now, bypassing its schedule."""
+        Returns one of ``"started"``, ``"already_running"``, ``"busy"``, or
+        ``"not_found"``.
+        """
         db = get_database()
-        if db.get_chat(chat_id):
-            asyncio.create_task(
-                self._run_chat_heartbeat(chat_id, self.read_instructions(chat_id), db)
-            )
+        if not db.get_chat(chat_id):
+            return "not_found"
+        if chat_id in self._running_heartbeats:
+            return "already_running"
+        if chat_id in stream_controls:
+            return "busy"
+        asyncio.create_task(
+            self._run_chat_heartbeat(chat_id, self.read_instructions(chat_id), db)
+        )
+        return "started"
 
     async def _run_chat_heartbeat(self, chat_id: str, instructions: str, db):
         """Run a heartbeat check and publish anything it found."""
-        if chat_id in stream_controls:
+        if chat_id in self._running_heartbeats or chat_id in stream_controls:
             logger.debug(f"Heartbeat skipped for {chat_id}: stream already active")
             return
+
+        self._running_heartbeats.add(chat_id)
+        now_utc = datetime.now(timezone.utc)
+        self._last_run_at = now_utc
 
         # Update last_run_at early to avoid duplicate rapid ticks (single-session write)
         try:
@@ -291,15 +336,15 @@ class HeartbeatRunner(BaseBrain):
             with Session(db.engine) as session:
                 chat = session.get(ChatModel, chat_id)
                 if chat:
-                    chat.config["heartbeat_last_run_at"] = datetime.now(
-                        timezone.utc
-                    ).isoformat()
+                    chat.config["heartbeat_last_run_at"] = now_utc.isoformat()
                     chat.config.pop("heartbeat_last_result", None)  # clear stale result
                     chat.updated_at = datetime.now()
                     flag_modified(chat, "config")
                     db.commit_chat_changes(session, [chat_id])
         except Exception as e:
             logger.error(f"Failed to update heartbeat_last_run_at: {e}")
+
+        self._emit_status(chat_id)
 
         try:
             response_text = await self.run_bound_turn(
@@ -309,7 +354,6 @@ class HeartbeatRunner(BaseBrain):
                 heartbeat_approvals=True,
             )
             self._last_error = None
-            db.merge_chat_config(chat_id, {"heartbeat_last_error": None})
             from suzent.core.focal_agent import record_focal_heartbeat_done
 
             record_focal_heartbeat_done(chat_id)
@@ -317,24 +361,30 @@ class HeartbeatRunner(BaseBrain):
             if not response_text:
                 logger.debug(f"Heartbeat OK ({chat_id}) -- nothing needs attention")
                 self._last_result = HEARTBEAT_OK
+                db.merge_chat_config(
+                    chat_id,
+                    {
+                        "heartbeat_last_error": None,
+                        "heartbeat_last_outcome": "ok",
+                        "heartbeat_last_outcome_reason": None,
+                    },
+                )
                 return
 
             self._last_result = response_text
             logger.info(f"Heartbeat alert ({chat_id}): {response_text[:100]}")
 
-            # Persist result per-session so the frontend poll can detect it
+            # Persist result per-session so the frontend can inspect it.
             try:
-                from sqlmodel import Session as _Session
-                from sqlalchemy.orm.attributes import flag_modified as _fm
-                from suzent.database import ChatModel as _CM
-
-                with _Session(db.engine) as _s:
-                    _chat = _s.get(_CM, chat_id)
-                    if _chat:
-                        _chat.config["heartbeat_last_result"] = response_text
-                        _chat.updated_at = datetime.now()
-                        _fm(_chat, "config")
-                        db.commit_chat_changes(_s, [chat_id])
+                db.merge_chat_config(
+                    chat_id,
+                    {
+                        "heartbeat_last_error": None,
+                        "heartbeat_last_result": response_text,
+                        "heartbeat_last_outcome": "alert",
+                        "heartbeat_last_outcome_reason": response_text.strip()[:200],
+                    },
+                )
             except Exception as _e:
                 logger.warning(f"Failed to persist heartbeat_last_result: {_e}")
 
@@ -344,13 +394,33 @@ class HeartbeatRunner(BaseBrain):
 
         except ChatBusyError:
             logger.debug(f"Heartbeat skipped for {chat_id}: chat became busy")
+            try:
+                db.merge_chat_config(
+                    chat_id,
+                    {
+                        "heartbeat_last_outcome": "busy",
+                        "heartbeat_last_outcome_reason": "chat_busy",
+                    },
+                )
+            except Exception:
+                pass
         except Exception as e:
             logger.error(f"Heartbeat execution failed for {chat_id}: {e}")
             self._last_error = str(e)
             try:
-                db.merge_chat_config(chat_id, {"heartbeat_last_error": str(e)[:500]})
+                db.merge_chat_config(
+                    chat_id,
+                    {
+                        "heartbeat_last_error": str(e)[:500],
+                        "heartbeat_last_outcome": "error",
+                        "heartbeat_last_outcome_reason": str(e)[:200],
+                    },
+                )
             except Exception as record_error:
                 logger.warning(f"Could not record heartbeat failure: {record_error}")
+        finally:
+            self._running_heartbeats.discard(chat_id)
+            self._emit_status(chat_id)
 
     @staticmethod
     def _announce(chat_id: str, response_text: str, db) -> None:

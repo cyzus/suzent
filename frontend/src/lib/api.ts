@@ -2474,24 +2474,41 @@ export async function fetchCronJobRuns(jobId: number, limit = 20): Promise<CronR
 // Heartbeat
 // -----------------------------------------------------------------------------
 
+export type HeartbeatOutcome = 'ok' | 'alert' | 'skipped' | 'busy' | 'error';
+
 export interface HeartbeatStatus {
   enabled: boolean;
   running: boolean;
+  runner_enabled?: boolean;
+  is_running?: boolean;
+  chat_busy?: boolean;
   interval_minutes: number;
   polling_interval?: number;
   heartbeat_instructions?: string;
   last_run_at: string | null;
+  next_run_at?: string | null;
   last_result: string | null;
   last_error: string | null;
+  last_outcome?: HeartbeatOutcome | null;
+  last_outcome_reason?: string | null;
   heartbeat_due?: boolean;
   active_sessions?: Array<{
     chat_id: string;
     title: string;
     interval_minutes: number;
     last_run_at: string | null;
+    next_run_at?: string | null;
+    last_outcome?: HeartbeatOutcome | null;
+    last_error?: string | null;
     is_running: boolean;
     unread_count: number;
   }>;
+}
+
+export interface HeartbeatTriggerResult {
+  success: boolean;
+  status: 'started' | 'busy' | 'already_running' | 'not_found' | string;
+  error?: string;
 }
 
 export async function fetchHeartbeatStatus(chatId?: string): Promise<HeartbeatStatus> {
@@ -2524,13 +2541,21 @@ export async function disableHeartbeat(chatId?: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to disable heartbeat');
 }
 
-export async function triggerHeartbeat(chatId?: string): Promise<void> {
+export async function triggerHeartbeat(chatId?: string): Promise<HeartbeatTriggerResult> {
   const res = await fetch(`${getApiBase()}/heartbeat/trigger`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(chatId ? { chat_id: chatId } : {}),
   });
-  if (!res.ok) throw new Error('Failed to trigger heartbeat');
+  const data = (await res.json().catch(() => ({}))) as Partial<HeartbeatTriggerResult>;
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to trigger heartbeat');
+  }
+  return {
+    success: data.success !== false,
+    status: data.status || (data.success !== false ? 'started' : 'error'),
+    error: data.error,
+  };
 }
 
 export async function setHeartbeatInterval(minutes: number, chatId?: string): Promise<void> {

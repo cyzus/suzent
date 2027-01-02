@@ -3,20 +3,16 @@ import { useChatCoreStore } from '../hooks/useChatStore';
 import type { ChatSummary } from '../types/api';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
-import { useHeartbeatToggle } from '../hooks/useHeartbeatToggle';
 import { useHeartbeatPulse } from '../hooks/useHeartbeatPulse';
 import { useSubAgentStatus } from '../hooks/useSubAgentStatus';
 import { useDreamStatus } from '../hooks/useDreamStatus';
 import { isChatRunning, useEventBus } from '../hooks/useEventBus';
 import {
-  fetchHeartbeatMd,
+  fetchHeartbeatStatus,
   fetchServiceRuntimeStatus,
-  saveHeartbeatMd,
-  setHeartbeatInterval,
+  triggerHeartbeat,
   type ServiceRuntimeStatus,
 } from '../lib/api';
-import { BrutalOnOff } from './BrutalOnOff';
-import { HeartbeatPulse } from './HeartbeatPulse';
 import { InformationPopover } from './InformationPopover';
 import { isImeComposing } from '../lib/ime';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
@@ -30,16 +26,6 @@ import { pollWhileVisible } from '../lib/visiblePolling';
 
 const SERVICE_STATUS_POLL_MS = 8_000;
 
-const HEARTBEAT_INTERVAL_PRESETS = [5, 15, 30, 60, 120] as const;
-
-const SECTION_LABEL =
-  'text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400';
-const PILL_BUTTON =
-  'px-1.5 py-0.5 border border-brutal-black dark:border-neutral-400 text-[10px] font-bold uppercase tracking-wider transition-colors';
-const PILL_BUTTON_IDLE =
-  'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700';
-const PILL_BUTTON_ACTIVE =
-  'bg-brutal-black text-white border-brutal-black dark:bg-neutral-200 dark:text-brutal-black';
 function useStatusHoverPopover() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -114,225 +100,150 @@ function useStatusHoverPopover() {
   };
 }
 
-function HeartbeatWidget() {
-  const { currentChatId, config, setConfig } = useChatCoreStore();
+function HeartbeatWidget({ onOpenRegentHeartbeat }: { onOpenRegentHeartbeat?: () => void }) {
   const { t } = useI18n();
-  const pulse = useHeartbeatPulse();
-  const chatStatus = useHeartbeatRunning((s) =>
-    currentChatId ? s.chatStatus[currentChatId] : undefined
-  );
-  const { enabled, toggling, toggle: handleToggle } = useHeartbeatToggle();
-  const { handleBlur, open, openPopover, rootRef, closePopoverWithDelay } = useStatusHoverPopover();
+  const pulse = useHeartbeatPulse(FOCAL_CHAT_ID);
+  const setChatStatus = useHeartbeatRunning((s) => s.setChatStatus);
+  const [open, setOpen] = useState(false);
+  const [triggering, setTriggering] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  // heartbeat.md instructions editor
-  const [showText, setShowText] = useState(false);
-  const [mdDraft, setMdDraft] = useState('');
-  const [mdLoading, setMdLoading] = useState(false);
-  const [mdSaving, setMdSaving] = useState(false);
-  // Track which chat the current draft was loaded for, so we don't clobber edits.
-  const loadedForChatRef = useRef<string | null>(null);
-
-  const intervalMinutes = config?.heartbeat_interval_minutes || 30;
+  const running = pulse.inFlightForChat;
+  const failed = pulse.enabled && Boolean(pulse.failure) && !running;
+  const paused = pulse.paused && !running;
 
   useEffect(() => {
-    if (!open) {
-      // Allow the next open to reseed the draft from the latest polled status.
-      loadedForChatRef.current = null;
-    }
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return;
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
-  const handleSetInterval = async (mins: number) => {
-    if (!currentChatId || mins < 1) return;
-    const prevMins = intervalMinutes;
-    setConfig((prev) => ({ ...prev, heartbeat_interval_minutes: mins }));
+  // Plan B: stay completely out of the top bar while idle/ok/skipped/off
+  // (matching DreamWidget). Surface only when running, failing, or paused.
+  if (!running && !failed && !paused && !open) return null;
+
+  const label = running
+    ? t('chatWindow.heartbeatRunningShort')
+    : failed
+      ? t('chatWindow.heartbeatFailed')
+      : t('chatWindow.heartbeatPaused');
+
+  const badgeClass = running
+    ? 'rounded-sm bg-brutal-blue text-white animate-pulse'
+    : failed
+      ? 'rounded-sm bg-brutal-red text-white'
+      : 'rounded-sm bg-neutral-200 text-neutral-700 dark:bg-zinc-700 dark:text-zinc-200';
+
+  const handleRetry = async () => {
+    if (triggering || running) return;
+    setTriggering(true);
+    setFeedback(null);
     try {
-      await setHeartbeatInterval(mins, currentChatId);
-    } catch {
-      setConfig((prev) => ({ ...prev, heartbeat_interval_minutes: prevMins }));
-    }
-  };
-
-  // Seed the editor when the popover opens for a chat. The instructions are
-  // already polled into the heartbeat store (chatStatus.heartbeat_instructions),
-  // so prefer that; fall back to a direct fetch if the poll hasn't arrived yet.
-  useEffect(() => {
-    if (!open || !currentChatId) return;
-    // Don't reseed the same chat (preserves in-progress edits across re-renders).
-    if (loadedForChatRef.current === currentChatId) return;
-
-    const polled = chatStatus?.heartbeat_instructions;
-    if (polled != null) {
-      setMdDraft(polled);
-      loadedForChatRef.current = currentChatId;
-      if (polled.trim()) setShowText(true);
-      return;
-    }
-
-    let cancelled = false;
-    setMdLoading(true);
-    fetchHeartbeatMd(currentChatId)
-      .then(({ content }) => {
-        if (cancelled) return;
-        setMdDraft(content || '');
-        loadedForChatRef.current = currentChatId;
-        if (content?.trim()) setShowText(true);
-      })
-      .catch(() => {
-        if (!cancelled) setMdDraft('');
-      })
-      .finally(() => {
-        if (!cancelled) setMdLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, currentChatId, chatStatus?.heartbeat_instructions]);
-
-  const handleSaveText = async () => {
-    if (!currentChatId || mdSaving) return;
-    setMdSaving(true);
-    try {
-      await saveHeartbeatMd(mdDraft, currentChatId);
-      setConfig((prev) => ({ ...prev, heartbeat_instructions: mdDraft }));
-      // Keep the polled store in sync so the editor doesn't revert on reopen.
-      const prevStatus = chatStatus;
-      if (prevStatus) {
-        useHeartbeatRunning.getState().setChatStatus(currentChatId, {
-          ...prevStatus,
-          heartbeat_instructions: mdDraft,
-        });
+      const res = await triggerHeartbeat(FOCAL_CHAT_ID);
+      if (res.status === 'busy') {
+        setFeedback(t('chatWindow.heartbeatTriggerBusy'));
+      } else if (res.status === 'already_running') {
+        setFeedback(t('chatWindow.heartbeatTriggerAlreadyRunning'));
+      } else if (!res.success) {
+        setFeedback(res.error || t('chatWindow.heartbeatFailed'));
+      } else {
+        setFeedback(t('chatWindow.heartbeatTriggerStarted'));
+        const fresh = await fetchHeartbeatStatus(FOCAL_CHAT_ID).catch(() => null);
+        if (fresh) setChatStatus(FOCAL_CHAT_ID, fresh);
       }
-    } catch {
-      // best effort
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : t('chatWindow.heartbeatFailed'));
     } finally {
-      setMdSaving(false);
+      setTriggering(false);
     }
   };
-
-  const { failure, inFlightForChat, text } = pulse;
-
-  // Off is the default; the overview's environment section is where it gets turned on.
-  if (!enabled && !open) return null;
 
   return (
-    <div
-      ref={rootRef}
-      className="relative shrink-0 ml-3"
-      onBlur={handleBlur}
-      onMouseEnter={currentChatId ? openPopover : undefined}
-      onMouseLeave={closePopoverWithDelay}
-    >
+    <div ref={rootRef} className="relative ml-3 shrink-0">
       <button
         type="button"
-        onFocus={currentChatId ? openPopover : undefined}
-        disabled={!currentChatId}
-        className={`flex items-center gap-1 transition-opacity hover:opacity-80 disabled:cursor-default ${!enabled ? 'opacity-40' : ''}`}
-        title={t('chatWindow.heartbeatConfigure')}
+        onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={label}
+        title={failed ? hoverText(pulse.failure) || label : label}
+        className={`flex items-center gap-1.5 px-1.5 py-0.5 font-bold uppercase tracking-wider transition-opacity hover:opacity-90 ${badgeClass}`}
       >
-        <HeartbeatPulse pulse={pulse} lineClassName="hidden md:block" />
-        {/* Spelled out only when it needs attention: running, or failing. */}
-        <span
-          className={`${(failure && enabled) || inFlightForChat ? 'hidden md:inline' : 'sr-only'} text-[10px] font-bold uppercase tracking-wider ${failure && enabled && !inFlightForChat ? 'text-red-600 dark:text-red-400' : ''}`}
-          title={enabled ? hoverText(failure) : undefined}
-        >
-          {text}
+        <span className="text-[10px]" aria-hidden="true">
+          {running ? '♥' : failed ? '!' : '⏸'}
         </span>
+        <span className="hidden md:inline text-[9px]">{label}</span>
       </button>
 
       {open && (
-        <InformationPopover role="dialog" className="absolute top-6 right-0 z-50 w-60 space-y-2">
-          {/* On/off */}
-          <div className="flex items-center justify-between gap-3">
-            <span className={SECTION_LABEL}>{t('chatWindow.heartbeatLabel')}</span>
-            <BrutalOnOff size="sm" checked={enabled} onChange={handleToggle} disabled={toggling} />
+        <InformationPopover
+          role="dialog"
+          aria-label={t('sidebar.regentPanel.heartbeat')}
+          className="absolute top-full right-0 z-50 mt-1 w-64 space-y-2 font-sans normal-case tracking-normal font-normal"
+        >
+          <div className="font-bold text-neutral-900 dark:text-white" role="status">
+            {running
+              ? t('chatWindow.heartbeatRunning')
+              : failed
+                ? t('chatWindow.heartbeatFailed')
+                : t('chatWindow.heartbeatPaused')}
           </div>
 
-          {/* Interval */}
-          <div
-            className={`border-t border-neutral-100 dark:border-zinc-800 pt-2 ${enabled ? '' : 'opacity-50 pointer-events-none'}`}
-          >
-            <div className={SECTION_LABEL}>{t('chatWindow.heartbeatInterval')}</div>
-            <div className="flex flex-wrap gap-1 mt-1.5">
-              {HEARTBEAT_INTERVAL_PRESETS.map((mins) => (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => handleSetInterval(mins)}
-                  className={`${PILL_BUTTON} min-w-12 text-center ${intervalMinutes === mins ? PILL_BUTTON_ACTIVE : PILL_BUTTON_IDLE}`}
-                >
-                  {mins >= 60
-                    ? t('chatWindow.heartbeatHours', { hours: mins / 60 })
-                    : t('chatWindow.heartbeatMinutes', { minutes: mins })}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-2 mt-1.5">
-              <input
-                type="number"
-                min={1}
-                value={intervalMinutes}
-                onChange={(e) =>
-                  setConfig((prev) => ({
-                    ...prev,
-                    heartbeat_interval_minutes: parseInt(e.target.value, 10) || 1,
-                  }))
-                }
-                onBlur={(e) => handleSetInterval(parseInt(e.target.value, 10) || 1)}
-                className="w-14 bg-white dark:bg-zinc-800 border border-brutal-black dark:border-neutral-400 px-1.5 py-0.5 font-mono text-[11px] focus:outline-hidden dark:text-white"
-              />
-              <span className="text-neutral-500 dark:text-neutral-400">
-                {t('chatWindow.heartbeatMinutesUnit')}
-              </span>
-            </div>
-          </div>
-
-          {/* heartbeat.md instructions */}
-          <div className="border-t border-neutral-100 dark:border-zinc-800 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowText((s) => !s)}
-              className={`flex items-center justify-between w-full ${SECTION_LABEL} hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors`}
+          {failed && pulse.failure && (
+            <div
+              role="alert"
+              className="wrap-break-word border-l-2 border-red-600 bg-neutral-100 px-2 py-1 font-mono text-[10.5px] text-red-700 dark:bg-zinc-800 dark:text-red-400"
             >
-              <span>{t('chatWindow.heartbeatInstructions')}</span>
-              <svg
-                className={`w-3 h-3 transition-transform ${showText ? 'rotate-180' : ''}`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                strokeWidth={3}
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
+              {pulse.failure}
+            </div>
+          )}
 
-            {showText && (
-              <div className="mt-1.5">
-                {mdLoading ? (
-                  <div className="text-neutral-400 py-1.5">{t('common.loading')}</div>
-                ) : (
-                  <>
-                    <textarea
-                      value={mdDraft}
-                      onChange={(e) => setMdDraft(e.target.value)}
-                      rows={5}
-                      placeholder={t('chatWindow.heartbeatInstructionsPlaceholder')}
-                      className="w-full bg-white dark:bg-zinc-800 border border-brutal-black dark:border-neutral-400 px-1.5 py-1 font-mono text-[11px] leading-relaxed resize-y focus:outline-hidden dark:text-white dark:placeholder-neutral-500"
-                    />
-                    <div className="flex justify-end mt-1.5">
-                      <button
-                        type="button"
-                        onClick={handleSaveText}
-                        disabled={mdSaving}
-                        className={`${PILL_BUTTON} bg-brutal-green text-brutal-black border-brutal-black disabled:opacity-40 disabled:cursor-not-allowed`}
-                      >
-                        {mdSaving ? t('common.saving') : t('common.save')}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
+          {paused && (
+            <div className="text-[11px] text-neutral-600 dark:text-zinc-300">
+              {t('chatWindow.heartbeatPausedHint')}
+            </div>
+          )}
+
+          {feedback && (
+            <div className="text-[10.5px] text-neutral-600 dark:text-zinc-300">{feedback}</div>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            {!running && pulse.enabled && (
+              <button
+                type="button"
+                disabled={triggering}
+                onClick={() => void handleRetry()}
+                className="border border-neutral-800 bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-40 dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-100 dark:hover:text-zinc-900"
+              >
+                {failed ? t('chatWindow.heartbeatRetryNow') : t('chatWindow.heartbeatCheckNow')}
+              </button>
+            )}
+            {onOpenRegentHeartbeat && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenRegentHeartbeat();
+                }}
+                className="ml-auto text-[11px] underline hover:no-underline"
+              >
+                {t('chatWindow.heartbeatOpenSettings')}
+              </button>
             )}
           </div>
         </InformationPopover>
@@ -665,6 +576,7 @@ export function ChatIdentity({
 
 interface StatusBarProps {
   onOpenMemorySettings?: () => void;
+  onOpenRegentHeartbeat?: () => void;
   showActiveChatTitle?: boolean;
   /** Render just the status marks, to sit inside the app header. */
   inline?: boolean;
@@ -672,6 +584,7 @@ interface StatusBarProps {
 
 export const StatusBar: React.FC<StatusBarProps> = ({
   onOpenMemorySettings,
+  onOpenRegentHeartbeat,
   showActiveChatTitle = false,
   inline = false,
 }) => {
@@ -680,7 +593,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       <div className="hidden sm:flex min-w-0 items-center font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
         <BackendServiceWidget />
         <DreamWidget onOpenMemorySettings={onOpenMemorySettings} />
-        <HeartbeatWidget />
+        <HeartbeatWidget onOpenRegentHeartbeat={onOpenRegentHeartbeat} />
       </div>
     );
   }
@@ -709,7 +622,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       <div className="flex shrink-0 items-center justify-end">
         <SubAgentWidget />
         <DreamWidget onOpenMemorySettings={onOpenMemorySettings} />
-        <HeartbeatWidget />
+        <HeartbeatWidget onOpenRegentHeartbeat={onOpenRegentHeartbeat} />
       </div>
     </div>
   );
