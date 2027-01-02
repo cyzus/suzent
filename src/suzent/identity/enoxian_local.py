@@ -38,19 +38,19 @@ class EnoxianLocalError(ValueError):
     """enoxian on this computer cannot be joined."""
 
 
-def _home() -> Path:
+def enoxian_home() -> Path:
     if home := os.environ.get("ENOXIAN_HOME"):
         return Path(home)
     return Path.home() / ".enoxian"
 
 
-def _api() -> str:
+def api_base() -> str:
     return os.environ.get("ENOXIAN_API", DEFAULT_API).rstrip("/").removesuffix("/api")
 
 
-def _token() -> str | None:
+def api_token() -> str | None:
     try:
-        return (_home() / "api.token").read_text("utf-8").strip() or None
+        return (enoxian_home() / "api.token").read_text("utf-8").strip() or None
     except OSError:
         return None
 
@@ -66,12 +66,12 @@ class EnoxianLocal:
         token: str | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._api = api or _api()
+        self._api = api or api_base()
         self._token = token
         self._client = client
 
     def _headers(self) -> dict[str, str] | None:
-        token = self._token or _token()
+        token = self._token or api_token()
         return {"authorization": f"Bearer {token}"} if token else None
 
     async def _request(self, method: str, path: str, **kwargs) -> httpx.Response:

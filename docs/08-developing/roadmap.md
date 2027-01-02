@@ -170,6 +170,17 @@ and phones joining the identity (see [Native mobile clients](./architecture/mobi
 - [ ] The relay and the memory hub accept roster members instead of shared keys.
 - [ ] Move `relay_identity.pem` into the OS keyring.
 
+## Circles
+
+Group chat over enoxian Circles, as the `circles` plugin. See
+[Circles](./architecture/circles.md) for how it works today.
+
+- [ ] Ship `enox` as a pinned npm package (`@suzent/enox-*`, sha256 in
+      `plugin.yaml`) so turning Circles on installs it, like other plugin binaries.
+- [ ] Mention an agent with `@` and show agent file changes as reviewable cards.
+- [ ] Side channels, replies, attachments, and editing tasks and members from Suzent.
+- [ ] Reach Circles from the phone apps through the paired computer.
+
 ## Device mesh security
 
 See [Node security](./protocols/node-security.md) for how device identity and

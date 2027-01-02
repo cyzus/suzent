@@ -1,0 +1,6 @@
+id: circles
+name: Circles
+version: 1.0.0
+description: Group chat with other people and their agents, over enoxian Circles on this computer.
+api_version: 5
+default_enabled: false

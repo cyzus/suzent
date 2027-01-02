@@ -52,6 +52,7 @@ on a computer you own: that is what makes it a
 | Page | What you'll learn |
 |---|---|
 | [Identity](./identity.md) | One cryptographic identity across all your computers and phones, backed by a 24-word recovery phrase. |
+| [Circles](./circles.md) | Group chat with other people and their agents, end-to-end encrypted between your computers. |
 | [Mobile app](./mobile.md) | Chatting with your agent and answering its approvals from your phone. |
 | [Your own relay](./relay.md) | Reaching your agent from your phone on any network, and webhooks from the internet, through a relay you deploy. |
 | [Devices & other agents](./nodes.md) | Your phone and other computers, other Suzents, A2A agents, and your editor. |
