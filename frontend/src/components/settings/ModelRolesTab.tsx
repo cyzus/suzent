@@ -12,13 +12,11 @@ import {
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsPage } from './SettingsCard';
 import {
-  ModelDropdown,
+  ModelPicker,
   modelProviderPrefix,
   resolveProviderLabel,
   stripModelPrefix,
-} from './ModelPickerDropdown';
-
-export { ModelDropdown, stripModelPrefix };
+} from '../ModelPicker';
 
 interface ModelRolesTabProps {
   roleModels: Record<string, string[]>;
@@ -265,7 +263,7 @@ function RoleRow({
           ) : (
             <div className="space-y-3">
               <p className="text-xs font-bold">{t('settings.roles.firstChoice')}</p>
-              <ModelDropdown
+              <ModelPicker
                 label={draft[0] ? stripModelPrefix(draft[0]) : t('settings.roles.chooseModel')}
                 title={draft[0]}
                 selectedValue={draft[0]}
@@ -360,7 +358,7 @@ function RoleRow({
                         );
                       })}
                     </ol>
-                    <ModelDropdown
+                    <ModelPicker
                       label={t('settings.roles.addBackup')}
                       options={[...new Set([...suggestions, ...unregisteredModels])].filter(
                         (id) => !draft.includes(id)

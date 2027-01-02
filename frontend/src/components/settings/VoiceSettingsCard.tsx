@@ -23,7 +23,7 @@ import {
 import { BrutalSelect } from '../BrutalSelect';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { SettingsCard } from './SettingsCard';
-import { ModelDropdown, stripModelPrefix } from './ModelPickerDropdown';
+import { ModelPicker, stripModelPrefix } from '../ModelPicker';
 import {
   realtimeModelVoiceOptions,
   resetRealtimeForModel,
@@ -587,6 +587,7 @@ export function VoiceSettingsCard({
   const hasRealtimeSensitivity =
     !effectiveRealtimeModel || effectiveRealtimeModel.startsWith('gemini/');
   const pickerProps = {
+    layout: 'expanded' as const,
     providerLabels,
     starredModels,
     onToggleStar,
@@ -665,7 +666,7 @@ export function VoiceSettingsCard({
           {!dictationLanguage && (
             <div className="space-y-1.5">
               <span className={fieldLabelClass}>{t('settings.roles.transcription')}</span>
-              <ModelDropdown
+              <ModelPicker
                 {...pickerProps}
                 label={
                   transcriptionModels[0]
@@ -872,7 +873,7 @@ export function VoiceSettingsCard({
                     <span className={fieldLabelClass}>{t('speech.model')}</span>
                     <div className="flex items-center gap-1.5">
                       <div className="min-w-0 flex-1">
-                        <ModelDropdown
+                        <ModelPicker
                           label={
                             models[0]
                               ? stripModelPrefix(models[0])
@@ -1055,7 +1056,7 @@ export function VoiceSettingsCard({
           <fieldset className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
             <div className="space-y-1.5 min-w-0 sm:col-span-2">
               <span className={fieldLabelClass}>{t('voice.settings.model')}</span>
-              <ModelDropdown
+              <ModelPicker
                 {...pickerProps}
                 label={
                   settings.realtime_model ? stripModelPrefix(settings.realtime_model) : realtimeAuto
