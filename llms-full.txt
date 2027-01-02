@@ -9438,6 +9438,30 @@ retain whatever output was actually received; an earlier answer is not used as
 a substitute. Legacy history rebuilding remains available for callers without
 a captured stream identity.
 
+## Reading a page of history
+
+The desktop and mobile history endpoints use a disposable SQLite index at
+`.cache/<chat>.pages.sqlite`. The JSONL log remains authoritative. A page
+request never writes back to the log from this index, and recovery and model
+context never depend on it.
+
+The index stores one compressed body per raw message position, separate
+previews for the outline and citations, and legacy run end times. Reads align
+the page to a nearby turn boundary before fetching bodies. The initial page
+still reads earlier previews for the minimap. A live reply is merged in memory
+using run and tool IDs. Media is resolved only for the requested window.
+Paginated reads use saved token counts when available and skip estimating
+missing counts from the entire model history.
+
+On the first request for a large unindexed log, the existing transcript reader
+serves the page while a single background worker builds an index from JSONL.
+It publishes the file only if the log stayed unchanged. Subsequent reads
+check the file identity, size, modification time and boundary bytes. An append
+updates the index from the last complete line in one transaction, including
+any message splices. A replaced or truncated log requires a rebuild. Rollback
+and retirement discard the index. If the cache is unavailable, the transcript
+reader can still serve the chat.
+
 ## The turn still streaming
 
 A run's output is not written to the chat row until the quick snapshot. While
