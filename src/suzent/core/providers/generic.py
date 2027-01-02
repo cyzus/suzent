@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from importlib import import_module
 from typing import List, Optional, Tuple
 
 from suzent.core.providers.base import BaseProvider, Model, _temporary_env, prefixed
@@ -27,22 +28,19 @@ class GenericLiteLLMProvider(BaseProvider):
         return env_key, api_key_val
 
     async def list_models(self) -> List[Model]:
-        from litellm import get_valid_models
-
         env_key, api_key_val = self._resolve_api_key()
         if not api_key_val:
             return []
 
         try:
+            # Importing LiteLLM can wait on another thread's startup import.
+            litellm = await asyncio.to_thread(import_module, "litellm")
             logger.info(f"Discovering models for {self.provider_id}")
             with _temporary_env(env_key, api_key_val):
-                loop = asyncio.get_running_loop()
-                models_list = await loop.run_in_executor(
-                    None,
-                    lambda: get_valid_models(
-                        check_provider_endpoint=True,
-                        custom_llm_provider=self.provider_id,
-                    ),
+                models_list = await asyncio.to_thread(
+                    litellm.get_valid_models,
+                    check_provider_endpoint=True,
+                    custom_llm_provider=self.provider_id,
                 )
             logger.info(f"Found {len(models_list)} models for {self.provider_id}")
             # LiteLLM returns bare names like "deepseek-chat"; prefix so model_factory can route.

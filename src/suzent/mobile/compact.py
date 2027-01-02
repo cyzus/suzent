@@ -137,12 +137,15 @@ def find_tool_part(messages: list, tool_call_id: str) -> dict | None:
     return found
 
 
+MAX_TURN_ALIGN = 20
+
+
 def slice_messages_window(
     messages: list,
     *,
     limit: int | None = None,
     before: int | None = None,
-    max_turn_align: int = 20,
+    max_turn_align: int = MAX_TURN_ALIGN,
 ) -> tuple[list, int, int, bool]:
     """Return ``(window, offset, total, has_more)`` for mobile message paging.
 

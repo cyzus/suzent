@@ -110,7 +110,9 @@ function shouldKeepOptimisticUserMessage(
   return localCount - serverCount >= 1;
 }
 
-const DESKTOP_INITIAL_MESSAGE_LIMIT = 60;
+// A single assistant row can contain hundreds of tool results. Start with a
+// small tail on both hover and click. The server aligns it to a turn boundary.
+const DESKTOP_INITIAL_MESSAGE_LIMIT = 8;
 // A load the backend never answers would keep the chat behind its loading
 // screen for good; past this it counts as failed and the chat offers a retry.
 const CHAT_LOAD_TIMEOUT_MS = 20_000;
