@@ -91,6 +91,12 @@ class _LoopScopedCache:
         ] = weakref.WeakKeyDictionary()
         self._in_flight: dict[tuple[int, tuple[Any, ...]], threading.Event] = {}
 
+    def _prune_closed_loops_locked(self) -> None:
+        """Drop buckets for closed loops even when a cached client references its loop."""
+        closed = [lp for lp in list(self._by_loop) if lp.is_closed()]
+        for lp in closed:
+            self._by_loop.pop(lp, None)
+
     def get_or_build(self, key: tuple[Any, ...], builder: Callable[[], Any]) -> Any:
         loop = _current_cache_loop()
         if loop is None:
@@ -99,6 +105,7 @@ class _LoopScopedCache:
         loop_key = (id(loop), key)
         while True:
             with self._lock:
+                self._prune_closed_loops_locked()
                 if loop.is_closed():
                     return builder()
                 bucket = self._by_loop.get(loop)
@@ -114,6 +121,7 @@ class _LoopScopedCache:
         try:
             value = builder()
             with self._lock:
+                self._prune_closed_loops_locked()
                 if not loop.is_closed():
                     bucket = self._by_loop.setdefault(loop, {})
                     if key not in bucket and len(bucket) >= self._max_entries:

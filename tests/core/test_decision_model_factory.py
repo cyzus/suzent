@@ -157,3 +157,34 @@ async def test_gemini_chat_and_decision_models_share_cached_google_provider(
     assert chat_model._provider is d1._provider
     assert created == ["gem-secret"]
     model_factory.clear_model_caches()
+
+
+def test_closed_loop_bucket_is_evicted_even_when_value_references_loop():
+    import asyncio
+    import gc
+    import weakref
+
+    cache = model_factory._LoopScopedCache(max_entries_per_loop=4)
+    loop1 = asyncio.new_event_loop()
+    loop1_ref = weakref.ref(loop1)
+
+    class _LoopHoldingProvider:
+        def __init__(self, owning_loop):
+            self._own_client_loop = owning_loop
+
+    with model_factory.bind_model_cache_loop(loop1):
+        cache.get_or_build(("k",), lambda lp=loop1: _LoopHoldingProvider(lp))
+
+    loop1.close()
+    del loop1
+
+    # Access on a new loop must prune closed-loop buckets so loop1 can be collected.
+    loop2 = asyncio.new_event_loop()
+    try:
+        with model_factory.bind_model_cache_loop(loop2):
+            cache.get_or_build(("k",), lambda: _LoopHoldingProvider(loop2))
+        gc.collect()
+        assert loop1_ref() is None
+    finally:
+        loop2.close()
+        cache.clear()
