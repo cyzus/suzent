@@ -169,7 +169,7 @@ struct ActivityTurn: View {
                             } label: {
                                 HStack(spacing: 5) {
                                     Text(workedSeconds.map { String(localized: "Worked for \(activityDuration($0))") } ?? String(localized: "Activity"))
-                                    Image(systemName: "chevron.right").rotationEffect(.degrees(expanded || pending ? 90 : 0))
+                                    if expanded || pending { Image(systemName: "chevron.down") }
                                 }.suzentFont(PresentationTokens.typeMeta, design: .monospaced).foregroundStyle(Color.suzentMuted)
                                     .frame(minHeight: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityValue(expanded || pending ? Text("Expanded") : Text("Collapsed"))
@@ -707,18 +707,24 @@ private func railTotals(_ parts: [MessagePart], live: Bool) -> String {
 /// A rail's steps, opened on the latest one and following new ones while the turn runs.
 struct RailSheetView: View {
     let target: RailSheetTarget
+    @Environment(\.dismiss) private var dismiss
     private var rows: [MessagePart] { activityRows(target.parts) }
     private var accent: Color { activityToneColor(activityHeaderTone(target.parts, live: target.live, current: target.current)) }
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                let totals = railTotals(target.parts, live: target.live)
-                Text(totals.isEmpty ? String(localized: "Activity") : totals).lineLimit(2)
-                Spacer(minLength: 8)
-                Text("\(activityStepCount(target.parts)) steps").suzentFont(PresentationTokens.typeSidebarSection, design: .monospaced).fixedSize()
-            }.suzentFont(PresentationTokens.typeLabel, weight: .medium).foregroundStyle(accent)
-                .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 10)
-            Rectangle().fill(Color.suzentText.opacity(0.1)).frame(height: 1)
+            SuzentDetailHeader(dismiss: { dismiss() }) {
+                HStack {
+                    Text("Activity").suzentFont(18, weight: .bold).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    Text("\(activityStepCount(target.parts)) steps")
+                        .suzentFont(PresentationTokens.typeMeta, design: .monospaced).foregroundStyle(accent)
+                }
+            }
+            let totals = railTotals(target.parts, live: target.live)
+            if !totals.isEmpty {
+                Text(totals).suzentFont(PresentationTokens.typeLabel, weight: .medium).foregroundStyle(accent).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 10)
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import android.widget.TextView
 import android.content.Intent
 import android.net.Uri
@@ -706,6 +707,13 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
     }
 }
 
+@Composable
+private fun triggerAlertLabel(alert: TriggerAlert): String = stringResource(when (alert) {
+    TriggerAlert.Blocked -> R.string.trigger_blocked
+    TriggerAlert.Waiting -> R.string.trigger_waiting
+    TriggerAlert.Failed -> R.string.trigger_failed
+})
+
 private fun triggerIcon(kind: TriggerKind): Int = when (kind) {
     TriggerKind.Agent -> R.drawable.ic_tool_chat_bubble_left_right
     TriggerKind.Scheduled -> R.drawable.ic_clock
@@ -794,9 +802,18 @@ private fun IncomingMessageRow(text: String, sources: List<CitationSource>) {
 /** What Regent added under the person's words it passed on, quieter than the words themselves. */
 @Composable
 private fun RegentNote(note: String) {
-    SelectionContainer {
-        Text(stringResource(R.string.regent_note, note), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(max = 320.dp))
+    var open by remember(note) { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val title = stringResource(R.string.regent_note)
+    Row(Modifier.triggerOpener(true) { open = true }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(painterResource(R.drawable.ic_tool_chat_bubble_left_right), contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+        Text(title, fontSize = PresentationTokens.typeMeta.sp, color = muted)
+    }
+    if (open) SuzentDetailSheet(title, { open = false }) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(20.dp)) {
+            SelectionContainer { MarkdownText(note) }
+        }
     }
 }
 
@@ -813,61 +830,54 @@ private fun TriggerRowView(entries: List<TriggerEntry>, sources: List<CitationSo
     if (groups.size > 1) TriggerStack(groups, sources) else TriggerLine(entries, sources)
 }
 
-/**
- * Several background reminders in a row: one quiet line naming them, opening into a tight list. Shown one
- * message apart each, a busy morning of reminders filled the screen with gaps.
- */
+/** The stack counts the same source groups that open beneath it. */
 @Composable
 private fun TriggerStack(groups: List<List<TriggerEntry>>, sources: List<CitationSource>) {
     var expanded by remember(groups) { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val names = groups.asReversed().map { triggerSource(it.last().trigger) }.distinct()
+    val alerts = groups.mapNotNull { it.last().trigger.alert }
     val last = groups.last().last()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().triggerToggle(true, expanded) { expanded = !expanded },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(painterResource(R.drawable.ic_bell), contentDescription = null, tint = muted, modifier = Modifier.size(15.dp))
-            Text(stringResource(R.string.trigger_stack, groups.sumOf { it.size }), color = MaterialTheme.colorScheme.onSurface,
+            Text(stringResource(R.string.trigger_stack, groups.size), color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium, fontSize = PresentationTokens.typeCaption.sp, maxLines = 1)
-            Text(names.joinToString(" · "), color = muted, fontSize = PresentationTokens.typeCaption.sp, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            last.timestamp?.let { Text(formattedTimestamp(it), color = muted, fontSize = PresentationTokens.typeMeta.sp) }
+            if (!expanded && alerts.isNotEmpty()) {
+                val status = alerts.distinct().singleOrNull()?.let { triggerAlertLabel(it) } ?: stringResource(R.string.trigger_attention)
+                Text(stringResource(R.string.trigger_alert_count, alerts.size, status), color = muted,
+                    fontSize = PresentationTokens.typeMeta.sp, modifier = Modifier.weight(1f))
+            } else Spacer(Modifier.weight(1f))
+            if (!expanded) last.timestamp?.let { Text(formattedTimestamp(it), color = muted, fontSize = PresentationTokens.typeMeta.sp) }
             SuzentChevron(expanded, size = 12.dp, tint = muted)
         }
         androidx.compose.animation.AnimatedVisibility(expanded,
             enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
-            val outline = MaterialTheme.colorScheme.outlineVariant
-            Column(Modifier.fillMaxWidth().padding(start = 7.dp).drawBehind {
-                drawRect(outline, size = androidx.compose.ui.geometry.Size(1.dp.toPx(), size.height))
-            }.padding(start = 14.dp)) {
-                groups.forEach { group -> TriggerLine(group, sources, compact = true) }
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp)) {
+                groups.forEach { group -> TriggerLine(group, sources) }
             }
         }
     }
 }
 
 @Composable
-private fun TriggerLine(entries: List<TriggerEntry>, sources: List<CitationSource>, compact: Boolean = false) {
+private fun TriggerLine(entries: List<TriggerEntry>, sources: List<CitationSource>) {
     val last = entries.last()
     var open by remember(entries) { mutableStateOf(false) }
-    val inline = remember(entries) { triggerFitsInline(entries) }
-    val hasDetails = !inline && entries.any { it.trigger.body.isNotEmpty() }
+    val hasDetails = entries.any { it.trigger.body.isNotEmpty() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val preview = triggerPreview(last.trigger.body)
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().triggerOpener(hasDetails, minHeight = if (compact) 36.dp else 44.dp) { open = true },
+        Row(Modifier.fillMaxWidth().triggerOpener(hasDetails) { open = true },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(painterResource(triggerIcon(last.trigger.kind)), contentDescription = null, tint = muted, modifier = Modifier.size(15.dp))
             Text(triggerSource(last.trigger), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium,
                 fontSize = PresentationTokens.typeCaption.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
-            Text(preview, color = muted, fontSize = PresentationTokens.typeCaption.sp, maxLines = if (inline) Int.MAX_VALUE else 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                modifier = Modifier.weight(1f))
+            last.trigger.alert?.let { Text(triggerAlertLabel(it), color = muted, fontSize = PresentationTokens.typeMeta.sp) }
             if (entries.size > 1) Text(stringResource(R.string.trigger_count, entries.size), color = muted,
                 fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp)
             last.timestamp?.let { Text(formattedTimestamp(it), color = muted, fontSize = PresentationTokens.typeMeta.sp) }
-            if (hasDetails) SuzentChevron(false, size = 12.dp, tint = muted)
         }
         if (open) TriggerSheet(entries, sources) { open = false }
     }
@@ -881,7 +891,7 @@ fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<CitationSour
     val hasDetails = entries.any { it.trigger.body.isNotEmpty() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.triggerOpener(hasDetails) { open = true },
+        Row(Modifier.fillMaxWidth().triggerOpener(hasDetails) { open = true },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_redirect), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
             Icon(painterResource(triggerIcon(last.trigger.kind)), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
@@ -890,7 +900,7 @@ fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<CitationSour
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (entries.size > 1) Text(stringResource(R.string.trigger_count, entries.size), color = muted,
                 fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp)
-            if (hasDetails) SuzentChevron(false, size = 12.dp, tint = muted)
+            last.trigger.alert?.let { Text(triggerAlertLabel(it), color = muted, fontSize = PresentationTokens.typeMeta.sp) }
         }
         if (open) TriggerSheet(entries, sources) { open = false }
     }
@@ -1042,6 +1052,22 @@ private object KeepSheetInPlace : androidx.compose.ui.input.nestedscroll.NestedS
         if (available.y < 0f) androidx.compose.ui.unit.Velocity(0f, available.y) else androidx.compose.ui.unit.Velocity.Zero
 }
 
+@Composable
+internal fun SuzentDetailHeader(title: String, dismiss: () -> Unit, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        trailing()
+        SuzentIconButton(onClick = dismiss, label = stringResource(R.string.dismiss)) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    HorizontalDivider(color = suzentLine)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SuzentDetailSheet(title: String, dismiss: () -> Unit, fixedHeight: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
@@ -1052,14 +1078,7 @@ private fun SuzentDetailSheet(title: String, dismiss: () -> Unit, fixedHeight: B
         // A long list gets a fixed height: wrapping it let a fling resize the sheet, and the resize moved the list again.
         Column(Modifier.fillMaxWidth().then(if (fixedHeight) Modifier.height(maxHeight) else Modifier.heightIn(max = maxHeight))
             .nestedScroll(KeepSheetInPlace).imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                IconButton(onClick = dismiss) {
-                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss), Modifier.size(20.dp))
-                }
-            }
-            HorizontalDivider(color = suzentLine)
+            SuzentDetailHeader(title, dismiss)
             content()
         }
     }
@@ -1070,55 +1089,73 @@ private fun CitationSourcesSheet(sources: List<CitationSource>, dismiss: () -> U
     val context = LocalContext.current
     SuzentDetailSheet(stringResource(R.string.citation_sources), dismiss) {
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
             items(sources.size) { index ->
+                if (index > 0) HorizontalDivider(color = suzentLine)
                 val source = sources[index]
-                val uri = Uri.parse(source.url)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val icon = icons[source.favicon]
-                        if (icon != null) Image(icon.asImageBitmap(), null, Modifier.size(16.dp))
-                        else Icon(painterResource(R.drawable.ic_globe), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(uri.host.orEmpty().removePrefix("www."), fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                val uri = remember(source.url) {
+                    Uri.parse(source.url).normalizeScheme().takeIf {
+                        it.scheme in listOf("http", "https") && !it.host.isNullOrBlank()
+                    }
+                }
+                val open = if (uri == null) Modifier else Modifier.clickable(
+                    role = Role.Button, onClickLabel = stringResource(R.string.citation_read)
+                ) {
+                    androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
+                }
+                Column(Modifier.fillMaxWidth().then(open).padding(top = if (uri == null) 16.dp else 0.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (uri != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val icon = icons[source.favicon]
+                            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                            if (icon != null) Image(icon.asImageBitmap(), null, Modifier.size(16.dp))
+                            else Icon(painterResource(R.drawable.ic_globe), null, Modifier.size(16.dp), tint = muted)
+                            Text(uri.host.orEmpty().removePrefix("www."), modifier = Modifier.weight(1f),
+                                fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            CitationMenu(source, uri)
+                        }
                     }
                     SelectionContainer {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(source.title, fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
                             if (source.snippet.isNotBlank()) Text(source.snippet, fontSize = 14.sp, lineHeight = 21.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (uri.scheme in listOf("http", "https")) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Button(onClick = { androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) },
-                                modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                shape = RoundedCornerShape(MobileRadius.control),
-                                colors = ButtonDefaults.buttonColors(containerColor = suzentYellow(), contentColor = Color.Black)) {
-                                Text(stringResource(R.string.citation_read), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(source.title, source.url))
-                            }, modifier = Modifier.size(48.dp)) {
-                                Icon(painterResource(R.drawable.ic_message_copy), stringResource(R.string.citation_copy),
-                                    Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }, modifier = Modifier.size(48.dp)) {
-                                Icon(painterResource(R.drawable.ic_open_external), stringResource(R.string.citation_external),
-                                    Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    if (index < sources.lastIndex) HorizontalDivider(color = suzentLine)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CitationMenu(source: CitationSource, uri: Uri) {
+    val context = LocalContext.current
+    var expanded by remember(uri) { mutableStateOf(false) }
+    Box {
+        SuzentIconButton(onClick = { expanded = true }, label = stringResource(R.string.citation_more)) {
+            Icon(painterResource(R.drawable.ic_more), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.citation_copy)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_message_copy), null, Modifier.size(18.dp)) },
+                onClick = {
+                    expanded = false
+                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(source.title, source.url))
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.citation_external)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_open_external), null, Modifier.size(18.dp)) },
+                onClick = {
+                    expanded = false
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                }
+            )
         }
     }
 }

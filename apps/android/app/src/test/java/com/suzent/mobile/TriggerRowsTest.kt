@@ -22,13 +22,15 @@ class TriggerRowsTest {
         assertEquals("Daily report", triggerPreview("## Daily report"))
     }
 
-    @Test fun onlyAShortPlainReminderShowsInline() {
-        fun entry(body: String) = TriggerEntry(ParsedTrigger(TriggerKind.Goal, "", body, "goal"), null)
-        assertEquals(true, triggerFitsInline(listOf(entry("Keep going"))))
-        assertEquals(false, triggerFitsInline(listOf(entry("## Report\nAll good"))))
-        assertEquals(false, triggerFitsInline(listOf(entry("See **this**"))))
-        assertEquals(false, triggerFitsInline(listOf(entry("x".repeat(121)))))
-        assertEquals(false, triggerFitsInline(listOf(entry("Keep going"), entry("Keep going"))))
+    @Test fun onlySessionHeadersRaiseTriggerAlerts() {
+        fun agent(body: String) = parseTrigger("[Agent message from Logs (c1)]\n" + body)
+        assertEquals(TriggerAlert.Blocked, agent("Task blocked in project web.\nReason: Retry").alert)
+        assertEquals(TriggerAlert.Waiting, agent("Session waiting on the user in project web.").alert)
+        assertEquals(TriggerAlert.Failed, agent("Session run failed in project web.").alert)
+        assertNull(agent("Session finished in project web.").alert)
+        assertNull(agent("Report\nTask blocked in project web.").alert)
+        assertNull(parseTrigger("[Goal mode] Task blocked in project web.").alert)
+        assertEquals("Keep going", agent("Keep going").body)
     }
 
     @Test fun repeatsWithNoReplyMergeIntoOneRow() {
