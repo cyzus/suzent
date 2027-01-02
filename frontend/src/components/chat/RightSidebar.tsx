@@ -27,6 +27,7 @@ import {
   getCanvasSidebarWidth,
 } from '../../lib/layout';
 import {
+  ArrowLeftIcon,
   ChevronDoubleRightIcon,
   ChevronRightIcon,
   CodeBracketIcon,
@@ -1161,6 +1162,25 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const backToOverview = (
     <OverviewBackBar label={t('sidebar.tabs.overview')} onBack={() => setActiveTab('overview')} />
   );
+  const backFromFocalFiles = isFocal ? (
+    <div className="flex shrink-0 items-center border-b border-neutral-200/80 bg-white px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
+      <button
+        type="button"
+        onClick={() => {
+          onClearFileToPreview?.();
+          setActiveTab(regentStatusTabRef.current);
+        }}
+        className="inline-flex items-center gap-1.5 font-sans text-[11px] text-neutral-500 transition-colors hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-white"
+      >
+        <ArrowLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>
+          {regentStatusTabRef.current === 'context'
+            ? t('sidebar.regentPanel.backToRuntime')
+            : t('sidebar.tabs.regentActivity')}
+        </span>
+      </button>
+    </div>
+  ) : null;
   const agentInspectorVisible = agentOverlayOpen;
   const contextOpenInOverview = isFocal
     ? isOpen && !isNewChat && activeTab === 'context'
@@ -1378,18 +1398,23 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             <div className="flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto bg-neutral-50/50 dark:bg-zinc-900 scrollbar-thin flex flex-col min-h-0">
                 {overviewPanel}
-                <div className={`flex-1 h-full ${activeTab === 'files' ? 'block' : 'hidden'}`}>
-                  <SandboxFiles
-                    onViewModeChange={setIsFileExpanded}
-                    externalFilePath={fileToPreview?.path ?? null}
-                    externalFileName={fileToPreview?.name ?? null}
-                    externalLine={fileToPreview?.line}
-                    externalSnapshot={fileToPreview?.snapshot}
-                    externalVersion={fileToPreview?.version}
-                    externalFileNonce={fileToPreview?.nonce ?? null}
-                    onMaximize={onMaximizeFile}
-                    onExternalFileClosed={handleExternalFileClosed}
-                  />
+                <div
+                  className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'files' ? 'flex' : 'hidden'}`}
+                >
+                  {backFromFocalFiles}
+                  <div className="flex-1 min-h-0">
+                    <SandboxFiles
+                      onViewModeChange={setIsFileExpanded}
+                      externalFilePath={fileToPreview?.path ?? null}
+                      externalFileName={fileToPreview?.name ?? null}
+                      externalLine={fileToPreview?.line}
+                      externalSnapshot={fileToPreview?.snapshot}
+                      externalVersion={fileToPreview?.version}
+                      externalFileNonce={fileToPreview?.nonce ?? null}
+                      onMaximize={onMaximizeFile}
+                      onExternalFileClosed={handleExternalFileClosed}
+                    />
+                  </div>
                 </div>
                 <div
                   className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'artifacts' ? 'flex' : 'hidden'}`}
@@ -1492,18 +1517,23 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             >
               <div className="flex-1 overflow-y-auto bg-neutral-50/50 dark:bg-zinc-900 scrollbar-thin flex flex-col min-h-0">
                 {overviewPanel}
-                <div className={`flex-1 h-full ${activeTab === 'files' ? 'block' : 'hidden'}`}>
-                  <SandboxFiles
-                    onViewModeChange={setIsFileExpanded}
-                    externalFilePath={fileToPreview?.path ?? null}
-                    externalFileName={fileToPreview?.name ?? null}
-                    externalLine={fileToPreview?.line}
-                    externalSnapshot={fileToPreview?.snapshot}
-                    externalVersion={fileToPreview?.version}
-                    externalFileNonce={fileToPreview?.nonce ?? null}
-                    onMaximize={onMaximizeFile}
-                    onExternalFileClosed={handleExternalFileClosed}
-                  />
+                <div
+                  className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'files' ? 'flex' : 'hidden'}`}
+                >
+                  {backFromFocalFiles}
+                  <div className="flex-1 min-h-0">
+                    <SandboxFiles
+                      onViewModeChange={setIsFileExpanded}
+                      externalFilePath={fileToPreview?.path ?? null}
+                      externalFileName={fileToPreview?.name ?? null}
+                      externalLine={fileToPreview?.line}
+                      externalSnapshot={fileToPreview?.snapshot}
+                      externalVersion={fileToPreview?.version}
+                      externalFileNonce={fileToPreview?.nonce ?? null}
+                      onMaximize={onMaximizeFile}
+                      onExternalFileClosed={handleExternalFileClosed}
+                    />
+                  </div>
                 </div>
                 <div
                   className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'artifacts' ? 'flex' : 'hidden'}`}

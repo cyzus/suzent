@@ -11,29 +11,27 @@ import { useI18n } from '../../i18n';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import { memoryApi } from '../../lib/memoryApi';
 import type { MemoryKind, RecentMemoryChanges } from '../../types/memory';
-import { OverviewList } from '../chat/SidebarOverview';
 
 const KIND_ORDER: MemoryKind[] = ['user', 'experience', 'world'];
 const RECENT_SAVED = 3;
 
-function Group({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
+function Group({
+  title,
+  meta,
+  children,
+}: {
+  title: string;
+  meta?: string | null;
+  children: React.ReactNode;
+}): JSX.Element {
   return (
-    <div className="mb-2 last:mb-0">
-      <div className="mb-0.5 text-[10px] uppercase tracking-wide text-neutral-400 dark:text-neutral-500">
-        {title}
+    <div className="mb-2.5 last:mb-0">
+      <div className="mb-1 flex items-baseline justify-between gap-2 text-[10px] text-neutral-400 dark:text-zinc-500">
+        <span className="uppercase tracking-wide">{title}</span>
+        {meta ? <span className="shrink-0 tabular-nums">{meta}</span> : null}
       </div>
       {children}
     </div>
-  );
-}
-
-function Dot({ fresh = false }: { fresh?: boolean }): JSX.Element {
-  return (
-    <span
-      className={`h-1.5 w-1.5 rounded-full ${
-        fresh ? 'bg-brutal-blue' : 'bg-neutral-300 dark:bg-zinc-600'
-      }`}
-    />
   );
 }
 
@@ -84,22 +82,17 @@ function OrganizeHint(): JSX.Element {
     : [];
 
   return (
-    <div className="space-y-0.5 text-xs text-neutral-600 dark:text-neutral-300">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="truncate">{headline}</span>
-        {lastRun && (
-          <span className="shrink-0 font-mono text-[11px] text-neutral-400 dark:text-neutral-500">
-            {lastRun}
-          </span>
+    <Group title={t('sidebar.memory.organize')} meta={lastRun || null}>
+      <div className="space-y-0.5 text-[11px] text-neutral-700 dark:text-zinc-200">
+        <div className="truncate">{headline}</div>
+        {changes && (
+          <div className="truncate text-[10.5px] text-neutral-400 dark:text-zinc-500">
+            {t('memoryView.recent.title')} ·{' '}
+            {recent.length > 0 ? recent.join(' · ') : t('memoryView.recent.quiet')}
+          </div>
         )}
       </div>
-      {changes && (
-        <div className="truncate text-neutral-500 dark:text-neutral-400">
-          {t('memoryView.recent.title')} ·{' '}
-          {recent.length > 0 ? recent.join(' · ') : t('memoryView.recent.quiet')}
-        </div>
-      )}
-    </div>
+    </Group>
   );
 }
 
@@ -107,46 +100,64 @@ export function MemoryDetails({ section }: { section: MemorySection }): JSX.Elem
   const { t } = useI18n();
   if (!section.enabled) return null;
   const saved = section.activity?.saved ?? [];
+  const totalMeta =
+    saved.length > RECENT_SAVED
+      ? t('sidebar.memory.savedTotal', { count: String(saved.length) })
+      : null;
 
   return (
     <div>
-      <Group title={t('sidebar.memory.savedHere')}>
+      <Group title={t('sidebar.memory.savedHere')} meta={totalMeta}>
         {section.extracting && (
-          <p className="py-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+          <p className="py-0.5 text-[11px] text-neutral-500 dark:text-zinc-400">
             {t('sidebar.memory.saving')}
           </p>
         )}
-        {(saved.length > 0 || !section.extracting) && (
-          <OverviewList
-            items={saved.slice(0, RECENT_SAVED)}
-            empty={t('sidebar.memory.noneSaved')}
-            getKey={savedFactKey}
-            wrap
-            renderMarker={(fact) => <Dot fresh={section.fresh.has(savedFactKey(fact))} />}
-            renderLabel={(fact) => (
-              <span title={fact.content}>
-                {section.fresh.has(savedFactKey(fact)) && (
-                  <span className="mr-1 text-brutal-blue">{t('sidebar.memory.new')}</span>
-                )}
-                {fact.revision && (
-                  <span className="mr-1 text-neutral-400 dark:text-neutral-500">
-                    {t('memoryView.recent.revisedLabel')}
-                  </span>
-                )}
-                {fact.content}
-              </span>
-            )}
-          />
-        )}
-        {saved.length > RECENT_SAVED && (
-          <p className="py-0.5 text-xs text-neutral-400 dark:text-neutral-500">
-            {t('sidebar.memory.savedTotal', { count: String(saved.length) })}
+        {saved.length === 0 && !section.extracting && (
+          <p className="py-0.5 text-[11px] text-neutral-400 dark:text-zinc-500">
+            {t('sidebar.memory.noneSaved')}
           </p>
         )}
+        {saved.length > 0 && (
+          <ul className="space-y-1.5">
+            {saved.slice(0, RECENT_SAVED).map((fact) => {
+              const key = savedFactKey(fact);
+              const isFresh = section.fresh.has(key);
+              return (
+                <li
+                  key={key}
+                  className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-600 dark:text-zinc-300"
+                >
+                  <span
+                    className={`mt-1.5 shrink-0 ${
+                      isFresh
+                        ? 'h-1.5 w-1.5 rounded-full bg-brutal-blue'
+                        : 'text-[10px] leading-none text-neutral-400 dark:text-zinc-500'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {isFresh ? '' : '–'}
+                  </span>
+                  <span className="line-clamp-2 min-w-0 flex-1" title={fact.content}>
+                    {isFresh && (
+                      <span className="mr-1 font-medium text-brutal-blue">
+                        {t('sidebar.memory.new')}
+                      </span>
+                    )}
+                    {fact.revision && (
+                      <span className="mr-1 text-neutral-400 dark:text-zinc-500">
+                        {t('memoryView.recent.revisedLabel')}
+                      </span>
+                    )}
+                    {fact.content}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </Group>
-      <Group title={t('sidebar.memory.organize')}>
-        <OrganizeHint />
-      </Group>
+      <OrganizeHint />
     </div>
   );
 }

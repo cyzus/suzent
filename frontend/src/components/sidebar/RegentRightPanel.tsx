@@ -51,7 +51,7 @@ function formatWakeTime(iso: string, locale: string): string {
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
   return date.toLocaleString(locale, {
-    ...(sameDay ? {} : { month: 'short', day: 'numeric' }),
+    ...(sameDay ? {} : { month: 'numeric', day: 'numeric' }),
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -225,7 +225,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                     />
                   </button>
 
-                  {/* Memory (collapsible inline details + quick open) */}
+                  {/* Memory (collapsible inline details) */}
                   <div>
                     <button
                       type="button"
@@ -234,10 +234,20 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       className="flex w-full items-center gap-2.5 px-2 py-1.5 text-left transition-colors hover:bg-neutral-200/60 dark:hover:bg-zinc-800"
                     >
                       <CircleStackIcon
-                        className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
+                        className={`h-4 w-4 shrink-0 ${
+                          memoryExpanded
+                            ? 'text-neutral-800 dark:text-zinc-100'
+                            : 'text-neutral-500 dark:text-zinc-400'
+                        }`}
                         aria-hidden="true"
                       />
-                      <span className="text-xs text-neutral-800 dark:text-zinc-200">
+                      <span
+                        className={`text-xs ${
+                          memoryExpanded
+                            ? 'font-semibold text-neutral-900 dark:text-white'
+                            : 'text-neutral-800 dark:text-zinc-200'
+                        }`}
+                      >
                         {t('sidebar.regentPanel.memoryRow')}
                       </span>
                       <span className="ml-auto truncate font-sans text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
@@ -260,13 +270,13 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       )}
                     </button>
                     {memoryExpanded && (
-                      <div className="mx-2 my-1 border-l border-neutral-300 pl-3 py-1 dark:border-zinc-700">
+                      <div className="mb-1 border-b border-neutral-100 px-2 pb-3 pt-1.5 dark:border-zinc-800/80">
                         <MemoryDetails section={memorySection} />
                       </div>
                     )}
                   </div>
 
-                  {/* Scheduled Wake-ups (1 compact row, expands inline) */}
+                  {/* Scheduled Wake-ups (1 compact row, expands into compact single-line rows) */}
                   <div>
                     <button
                       type="button"
@@ -275,13 +285,23 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       className="flex w-full items-center gap-2.5 px-2 py-1.5 text-left transition-colors hover:bg-neutral-200/60 dark:hover:bg-zinc-800"
                     >
                       <ClockIcon
-                        className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
+                        className={`h-4 w-4 shrink-0 ${
+                          wakeupsExpanded
+                            ? 'text-neutral-800 dark:text-zinc-100'
+                            : 'text-neutral-500 dark:text-zinc-400'
+                        }`}
                         aria-hidden="true"
                       />
-                      <span className="text-xs text-neutral-800 dark:text-zinc-200">
+                      <span
+                        className={`text-xs ${
+                          wakeupsExpanded
+                            ? 'font-semibold text-neutral-900 dark:text-white'
+                            : 'text-neutral-800 dark:text-zinc-200'
+                        }`}
+                      >
                         {t('sidebar.regentPanel.wakeupsRow')}
                       </span>
-                      <span className="ml-auto border border-neutral-200 bg-white px-1.5 py-0.5 font-sans text-[10.5px] tabular-nums text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                      <span className="ml-auto font-sans text-[11px] tabular-nums text-neutral-500 dark:text-zinc-400">
                         {t('sidebar.regentPanel.wakeupsCount', { count: wakeups.length })}
                       </span>
                       {wakeupsExpanded ? (
@@ -297,34 +317,40 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       )}
                     </button>
                     {wakeupsExpanded && (
-                      <div className="mx-2 my-1 space-y-1 border-l border-neutral-300 pl-3 py-1 dark:border-zinc-700">
+                      <div className="mb-1 border-b border-neutral-100 px-2 pb-2.5 pt-1 dark:border-zinc-800/80">
                         {wakeups.length === 0 ? (
-                          <p className="py-1 text-[11px] text-neutral-500 dark:text-zinc-400">
+                          <p className="py-1 text-[11px] text-neutral-400 dark:text-zinc-500">
                             {t('sidebar.regentPanel.noWakeups')}
                           </p>
                         ) : (
-                          wakeups.map((w) => (
-                            <div key={w.id} className="flex items-start justify-between gap-2 py-1">
-                              <div className="min-w-0 flex-1">
-                                <div className="font-mono text-[10.5px] tabular-nums text-neutral-700 dark:text-zinc-200">
-                                  {w.nextRunAt ? formatWakeTime(w.nextRunAt, locale) : w.schedule}
-                                </div>
-                                <p className="mt-0.5 text-[11px] leading-snug text-neutral-600 dark:text-zinc-300">
-                                  {w.name}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={cancellingWakeupId === w.id}
-                                onClick={() => void handleCancelWakeup(w)}
-                                title={t('sidebar.regentPanel.cancelWakeup')}
-                                aria-label={t('sidebar.regentPanel.cancelWakeup')}
-                                className="flex h-5 w-5 shrink-0 items-center justify-center text-neutral-400 hover:bg-neutral-200 hover:text-brutal-black disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-white"
+                          <div className="space-y-0.5">
+                            {wakeups.map((w) => (
+                              <div
+                                key={w.id}
+                                className="group -mx-1 flex items-center gap-2 rounded-xs px-1 py-1 transition-colors hover:bg-neutral-100/80 dark:hover:bg-zinc-800/70"
                               >
-                                <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          ))
+                                <span
+                                  className="min-w-0 flex-1 truncate text-[11px] text-neutral-700 group-hover:text-neutral-900 dark:text-zinc-300 dark:group-hover:text-white"
+                                  title={w.name}
+                                >
+                                  {w.name}
+                                </span>
+                                <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-neutral-400 dark:text-zinc-500">
+                                  {w.nextRunAt ? formatWakeTime(w.nextRunAt, locale) : w.schedule}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={cancellingWakeupId === w.id}
+                                  onClick={() => void handleCancelWakeup(w)}
+                                  title={t('sidebar.regentPanel.cancelWakeup')}
+                                  aria-label={t('sidebar.regentPanel.cancelWakeup')}
+                                  className="flex h-4 w-4 shrink-0 items-center justify-center text-neutral-400 opacity-0 transition-opacity hover:bg-neutral-200 hover:text-brutal-black focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-white"
+                                >
+                                  <XMarkIcon className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
                     )}
@@ -363,29 +389,39 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                   type="button"
                   aria-expanded={toolsExpanded}
                   onClick={() => setToolsExpanded((v) => !v)}
-                  className="flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors hover:bg-neutral-200/60 dark:hover:bg-zinc-800"
+                  className="flex w-full items-center gap-2.5 px-2 py-1.5 text-left transition-colors hover:bg-neutral-200/60 dark:hover:bg-zinc-800"
                 >
+                  <Cog6ToothIcon
+                    className={`h-4 w-4 shrink-0 ${
+                      toolsExpanded
+                        ? 'text-neutral-800 dark:text-zinc-100'
+                        : 'text-neutral-500 dark:text-zinc-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`truncate text-xs ${
+                      toolsExpanded
+                        ? 'font-semibold text-neutral-900 dark:text-white'
+                        : 'text-neutral-800 dark:text-zinc-200'
+                    }`}
+                  >
+                    {t('sidebar.regentPanel.fixedTools', { count: fixedTools.length })}
+                  </span>
                   {toolsExpanded ? (
                     <ChevronDownIcon
-                      className="h-3.5 w-3.5 shrink-0 text-neutral-400"
+                      className="ml-auto h-3.5 w-3.5 shrink-0 text-neutral-400"
                       aria-hidden="true"
                     />
                   ) : (
                     <ChevronRightIcon
-                      className="h-3.5 w-3.5 shrink-0 text-neutral-400"
+                      className="ml-auto h-3.5 w-3.5 shrink-0 text-neutral-400"
                       aria-hidden="true"
                     />
                   )}
-                  <Cog6ToothIcon
-                    className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
-                    aria-hidden="true"
-                  />
-                  <span className={sectionTitleClass}>
-                    {t('sidebar.regentPanel.fixedTools', { count: fixedTools.length })}
-                  </span>
                 </button>
                 {toolsExpanded && (
-                  <div className="mt-1.5 flex flex-wrap gap-1 px-2">
+                  <div className="mt-1 flex flex-wrap gap-1 px-2 pb-1">
                     {fixedTools.map((tool) => (
                       <span
                         key={tool.name}
