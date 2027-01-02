@@ -9,6 +9,8 @@ confirmed yesterday.
 `importance` is already a term in hybrid search, so it is where these signals belong.
 """
 
+from datetime import date, timedelta
+
 import pytest
 
 from suzent.memory.indexer import CoreMemoryFileIndexer
@@ -139,8 +141,9 @@ async def test_vault_pages_are_scored_and_logs_are_not(tmp_path):
         async def generate(self, text):
             return [0.1, 0.2, 0.3]
 
+    expiry = date.today() + timedelta(days=30)
     page = (
-        "---\nstatus: stable\nstale_after: 2027-01-01\n---\n\n"
+        f"---\nstatus: stable\nstale_after: {expiry.isoformat()}\n---\n\n"
         "- Prefers dark mode (confirmed 20x, last 2026-08-20)"
     )
     await indexer._reindex_file(
