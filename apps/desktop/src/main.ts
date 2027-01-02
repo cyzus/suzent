@@ -32,6 +32,7 @@ import { AgentBrowser } from './agentBrowser';
 import { AgentBrowserLink } from './agentBrowserLink';
 import { Backend, StartupFailure, type StartupError } from './backend';
 import { DesktopOverlay } from './desktopOverlay';
+import { dictate } from './dictation';
 import { buildOverlayHtml, OVERLAY_CSP } from './desktopOverlayPage';
 import {
   decideClose,
@@ -495,6 +496,10 @@ function safeExternal(url: string): boolean {
 type Handler = (args: Record<string, unknown>, event: IpcMainInvokeEvent) => unknown;
 
 const commands: Record<string, Handler> = {
+  dictation: (args, event) => dictate(
+    path.join(app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources"), "TinyASR"),
+    event.sender, args, path.join(app.getPath('userData'), 'TinyASR'),
+  ),
   // 0 until the backend passed its health check; the page keeps polling.
   get_backend_port: () => backend?.port ?? 0,
   verify_user: (args) => verifyUser(String(args.reason ?? '')),

@@ -21,11 +21,12 @@ vi.mock('../hooks/useSlashCommands', () => ({
 vi.mock('./chat/MentionTextArea', () => ({
   MentionTextArea: React.forwardRef<
     unknown,
-    { value: string; disabled?: boolean; placeholder?: string }
-  >(({ value, disabled, placeholder }, _ref) => (
+    { value: string; disabled?: boolean; placeholder?: string; dictationPreview?: string }
+  >(({ value, disabled, placeholder, dictationPreview }, _ref) => (
     <div
       data-testid="editor"
       data-value={value}
+      data-dictation-preview={dictationPreview}
       data-disabled={String(Boolean(disabled))}
       data-placeholder={placeholder}
     />
@@ -384,8 +385,18 @@ describe('dictation beside voice mode', () => {
     dictationState.liveText = '今天天气不错';
     const html = render(makeVoice('idle'), '');
     expect(html).toContain('data-testid="dictation-live-text"');
-    expect(html).toContain('今天天气不错');
+    expect(html).toContain('data-dictation-preview="今天天气不错"');
+    expect(html).toContain('data-value=""');
     expect(html).not.toContain('voice.dictation.hint');
+  });
+
+  it('previews words after the draft without enabling submission', () => {
+    dictationState.status = 'recording';
+    dictationState.liveText = 'there';
+    const html = render(makeVoice('idle'), 'Hello');
+    expect(html).toContain('data-value="Hello"');
+    expect(html).toContain('data-dictation-preview=" there"');
+    expect(button(html, 'chatInput.sendMessage')).toMatch(DISABLED);
   });
 
   it('hides dictation during a call and shows its errors under the composer', () => {

@@ -57,6 +57,11 @@ try {
   );
   if (!cors) fail('the page cannot reach its backend (CORS)');
 
+  const engine = await page.evaluate(() => window.suzentDesktop.invoke('dictation', { action: 'available' }));
+  if (!engine) fail('missing native dictation helper');
+  const packs = await page.evaluate(() => window.suzentDesktop.invoke('dictation', { action: 'packs' }));
+  if (!Array.isArray(packs)) fail('missing dictation catalog');
+
   const about = await page.evaluate(() => window.suzentDesktop.invoke('get_desktop_about'));
   console.log('about', JSON.stringify(about));
   if (about.app_version !== health.version)

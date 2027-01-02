@@ -154,6 +154,7 @@ private enum class SettingsSubpage { DESKTOPS, DEMO, DESKTOP, PREFERENCES, ABOUT
 
 @Composable
 private fun MobileScreen(model: MobileModel) {
+    val dictation = remember(model.selected?.id) { HoldDictation() }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var repairScanner by remember { mutableStateOf(false) }
     if (repairScanner) PairingScanner(model) { repairScanner = false }
@@ -239,7 +240,7 @@ private fun MobileScreen(model: MobileModel) {
             }
         }
         val detail: @Composable (Boolean) -> Unit = { compact ->
-            DetailPane(model, showSettings, settingsSubpage, { settingsSubpage = it },
+            DetailPane(model, dictation, showSettings, settingsSubpage, { settingsSubpage = it },
                 back = if (compact) ({ focus.clearFocus(); returnToRegent = false; showHome = true }) else null,
                 newChat = { focus.clearFocus(); returnToRegent = false; model.create(); showSettings = false; settingsSubpage = null },
                 repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true },
@@ -263,6 +264,7 @@ private fun MobileScreen(model: MobileModel) {
         }
         // A visible conversation hosts the toast above its composer instead, matching iOS.
         val conversationVisible = model.connected && (wide || !showHome) && !showSettings && model.selected != null
+        if (conversationVisible) DictationOverlay(dictation)
         if (!conversationVisible) SuzentErrorHost(model, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
     }
 }
@@ -347,7 +349,7 @@ private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
+private fun DetailPane(model: MobileModel, dictation: HoldDictation, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
                        back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit,
                        returnToRegent: Boolean = false,
                        onReturnToRegent: () -> Unit = {},
@@ -446,13 +448,13 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         ProvideSurfaceHandler(surfaceHandler(model, selected)) {
-                            Conversation(model, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                            Conversation(model, dictation, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
                         }
                     }
                     ChatInfoColumn(model, selected.id, openQueued)
                 }
                 selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) {
-                    Conversation(model, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
+                    Conversation(model, dictation, tasksOpen = tasksOpen, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
                 }
                 else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     if (model.busy) CircularProgressIndicator() else Text(stringResource(R.string.select_conversation), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1518,6 +1520,22 @@ private fun PreferencesSettingsView(model: MobileModel, back: () -> Unit) {
         SettingsSubpageHeader(stringResource(R.string.preferences), back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
             PreferencesSection(model, showHeader = false)
+            SettingsSection(stringResource(R.string.dictate_packs))
+            var choosing by remember { mutableStateOf(false) }
+            val modes = mapOf(RecognitionMode.AUTO to stringResource(R.string.dictate_auto),
+                RecognitionMode.SYSTEM to stringResource(R.string.dictate_system), RecognitionMode.TINYASR to "TinyASR")
+            val label = stringResource(R.string.dictate_method)
+            PreferenceRow(label, modes.getValue(AppPreferences.recognition)) { choosing = true }
+            if (choosing) SuzentSelectionPanel(label, modes.map { it.key.name to it.value },
+                AppPreferences.recognition.name, dismiss = { choosing = false }) { picked ->
+                AppPreferences.recognition = RecognitionMode.valueOf(picked)
+                choosing = false
+            }
+            when (AppPreferences.recognition) {
+                RecognitionMode.AUTO -> SettingsFooter(stringResource(R.string.dictate_auto_hint))
+                RecognitionMode.TINYASR -> DictationPacks()
+                RecognitionMode.SYSTEM -> Unit
+            }
         }
     }
 }
@@ -1676,6 +1694,7 @@ private fun surfaceHandler(model: MobileModel, chat: Chat): SurfaceHandler {
 @Composable
 private fun ColumnScope.Conversation(
     model: MobileModel,
+    dictation: HoldDictation,
     tasksOpen: Boolean,
     returnToRegent: Boolean = false,
     onReturnToRegent: () -> Unit = {},
@@ -1965,6 +1984,29 @@ private fun ColumnScope.Conversation(
     // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
     // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
     val inset = if (chat.id.isEmpty()) 10.dp else 4.dp
+    val canDictate = !model.voice.active && !model.busy && model.device?.permissions?.send == true
+    val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val holdField = canDictate && (dictation.current?.field ?: (!expanded && model.draft.isEmpty() && !attachmentsExpanded))
+    var focusAfterDictation by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(focusAfterDictation) {
+        if (focusAfterDictation) {
+            fieldFocus.requestFocus()
+            keyboard?.show()
+            focusAfterDictation = false
+        }
+    }
+    val finishDictation: (String, Boolean) -> Unit = { text, send ->
+        if (model.selected?.id == chat.id) {
+            if (send && !model.streaming && !chat.running && (chat.id.isNotEmpty() || model.device?.permissions?.createChats == true)) {
+                model.sendPrompt(text)
+            } else {
+                model.draft = appendDictation(model.draft, text)
+                focusAfterDictation = true
+            }
+        }
+    }
+    val actionWidth = (if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp) +
+        (if (canDictate && !holdField) 44.dp else 0.dp)
     val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp + inset)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
     // Each part that comes and goes animates its own height; sizing the whole panel as well chased the
@@ -1986,6 +2028,7 @@ private fun ColumnScope.Conversation(
         }
         }
         PendingAttachmentStrip(model)
+        if (canDictate) DictationHint(dictation)
         // The two rows share a column with no spacing: the gap above the second row is inside it and closes with it,
         // so a closed composer is exactly one 44dp row and the send button sits centred on it.
         Column {
@@ -1994,20 +2037,27 @@ private fun ColumnScope.Conversation(
             SuzentIconButton(onClick = {
                 attachmentsExpanded = !attachmentsExpanded
                 if (attachmentsExpanded) { focus.clearFocus(); keyboard?.hide() }
-            }, label = stringResource(R.string.attach), enabled = !model.busy && model.attachments.size < MAX_ATTACHMENTS) {
+            }, label = stringResource(R.string.attach), enabled = !model.busy && !dictation.active && model.attachments.size < MAX_ATTACHMENTS) {
                 // The plus turns into a close mark while the tray is open.
                 val turn by animateFloatAsState(if (attachmentsExpanded) 45f else 0f, composerMotion(), label = "attach turn")
                 Icon(painterResource(R.drawable.ic_attach), null, Modifier.graphicsLayer { rotationZ = turn },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        BasicTextField(value = model.draft, onValueChange = { model.draft = it }, enabled = !model.busy,
-            // One line is exactly 44dp, the height of the buttons beside it, so the send button lines up with it.
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-            decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
-        Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            BasicTextField(value = model.draft, onValueChange = { if (!dictation.active) model.draft = it },
+                readOnly = dictation.active, enabled = !model.busy,
+                // One line is exactly 44dp, the height of the buttons beside it, so the send button lines up with it.
+                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded || dictation.active) 6 else 1,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+                decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (!holdField && model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+            if (holdField) DictationButton(dictation, onTap = {
+                fieldFocus.requestFocus()
+                keyboard?.show()
+            }, onResult = finishDictation)
+        }
+        if (!expanded) Spacer(Modifier.width(actionWidth))
         }
         // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.
         Row(Modifier.fillMaxWidth().keyboardReveal().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2023,13 +2073,15 @@ private fun ColumnScope.Conversation(
                 }
 
             }
-            Spacer(Modifier.size(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
+            Spacer(Modifier.width(actionWidth).height(44.dp))
         }
         }
     }
-    // One persistent action stays at the animated panel's bottom edge in both layouts.
-    Box(Modifier.align(Alignment.BottomEnd).padding(inset)) {
-        SendAction(model, chat, startVoice)
+    // Keep the mic mounted as the keyboard moves so an active press isn't interrupted.
+    Row(Modifier.align(Alignment.BottomEnd).padding(inset).width(actionWidth),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (canDictate && !holdField) DictationButton(dictation, onResult = finishDictation)
+        if (!dictation.active) SendAction(model, chat, startVoice)
     }
     }
     }

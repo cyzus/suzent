@@ -67,6 +67,7 @@ interface MentionTextAreaProps {
   onQueryChange?: (query: string | null) => void;
   onScroll?: (e: React.UIEvent<HTMLDivElement>) => void;
   placeholder?: string;
+  dictationPreview?: string;
   disabled?: boolean;
   className?: string;
   style?: React.CSSProperties;
@@ -387,6 +388,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
       onQueryChange,
       onScroll,
       placeholder,
+      dictationPreview,
       disabled,
       className,
       style,
@@ -616,7 +618,8 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
         aria-multiline="true"
         contentEditable={!disabled}
         suppressContentEditableWarning
-        data-placeholder={placeholder}
+        data-placeholder={dictationPreview ? undefined : placeholder}
+        data-dictation-preview={dictationPreview || undefined}
         style={style}
         className={`${className ?? ''} ${isEmpty ? 'is-empty' : ''}`.trim()}
         onInput={emitChange}

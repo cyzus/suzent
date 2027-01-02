@@ -74,15 +74,9 @@ export const DictationBar: React.FC<DictationBarProps> = ({ dictation }) => {
         )}
       </div>
       {liveText && (
-        // Reversed column keeps the newest words in view as the text grows.
-        <div className="mt-1 flex max-h-[4.5rem] flex-col-reverse overflow-y-auto">
-          <p
-            data-testid="dictation-live-text"
-            className="text-sm leading-snug whitespace-pre-wrap text-neutral-600 dark:text-zinc-300"
-          >
-            {liveText}
-          </p>
-        </div>
+        <span className="sr-only" data-testid="dictation-live-text" aria-live="polite">
+          {liveText}
+        </span>
       )}
     </section>
   );

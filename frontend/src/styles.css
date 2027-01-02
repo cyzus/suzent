@@ -3411,6 +3411,13 @@
     position: relative;
   }
 
+  /* Keep provisional words outside the editable DOM and its undo history. */
+  .mention-editor[data-dictation-preview]::after {
+    content: attr(data-dictation-preview);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+
   .mention-editor.is-empty::before {
     content: attr(data-placeholder);
     position: absolute;
