@@ -4899,7 +4899,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           : 'h-full overflow-y-auto overflow-x-hidden px-4 md:px-6 pt-3 pb-6 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
                       }
                     >
-                      {!childTaskId && safeMessages.length === 0 && !showTransientAssistant ? (
+                      {isProbablyLoadingChatMessages || showChatLoadFailed ? null : !childTaskId &&
+                        safeMessages.length === 0 &&
+                        !showTransientAssistant ? (
                         <NewChatView
                           input={input}
                           setInput={setInput}

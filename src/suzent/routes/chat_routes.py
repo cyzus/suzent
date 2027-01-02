@@ -37,8 +37,11 @@ from suzent.core.focal_agent import (
     focal_wakeups,
     get_or_create_focal_chat,
 )
+from suzent.core.citation_codec import preserve_citation_sources
 from suzent.core.prompt_row import display_name, prewrite_prompt
 from suzent.database import get_database
+from suzent.database.chat_log import ChatEventLog
+from suzent.database.chat_pages import MessagePage, outline_text, read_page
 from suzent.logger import get_logger
 from suzent.streaming import stop_stream
 from suzent.core.stream_registry import (
@@ -1422,32 +1425,6 @@ def _collect_earlier_citation_sources(
     return sources
 
 
-_OUTLINE_TEXT_CHARS = 600
-
-
-def _outline_text(message: dict[str, Any]) -> str:
-    content = message.get("content")
-    if isinstance(content, str):
-        text = content
-    elif isinstance(content, list):
-        text = " ".join(
-            item.get("text", "")
-            for item in content
-            if isinstance(item, dict) and isinstance(item.get("text"), str)
-        )
-    else:
-        text = ""
-    if not text.strip() and isinstance(parts := message.get("parts"), list):
-        text = " ".join(
-            part.get("text", "")
-            for part in parts
-            if isinstance(part, dict)
-            and part.get("type") == "text"
-            and isinstance(part.get("text"), str)
-        )
-    return text.strip()[:_OUTLINE_TEXT_CHARS]
-
-
 def _build_earlier_outline(messages: list[Any]) -> list[dict[str, Any]]:
     """One light entry per minimap tick for the turns before the loaded page.
 
@@ -1461,7 +1438,7 @@ def _build_earlier_outline(messages: list[Any]) -> list[dict[str, Any]]:
         if not isinstance(message, dict):
             continue
         role = message.get("role")
-        text = _outline_text(message)
+        text = outline_text(message)
         entry: dict[str, Any] = {"index": position + 1, "text": text}
         if timestamp := message.get("timestamp"):
             entry["timestamp"] = timestamp
@@ -1568,6 +1545,41 @@ def _fast_desktop_chat_etag(
     return f'W/"{digest}"'
 
 
+def _display_page(
+    chat_log: ChatEventLog, chat_id: str, limit: int | None, before: int | None
+) -> MessagePage | None:
+    from suzent.core.display_log import merge_streamed_message
+    from suzent.core.live_turn import get_live_turns
+    from suzent.mobile.compact import slice_messages_window
+
+    with chat_log.lock(chat_id):
+        live = get_live_turns().overlay(chat_id)
+        if (limit is not None or before is not None) and isinstance(
+            chat_log, ChatEventLog
+        ):
+            page = read_page(
+                chat_log,
+                chat_id,
+                limit=limit,
+                before=before,
+                live=live,
+                defer_build=True,
+            )
+            if page is not None:
+                return page
+        messages, ends = chat_log.logged_messages(chat_id)
+    if messages is None:
+        return None
+    if live:
+        messages = merge_streamed_message(messages, live)
+    window, offset, total, _ = slice_messages_window(
+        messages, limit=limit, before=before
+    )
+    return MessagePage(
+        window, offset, total, messages[:offset] if before is None else [], ends
+    )
+
+
 def _chat_payload(
     chat_id: str,
     include_runtime: bool,
@@ -1598,43 +1610,24 @@ def _chat_payload(
             title = getattr(focal, "title", None)
         if title is None:
             return None
-        with chat_log.lock(chat_id):
-            raw_messages, run_ends = chat_log.logged_messages(chat_id)
-        if raw_messages is not None:
-            messages: list[Any] = list(raw_messages)
-            from suzent.core.display_log import (
-                merge_streamed_message,
-                recover_logged_run_timing,
-            )
-            from suzent.core.live_turn import get_live_turns
+        page = _display_page(chat_log, chat_id, message_limit, message_before)
+        if page is not None:
+            from suzent.core.display_log import recover_logged_run_timing
 
-            # The reply still streaming is held in memory, not in the row.
-            if live := get_live_turns().overlay(chat_id):
-                messages = merge_streamed_message(messages, live)
-
+            messages, run_ends = page.messages, page.run_ends
             window_meta: dict[str, Any] = {}
             if paginated:
-                from suzent.mobile.compact import slice_messages_window
-
-                all_logged = messages
-                messages, offset, total, has_more = slice_messages_window(
-                    messages, limit=message_limit, before=message_before
-                )
                 window_meta = {
-                    "totalMessages": total,
-                    "messageOffset": offset,
-                    "hasMoreMessages": has_more,
+                    "totalMessages": page.total,
+                    "messageOffset": page.offset,
+                    "hasMoreMessages": page.offset > 0,
                 }
-                if offset > 0 and message_before is None:
-                    window_meta["earlierOutline"] = _build_earlier_outline(
-                        all_logged[:offset]
-                    )
+                if page.earlier:
+                    window_meta["earlierOutline"] = _build_earlier_outline(page.earlier)
             if messages:
                 messages = chat_log.resolve_media(messages)
                 messages = recover_logged_run_timing(messages, run_ends=run_ends)
-                from suzent.core.chat_processor import _preserve_citation_sources
-
-                messages = _preserve_citation_sources(messages, [])
+                messages = preserve_citation_sources(messages, [])
             return {
                 "id": chat_id,
                 "title": title,
@@ -1657,34 +1650,17 @@ def _chat_payload(
             row = get_or_create_focal_chat()
         if row is None:
             return None
-        with chat_log.lock(chat_id):
-            raw_messages, run_ends = chat_log.logged_messages(chat_id)
-        if raw_messages is not None:
-            all_messages: list[Any] = list(raw_messages)
-            from suzent.core.display_log import (
-                merge_streamed_message,
-                recover_logged_run_timing,
-            )
-            from suzent.core.live_turn import get_live_turns
-            from suzent.mobile.compact import slice_messages_window
+        page = _display_page(chat_log, chat_id, message_limit, message_before)
+        if page is not None:
+            from suzent.core.display_log import recover_logged_run_timing
 
-            if live := get_live_turns().overlay(chat_id):
-                all_messages = merge_streamed_message(all_messages, live)
-
-            window, offset, total, has_more = slice_messages_window(
-                all_messages, limit=message_limit, before=message_before
-            )
-            earlier_citations = (
-                _collect_earlier_citation_sources(all_messages[:offset])
-                if offset > 0 and message_before is None
-                else []
-            )
+            window, run_ends = page.messages, page.run_ends
+            offset, total, has_more = page.offset, page.total, page.offset > 0
+            earlier_citations = _collect_earlier_citation_sources(page.earlier)
             if window:
                 window = chat_log.resolve_media(window)
                 window = recover_logged_run_timing(window, run_ends=run_ends)
-                from suzent.core.chat_processor import _preserve_citation_sources
-
-                window = _preserve_citation_sources(window, [])
+                window = preserve_citation_sources(window, [])
 
             response_chat = row.model_dump(
                 mode="json", by_alias=True, exclude={"messages", "agent_state"}
@@ -1696,9 +1672,7 @@ def _chat_payload(
             if earlier_citations:
                 response_chat["earlierCitationSources"] = earlier_citations
             if offset > 0 and message_before is None:
-                response_chat["earlierOutline"] = _build_earlier_outline(
-                    all_messages[:offset]
-                )
+                response_chat["earlierOutline"] = _build_earlier_outline(page.earlier)
             response_chat["projectId"] = db.get_chat_project_id(chat_id)
             return _attach_desktop_runtime_fields(
                 db, chat_id, row, response_chat, has_messages=total > 0
@@ -1737,9 +1711,7 @@ def _chat_payload(
             if live := get_live_turns().overlay(chat_id):
                 messages = merge_streamed_message(messages, live)
         if messages:
-            from suzent.core.chat_processor import _preserve_citation_sources
-
-            messages = _preserve_citation_sources(messages, [])
+            messages = preserve_citation_sources(messages, [])
         return {
             "id": chat.id,
             "title": chat.title,
@@ -1774,9 +1746,7 @@ def _chat_payload(
                 response_chat["messages"] = merge_streamed_message(
                     response_chat["messages"], live
                 )
-        from suzent.core.chat_processor import _preserve_citation_sources
-
-        response_chat["messages"] = _preserve_citation_sources(
+        response_chat["messages"] = preserve_citation_sources(
             response_chat["messages"], []
         )
     if not include_runtime:
@@ -1827,7 +1797,10 @@ def _attach_desktop_runtime_fields(
         str((chat.config or {}).get("runtime", "native")).lower() != "acp"
     )
     if (
-        context_usage.get("context_tokens") is None
+        # Legacy token estimation folds the full agent state. Paginated reads
+        # only report persisted counters until the next turn refreshes them.
+        "messageOffset" not in response_chat
+        and context_usage.get("context_tokens") is None
         and is_native_runtime
         and has_messages
     ):

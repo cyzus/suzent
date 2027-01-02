@@ -417,6 +417,20 @@ interface TabConfig {
   pinned: boolean;
 }
 
+// Hidden tabs can start network requests and mount hundreds of controls.
+// Keep their state (including file navigation) after the first visit.
+function SidebarTabContent({
+  visible,
+  children,
+}: {
+  visible: boolean;
+  children: React.ReactNode;
+}): React.ReactNode {
+  const [opened, setOpened] = useState(visible);
+  if (visible && !opened) setOpened(true);
+  return visible || opened ? children : null;
+}
+
 export const RightSidebar: React.FC<RightSidebarProps> = ({
   isOpen,
   onClose,
@@ -1167,6 +1181,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       <button
         type="button"
         onClick={() => {
+          externalFileReturn.current = null;
           onClearFileToPreview?.();
           setActiveTab(regentStatusTabRef.current);
         }}
@@ -1270,6 +1285,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   // New chat: in overlay mode hide entirely; on desktop only the tools tab expands.
   const isNewChatOverlayHidden = isNewChat && isOverlayMode;
   const effectiveOpen = isOpen && (!isNewChat || activeTab === 'tools');
+  const filesPanel = (
+    <SidebarTabContent visible={effectiveOpen && activeTab === 'files'}>
+      <SandboxFiles
+        onViewModeChange={setIsFileExpanded}
+        externalFilePath={fileToPreview?.path ?? null}
+        externalFileName={fileToPreview?.name ?? null}
+        externalLine={fileToPreview?.line}
+        externalSnapshot={fileToPreview?.snapshot}
+        externalVersion={fileToPreview?.version}
+        externalFileNonce={fileToPreview?.nonce ?? null}
+        onMaximize={onMaximizeFile}
+        onExternalFileClosed={handleExternalFileClosed}
+      />
+    </SidebarTabContent>
+  );
+  const toolsPanel = (
+    <SidebarTabContent visible={effectiveOpen && !isNewChatOverlayHidden && activeTab === 'tools'}>
+      {isFocal ? <FocalToolsPanel /> : <ToolsPanel />}
+    </SidebarTabContent>
+  );
+  const repositoryPanel = (
+    <SidebarTabContent visible={effectiveOpen && !isFocal && activeTab === 'context'}>
+      {currentChatId && <RepositoryContextView chatId={currentChatId} />}
+    </SidebarTabContent>
+  );
   const isCoveringChat = coveringChat && effectiveOpen && !isOverlayMode;
   const availableCoverWidth = Math.max(
     MIN_RIGHT_SIDEBAR_WIDTH_PX,
@@ -1402,19 +1442,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'files' ? 'flex' : 'hidden'}`}
                 >
                   {backFromFocalFiles}
-                  <div className="flex-1 min-h-0">
-                    <SandboxFiles
-                      onViewModeChange={setIsFileExpanded}
-                      externalFilePath={fileToPreview?.path ?? null}
-                      externalFileName={fileToPreview?.name ?? null}
-                      externalLine={fileToPreview?.line}
-                      externalSnapshot={fileToPreview?.snapshot}
-                      externalVersion={fileToPreview?.version}
-                      externalFileNonce={fileToPreview?.nonce ?? null}
-                      onMaximize={onMaximizeFile}
-                      onExternalFileClosed={handleExternalFileClosed}
-                    />
-                  </div>
+                  <div className="flex-1 min-h-0">{filesPanel}</div>
                 </div>
                 <div
                   className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'artifacts' ? 'flex' : 'hidden'}`}
@@ -1428,9 +1456,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   className={`flex-1 h-full flex-col min-h-0 ${!isFocal && activeTab === 'context' ? 'flex' : 'hidden'}`}
                 >
                   {backToOverview}
-                  <div className="flex-1 min-h-0">
-                    {currentChatId && <RepositoryContextView chatId={currentChatId} />}
-                  </div>
+                  <div className="flex-1 min-h-0">{repositoryPanel}</div>
                 </div>
                 <div
                   className={`flex-1 h-full flex flex-col ${activeTab === 'browser' ? 'flex' : 'hidden'}`}
@@ -1478,7 +1504,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 <div
                   className={`flex-1 h-full flex flex-col min-h-0 ${activeTab === 'tools' ? 'flex' : 'hidden'}`}
                 >
-                  {currentChatId === FOCAL_CHAT_ID ? <FocalToolsPanel /> : <ToolsPanel />}
+                  {toolsPanel}
                 </div>
               </div>
             </div>
@@ -1521,19 +1547,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'files' ? 'flex' : 'hidden'}`}
                 >
                   {backFromFocalFiles}
-                  <div className="flex-1 min-h-0">
-                    <SandboxFiles
-                      onViewModeChange={setIsFileExpanded}
-                      externalFilePath={fileToPreview?.path ?? null}
-                      externalFileName={fileToPreview?.name ?? null}
-                      externalLine={fileToPreview?.line}
-                      externalSnapshot={fileToPreview?.snapshot}
-                      externalVersion={fileToPreview?.version}
-                      externalFileNonce={fileToPreview?.nonce ?? null}
-                      onMaximize={onMaximizeFile}
-                      onExternalFileClosed={handleExternalFileClosed}
-                    />
-                  </div>
+                  <div className="flex-1 min-h-0">{filesPanel}</div>
                 </div>
                 <div
                   className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'artifacts' ? 'flex' : 'hidden'}`}
@@ -1547,9 +1561,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   className={`flex-1 h-full flex-col min-h-0 ${!isFocal && activeTab === 'context' ? 'flex' : 'hidden'}`}
                 >
                   {backToOverview}
-                  <div className="flex-1 min-h-0">
-                    {currentChatId && <RepositoryContextView chatId={currentChatId} />}
-                  </div>
+                  <div className="flex-1 min-h-0">{repositoryPanel}</div>
                 </div>
                 <div
                   className={`flex-1 h-full flex flex-col ${activeTab === 'browser' ? 'flex' : 'hidden'}`}
@@ -1597,7 +1609,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 <div
                   className={`flex-1 h-full flex flex-col min-h-0 ${activeTab === 'tools' ? 'flex' : 'hidden'}`}
                 >
-                  {currentChatId === FOCAL_CHAT_ID ? <FocalToolsPanel /> : <ToolsPanel />}
+                  {toolsPanel}
                 </div>
               </div>
             </div>
@@ -1612,30 +1624,32 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         >
           {currentChatId !== FOCAL_CHAT_ID && backToOverview}
           <div className="flex-1 min-h-0">
-            <TaskPanel
-              navigationError={taskNavigationError}
-              onDismissError={onDismissTaskError}
-              goal={goalMatchesChat ? goal : null}
-              tasks={goalMatchesChat ? tasks : []}
-              kanban={kanban}
-              projectName={currentProjectName}
-              chatTitles={chatTitles}
-              focal={currentChatId === FOCAL_CHAT_ID}
-              onOpenTask={async (task) => {
-                // Marked before the switch, so the header sees the mark the moment
-                // the chat becomes current, and taken back if it never does.
-                const marked = currentChatId === FOCAL_CHAT_ID ? task.chatId : null;
-                if (marked) markOpenedFromRegent(marked);
-                const opened = (await onOpenTask?.(task)) ?? false;
-                if (!opened && marked) unmarkOpenedFromRegent(marked);
-                if (opened) {
-                  if (isCoveringChat) dockSidebar(sidebarWidth ?? getDesktopDefaultWidth());
-                  if (isOverlayMode) onClose();
-                }
-                return opened;
-              }}
-              onOpenChat={openChatFromBoard}
-            />
+            <SidebarTabContent visible={!isFocal && effectiveOpen && activeTab === 'plan'}>
+              <TaskPanel
+                navigationError={taskNavigationError}
+                onDismissError={onDismissTaskError}
+                goal={goalMatchesChat ? goal : null}
+                tasks={goalMatchesChat ? tasks : []}
+                kanban={kanban}
+                projectName={currentProjectName}
+                chatTitles={chatTitles}
+                focal={currentChatId === FOCAL_CHAT_ID}
+                onOpenTask={async (task) => {
+                  // Marked before the switch, so the header sees the mark the moment
+                  // the chat becomes current, and taken back if it never does.
+                  const marked = currentChatId === FOCAL_CHAT_ID ? task.chatId : null;
+                  if (marked) markOpenedFromRegent(marked);
+                  const opened = (await onOpenTask?.(task)) ?? false;
+                  if (!opened && marked) unmarkOpenedFromRegent(marked);
+                  if (opened) {
+                    if (isCoveringChat) dockSidebar(sidebarWidth ?? getDesktopDefaultWidth());
+                    if (isOverlayMode) onClose();
+                  }
+                  return opened;
+                }}
+                onOpenChat={openChatFromBoard}
+              />
+            </SidebarTabContent>
           </div>
         </div>
       </div>

@@ -217,8 +217,8 @@ export const RegentHeartbeatSection: React.FC = () => {
 
   const intervalBadge =
     intervalMinutes >= 60 && intervalMinutes % 60 === 0
-      ? `${intervalMinutes / 60}h`
-      : `${intervalMinutes}m`;
+      ? t('chatWindow.heartbeatHours', { hours: intervalMinutes / 60 })
+      : t('chatWindow.heartbeatMinutes', { minutes: intervalMinutes });
 
   const statusPill = pulse.inFlightForChat
     ? { label: t('chatWindow.heartbeatRunningShort'), cls: 'text-brutal-blue font-medium' }
@@ -388,13 +388,15 @@ export const RegentHeartbeatSection: React.FC = () => {
                   key={mins}
                   type="button"
                   onClick={() => void handleSetInterval(mins)}
-                  className={`flex-1 border py-0.5 font-mono text-[10px] transition-colors ${
+                  className={`flex-1 whitespace-nowrap border px-1 py-0.5 font-mono text-[10px] transition-colors ${
                     intervalMinutes === mins
                       ? 'border-neutral-900 bg-neutral-900 font-semibold text-white dark:border-zinc-200 dark:bg-zinc-200 dark:text-zinc-900'
                       : 'border-neutral-200 bg-white text-neutral-600 hover:border-neutral-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-500'
                   }`}
                 >
-                  {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+                  {mins >= 60
+                    ? t('chatWindow.heartbeatHours', { hours: mins / 60 })
+                    : t('chatWindow.heartbeatMinutes', { minutes: mins })}
                 </button>
               ))}
               <input
