@@ -588,6 +588,11 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
           const el = divRef.current;
           const sel = window.getSelection();
           if (!el || !sel) return;
+          // Clearing contentEditable leaves a lone <br> behind; strip it before
+          // placing the caret at the end so appended text starts on line 1.
+          if (el.textContent === '' && !el.querySelector(CHIP_SELECTOR)) {
+            el.replaceChildren();
+          }
           el.focus();
           const end = document.createRange();
           end.selectNodeContents(el);
