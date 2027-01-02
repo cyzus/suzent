@@ -195,4 +195,74 @@ async def test_overlapping_steer_send_keeps_newest_steer_as_owner(monkeypatch, t
     assert resp1.status_code == 202
     assert resp2.status_code == 202
     assert started_steers == ["newer"]
-    assert chat_id not in chat_routes._in_flight_steers
+    assert chat_id not in chat_routes._in_flight_stream_tokens
+
+
+async def test_steer_during_pending_chat_send_supersedes_original_send(
+    monkeypatch, temp_db
+):
+    """A /chat/steer-send arriving while /chat/send is prewriting must not be clobbered."""
+    import asyncio
+    import threading
+    from unittest.mock import MagicMock
+
+    from suzent.core.chat_processor import ChatProcessor
+    from suzent.routes import chat_routes
+
+    monkeypatch.setattr(chat_routes, "get_database", lambda: temp_db)
+    chat_id = temp_db.create_chat("Send then steer", {})
+
+    send_entered = threading.Event()
+    release_send = threading.Event()
+    started: list[tuple[str, str]] = []
+
+    def staged_prewrite(cid, msg, files, client_message_id=None):
+        if msg == "original":
+            send_entered.set()
+            assert release_send.wait(5), "original send prewrite was never released"
+        return msg, True
+
+    async def fake_process_turn(*args, **kwargs):
+        started.append(("send", kwargs["message_content"]))
+        yield 'data: {"type": "RUN_FINISHED"}\n\n'
+
+    async def fake_process_steer(*args, **kwargs):
+        started.append(("steer", kwargs["steer_message"]))
+        yield 'data: {"type": "RUN_FINISHED"}\n\n'
+
+    monkeypatch.setattr(chat_routes, "prewrite_prompt", staged_prewrite)
+    monkeypatch.setattr(ChatProcessor, "process_turn", fake_process_turn)
+    monkeypatch.setattr(ChatProcessor, "process_steer", fake_process_steer)
+
+    def _make_request(payload: dict):
+        req = MagicMock()
+
+        async def _json():
+            return payload
+
+        req.json = _json
+        return req
+
+    send_task = asyncio.create_task(
+        chat_routes.chat_send(
+            _make_request({"chat_id": chat_id, "message": "original"})
+        )
+    )
+    await asyncio.to_thread(send_entered.wait, 3)
+
+    steer_resp = await chat_routes.steer_chat_send(
+        _make_request({"chat_id": chat_id, "message": "redirect"})
+    )
+    release_send.set()
+    send_resp = await send_task
+
+    if chat_routes._chat_send_tasks:
+        await asyncio.gather(
+            *list(chat_routes._chat_send_tasks), return_exceptions=True
+        )
+
+    assert send_resp.status_code == 202
+    assert steer_resp.status_code == 202
+    assert started == [("steer", "redirect")]
+    assert chat_id not in chat_routes._in_flight_chat_sends
+    assert chat_id not in chat_routes._in_flight_stream_tokens

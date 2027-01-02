@@ -249,3 +249,44 @@ async def test_trigger_job_now_does_not_double_run_while_db_load_is_in_flight(
 
     assert runs == [job_id]
     assert job_id not in brain._in_flight
+
+
+@pytest.mark.asyncio
+async def test_tick_revalidates_due_schedule_after_off_thread_list(
+    temp_db, monkeypatch
+):
+    """A stale due snapshot from list_cron_jobs must not re-fire a job whose next_run_at moved."""
+    import asyncio
+
+    job_id = temp_db.create_cron_job(
+        name="hourly", cron_expr="0 * * * *", prompt="check", active=True
+    )
+    past = datetime.now() - timedelta(minutes=1)
+    future = datetime.now() + timedelta(hours=1)
+    temp_db.update_cron_job_run_state(job_id, next_run_at=past)
+    stale_snapshot = temp_db.list_cron_jobs(active_only=True)
+
+    # Simulate Run Now completing and advancing next_run_at while _tick awaited list_cron_jobs.
+    temp_db.update_cron_job_run_state(job_id, next_run_at=future)
+    monkeypatch.setattr(scheduler_mod, "get_database", lambda: temp_db)
+    monkeypatch.setattr(
+        temp_db, "list_cron_jobs", lambda active_only=True: stale_snapshot
+    )
+
+    runs: list[int] = []
+    brain = SchedulerBrain()
+    monkeypatch.setattr(scheduler_mod, "sync_heartbeat_tasks", lambda db: None)
+
+    async def fake_run(db, job, chat_id, *, bound=False, payload=None):
+        runs.append(job.id)
+
+    monkeypatch.setattr(brain, "_run_scheduled_task", fake_run)
+
+    await brain._tick()
+    for _ in range(50):
+        if not brain._in_flight:
+            break
+        await asyncio.sleep(0.02)
+
+    assert runs == []
+    assert job_id not in brain._in_flight

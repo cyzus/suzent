@@ -55,13 +55,20 @@ logger = get_logger(__name__)
 _chat_send_tasks: set[asyncio.Task[None]] = set()
 _worktree_cleanup_tasks: set[asyncio.Task[Any]] = set()
 # Chats currently awaiting prompt persistence before registering a background
-# stream. Maps chat_id -> client_message_id so concurrent /chat/send requests
-# cannot both pass is_background_streaming() and overwrite each other.
-_in_flight_chat_sends: dict[str, str | None] = {}
-# Latest in-flight /chat/steer-send token per chat_id. Prevents an earlier steer
-# whose off-loop prewrite finishes last from registering over a newer steer.
-_in_flight_steers: dict[str, int] = {}
-_steer_token_seq: int = 0
+# stream. Maps chat_id -> (token, client_message_id) so concurrent /chat/send
+# requests cannot both pass is_background_streaming() and overwrite each other.
+_in_flight_chat_sends: dict[str, tuple[int, str | None]] = {}
+# Shared per-chat pre-registration stream ownership token across /chat/send and
+# /chat/steer-send. A newer steer bumps the token so an earlier send or steer
+# finishing off-loop prewrite later cannot overwrite the newer owner's stream.
+_in_flight_stream_tokens: dict[str, int] = {}
+_stream_token_seq: int = 0
+
+
+def _next_stream_token() -> int:
+    global _stream_token_seq
+    _stream_token_seq += 1
+    return _stream_token_seq
 
 
 def _schedule_worktree_cleanup(coro: Any) -> None:
@@ -496,12 +503,14 @@ async def chat_send(request: Request) -> JSONResponse:
     if chat_id in _in_flight_chat_sends:
         if (
             client_message_id is not None
-            and _in_flight_chat_sends[chat_id] == client_message_id
+            and _in_flight_chat_sends[chat_id][1] == client_message_id
         ):
             return JSONResponse(
                 {"chat_id": chat_id, "client_message_id": client_message_id},
                 status_code=202,
             )
+        return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
+    if chat_id in _in_flight_stream_tokens:
         return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
     if is_background_streaming(chat_id):
         if client_message_id is not None and await asyncio.to_thread(
@@ -514,10 +523,11 @@ async def chat_send(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
 
     # Reserve this chat synchronously before awaiting prompt persistence so a
-    # second concurrent /chat/send cannot pass the busy check and supersede our
-    # stream. Released only after register_background_stream() takes over or on
-    # duplicate/error exit.
-    _in_flight_chat_sends[chat_id] = client_message_id
+    # second concurrent /chat/send gets 409 and a concurrent /chat/steer-send
+    # supersedes this token instead of being clobbered when prewrite completes.
+    send_token = _next_stream_token()
+    _in_flight_chat_sends[chat_id] = (send_token, client_message_id)
+    _in_flight_stream_tokens[chat_id] = send_token
     try:
         # Whether this route wrote the turn's user row, which the turn cannot infer:
         # a prompt sent again after being stopped looks exactly like the row the
@@ -536,11 +546,19 @@ async def chat_send(request: Request) -> JSONResponse:
                     {"chat_id": chat_id, "client_message_id": client_message_id},
                     status_code=202,
                 )
+            if _in_flight_stream_tokens.get(chat_id) != send_token:
+                return JSONResponse(
+                    {"chat_id": chat_id, "client_message_id": client_message_id},
+                    status_code=202,
+                )
 
         stream_queue = register_background_stream(chat_id)
         attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
     finally:
-        _in_flight_chat_sends.pop(chat_id, None)
+        if _in_flight_chat_sends.get(chat_id, (None, None))[0] == send_token:
+            _in_flight_chat_sends.pop(chat_id, None)
+        if _in_flight_stream_tokens.get(chat_id) == send_token:
+            _in_flight_stream_tokens.pop(chat_id, None)
 
     approvals_already_resolved = False
     if resume_approvals:
@@ -652,28 +670,26 @@ async def steer_chat_send(request: Request) -> JSONResponse:
     config_override = build_agent_config(
         config, require_social_tool=False, from_client=True
     )
-    global _steer_token_seq
-    _steer_token_seq += 1
-    steer_token = _steer_token_seq
-    _in_flight_steers[chat_id] = steer_token
+    steer_token = _next_stream_token()
+    _in_flight_stream_tokens[chat_id] = steer_token
     try:
         effective_runtime = await asyncio.to_thread(
             _resolve_chat_runtime, chat_id, config
         )
-        if _in_flight_steers.get(chat_id) != steer_token:
+        if _in_flight_stream_tokens.get(chat_id) != steer_token:
             return JSONResponse({"chat_id": chat_id}, status_code=202)
         stop_stream(chat_id, reason="Steered by user")
         message, prewritten = await asyncio.to_thread(
             prewrite_prompt, chat_id, message, files_list
         )
-        if _in_flight_steers.get(chat_id) != steer_token:
+        if _in_flight_stream_tokens.get(chat_id) != steer_token:
             return JSONResponse({"chat_id": chat_id}, status_code=202)
 
         stream_queue = register_background_stream(chat_id)
         attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
     finally:
-        if _in_flight_steers.get(chat_id) == steer_token:
-            _in_flight_steers.pop(chat_id, None)
+        if _in_flight_stream_tokens.get(chat_id) == steer_token:
+            _in_flight_stream_tokens.pop(chat_id, None)
 
     async def _run() -> None:
         bind_producer_replay(stream_queue.replay)

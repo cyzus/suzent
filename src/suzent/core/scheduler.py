@@ -469,13 +469,15 @@ class SchedulerBrain(BaseBrain):
 
         self._initialize_schedules()
 
-    def _spawn_job(self, job_id: int) -> bool:
+    def _spawn_job(self, job_id: int, *, require_due: bool = False) -> bool:
         """Reserve ``job_id`` in ``_in_flight`` and schedule its execution task."""
         if job_id in self._in_flight:
             return False
         self._in_flight.add(job_id)
         try:
-            asyncio.create_task(self._execute_job(job_id, _reserved=True))
+            asyncio.create_task(
+                self._execute_job(job_id, _reserved=True, require_due=require_due)
+            )
         except BaseException:
             self._in_flight.discard(job_id)
             raise
@@ -666,9 +668,11 @@ class SchedulerBrain(BaseBrain):
                 await asyncio.to_thread(self._arm, db, job, after=now)
                 continue
 
-            self._spawn_job(job.id)
+            self._spawn_job(job.id, require_due=True)
 
-    async def _execute_job(self, job_id: int, *, _reserved: bool = False):
+    async def _execute_job(
+        self, job_id: int, *, _reserved: bool = False, require_due: bool = False
+    ):
         """Execute a single scheduled task."""
         if not _reserved:
             if job_id in self._in_flight:
@@ -678,6 +682,10 @@ class SchedulerBrain(BaseBrain):
             db = get_database()
             job = await asyncio.to_thread(db.get_cron_job, job_id)
             if not job or not job.active:
+                return
+            if require_due and (
+                job.next_run_at is None or job.next_run_at > datetime.now()
+            ):
                 return
 
             bound = (job.context_mode or "isolated") == "bound" and bool(job.chat_id)
