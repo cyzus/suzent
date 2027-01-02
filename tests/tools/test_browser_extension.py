@@ -400,3 +400,36 @@ async def test_real_extension_pair_actions_preview_and_disconnect(
         server.should_exit = True
         await serving
         listener.close()
+
+
+@pytest.mark.asyncio
+async def test_extension_websocket_disconnect_does_not_close_already_closed_socket() -> (
+    None
+):
+    token = bridge.create_pairing()
+    origin = "chrome-extension://" + "a" * 32
+    closed: list[int] = []
+
+    class _FakeWebSocket:
+        headers = {"origin": origin}
+        client = type("Client", (), {"host": "127.0.0.1"})()
+
+        async def accept(self) -> None:
+            return None
+
+        async def receive_json(self) -> dict[str, str]:
+            return {"token": token}
+
+        async def send_json(self, _payload: dict[str, str]) -> None:
+            return None
+
+        async def receive_text(self) -> str:
+            raise WebSocketDisconnect(code=1005)
+
+        async def close(self, code: int = 1000) -> None:
+            closed.append(code)
+            raise WebSocketDisconnect(code=1006)
+
+    await extension_websocket(_FakeWebSocket())  # type: ignore[arg-type]
+    assert closed == []
+    assert bridge.socket is None

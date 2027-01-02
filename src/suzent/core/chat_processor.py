@@ -847,7 +847,7 @@ class ChatProcessor:
                 config["_skills_enabled"] = False
 
             config["_has_discovered_skills"] = bool(
-                discover_skill_roots(repository_context)
+                await asyncio.to_thread(discover_skill_roots, repository_context)
             )
 
         if config.get("memory_enabled") and os.getenv("SUZENT_RUN_MODE") == "service":
@@ -866,7 +866,21 @@ class ChatProcessor:
         record_turn_config(chat_id, config, getattr(agent, "_model_id", None))
 
         # 3. Build AgentDeps (replaces inject_chat_context)
-        deps = build_agent_deps(chat_id=chat_id, user_id=user_id, config=config)
+        running_loop = asyncio.get_running_loop()
+        deps = await asyncio.to_thread(
+            build_agent_deps,
+            chat_id=chat_id,
+            user_id=user_id,
+            config=config,
+        )
+        if (
+            getattr(deps, "channel_manager", None) is not None
+            and getattr(deps, "event_loop", None) is None
+        ):
+            # Desktop social fallback inside build_agent_deps cannot read
+            # asyncio.get_running_loop() from the worker thread; restore the
+            # owning loop here without changing build_agent_deps' call signature.
+            deps.event_loop = running_loop
         deps.model_id = getattr(agent, "_model_id", None) or config.get("model")
         deps.incoming_citation_sources = list(incoming_citation_sources or [])
         deps.message_origin = None if resume_approvals else message_origin
@@ -1705,8 +1719,8 @@ class ChatProcessor:
             resolve_context_limit,
         )
 
-        _budget = estimate_tokens(
-            message_history or [], resolve_context_limit(_model_id)
+        _budget = await asyncio.to_thread(
+            estimate_tokens, message_history or [], resolve_context_limit(_model_id)
         )
         if _budget.over_hard:
             message_history = ToolResultTrimmer.apply_hard_clear(

@@ -80,6 +80,8 @@ dependencies = [
     "pygit2==1.21.0",
     "suzent-identity==0.3.0",
     "certifi>=2024.7.4",
+    # Windows lacks a system IANA timezone database for stdlib zoneinfo.ZoneInfo.
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.urls]

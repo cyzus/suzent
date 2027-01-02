@@ -118,6 +118,37 @@ def has_stored_tokens(namespace: str) -> bool:
     )
 
 
+_PERMANENT_REFRESH_ERRORS = frozenset(
+    {"invalid_grant", "invalid_client", "unauthorized_client", "invalid_token"}
+)
+
+
+async def _is_permanent_refresh_rejection(response: Any) -> bool:
+    """Return True when a refresh error response proves stored credentials are invalid.
+
+    Transient failures (HTTP 408/429/5xx or temporary OAuth errors) must keep
+    the stored refresh token intact so a later turn can retry once the server
+    recovers.
+    """
+    status = getattr(response, "status_code", 0)
+    if status in {408, 429} or status >= 500 or status < 400:
+        return False
+
+    error_code: str | None = None
+    try:
+        if hasattr(response, "aread"):
+            await response.aread()
+        payload = response.json()
+        if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+            error_code = payload["error"].strip().lower()
+    except Exception:
+        error_code = None
+
+    if error_code is not None:
+        return error_code in _PERMANENT_REFRESH_ERRORS
+    return status in {400, 401}
+
+
 def _oauth_class(*, google_calendar: bool = False):
     from fastmcp.client.auth.oauth import OAuth
 
@@ -163,6 +194,24 @@ def _oauth_class(*, google_calendar: bool = False):
             finally:
                 self.context.protocol_version = saved_version
 
+        async def _clear_stored_tokens(self) -> None:
+            storage = self.context.storage
+            token_store = getattr(storage, "_storage_oauth_token", None)
+            token_key_fn = getattr(storage, "_get_token_cache_key", None)
+            kv_store = getattr(storage, "_key_value_store", None)
+            expiry_key_fn = getattr(storage, "_get_token_expiry_cache_key", None)
+            if token_store is not None and callable(token_key_fn):
+                await token_store.delete(key=token_key_fn())
+                if kv_store is not None and callable(expiry_key_fn):
+                    await kv_store.delete(
+                        key=expiry_key_fn(),
+                        collection="mcp-oauth-token-expiry",
+                    )
+                return
+            clear = getattr(storage, "clear", None)
+            if callable(clear):
+                await clear()
+
         async def _handle_refresh_response(self, response) -> bool:
             previous_refresh = (
                 self.context.current_tokens.refresh_token
@@ -170,6 +219,17 @@ def _oauth_class(*, google_calendar: bool = False):
                 else None
             )
             ok = await super()._handle_refresh_response(response)
+            if not ok and await _is_permanent_refresh_rejection(response):
+                # mcp's base handler only clears in-memory tokens and resets
+                # `_initialized = False`, which would otherwise reload the same
+                # rejected refresh token from persistent storage on every turn.
+                try:
+                    await self._clear_stored_tokens()
+                except Exception as exc:
+                    logger.debug(
+                        "Failed to clear rejected OAuth tokens from storage: {}", exc
+                    )
+                return False
             if (
                 ok
                 and previous_refresh

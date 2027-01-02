@@ -104,8 +104,10 @@ def tolerant(
         """
 
         _entries: int = 0
-        # None while not entered; whether the first entry's connect worked.
+        # None while not entered; whether the current connection is usable.
         _connected: bool | None = None
+        # Whether `self.wrapped.__aenter__()` succeeded in this entry cycle.
+        _entered_wrapped: bool = False
         _lock: asyncio.Lock | None = None
 
         def _guard(self) -> asyncio.Lock:
@@ -117,6 +119,7 @@ def tolerant(
             async with self._guard():
                 if self._entries == 0:
                     self._connected = await self._connect()
+                    self._entered_wrapped = bool(self._connected)
                 self._entries += 1
             return self
 
@@ -145,8 +148,10 @@ def tolerant(
                 self._entries -= 1
                 if self._entries > 0:
                     return None
-                connected, self._connected = self._connected, None
-                if not connected:
+                entered_wrapped = self._entered_wrapped
+                self._connected = None
+                self._entered_wrapped = False
+                if not entered_wrapped:
                     return None
                 try:
                     return await self.wrapped.__aexit__(*args)
@@ -155,11 +160,12 @@ def tolerant(
                     return None
 
         async def get_tools(self, ctx):
-            if self._connected is False:
+            if not self._connected:
                 return {}
             try:
                 tools = await self.wrapped.get_tools(ctx)
             except Exception as exc:
+                self._connected = False
                 self._fail(describe_error(exc))
                 return {}
             remember_tools(
@@ -175,11 +181,12 @@ def tolerant(
             return tools
 
         async def get_instructions(self, ctx):
-            if self._connected is False:
+            if not self._connected:
                 return None
             try:
                 return await super().get_instructions(ctx)
             except Exception as exc:
+                self._connected = False
                 self._fail(describe_error(exc))
                 return None
 

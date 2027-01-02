@@ -4,6 +4,7 @@ API routes for skill management.
 
 import asyncio
 import shutil
+import threading
 
 from starlette.responses import JSONResponse
 
@@ -13,13 +14,18 @@ from suzent.skills.manager import get_skill_manager_for_chat
 from suzent.skills.vault import vault_skills_dir
 from suzent.tools.filesystem.path_resolver import PathResolver
 
+# Serializes skill-state load -> mutate -> save across concurrent toggle
+# requests running in worker threads so overlapping writes cannot discard
+# each other's changes to skills.json.
+_skill_state_lock = threading.Lock()
+
 
 async def get_skills(request):
     """
     Get list of available skills with metadata.
     """
     chat_id = request.query_params.get("chat_id")
-    manager = get_skill_manager_for_chat(chat_id)
+    manager = await asyncio.to_thread(get_skill_manager_for_chat, chat_id)
     skills = manager.loader.list_skills()
 
     response_data = [
@@ -62,32 +68,38 @@ async def toggle_skill(request):
         return JSONResponse({"error": "Skill id is required"}, status_code=400)
 
     chat_id = request.query_params.get("chat_id")
-    manager = get_skill_manager_for_chat(chat_id)
 
-    # Check if skill exists
-    skill = manager.loader.get_skill(skill_name)
-    if not skill:
-        return JSONResponse({"error": "Skill not found"}, status_code=404)
-    if skill.unavailable is not None and requested_state is not False:
-        return JSONResponse(
-            {
-                "error": "This computer doesn't meet the skill's requirements",
-                "unavailable": skill.unavailable.model_dump(),
-            },
-            status_code=409,
-        )
+    def _toggle_sync() -> tuple[dict, int]:
+        with _skill_state_lock:
+            manager = get_skill_manager_for_chat(chat_id)
+            skill = manager.loader.get_skill(skill_name)
+            if not skill:
+                return {"error": "Skill not found"}, 404
+            if skill.unavailable is not None and requested_state is not False:
+                return (
+                    {
+                        "error": "This computer doesn't meet the skill's requirements",
+                        "unavailable": skill.unavailable.model_dump(),
+                    },
+                    409,
+                )
 
-    if isinstance(requested_state, bool):
-        if requested_state:
-            manager.enable_skill(skill_name)
-        else:
-            manager.disable_skill(skill_name)
-        new_state = requested_state
-    else:
-        new_state = manager.toggle_skill(skill_name)
-    return JSONResponse(
-        {"id": skill.id, "name": skill.metadata.name, "enabled": new_state}
-    )
+            if isinstance(requested_state, bool):
+                if requested_state:
+                    manager.enable_skill(skill_name)
+                else:
+                    manager.disable_skill(skill_name)
+                new_state = requested_state
+            else:
+                new_state = manager.toggle_skill(skill_name)
+            return {
+                "id": skill.id,
+                "name": skill.metadata.name,
+                "enabled": new_state,
+            }, 200
+
+    body, status_code = await asyncio.to_thread(_toggle_sync)
+    return JSONResponse(body, status_code=status_code)
 
 
 async def delete_skill_draft(request):

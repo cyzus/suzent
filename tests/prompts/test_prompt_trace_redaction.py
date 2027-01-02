@@ -110,3 +110,33 @@ def test_the_trace_logs_no_content_derived_digest():
 
     assert "hashlib" not in block
     assert "sha=" not in block
+
+
+@pytest.mark.asyncio
+async def test_resolve_system_prompt_sections_with_real_pydantic_ai_agent():
+    """Real pydantic_ai.Agent._get_instructions returns list[SourcedInstruction]."""
+    from pydantic_ai import Agent
+    from pydantic_ai.models.test import TestModel
+
+    real_agent = Agent(TestModel(), instructions="BASE STATIC INSTRUCTIONS")
+
+    @real_agent.instructions
+    def inject_memory_context(ctx) -> str:
+        return "DYNAMIC MEMORY"
+
+    @real_agent.instructions
+    async def inject_async_section(ctx) -> str:
+        return "ASYNC SECTION"
+
+    sections = await resolve_system_prompt_sections(real_agent, SimpleNamespace())
+
+    assert [name for name, _ in sections] == [
+        "static",
+        "inject_memory_context",
+        "inject_async_section",
+    ]
+    assert [text for _, text in sections] == [
+        "BASE STATIC INSTRUCTIONS",
+        "DYNAMIC MEMORY",
+        "ASYNC SECTION",
+    ]
