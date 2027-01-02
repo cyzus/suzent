@@ -636,6 +636,60 @@ def test_dashscope_realtime_uses_qwen_omni_over_the_openai_protocol(monkeypatch)
         "model": "qwen3-asr-flash-realtime"
     }
     assert session["audio"]["output"]["voice"] == "Ethan"
+    assert model.settings["reconnect"]["max_attempts"] == 3
+
+
+def test_dashscope_realtime_honors_custom_base_url(monkeypatch):
+    monkeypatch.setattr(
+        "suzent.voice.realtime.resolve_api_key",
+        lambda provider: "key" if provider == "dashscope" else None,
+    )
+    monkeypatch.setattr(
+        "suzent.voice.realtime._resolve_provider_base_url",
+        lambda provider: (
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/"
+            if provider == "dashscope"
+            else ""
+        ),
+    )
+    _mid, model = resolve_realtime_model(
+        VoiceSettings(realtime_model="dashscope/qwen3.5-omni-plus-realtime")
+    )
+    assert model._realtime_url() == (
+        "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime"
+        "?model=qwen3.5-omni-plus-realtime"
+    )
+
+
+@pytest.mark.asyncio
+async def test_dashscope_normalizes_active_response_error_without_code_or_event_id():
+    import json
+    from unittest.mock import AsyncMock
+
+    from suzent.voice.dashscope import DashScopeRealtimeConnection
+
+    ws = AsyncMock()
+    connection = DashScopeRealtimeConnection(ws)
+    # Simulate an unstarted response.create overtaken by server VAD before response.created.
+    connection._response_active = True
+    connection._response_started = False
+    connection._response_request_inputs = (4,)
+    connection._response_request_answers = (4,)
+    raw = json.dumps(
+        {
+            "event_id": "event_server_1",
+            "type": "error",
+            "error": {
+                "type": "invalid_request_error",
+                "message": "Conversation already has an active response",
+            },
+        }
+    )
+    frame = await connection._decode_frame(raw)
+    # Handled via retry deferral rather than surfacing a spurious session error.
+    assert frame.frame() == []
+    assert connection._pending_response is True
+    assert connection._deferred_response_inputs == [4]
 
 
 def test_realtime_options_empty_without_configured_providers(monkeypatch):
