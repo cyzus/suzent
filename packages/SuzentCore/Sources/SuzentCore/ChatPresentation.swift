@@ -546,6 +546,7 @@ public struct LiveActivityBuffer: Sendable {
     private var reasonIndex: Int?
     private var startedArgs: Set<String> = []
     private var dirty = false
+    mutating func markDirty() { dirty = true }
     public init() {}
     public mutating func drain() -> [MessagePart]? {
         guard dirty else { return nil }; dirty = false; return normalizeParts(parts)
@@ -678,6 +679,23 @@ public func showAssemblyBadge(_ parts: [MessagePart], streaming: Bool) -> Bool {
 /// Accumulates wire events off the main actor; only display batches reach the UI.
 public actor LiveActivityAccumulator {
     private var buffer = LiveActivityBuffer()
+    private var cursor = StreamRecovery()
+
+    // Copy the fold state and cursor together. A cancelled reader can still
+    // finish decoding a frame, but it cannot change the resumed stream.
+    private init(buffer: LiveActivityBuffer, cursor: StreamRecovery) {
+        self.buffer = buffer
+        self.buffer.markDirty()
+        self.cursor = cursor
+    }
+    public func fork() -> LiveActivityAccumulator {
+        LiveActivityAccumulator(buffer: buffer, cursor: cursor)
+    }
+    func recovery() -> StreamRecovery { cursor }
+    func applyFrame(_ events: [StreamEvent], recovery: StreamRecovery) {
+        for event in events { consume(event) }
+        cursor = recovery
+    }
     /// Whether any frame of the stream, a snapshot's reset included, has arrived yet.
     public private(set) var received = false
     public init() {}

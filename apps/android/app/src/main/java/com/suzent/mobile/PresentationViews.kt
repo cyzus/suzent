@@ -1681,8 +1681,8 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
                     .background(if (allow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                     .then(if (allow) Modifier else Modifier.border(1.dp, suzentLine, buttonShape))
                     // The tapped choice stays lit with a spinner while it is sent; the others step back.
-                    .alpha(if (model.approvalBusy && chosen != action.id) DisabledAlpha else 1f)
-                    .clickable(enabled = !model.approvalBusy, role = androidx.compose.ui.semantics.Role.Button) {
+                    .alpha(if (model.checkingApprovals || model.approvalBusy && chosen != action.id) DisabledAlpha else 1f)
+                    .clickable(enabled = !model.approvalBusy && !model.checkingApprovals, role = androidx.compose.ui.semantics.Role.Button) {
                         view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
                         model.chooseApproval(request, action)
                     }.padding(horizontal = 12.dp, vertical = 8.dp),

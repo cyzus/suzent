@@ -4,6 +4,8 @@ import java.io.IOException
 import org.json.JSONObject
 
 class StreamRecovery {
+    fun cursor() = StreamRecovery().also { it.runId = runId; it.sequence = sequence }
+
     var runId: String? = null
         private set
     var sequence = 0L

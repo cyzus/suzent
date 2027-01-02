@@ -9,6 +9,27 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.MockResponse
 
 class StreamRecoveryTest {
+    @Test fun switchedChatResumesOnlyUnseenEventsAndReplacesAnExpiredRun() {
+        val old = LiveActivityBuffer()
+        val first = StreamRecovery()
+        fun snapshot(id: String) = JSONObject("""{"type":"STREAM_SNAPSHOT","run_id":"$id","seq":1,
+            "events":[{"type":"TEXT_MESSAGE_CONTENT","delta":"$id"}]}""")
+        old.applyFrame(first.consume(snapshot("saved")), first)
+        assertEquals("saved", old.drain()!!.single().text)
+        val resumed = old.fork()
+        val cursor = resumed.recovery()
+        assertEquals("saved", cursor.request("chat").getString("run_id"))
+        assertEquals(1L, cursor.request("chat").getLong("after_seq"))
+        old.applyFrame(first.consume(snapshot("late")), first)
+        val next = JSONObject("""{"type":"STREAM_EVENT","run_id":"saved","seq":2,
+            "event":{"type":"TEXT_MESSAGE_CONTENT","delta":" step"}}""")
+        repeat(2) { resumed.applyFrame(cursor.consume(next), cursor) }
+        assertEquals("saved step", resumed.drain()!!.single().text)
+        resumed.applyFrame(cursor.consume(snapshot("new")), cursor)
+        assertEquals("new", resumed.drain()!!.single().text)
+        assertEquals("new", resumed.recovery().runId)
+    }
+
     @Test fun sharedRecoveryContract() {
         val fixtures = JSONArray(requireNotNull(javaClass.classLoader?.getResourceAsStream("recovery-fixtures.json"))
             .bufferedReader().use { it.readText() })

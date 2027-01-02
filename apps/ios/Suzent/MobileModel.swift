@@ -631,6 +631,7 @@ private actor DownloadGate {
     var pendingApprovals: [ApprovalRequest] = []
     var approvalChoices: [String: String] = [:]
     var approvalBusy = false
+    private(set) var checkingApprovals = false
     private var approvalEpoch = 0
     private var decidedApprovalIds: Set<String> = []
     var error: String?
@@ -878,6 +879,7 @@ private actor DownloadGate {
         guard let demo = client as? DemoClient, !busy else { return }
         generation = UUID()
         streamTask?.cancel(); streaming = false; liveParts = []
+        clearSwitchCache()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1; drafts = [:]; draft = ""; error = nil
         discardAttachments(); discardQueues()
         do {
@@ -2100,6 +2102,71 @@ private actor DownloadGate {
         }
     }
 
+    private struct SuspendedChat {
+        let chat: Chat
+        let parts: [MessagePart]
+        let sources: [CitationSource]
+        let activity: LiveActivityAccumulator?
+        let approvals: [ApprovalRequest]
+    }
+    @ObservationIgnored private var suspendedChats: [SuspendedChat] = []
+    @ObservationIgnored private var activityBuffer: LiveActivityAccumulator?
+
+    private struct Prepared {
+        let id: String
+        let source: [ChatMessage]
+        let offset: Int
+        let tools: Set<String>
+        let live: Bool
+        let rows: [DisplayMessage]
+    }
+    @ObservationIgnored private var prepared: [Prepared] = []
+
+    func cachedRows(_ chat: Chat, tools: Set<String>, live: Bool) -> [DisplayMessage]? {
+        prepared.first {
+            $0.id == chat.id && $0.offset == (chat.messageOffset ?? 0) && $0.live == live &&
+                $0.tools == tools && $0.source == (chat.messages ?? [])
+        }?.rows
+    }
+
+    func rememberRows(_ rows: [DisplayMessage], chat: Chat, tools: Set<String>, live: Bool) {
+        guard selected?.id == chat.id else { return }
+        prepared.removeAll { $0.id == chat.id }
+        prepared.append(Prepared(id: chat.id, source: chat.messages ?? [], offset: chat.messageOffset ?? 0,
+                                 tools: tools, live: live, rows: rows))
+        if prepared.count > 8 { prepared.removeFirst() }
+    }
+
+    private func clearSwitchCache() {
+        prepared = []
+        suspendedChats = []
+        activityBuffer = nil
+        liveCitationSources = []
+        checkingApprovals = false
+    }
+
+    private func suspendChat() {
+        if let chat = selected, !chat.id.isEmpty, !liveParts.isEmpty || !pendingApprovals.isEmpty {
+            suspendedChats.append(SuspendedChat(chat: chat, parts: liveParts, sources: liveCitationSources,
+                                                activity: activityBuffer, approvals: pendingApprovals))
+            if suspendedChats.count > 4 { suspendedChats.removeFirst() }
+        }
+        activityBuffer = nil
+        liveCitationSources = []
+        approvalBusy = false
+        approvalChoices = [:]
+        checkingApprovals = false
+    }
+
+    private func reconcileActivity(_ chat: Chat, client: any MobileClient) {
+        if chat.isRunning == true { observe(chat.id, client: client) }
+        else if !streaming {
+            liveParts = []
+            liveCitationSources = []
+            activityBuffer = nil
+        }
+    }
+
     func open(_ chat: Chat) async {
         guard let client, !busy else { return }
         openingRequest?.cancel()
@@ -2109,10 +2176,13 @@ private actor DownloadGate {
         speech.reset(chatID: chat.id)
         seedSpeechOnNextRefresh = false
         if let id = selected?.id { drafts[id] = draft }
+        suspendChat()
+        let resume = suspendedChats.firstIndex { $0.chat.id == chat.id }.map { suspendedChats.remove(at: $0) }
         generation = UUID()
         streamTask?.cancel()
         streaming = false
-        pendingApprovals = []
+        pendingApprovals = resume?.approvals ?? []
+        checkingApprovals = !pendingApprovals.isEmpty
         decidedApprovalIds = []
         approvalEpoch += 1
         if chat.id != selected?.id { discardAttachments() }
@@ -2126,6 +2196,8 @@ private actor DownloadGate {
             if chat.isRunning == true { cached.isRunning = true }
             instant = cached
             cachedEtag = memCached?.etag
+        } else if let resume {
+            instant = resume.chat
         } else if selected?.id == chat.id, !(selected?.messages ?? []).isEmpty {
             instant = selected
         }
@@ -2139,7 +2211,9 @@ private actor DownloadGate {
         }
         selectedModel = UserDefaults.standard.string(forKey: "suzent.chatModel.\(origin).\(chat.id)")
         draft = drafts[chat.id] ?? ""
-        liveParts = []
+        liveParts = resume?.parts ?? []
+        liveCitationSources = resume?.sources ?? []
+        activityBuffer = resume?.activity
         let current = generation
         let needsModelOptions = selectedModel != nil
         defer { if current == generation { openingChatID = nil; openingRequest = nil } }
@@ -2180,7 +2254,7 @@ private actor DownloadGate {
             case .notModified:
                 openingChatID = nil
                 guard let shown = selected else { return }
-                if shown.isRunning == true { observe(chat.id, client: client) }
+                reconcileActivity(shown, client: client)
                 if shown.isRegent { try await client.markRead(shown.id) } else { await clearUnread(shown.id, client: client) }
                 guard current == generation, selected?.id == shown.id else { return }
                 syncRunning(shown)
@@ -2192,7 +2266,7 @@ private actor DownloadGate {
                 openingChatID = nil
                 transcriptVersion += 1
                 if !hadCachedContent { openedVersion += 1 }
-                if saved.isRunning == true { observe(chat.id, client: client) }
+                reconcileActivity(saved, client: client)
                 if saved.isRegent { try await client.markRead(saved.id) } else { await clearUnread(saved.id, client: client) }
                 guard current == generation, selected?.id == saved.id else { return }
                 syncRunning(saved)
@@ -2323,6 +2397,7 @@ private actor DownloadGate {
                 chat.projectId = projectID
                 chat.projectName = projects.first { $0.id == projectID }?.name
             }
+            suspendChat()
             generation = UUID()
             streamTask?.cancel()
             streamTask = nil
@@ -2581,12 +2656,17 @@ private actor DownloadGate {
     private func observe(_ id: String, client: any MobileClient, attaching: Bool = true) {
         guard !streaming, foreground else { return }
         streaming = true
-        liveParts = []
-        liveCitationSources = []
+        let previous = attaching && !liveParts.isEmpty ? activityBuffer : nil
+        if previous == nil {
+            liveParts = []
+            liveCitationSources = []
+        }
         self.attaching = attaching
         let current = generation
-        let buffer = LiveActivityAccumulator()
         streamTask = Task {
+            let buffer = await previous?.fork() ?? LiveActivityAccumulator()
+            guard generation == current, !Task.isCancelled else { return }
+            activityBuffer = buffer
             let publisher = Task { @MainActor in
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
@@ -2596,8 +2676,7 @@ private actor DownloadGate {
             }
             defer { publisher.cancel() }
             do {
-                try await client.observe(id) { [weak self] event in
-                    await buffer.consume(event)
+                try await client.observe(id, activity: buffer) { [weak self] event in
                     if event.type == "RUN_ERROR" { await self?.receive(event, generation: current) }
                 }
                 publisher.cancel()
@@ -2614,6 +2693,7 @@ private actor DownloadGate {
                 }
                 liveParts = []
                 liveCitationSources = []
+                activityBuffer = nil
             } catch {
                 if !Task.isCancelled, generation == current {
                     await publishActivity(from: buffer, chatID: id, generation: current)
@@ -2669,7 +2749,7 @@ private actor DownloadGate {
 
     func watchApprovals(_ id: String) async {
         guard !id.isEmpty else { return }
-        pendingApprovals = []; approvalChoices = [:]; decidedApprovalIds = []; approvalEpoch += 1
+        checkingApprovals = !pendingApprovals.isEmpty
         let current = generation
         var previousRunning = false
         var previousPending = false
@@ -2685,6 +2765,7 @@ private actor DownloadGate {
                         let visiblePending = state.pending.filter { !decidedApprovalIds.contains($0.id) }
                         if visiblePending != pendingApprovals { approvalChoices = [:] }
                         pendingApprovals = visiblePending
+                        checkingApprovals = false
                         if state.isRunning && !streaming {
                             // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
                             // in the transcript, so load that before following the stream, as opening a running chat does.
@@ -2731,7 +2812,7 @@ private actor DownloadGate {
     }
 
     func chooseApproval(_ item: ApprovalRequest, action: ApprovalAction) async {
-        guard let id = selected?.id, let client, !approvalBusy, device?.permissions.approveTools == true,
+        guard let id = selected?.id, let client, !checkingApprovals, !approvalBusy, device?.permissions.approveTools == true,
               pendingApprovals.contains(item), item.actions.contains(action) else { return }
         approvalChoices[item.id] = action.id
         guard pendingApprovals.allSatisfy({ approvalChoices[$0.id] != nil }) else { return }
@@ -3075,6 +3156,7 @@ private actor DownloadGate {
         openingRequest?.cancel(); openingRequest = nil; openingChatID = nil
         olderMessagesTask?.cancel(); olderMessagesTask = nil; loadingOlderMessages = false
         prefetchTask?.cancel(); prefetchTask = nil
+        clearSwitchCache()
         detailFetch?.task.cancel(); detailFetch = nil; detailFetchedAt = [:]
         transcriptVersion += 1
         streamTask?.cancel()

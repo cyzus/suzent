@@ -1571,8 +1571,8 @@ private struct ApprovalCard: View {
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         // The tapped choice stays lit with a spinner while it is sent; the others step back.
         }.buttonStyle(.plain)
-            .opacity(model.approvalBusy && model.approvalChoices[request.id] != action.id ? PresentationTokens.disabledAlpha : 1)
-            .disabled(model.approvalBusy)
+            .opacity(model.checkingApprovals || model.approvalBusy && model.approvalChoices[request.id] != action.id ? PresentationTokens.disabledAlpha : 1)
+            .disabled(model.approvalBusy || model.checkingApprovals)
     }
 }
 

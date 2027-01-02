@@ -392,6 +392,13 @@ import Foundation
         return id
     }
 
+    public func observe(_ chatID: String, activity: LiveActivityAccumulator?, onEvent: @Sendable (StreamEvent) async -> Void) async throws {
+        try await observe(chatID) { event in
+            await activity?.consume(event)
+            await onEvent(event)
+        }
+    }
+
     public func observe(_ chatID: String, onEvent: @Sendable (StreamEvent) async -> Void) async throws {
         var emitted = 0
         var decision: Bool?

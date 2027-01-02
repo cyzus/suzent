@@ -1740,12 +1740,13 @@ struct ContentView: View {
             liveTools: liveToolIDs,
             liveShown: !model.liveParts.isEmpty
         )
-        let savedMessages = preparedChatID == chat.id ? preparedRows : []
+        let cached = model.cachedRows(chat, tools: liveToolIDs, live: taskKey.liveShown)
+        let savedMessages = cached ?? (preparedChatID == chat.id ? preparedRows : [])
         _ = handoffTick  // read so the hold's timeouts redraw the conversation
         let liveParts = withoutStoredTriggers(handoff.parts(live: model.liveParts, key: taskKey, preparedKey: preparedKey), messages: chat.messages ?? [])
         let holding = handoff.holding
         let foldNewest = handoff.foldNewest
-        let preparingHistory = !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
+        let preparingHistory = cached == nil && !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
         let loadingHistory = (model.openingChatID == chat.id && (chat.messages ?? []).isEmpty) || preparingHistory
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
@@ -1928,10 +1929,16 @@ struct ContentView: View {
                     }
                     return
                 }
-                let rows = await Task.detached(priority: .userInitiated) {
-                    presentMessages(source, liveToolIds: live, indexOffset: offset, hideDrafts: hideDrafts)
-                }.value
-                guard !Task.isCancelled else { return }
+                let rows: [DisplayMessage]
+                if let cached {
+                    rows = cached
+                } else {
+                    rows = await Task.detached(priority: .userInitiated) {
+                        presentMessages(source, liveToolIds: live, indexOffset: offset, hideDrafts: hideDrafts)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    model.rememberRows(rows, chat: chat, tools: live, live: hideDrafts)
+                }
                 preparedRows = rows
                 preparedChatID = id
                 preparedOffset = offset

@@ -1718,25 +1718,23 @@ private fun ColumnScope.Conversation(
     val expanded = keyboardVisible && !attachmentsExpanded
     val liveTools = model.liveParts.filter { it.type == "tool" }.map { it.toolCallId }.toSet()
     val liveShown = model.liveParts.isNotEmpty()
-    val cachedPrepared = if (!liveShown) model.cachedPrepared(chat) else null
+    val cachedPrepared = model.cachedPrepared(chat, liveTools, liveShown)
     val prepared by produceState<PreparedMessages?>(cachedPrepared, chat.id, chat.messages, chat.messageOffset, liveTools, liveShown) {
         val source = chat.messages
         val id = chat.id
         val offset = chat.messageOffset
-        if (!liveShown) {
-            model.cachedPrepared(chat)?.let { hit ->
-                value = hit
-                return@produceState
-            }
+        cachedPrepared?.let { hit ->
+            value = hit
+            return@produceState
         }
         val computed = withContext(Dispatchers.Default) {
             val started = System.nanoTime()
             val rows = presentMessages(source, liveTools, offset, hideDrafts = liveShown)
             if (BuildConfig.DEBUG) android.util.Log.d("SuzentPerformance",
                 "chat prepare_ms=${(System.nanoTime() - started) / 1_000_000} messages=${source.size} offset=$offset")
-            PreparedMessages(id, source, rows, offset)
+            PreparedMessages(id, source, rows, offset, liveTools, liveShown)
         }
-        if (!liveShown) model.rememberPrepared(computed)
+        model.rememberPrepared(computed)
         value = computed
     }
     val activePrepared = cachedPrepared ?: prepared?.takeIf { it.chatId == chat.id }
