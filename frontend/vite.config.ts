@@ -29,6 +29,8 @@ export default defineConfig(async ({ command }) => {
 
   return {
     plugins: [react()],
+    // The isolated HTML canvas embeds raw CSS as document content.
+    test: { css: { include: [/\.css\?raw$/] } },
     resolve: { dedupe: ['react', 'react-dom'] },
     // These are only reached through dynamic import(), so Vite discovers them
     // lazily and re-optimizes mid-session; the open page then requests the old

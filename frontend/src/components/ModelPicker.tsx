@@ -663,7 +663,7 @@ export function ModelPicker({
                   role="tablist"
                   aria-orientation="vertical"
                   aria-label={t('settings.roles.providersLabel')}
-                  className={`flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 p-1 scrollbar-thin dark:border-zinc-700 dark:bg-zinc-900 ${expanded ? 'w-[30%] max-w-40' : 'w-10'}`}
+                  className={`flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 p-1 scrollbar-thin scrollbar-compact scrollbar-on-hover dark:border-zinc-700 dark:bg-zinc-900 ${expanded ? 'w-[30%] max-w-40' : 'w-10'}`}
                 >
                   {tabs.map((tab) => {
                     const active = !isSearching && effectiveTab === tab.id;
