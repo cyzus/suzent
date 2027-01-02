@@ -690,7 +690,7 @@ export function ModelPicker({
                   role="tablist"
                   aria-orientation="vertical"
                   aria-label={t('settings.roles.providersLabel')}
-                  className={`flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 px-1 py-2.5 scroll-py-2.5 scrollbar-thin scrollbar-compact scrollbar-on-hover dark:border-zinc-700 dark:bg-zinc-900 ${expanded ? 'w-[30%] max-w-40' : 'w-10'}`}
+                  className={`flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 px-1 py-2.5 scroll-py-2.5 dark:border-zinc-700 dark:bg-zinc-900 ${expanded ? 'w-[30%] max-w-40 scrollbar-thin scrollbar-compact scrollbar-on-hover' : 'w-10 scrollbar-none'}`}
                 >
                   {tabs.map((tab) => {
                     const active = !isSearching && effectiveTab === tab.id;
