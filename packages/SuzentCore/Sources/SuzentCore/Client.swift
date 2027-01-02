@@ -666,7 +666,11 @@ public final class SuzentClient: Sendable {
     }
 
     public func observe(_ chatID: String, onEvent: @Sendable (StreamEvent) async -> Void) async throws {
-        var recovery = StreamRecovery()
+        try await observe(chatID, activity: nil, onEvent: onEvent)
+    }
+
+    public func observe(_ chatID: String, activity: LiveActivityAccumulator?, onEvent: @Sendable (StreamEvent) async -> Void) async throws {
+        var recovery = await activity?.recovery() ?? StreamRecovery()
         for attempt in 0..<5 {
             try Task.checkCancellation()
             var request = try request(ResourceRequests.observe(body: .init(chatId: chatID)))
@@ -683,7 +687,9 @@ public final class SuzentClient: Sendable {
                     try Task.checkCancellation()
                     guard let payload = decoder.consume(byte) else { continue }
                     let frame = try JSONDecoder().decode(StreamFrame.self, from: Data(payload.utf8))
-                    for event in try recovery.consume(frame) { await onEvent(event) }
+                    let events = try recovery.consume(frame)
+                    await activity?.applyFrame(events, recovery: recovery)
+                    for event in events { await onEvent(event) }
                     if recovery.ended { break }
                 }
                 if recovery.ended {

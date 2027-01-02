@@ -1,6 +1,9 @@
 package com.suzent.mobile
 
-data class PreparedMessages(val chatId: String, val source: List<ChatMessage>, val rows: List<DisplayMessage>, val indexOffset: Int = 0)
+data class PreparedMessages(
+    val chatId: String, val source: List<ChatMessage>, val rows: List<DisplayMessage>, val indexOffset: Int = 0,
+    val liveTools: Set<String> = emptySet(), val liveShown: Boolean = false,
+)
 
 data class CitationSource(
     val id: String, val type: String, val title: String, val url: String = "",
@@ -474,6 +477,27 @@ class LiveActivityBuffer {
     private var reasonIndex = -1
     private val startedArgs = mutableSetOf<String>()
     private var dirty = false
+    private var cursor = StreamRecovery()
+
+    // A detached reader may still have frames in flight. Never share its mutable
+    // accumulator with the new connection or advance past a partially applied reset.
+    @Synchronized fun fork() = LiveActivityBuffer().also {
+        it.parts.addAll(parts)
+        it.sources.putAll(sources)
+        it.textId = textId
+        it.reasonIndex = reasonIndex
+        it.startedArgs.addAll(startedArgs)
+        it.dirty = true
+        it.cursor = cursor.cursor()
+    }
+
+    @Synchronized fun recovery() = cursor.cursor()
+
+    @Synchronized fun applyFrame(events: List<org.json.JSONObject>, recovery: StreamRecovery) {
+        events.forEach { consume(it) }
+        cursor = recovery.cursor()
+    }
+
     @Synchronized fun drain(): List<MessagePart>? = if (!dirty) null else normalizeParts(parts).also { dirty = false }
     @Synchronized fun citationSources(): List<CitationSource> = sources.values.toList()
     @Synchronized fun consume(event: org.json.JSONObject) {
