@@ -143,6 +143,18 @@
     contain-intrinsic-block-size: auto 320px;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .reply-sync-status {
+      animation: reply-sync-appear 120ms ease-out 160ms backwards;
+    }
+  }
+
+  @keyframes reply-sync-appear {
+    from {
+      opacity: 0;
+    }
+  }
+
   /* Single-line pills and cards: notices, canvas actions, system triggers. */
   .chat-msg-row-compact {
     contain-intrinsic-block-size: auto 72px;

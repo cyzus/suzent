@@ -44,7 +44,11 @@ import type {
 import { conversationTimeLabel, type ContentBlock } from '../lib/chatUtils';
 import { requestStopTurn } from '../lib/stopStream';
 import { isForkCommand } from '../lib/forkCommand';
-import { buildMessageRenderPlan, buildTurnWorkedSeconds } from '../lib/messageRenderPlan';
+import {
+  buildMessageRenderPlan,
+  buildTurnWorkedSeconds,
+  initialTranscriptStart,
+} from '../lib/messageRenderPlan';
 import {
   capturePrependScrollSnapshot,
   restorePrependScrollSnapshot,
@@ -66,7 +70,9 @@ import { useToolApproval } from '../hooks/chat/useToolApproval';
 import { useInputSuggestion } from '../hooks/chat/useInputSuggestion';
 import {
   permissionApprovalsToParts,
+  reconcileApprovalSeed,
   resolvedApprovalToolCallIds,
+  seedHasPendingApprovals,
   useApprovalRestore,
 } from '../hooks/chat/useApprovalRestore';
 import { NewChatView } from './NewChatView';
@@ -100,6 +106,8 @@ import {
   NoticeMessage,
 } from './chat';
 import { PageLoading } from './PageLoading';
+import { SuzentBotMark } from './chat/SuzentBotMark';
+import { RegentStage } from './regent/RegentStage';
 import { parseCanvasActionMessage } from '../lib/canvasAction';
 import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
@@ -151,12 +159,11 @@ import type {
   SubAgentFailedPayload,
 } from '../lib/streamEvents';
 
-const INITIAL_VISIBLE_MESSAGES = 30;
 const NO_OUTLINE: ChatOutlineEntry[] = [];
 // A page of older messages renders synchronously, so the batch size is a
 // direct main-thread stall. Small enough that one page stays inside a frame
 // or two, rather than one 60-message page freezing the window.
-const LOAD_MORE_MESSAGES = 20;
+const LOAD_MORE_MESSAGES = 4;
 // Start that work while there is still a screenful of runway above the reader
 // instead of at the moment they hit the top, so the page lands before they
 // arrive rather than as a visible stall once they have nowhere left to scroll.
@@ -567,13 +574,28 @@ interface LiveTurn {
 
 const LIVE_ASSISTANT_MESSAGE: Message = { role: 'assistant', content: '' };
 
-// Message list component: store messages, then the live turn. The live turn
-// takes the row its saved message will occupy (same key, same element tree),
-// so when the stream ends React updates that row in place instead of swapping
-// in a new one under the reader.
+function ReplySyncIndicator({ regent }: { regent: boolean }): React.ReactElement {
+  const { t } = useI18n();
+  return (
+    <div
+      role="status"
+      className="reply-sync-status flex items-center gap-2 py-2 text-xs text-neutral-500 dark:text-neutral-400"
+    >
+      {regent ? (
+        <RegentStage size={22} state="working" />
+      ) : (
+        <SuzentBotMark stage="reading" size={32} interactive={false} />
+      )}
+      {t('chatWindow.syncingReply')}
+    </div>
+  );
+}
+
+// Keep the live turn in the row its saved message will occupy to preserve scroll anchors.
 const MessageList: React.FC<{
   messages: Message[];
   liveTurn?: LiveTurn;
+  refreshingReply: boolean;
   liveTurnStatus?: React.ReactNode;
   streamingForCurrentChat: boolean;
   messageIndexOffset?: number;
@@ -613,6 +635,7 @@ const MessageList: React.FC<{
 }> = ({
   messages,
   liveTurn,
+  refreshingReply,
   liveTurnStatus,
   streamingForCurrentChat,
   messageIndexOffset = 0,
@@ -784,6 +807,7 @@ const MessageList: React.FC<{
                   workedDurationSeconds={turnWorkedSeconds?.get(globalIdx)}
                   messageIndex={globalIdx}
                   isStreaming={false}
+                  refreshing={refreshingReply && idx === lastAssistantIdx && !liveTurn}
                   isLastMessage={false}
                   onFileClick={onFileClick}
                   onToolApproval={onToolApproval}
@@ -918,6 +942,7 @@ const MessageList: React.FC<{
                     workedDurationSeconds={turnWorkedSeconds?.get(globalIdx)}
                     messageIndex={globalIdx}
                     isStreaming={live ? live.isStreaming : streamingForCurrentChat}
+                    refreshing={refreshingReply && idx === lastAssistantIdx && !liveTurn}
                     isLastMessage={isLastMessage}
                     onFileClick={onFileClick}
                     onToolApproval={live ? undefined : onToolApproval}
@@ -958,6 +983,7 @@ const MessageList: React.FC<{
           </React.Fragment>
         );
       })}
+      {refreshingReply && !liveTurn && <ReplySyncIndicator regent={chatId === FOCAL_CHAT_ID} />}
       {liveTurnStatus && (
         <div className={chatId === FOCAL_CHAT_ID ? 'mt-2!' : 'mt-2! pl-1 pr-4 md:pr-12'}>
           {liveTurnStatus}
@@ -1107,6 +1133,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     setIsStreaming,
     currentChatId,
     currentChatMessagesLoaded,
+    refreshingReply,
+    streamCheckpoints,
     currentChatLoadFailed,
     currentChatHasMoreMessages,
     currentChatLoadingOlderMessages,
@@ -1242,7 +1270,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     jobId: number;
     model: string | null;
   } | null>(null);
-  const [visibleMessageCount, setVisibleMessageCount] = useState(INITIAL_VISIBLE_MESSAGES);
   const prependScrollSnapshotRef = useRef<PrependScrollSnapshot | null>(null);
   const pendingMinimapJumpRef = useRef<number | null>(null);
   const minimapJumpFrameRef = useRef<number | null>(null);
@@ -1317,7 +1344,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   useEffect(() => {
     activeChatIdRef.current = currentChatId;
     compactNoticeMessageRef.current = null;
-    setVisibleMessageCount(INITIAL_VISIBLE_MESSAGES);
     prependScrollSnapshotRef.current = null;
     clearActivatedTools();
     // A compaction pass belongs to the chat that started it.
@@ -1482,7 +1508,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // Snapshot of streaming parts at the moment we abandoned a chat's live stream,
   // so reconnecting can seed them back (preserving steps and in-flight tools).
   const abandonedPartsRef = useRef<Map<string, AGUIPart[]>>(new Map());
-  const pausedApprovalsRef = useRef(new Map<string, AGUIPart[]>());
+  const [approvalCheck, setApprovalCheck] = useState<{ chatId: string; retry?: () => void } | null>(
+    null
+  );
   // The suspended run's parts when a resume after approval starts. The resumed
   // run's replay covers only itself, so these stay underneath it -- otherwise
   // the approved card loses its args and badges and the turn splits in two.
@@ -1509,6 +1537,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     stop: stopAGUIStream,
     stopSilently: stopAGUIStreamSilently,
     getParts: getStreamingParts,
+    getCursor: getStreamingCursor,
     getRunId: getStreamingRunId,
     mintRunToken,
     retireRunToken,
@@ -2258,14 +2287,25 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // from a different chat because AG-UI parts are kept for resume.
   const transientPartsChatId = streamingChatIdRef.current || activeStreamingChatId;
   const hasPendingTransientApprovals =
-    transientPartsChatId === currentChatId &&
-    streamingParts.some(
-      (p) => p.type === 'tool' && p.state === 'approval-requested' && !p.output && !!p.approvalId
-    );
-  const showTransientAssistant = streamingForCurrentChat || hasPendingTransientApprovals;
-  const liveStartedAtMs = currentChatId
-    ? streamStartByChatRef.current.get(currentChatId)
-    : undefined;
+    transientPartsChatId === currentChatId && seedHasPendingApprovals(streamingParts);
+  // Paint the last observed turn on the switch itself, before the observe POST returns.
+  const preview =
+    currentChatId && !hasPendingTransientApprovals
+      ? streamCheckpoints.get(currentChatId)
+      : undefined;
+  const displayParts = preview?.parts ?? streamingParts;
+  const previewApproval = !!preview && seedHasPendingApprovals(preview.parts);
+  const verification = previewApproval
+    ? {}
+    : approvalCheck?.chatId === currentChatId
+      ? approvalCheck
+      : undefined;
+  const displayRole = preview?.role ?? streamDisplayRole;
+  const showTransientAssistant =
+    !!preview || streamingForCurrentChat || hasPendingTransientApprovals;
+  const liveStartedAtMs =
+    preview?.startedAtMs ??
+    (currentChatId ? streamStartByChatRef.current.get(currentChatId) : undefined);
 
   // Safe values
   const pendingFirstMessageHere =
@@ -2273,7 +2313,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       ? pendingFirstMessage.message
       : null;
   const livePresentation = useMemo(() => {
-    const parts = showTransientAssistant ? streamingParts : [];
+    const parts = showTransientAssistant ? displayParts : [];
     const history = hideLiveTriggerRows(
       hideStreamingDrafts(
         pendingFirstMessageHere ? [...messages, pendingFirstMessageHere] : messages,
@@ -2281,16 +2321,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       ),
       parts
     );
-    return streamDisplayRole === 'assistant'
+    return displayRole === 'assistant'
       ? mergeLiveToolContinuation(history, parts)
       : { messages: history, parts };
-  }, [
-    messages,
-    pendingFirstMessageHere,
-    showTransientAssistant,
-    streamDisplayRole,
-    streamingParts,
-  ]);
+  }, [messages, pendingFirstMessageHere, showTransientAssistant, displayRole, displayParts]);
   const reconciledMessages = useMemo(
     () => reconcileToolCallMessages(livePresentation.messages, livePresentation.parts),
     [livePresentation]
@@ -2342,7 +2376,21 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     state.firstEnd = firstEnd;
     return state.shift;
   }, [currentChatId, safeMessages]);
-  const visibleMessageStartIndex = Math.max(0, safeMessages.length - visibleMessageCount);
+  // Anchor to the same stable key as the rows. Appending a reply shouldn't
+  // evict the prompt, and a switch must never inherit an expanded history.
+  const [windowStart, setWindowStart] = useState<{ chatId: string | null; key: number } | null>(
+    null
+  );
+  const initialStart = initialTranscriptStart(safeMessages);
+  const visibleMessageStartIndex =
+    windowStart?.chatId === currentChatId
+      ? Math.max(0, Math.min(initialStart, windowStart.key + messageKeyShift))
+      : initialStart;
+  if (windowStart?.chatId !== currentChatId && safeMessages.length) {
+    setWindowStart({ chatId: currentChatId, key: initialStart - messageKeyShift });
+  } else if (!safeMessages.length && windowStart) {
+    setWindowStart(null);
+  }
   const visibleMessages = useMemo(
     () => safeMessages.slice(visibleMessageStartIndex),
     [safeMessages, visibleMessageStartIndex]
@@ -2372,7 +2420,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       }
     };
     for (const m of messages) addParts(m.parts);
-    if (showTransientAssistant) addParts(streamingParts);
+    if (showTransientAssistant) addParts(displayParts);
     // This map is a React context value read by every MarkdownRenderer. A fresh
     // identity re-renders all of them, and their `components` map is keyed into
     // React's element type — so a pointless new Map on each streaming chunk
@@ -2384,7 +2432,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
     citationSourcesRef.current = map;
     return map;
-  }, [currentChatEarlierCitations, messages, streamingParts, showTransientAssistant]);
+  }, [currentChatEarlierCitations, messages, displayParts, showTransientAssistant]);
   const hasHiddenOlderMessages = visibleMessageStartIndex > 0 || currentChatHasMoreMessages;
   const _prefs = backendConfig?.userPreferences;
   const _base = config || { model: '', agent: '', tools: [] as string[] };
@@ -2435,19 +2483,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     if (!showTransientAssistant) return undefined;
     return {
       message:
-        streamDisplayRole === 'notice'
-          ? aguiPartsToStoreMessage(streamingParts, currentUsage, 'notice')
+        displayRole === 'notice'
+          ? aguiPartsToStoreMessage(displayParts, currentUsage, 'notice')
           : LIVE_ASSISTANT_MESSAGE,
       parts: livePresentation.parts,
-      isStreaming: streamingForCurrentChat,
+      isStreaming: !!preview || streamingForCurrentChat,
       startedAtMs: liveStartedAtMs,
       usage: currentUsage,
       toolApprovalPolicy: stableToolApprovalPolicy,
     };
   }, [
     showTransientAssistant,
-    streamDisplayRole,
-    streamingParts,
+    preview,
+    displayRole,
+    displayParts,
     livePresentation.parts,
     currentUsage,
     streamingForCurrentChat,
@@ -2456,6 +2505,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   ]);
 
   const liveTurnStatus = useMemo(() => {
+    // The live rail already animates the bot for the cached step.
+    if (preview) return undefined;
     if (!streamingForCurrentChat || !modelResponseWaiting) return undefined;
     return (
       <ModelWaitNotice
@@ -2468,7 +2519,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }}
       />
     );
-  }, [currentChatId, getStreamingRunId, modelResponseWaiting, streamingForCurrentChat]);
+  }, [currentChatId, getStreamingRunId, modelResponseWaiting, streamingForCurrentChat, preview]);
 
   useEffect(() => {
     if (!_isCronChat || !Number.isFinite(cronJobId)) {
@@ -2876,7 +2927,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
     if (visibleMessageStartIndex > 0) {
       prependScrollSnapshotRef.current = capturePrependScrollSnapshot(el);
-      setVisibleMessageCount((prev) => Math.min(safeMessages.length, prev + LOAD_MORE_MESSAGES));
+      setWindowStart({
+        chatId: currentChatId,
+        key: Math.max(0, visibleMessageStartIndex - LOAD_MORE_MESSAGES) - messageKeyShift,
+      });
       return;
     }
 
@@ -2887,7 +2941,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         const currentEl = scrollContainerRef.current;
         if (!currentEl || prependScrollSnapshotRef.current) return;
         prependScrollSnapshotRef.current = capturePrependScrollSnapshot(currentEl);
-        setVisibleMessageCount((prev) => prev + Math.min(added, LOAD_MORE_MESSAGES));
+        setWindowStart({
+          chatId: targetChatId,
+          key: -messageKeyShift - Math.min(added, LOAD_MORE_MESSAGES),
+        });
       });
     }
   }, [
@@ -2896,9 +2953,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     currentChatLoadingOlderMessages,
     hasHiddenOlderMessages,
     loadOlderMessages,
-    safeMessages.length,
     scrollContainerRef,
     visibleMessageStartIndex,
+    messageKeyShift,
   ]);
 
   const scrollToMessageIndex = useCallback(
@@ -2945,12 +3002,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       if (scrollToMessageIndex(index)) return;
 
       pendingMinimapJumpRef.current = index;
-      const messagesNeeded = safeMessages.length - index;
-      setVisibleMessageCount((prev) =>
-        Math.max(prev, Math.min(safeMessages.length, messagesNeeded))
-      );
+      setWindowStart({
+        chatId: currentChatId,
+        key: Math.min(index, visibleMessageStartIndex) - messageKeyShift,
+      });
     },
-    [safeMessages.length, scrollToMessageIndex, stopFollowing]
+    [currentChatId, messageKeyShift, visibleMessageStartIndex, scrollToMessageIndex, stopFollowing]
   );
 
   // The rail draws the turns before the loaded page from a light outline. Only
@@ -3014,8 +3071,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     const el = scrollContainerRef.current;
     if (!el || !hasHiddenOlderMessages) return;
 
+    let painted = false;
     const maybeLoadOlder = () => {
+      if (!painted) return;
       if (el.scrollTop > LOAD_MORE_SCROLL_THRESHOLD_PX) return;
+      // A short but scrollable last turn can already fill the viewport.
+      // Wait for the reader to move up before mounting an older batch.
+      if (el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1) return;
       // Prepending a page of messages grows the scroller above the viewport and
       // the compensating scrollTop write lands mid-drag, which yanks the
       // selection focus across the message. Wait until the pointer is released.
@@ -3028,7 +3090,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // the drag ends so the user is not stuck without a scroll event to retrigger.
     window.addEventListener('pointerup', maybeLoadOlder, { passive: true });
 
-    const raf = requestAnimationFrame(maybeLoadOlder);
+    // Give the live tail a paint before mounting the next batch of Markdown.
+    let raf = requestAnimationFrame(() => {
+      painted = true;
+      raf = requestAnimationFrame(maybeLoadOlder);
+    });
     return () => {
       el.removeEventListener('scroll', maybeLoadOlder);
       window.removeEventListener('pointerup', maybeLoadOlder);
@@ -3129,14 +3195,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // (a) seed an in-progress reconnect with prior visual state, or
     // (b) detect that the stream completed while we were gone and reload from DB.
     const savedSeed = seeds.load(chatIdAtMount);
-    const paused = pausedApprovalsRef.current.get(chatIdAtMount);
-    pausedApprovalsRef.current.delete(chatIdAtMount);
-    if (paused && !isBusStreaming(chatIdAtMount)) {
-      restorePendingApprovals(chatIdAtMount, paused);
+    const cached = streamCheckpoints.get(chatIdAtMount);
+    const paused = cached && seedHasPendingApprovals(cached.parts) ? cached.parts : undefined;
+    setApprovalCheck(null);
+    if (paused) {
+      // A running turn may already have superseded this pause. Never attach
+      // its old decision handles to a newer run, even for a single frame.
+      streamCheckpoints.discard(chatIdAtMount, cached);
+      if (!isBusStreaming(chatIdAtMount)) restorePendingApprovals(chatIdAtMount, paused);
     }
     if (savedSeed) {
       seeds.clear();
-      if (savedSeed.parts.length > 0) {
+      if (savedSeed.parts.length > 0 && !seedHasPendingApprovals(savedSeed.parts)) {
         // Pre-populate the abandoned-parts map so tryConnect below can use it
         // as a visual seed — even if the snapshot hasn't arrived yet.
         abandonedPartsRef.current.set(chatIdAtMount, savedSeed.parts);
@@ -3168,15 +3238,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       currentChatSummary?.acpAgentId ||
       (currentChatSummary as { acp_agent_id?: string | null } | undefined)?.acp_agent_id
     );
-    const hasNativeApprovalSeed =
-      !!paused ||
-      !!savedSeed?.parts.some(
-        (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
-      );
+    const approvalSeed = paused ?? savedSeed?.parts ?? [];
+    const hasNativeApprovalSeed = seedHasPendingApprovals(approvalSeed);
     const reconcilePendingPermissions = (opts?: {
       ignoreBusStreaming?: boolean;
     }): Promise<void> => {
       const isCurrent = beginPermissionCheck();
+      if (hasNativeApprovalSeed) setApprovalCheck({ chatId: chatIdAtMount });
       return getChatPermissionState(chatIdAtMount)
         .then((state) => {
           if (
@@ -3187,9 +3255,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           ) {
             return;
           }
-          if (state.pendingApprovals.length > 0) {
-            const restoredParts = permissionApprovalsToParts(state.pendingApprovals);
-            restorePendingApprovals(chatIdAtMount, restoredParts);
+          setApprovalCheck(null);
+          const restoredParts = permissionApprovalsToParts(state.pendingApprovals);
+          if (restoredParts.length > 0) {
+            restorePendingApprovals(
+              chatIdAtMount,
+              reconcileApprovalSeed(approvalSeed, restoredParts)
+            );
             // If cached history does not yet contain the restored tool calls (e.g. a
             // multi-approval turn paused again while we were away), pull an authoritative
             // snapshot so earlier steps and the pending call stay aligned.
@@ -3224,7 +3296,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           }
         })
         .catch(() => {
-          // Keep the local seed visible when authoritative validation fails.
+          if (hasNativeApprovalSeed && !cancelled && isCurrent() && !isLiveStreamRef.current) {
+            setApprovalCheck({
+              chatId: chatIdAtMount,
+              retry: () => {
+                if (!cancelled && isCurrent()) void reconcilePendingPermissions(opts);
+              },
+            });
+          }
         });
     };
 
@@ -3239,7 +3318,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // On entry: reload from DB so any stream that completed while we were away
     // is visible. Covers platform/heartbeat chats and regular chats whose live
     // stream we abandoned on a previous navigation.
-    let hadAbandoned = abandonedStreamChatsRef.current.has(chatIdAtMount);
+    const checkpoint = streamCheckpoints.get(chatIdAtMount);
+    let hadAbandoned = !!checkpoint || abandonedStreamChatsRef.current.has(chatIdAtMount);
+    if (checkpoint?.baseParts) resumeBasePartsRef.current.set(chatIdAtMount, checkpoint.baseParts);
     let entryReloadPromise: Promise<void> = Promise.resolve();
     if (isBackgroundChat || hadAbandoned) {
       abandonedStreamChatsRef.current.delete(chatIdAtMount);
@@ -3249,7 +3330,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         abandonedPartsRef.current.delete(chatIdAtMount);
         streamStartByChatRef.current.delete(chatIdAtMount);
       }
-      entryReloadPromise = loadChat(chatIdAtMount, { force: true }).catch(() => {});
+      if (!checkpoint)
+        entryReloadPromise = loadChat(chatIdAtMount, { force: true }).catch(() => {});
     }
 
     const tryConnect = async (): Promise<void> => {
@@ -3270,7 +3352,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       // Seed with parts from a prior connection we abandoned on switch, so the
       // visible steps and in-flight tool states resume instead of resetting.
-      const seedParts = abandonedPartsRef.current.get(chatIdAtMount);
+      const resume = streamCheckpoints.get(chatIdAtMount);
+      const seedParts = resume?.parts ?? abandonedPartsRef.current.get(chatIdAtMount);
       abandonedPartsRef.current.delete(chatIdAtMount);
       // Kept until the resumed run is over, not just until this connect: a chat
       // switch abandons this connection, and the reconnect's reset replay again
@@ -3284,8 +3367,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           {
             urlOverride: liveUrl,
             seedParts,
+            resumeCursor: resume?.cursor,
             baseParts,
             onStreamStart: () => {
+              setApprovalCheck(null);
+              streamCheckpoints.discard(chatIdAtMount, resume);
+              if (resume) {
+                setCurrentStreamDisplayRole(resume.role);
+                if (resume.startedAtMs)
+                  streamStartByChatRef.current.set(chatIdAtMount, resume.startedAtMs);
+              }
               isLiveStreamRef.current = true;
               // Pin the streaming chat ID so onFinish uses the correct chat even if
               // the user navigates away mid-stream.
@@ -3296,7 +3387,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 streamStartByChatRef.current.set(chatIdAtMount, Date.now());
               }
               setIsStreaming(true, chatIdAtMount);
-              loadChat(chatIdAtMount, { force: true }).catch(() => {});
+              if (!resume) void loadChat(chatIdAtMount, { force: true }).catch(() => {});
             },
             // Attaching mid-run (a sub-agent opened while it works, a reload)
             // must time the turn from when it began, not from when we connected.
@@ -3309,12 +3400,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         // Always release the connect guard, even if sendAGUI rejected — otherwise
         // connectingRef stays true forever and every future tryConnect (send,
         // retry, steer, resume, bus stream_started) becomes a silent no-op.
-        connectingRef.current = false;
+        if (!cancelled) connectingRef.current = false;
       }
 
+      if (cancelled) return;
       const wasOptimistic = optimisticStreaming;
       optimisticStreaming = false;
-      if (!streamed || cancelled) {
+      if (!streamed) {
         // A start registered while this probe was out (a send's 202, the bus's
         // stream_started) was parked as pending. This probe may have reached
         // the backend before that run existed, so its 204 says nothing about
@@ -3416,7 +3508,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     const initialProbePromise = tryConnect();
     void Promise.allSettled([permissionCheckPromise, entryReloadPromise, initialProbePromise]).then(
       () => {
-        if (!cancelled) setEntrySettledChatId(chatIdAtMount);
+        if (!cancelled) {
+          streamCheckpoints.discard(chatIdAtMount, checkpoint);
+          setEntrySettledChatId(chatIdAtMount);
+        }
       }
     );
 
@@ -3515,10 +3610,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         // result; we mark this chat for reload-on-return.
         // Snapshot the current parts first so reconnecting can seed them back
         // (preserving visible steps + in-flight tool states).
-        const snapshot = getStreamingParts();
-        if (snapshot.length > 0) {
-          abandonedPartsRef.current.set(chatIdAtMount, snapshot);
-        }
+        streamCheckpoints.save(chatIdAtMount, {
+          parts: getStreamingParts(),
+          cursor: getStreamingCursor(),
+          startedAtMs: streamStartByChatRef.current.get(chatIdAtMount),
+          baseParts: resumeBasePartsRef.current.get(chatIdAtMount),
+          role: streamDisplayRoleRef.current,
+        });
         stopAGUIStreamSilently();
         abandonedStreamChatsRef.current.add(chatIdAtMount);
         isLiveStreamRef.current = false;
@@ -3535,7 +3633,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       ) {
         // A paused turn has no live stream to replay. Keep its card available
         // while the permission endpoint checks the transcript on return.
-        pausedApprovalsRef.current.set(chatIdAtMount, getStreamingParts());
+        streamCheckpoints.save(chatIdAtMount, {
+          parts: getStreamingParts(),
+          role: 'assistant',
+          startedAtMs: streamStartByChatRef.current.get(chatIdAtMount),
+        });
         streamingChatIdRef.current = null;
         clearParts();
         setIsStreaming(false, chatIdAtMount);
@@ -4779,7 +4881,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   )}
                   {/* Keep the content mounted and sized while the loading layer covers it. */}
                   <div
-                    className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : 'page-reveal'}`}
+                    className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
                   >
                     <div
                       ref={attachScrollContainer}
@@ -4858,9 +4960,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           {(safeMessages.length > 0 || liveTurn) && (
                             <MessageListMemo
                               liveTurn={liveTurn}
+                              refreshingReply={refreshingReply}
                               liveTurnStatus={liveTurnStatus}
                               messages={visibleMessages}
-                              reactionParts={showTransientAssistant ? streamingParts : undefined}
+                              reactionParts={showTransientAssistant ? displayParts : undefined}
                               turnWorkedSeconds={turnWorkedSecondsByMessageIndex}
                               streamingForCurrentChat={false}
                               chatCitationSources={chatCitationSources}
@@ -4869,7 +4972,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               chatId={currentChatId ?? undefined}
                               onImageClick={setViewingImage}
                               onFileClick={handleFileClick}
-                              onToolApproval={handleToolApproval}
+                              onToolApproval={verification ? undefined : handleToolApproval}
                               toolApprovalPolicy={stableToolApprovalPolicy}
                               onRemoveApprovalPolicy={handleRemoveApprovalPolicy}
                               onInlineAction={handleInlineAction}
@@ -4938,9 +5041,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
                     >
                       <div className="chat-transcript-column mx-auto flex flex-col gap-2">
-                        {hasPendingTransientApprovals && (
+                        {(hasPendingTransientApprovals || previewApproval) && (
                           <PermissionApprovalDock
-                            parts={streamingParts}
+                            parts={displayParts}
+                            verification={verification}
                             chatId={currentChatId}
                             onDecision={handleToolApproval}
                           />

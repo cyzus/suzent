@@ -1,9 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../types/api';
 import {
+  hasUnfinishedReply,
   shouldKeepLocalAssistantContent,
   shouldKeepLocallyResolvedApproval,
 } from './chatSyncGuards';
+
+describe('hasUnfinishedReply', () => {
+  const checkpoint: Message = {
+    role: 'assistant',
+    content: '',
+    parts: [{ type: 'text', text: 'Checking' }, { type: 'tool' }],
+  };
+
+  it('recognizes a checkpoint even with earlier prose and a trailing notice', () => {
+    expect(hasUnfinishedReply([checkpoint, { role: 'notice', content: 'compressed' }])).toBe(true);
+    expect(hasUnfinishedReply([{ role: 'assistant', content: '', stepInfo: 'Step: 1' }])).toBe(
+      true
+    );
+    expect(hasUnfinishedReply([{ ...checkpoint, parts: [{ type: 'reasoning' }] }])).toBe(true);
+  });
+
+  it('keeps finished turns, newer prompts and pending approvals visible', () => {
+    expect(hasUnfinishedReply([checkpoint, { role: 'user', content: 'next' }])).toBe(false);
+    expect(
+      hasUnfinishedReply([
+        { ...checkpoint, parts: [{ type: 'tool' }, { type: 'text', text: 'Done' }] },
+      ])
+    ).toBe(false);
+    expect(
+      hasUnfinishedReply([
+        { ...checkpoint, parts: [{ type: 'tool', state: 'approval-requested' }] },
+      ])
+    ).toBe(false);
+  });
+});
 
 describe('shouldKeepLocalAssistantContent', () => {
   it('keeps local final answer when server regresses to tool-only intermediate content', () => {

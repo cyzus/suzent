@@ -3279,6 +3279,7 @@ export const en = {
     },
   },
   chatWindow: {
+    syncingReply: 'Syncing reply',
     dragDropTitle: 'Drop files here',
     dragDropDesc: 'Images, PDFs, documents, etc.',
     scrollToBottom: 'Scroll to bottom',
@@ -4221,6 +4222,8 @@ export const en = {
     viaEngine: 'via {engine}',
   },
   permissionDock: {
+    checking: 'Checking whether approval is still needed',
+    checkFailed: 'Could not verify approval status',
     allowOptions: 'Choose permission duration',
     once: 'Just once',
     runScript: 'run code on {site}',

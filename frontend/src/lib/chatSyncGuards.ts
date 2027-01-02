@@ -1,5 +1,22 @@
 import type { Message } from '../types/api';
 import { isIntermediateStepContent, splitAssistantContent } from './chatUtils';
+import { lastReplyPart } from './toolContinuation';
+
+/** A cached turn can end at a tool checkpoint while its reply finishes elsewhere. */
+export function hasUnfinishedReply(messages: Message[] | undefined): boolean {
+  if (!messages?.length) return false;
+  let index = messages.length - 1;
+  while (index >= 0 && messages[index].role === 'notice') index--;
+  const last = messages[index];
+  if (last?.role !== 'assistant') return false;
+  if (!last.parts?.length) return isIntermediateStepContent(last.content, last.stepInfo);
+  if (
+    last.parts.some((part) => part.type === 'acp-permission' || part.state === 'approval-requested')
+  )
+    return false;
+  const tail = lastReplyPart(last);
+  return tail?.type === 'tool' || tail?.type === 'reasoning';
+}
 
 /**
  * Roles that open a new turn.

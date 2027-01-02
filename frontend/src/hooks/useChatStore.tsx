@@ -27,8 +27,10 @@ import type { CitationSource } from '../lib/streamEvents';
 import { hideStreamingDrafts, isStreamingDraftMessage } from '../lib/streamingDrafts';
 import { collectRunTimings } from '../lib/runTiming';
 import { hasToolContinuation } from '../lib/toolContinuation';
+import { StreamCheckpoints } from '../lib/streamCheckpoints';
 import { stripDenyApprovalPolicies } from '../lib/approvalPolicy';
 import {
+  hasUnfinishedReply,
   pairLastTurnAssistants,
   shouldKeepLocalAssistantContent,
   shouldKeepLocallyResolvedApproval,
@@ -36,7 +38,7 @@ import {
 import { stableList, stableObject } from '../lib/stableUpdate';
 import { markProviderModelsSuperseded } from '../lib/providerModelsRefresh';
 import { useContextUsageStore } from './useContextUsageStore';
-import { subscribeToBusPayloads } from './useEventBus';
+import { isBusStreaming, subscribeToBusPayloads } from './useEventBus';
 import { useProjects } from './useProjects';
 import { collectSubagentDescendantIds } from '../lib/sidebarChatStatus';
 
@@ -462,6 +464,7 @@ interface ChatStreamingContextValue {
 type LoadedChatMetadata = Record<string, Pick<Chat, 'title' | 'projectId'>>;
 
 interface ChatCoreContextValue {
+  streamCheckpoints: StreamCheckpoints;
   loadedChatMetadata: LoadedChatMetadata;
   config: ChatConfig;
   setConfig: (c: ChatConfig | ((prev: ChatConfig) => ChatConfig)) => void;
@@ -486,6 +489,7 @@ interface ChatCoreContextValue {
   selectedChatId: string | null;
   /** True once the current chat's messages have been fetched (or created locally). */
   currentChatMessagesLoaded: boolean;
+  refreshingReply: boolean;
   /** True when the last attempt to fetch the current chat's messages failed. */
   currentChatLoadFailed: boolean;
   /** True when older server-side messages exist before the currently loaded window. */
@@ -908,6 +912,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     chatOffsetRef.current = chatOffset;
   }, [chatOffset]);
   const [loadingChats, setLoadingChats] = useState(false);
+  const [streamCheckpoints] = useState(() => new StreamCheckpoints());
   const [loadingMoreChats, setLoadingMoreChats] = useState(false);
   const [refreshingChats, setRefreshingChats] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -1116,6 +1121,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     [getMessagesForChat, currentChatId]
   );
   const currentChatMessagesLoaded = keyForChat(currentChatId) in messagesByChat;
+  const [replyRefresh, setReplyRefresh] = useState<{ chatId: string } | null>(null);
+  const refreshingReply = replyRefresh?.chatId === currentChatId && hasUnfinishedReply(messages);
   const currentChatKey = keyForChat(currentChatId);
   const currentChatPagination = paginationByChat[currentChatKey];
   const currentChatHasMoreMessages = !!currentChatPagination?.hasMoreMessages;
@@ -2280,16 +2287,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       }
 
       const cachedMessages = messagesByChatRef.current[key];
+      const switching = !background && currentChatIdRef.current !== chatId;
+      const unfinished = hasUnfinishedReply(cachedMessages);
       const cachedConfig = configByChatRef.current[key] ?? configByChat[key];
       const summary = chats.find((c) => c.id === chatId);
       const cachedTitle = summary?.title ?? loadedChatMetadataRef.current[chatId]?.title;
 
       const applyActiveSwitch = () => {
-        // Urgent updates: keep ref + sidebar selection instant (<16ms).
         currentChatIdRef.current = chatId;
         setSelectedChatId(chatId);
-        // Defer heavy conversation switch & markdown mount via React transition.
-        startTransition(() => {
+        const activate = () => {
           setCurrentChatId(chatId);
           setShouldResetNext(false);
           if (cachedTitle) {
@@ -2298,7 +2305,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           if (cachedConfig) {
             setConfigState(cachedConfig);
           }
-        });
+        };
+        // Cached switches mount only the latest turn. Commit it with the
+        // selection instead of rendering the outgoing conversation again.
+        if (cachedConfig && cachedMessages) activate();
+        else startTransition(activate);
         if (cachedConfig) {
           // Save reusable preferences for the next new chat without chat-scoped state.
           try {
@@ -2335,7 +2346,23 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         applyActiveSwitch();
       }
 
-      if (!force && cachedMessages) {
+      // A live cursor already covers this turn. A missed probe reloads history,
+      // and a successful one reconciles persisted messages on completion.
+      if (
+        switching &&
+        cachedMessages &&
+        cachedConfig &&
+        !serverWins &&
+        !validatedResponse &&
+        !options?.throwOnError &&
+        !options?.replaceInFlight &&
+        !rollbackExpectedChatIdsRef.current.has(chatId) &&
+        streamCheckpoints.get(chatId)?.cursor &&
+        isBusStreaming(chatId)
+      )
+        return;
+
+      if (!force && cachedMessages && !unfinished) {
         return;
       }
 
@@ -2344,6 +2371,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       if (
         !background &&
         options?.preferFreshCache &&
+        !unfinished &&
         !options?.force &&
         !options?.trusted &&
         !validatedResponse &&
@@ -2376,6 +2404,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         if (
           key in messagesByChatRef.current &&
           key in configByChatRef.current &&
+          !hasUnfinishedReply(messagesByChatRef.current[key]) &&
           shouldReuseFreshSnapshot(lastFetchedAtRef.current.get(chatId))
         ) {
           return;
@@ -2397,6 +2426,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         markChatLoad(chatId, false);
       }
 
+      const refresh =
+        !background && hasUnfinishedReply(messagesByChatRef.current[key]) ? { chatId } : null;
+      if (refresh) setReplyRefresh(refresh);
       const runLoad = async (): Promise<void> => {
         try {
           let res =
@@ -2737,6 +2769,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           markChatLoad(chatId, true);
           if (options?.throwOnError) throw error;
         } finally {
+          if (refresh) {
+            // Commit the reply and its loading state together, even on a rapid A → B → A switch.
+            startTransition(() => setReplyRefresh((prev) => (prev === refresh ? null : prev)));
+          }
           deadline?.clear();
           if (controller) {
             if (background) {
@@ -2762,7 +2798,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       }
       return loadPromise;
     },
-    [chats, configByChat, clearScheduledSave, markChatLoad]
+    [chats, configByChat, clearScheduledSave, markChatLoad, streamCheckpoints]
   );
 
   const loadOlderMessages = useCallback(
@@ -3120,6 +3156,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
   const coreValue = useMemo<ChatCoreContextValue>(
     () => ({
+      streamCheckpoints,
       config,
       setConfig: optimizedSetConfig,
       setChatConfigForId,
@@ -3139,6 +3176,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatId,
       selectedChatId,
       currentChatMessagesLoaded,
+      refreshingReply,
       currentChatLoadFailed,
       currentChatHasMoreMessages,
       currentChatLoadingOlderMessages,
@@ -3180,6 +3218,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       toggleHideToolCalls,
     }),
     [
+      streamCheckpoints,
       config,
       optimizedSetConfig,
       setChatConfigForId,
@@ -3199,6 +3238,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatId,
       selectedChatId,
       currentChatMessagesLoaded,
+      refreshingReply,
       currentChatLoadFailed,
       currentChatHasMoreMessages,
       currentChatLoadingOlderMessages,
@@ -3321,8 +3361,22 @@ export const ChatScopeProvider: React.FC<{
   // config does, and a reload mid-turn would throw away the streaming bubble.
   const loadChatRef = useRef(loadChat);
   loadChatRef.current = loadChat;
+  const [checkedChat, setCheckedChat] = useState<string | null>(null);
   useEffect(() => {
-    void loadChatRef.current(chatId, { background: true, force: true });
+    if (loaded && core.streamCheckpoints.get(chatId)?.cursor && isBusStreaming(chatId)) {
+      setCheckedChat(chatId);
+      return;
+    }
+    let active = true;
+    setCheckedChat(null);
+    void loadChatRef.current(chatId, { background: true, force: true }).finally(() => {
+      if (active) startTransition(() => setCheckedChat(chatId));
+    });
+    return () => {
+      active = false;
+    };
+    // Only inspect the cache on entry. A later update must not restart the load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
 
   const coreValue = useMemo<ChatCoreContextValue | null>(() => {
@@ -3334,6 +3388,7 @@ export const ChatScopeProvider: React.FC<{
       currentChatId: chatId,
       selectedChatId: chatId,
       currentChatMessagesLoaded: key in streaming.messagesByChat,
+      refreshingReply: checkedChat !== chatId && hasUnfinishedReply(messages),
       currentChatLoadFailed: streaming.failedChatLoads.has(chatId),
       currentChatHasMoreMessages: !!streaming.paginationByChat[key]?.hasMoreMessages,
       currentChatLoadingOlderMessages: !!streaming.paginationByChat[key]?.loadingOlder,
@@ -3369,6 +3424,8 @@ export const ChatScopeProvider: React.FC<{
     chatId,
     key,
     scopedConfig,
+    checkedChat,
+    messages,
     streaming.messagesByChat,
     streaming.failedChatLoads,
     streaming.paginationByChat,

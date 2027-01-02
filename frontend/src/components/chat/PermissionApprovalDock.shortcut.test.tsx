@@ -36,7 +36,10 @@ const mac = { userAgent: 'Macintosh; Intel Mac OS X', platform: 'MacIntel', lang
 const windows = { userAgent: 'Windows NT 10.0', platform: 'Win32', language: 'en' };
 const linux = { userAgent: 'X11; Linux x86_64', platform: 'Linux x86_64', language: 'en' };
 
-function setup(navigator: typeof mac): {
+function setup(
+  navigator: typeof mac,
+  verification?: { retry?: () => void }
+): {
   html: string;
   approves: (keys: { metaKey?: boolean; ctrlKey?: boolean }, tagName?: string) => boolean;
 } {
@@ -51,12 +54,12 @@ function setup(navigator: typeof mac): {
   const onDecision = vi.fn();
   const html = renderToStaticMarkup(
     <I18nProvider>
-      <PermissionApprovalDock parts={[part]} onDecision={onDecision} />
+      <PermissionApprovalDock parts={[part]} verification={verification} onDecision={onDecision} />
     </I18nProvider>
   );
   vi.stubGlobal('document', { documentElement: {} });
   effects.forEach((effect) => effect());
-  expect(listeners).toHaveLength(1);
+  expect(listeners).toHaveLength(verification ? 0 : 1);
   return {
     html,
     approves: (keys, tagName = 'BODY') => {
@@ -79,6 +82,18 @@ describe('approval shortcut', () => {
     effects.length = 0;
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the cached request without registering approval shortcuts during verification', () => {
+    const { html } = setup(mac, {});
+    expect(html).toContain('npm test');
+    expect(html).toContain('Checking whether approval is still needed');
+  });
+
+  it('offers a retry instead of enabling shortcuts when verification fails', () => {
+    const { html } = setup(windows, { retry: vi.fn() });
+    expect(html).toContain('Could not verify approval status');
+    expect(html).toContain('Retry');
+  });
 
   it('accepts and shows ⌘+Enter on a Mac, and still accepts Ctrl+Enter', () => {
     const { html, approves } = setup(mac);

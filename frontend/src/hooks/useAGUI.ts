@@ -14,7 +14,7 @@ import type {
 } from '../types/agui';
 import type { CitationSource } from '../lib/streamEvents';
 import { LiveSpeechTracker } from '../lib/liveSpeech';
-import { recoverableStream } from '../lib/recoverableStream';
+import { recoverableStream, type StreamCursor } from '../lib/recoverableStream';
 
 // ── Types ────────────────────────────────────────────────────────────
 export type AGUIStatus = 'idle' | 'submitted' | 'streaming' | 'error';
@@ -41,6 +41,7 @@ interface UseAGUIReturn {
       /** When the attached run began, per the backend, on every reset replay. */
       onRunStartedAt?: (startedAtMs: number) => void;
       seedParts?: AGUIPart[];
+      resumeCursor?: StreamCursor;
       baseParts?: AGUIPart[];
     }
   ) => Promise<boolean>;
@@ -49,6 +50,7 @@ interface UseAGUIReturn {
   stopSilently: () => void;
   /** Read the current parts synchronously (e.g. to snapshot before switching chats) */
   getParts: () => AGUIPart[];
+  getCursor: () => StreamCursor | undefined;
   /**
    * The run the live stream is on, so a caller can name it back to the backend
    * (a stop that names its run cannot cancel the turn that replaced it). Falls
@@ -734,6 +736,8 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
   const partsRef = useRef<AGUIPart[]>([]);
   // The run the live stream is on; cleared when a new one starts.
   const runIdRef = useRef<string | undefined>(undefined);
+  const cursorRef = useRef<StreamCursor | undefined>(undefined);
+  const getCursor = useCallback(() => cursorRef.current, []);
   // The name this client gave the turn it last asked for. The backend stores it
   // on the run's replay, so a stop can name the run before the stream has told
   // us the run_id the backend assigned it.
@@ -747,12 +751,9 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
   // Publishing a token delta straight to React state re-renders the whole chat
   // view; at streaming rates that starves the main thread and scrolling crawls.
   // `publishParts` keeps `partsRef` exact and synchronous but coalesces the
-  // render into one update per frame. While a flush is queued the ref is ahead
-  // of `parts`, so it must not be rewound to the state value here.
+  // render into one update per frame. Never copy rendered state back into
+  // the buffer: a concurrent render can lag behind the applied cursor.
   const flushFrameRef = useRef<number | null>(null);
-  if (flushFrameRef.current === null) {
-    partsRef.current = parts;
-  }
 
   const cancelPartsFlush = useCallback(() => {
     if (flushFrameRef.current !== null) {
@@ -806,6 +807,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
   optionsRef.current = options;
 
   const clearParts = useCallback(() => {
+    cursorRef.current = undefined;
     publishParts([], true);
   }, [publishParts]);
 
@@ -972,6 +974,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
         onStreamStart?: () => void;
         onRunStartedAt?: (startedAtMs: number) => void;
         seedParts?: AGUIPart[];
+        resumeCursor?: StreamCursor;
         baseParts?: AGUIPart[];
       }
     ): Promise<boolean> => {
@@ -981,6 +984,8 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
       // there is actually an active stream — this prevents every 204 probe from
       // clearing streaming parts that should stay visible.
       const isProbe = !!opts?.urlOverride;
+      const resume = isProbe && opts.seedParts?.length ? opts.resumeCursor : undefined;
+      cursorRef.current = undefined;
       const chatId = typeof body.chat_id === 'string' ? body.chat_id : undefined;
       // Name the turn before asking for it: the Stop button goes live now, not
       // when the first protocol frame arrives with the backend's run_id.
@@ -1058,16 +1063,27 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
           controller.signal,
           () => {
             if (controller.signal.aborted) return;
+            const firstAttach = !started;
             started = true;
             settleStartRegistration();
             setError(undefined);
             resetApprovalTracking();
-            const seeded = partsOnAttach(isProbe, partsRef.current, opts?.seedParts);
+            // Deltas are valid only against the exact buffer captured with the cursor.
+            const seeded = partsOnAttach(
+              isProbe,
+              firstAttach && resume ? [] : partsRef.current,
+              opts?.seedParts
+            );
+            if (firstAttach && resume) {
+              runIdRef.current = resume.runId;
+              cursorRef.current = resume;
+            }
             if (seeded) publishParts(seeded, true);
             opts?.onStreamStart?.();
             setStatus('streaming');
           },
-          isProbe ? undefined : { url: targetUrl, body: requestBody }
+          isProbe ? undefined : { url: targetUrl, body: requestBody },
+          resume
         )) {
           // The generator can still hand over frames that were already
           // buffered when the abort landed; they belong to a stream that is no
@@ -1093,6 +1109,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
           for (const part of speechTracker.collect(currentParts, batch.runId, batch.reset)) {
             optionsRef.current.onSpeechResult?.(String(requestBody.chat_id || ''), part);
           }
+          cursorRef.current = { runId: batch.runId, seq: batch.seq };
           publishParts(currentParts, batch.reset);
           setPendingApprovalCountSync(
             currentParts.filter(
@@ -1146,6 +1163,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
     stop,
     stopSilently,
     getParts,
+    getCursor,
     getRunId,
     mintRunToken,
     retireRunToken,
