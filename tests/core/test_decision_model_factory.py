@@ -1,10 +1,29 @@
+import threading
+
 import pytest
+from pydantic import BaseModel
 from pydantic_ai.models.google_decisions import GoogleDecisionsModel
 from pydantic_ai.models.openai_decisions import OpenAIDecisionsModel
 from pydantic_ai.models.system_one import SystemOneModel
 
-from suzent.core import model_factory
+from suzent.core import decisions, model_factory
 from suzent.core.providers.catalog import ProviderSpec
+
+
+async def test_decision_client_setup_runs_off_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    threads: list[int] = []
+
+    def unavailable(model_id: str) -> object:
+        threads.append(threading.get_ident())
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(decisions, "configured_decision_model", lambda: "test/model")
+    monkeypatch.setattr(model_factory, "create_decision_model", unavailable)
+    assert await decisions.decide(BaseModel, "sample", instructions="test") is None
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()
 
 
 def _provider(monkeypatch, spec: ProviderSpec, key: str | None = "test-key") -> None:

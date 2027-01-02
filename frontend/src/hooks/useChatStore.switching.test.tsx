@@ -105,6 +105,9 @@ describe('hover prefetch deadlines', () => {
     await vi.advanceTimersByTimeAsync(250);
     expect(signal.aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [url] of fetchMock.mock.calls) {
+      expect(new URL(url, 'http://localhost').searchParams.get('limit')).toBe('8');
+    }
     await opened;
   });
 

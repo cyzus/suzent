@@ -3,6 +3,7 @@ import type { ChatOutlineEntry, Message } from '../../types/api';
 import {
   buildOrderByMessageIndex,
   isAtScrollEnd,
+  nearestTickIndex,
   type MarkerAnchor,
   orderForMessageIndex,
   positionFromAnchors,
@@ -101,40 +102,26 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   const viewportHeightPx = Math.min(MAX_RAIL_PX, trackHeightPx);
   const isScrollable = trackHeightPx > viewportHeightPx;
 
-  const getMarkerTopPx = useCallback(
-    (marker: ChatMinimapMarker): number => {
-      const order = markers.indexOf(marker);
-      if (order < 0) return TRACK_PADDING_PX;
-      return TRACK_PADDING_PX + order * TICK_INTERVAL_PX;
+  const getNearestMarkerAtPx = useCallback(
+    (px: number): ChatMinimapMarker | null => {
+      const index = nearestTickIndex(px, markers.length, TRACK_PADDING_PX, TICK_INTERVAL_PX);
+      return markers[index] ?? null;
     },
     [markers]
   );
 
-  const getNearestMarkerAtPx = useCallback(
-    (px: number): ChatMinimapMarker | null => {
-      if (markers.length === 0) return null;
-      return markers.reduce((nearest, marker) => {
-        const nearestDistance = Math.abs(getMarkerTopPx(nearest) - px);
-        const markerDistance = Math.abs(getMarkerTopPx(marker) - px);
-        return markerDistance < nearestDistance ? marker : nearest;
-      }, markers[0]);
-    },
-    [getMarkerTopPx, markers]
-  );
-
-  const hoveredMarker =
-    hoveredMarkerId == null
-      ? null
-      : (markers.find((marker) => marker.id === hoveredMarkerId) ?? null);
+  const hoveredIndex =
+    hoveredMarkerId === null ? -1 : markers.findIndex((marker) => marker.id === hoveredMarkerId);
+  const hoveredMarker = markers[hoveredIndex] ?? null;
   // The preview sits outside the clipped viewport, so it is placed in viewport
   // coordinates: the tick's offset in the track less how far the track has
   // been slid up.
   const previewTop = hoveredMarker
-    ? getMarkerTopPx(hoveredMarker) - railOffsetPx
+    ? TRACK_PADDING_PX + hoveredIndex * TICK_INTERVAL_PX - railOffsetPx
     : viewportHeightPx / 2;
   // Counted on the same ordinal axis as the ticks, so the total covers the
   // whole chat, unloaded outline included.
-  const hoveredOrder = hoveredMarker ? markers.indexOf(hoveredMarker) + 1 : 0;
+  const hoveredOrder = hoveredIndex + 1;
   const scrollCenterPx =
     TRACK_PADDING_PX + scrollCenterRatio * Math.max(0, trackHeightPx - TRACK_PADDING_PX * 2);
 
@@ -396,8 +383,8 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
               transform: `translateY(${-railOffsetPx}px)`,
             }}
           >
-            {markers.map((marker) => {
-              const top = getMarkerTopPx(marker);
+            {markers.map((marker, index) => {
+              const top = TRACK_PADDING_PX + index * TICK_INTERVAL_PX;
               const hoverDistance = hoverPx == null ? null : Math.abs(top - hoverPx);
               const influence =
                 hoverDistance == null ? 0 : Math.max(0, 1 - hoverDistance / HOVER_WAVE_PX);
@@ -439,7 +426,17 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   );
 };
 
-// The rail re-renders on every scroll frame from its own state; without this it
-// would also re-render on each of the parent's streaming-chunk renders and
-// rebuild every marker preview from scratch.
-export const ChatMinimap = React.memo(ChatMinimapComponent);
+// The rail is absolutely positioned and can mount after the transcript has painted.
+// This component unmounts with the chat, so a quick switch cancels pending work.
+export const ChatMinimap = React.memo(function ChatMinimap(
+  props: ChatMinimapProps
+): React.ReactElement | null {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => React.startTransition(() => setReady(true)));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return ready ? <ChatMinimapComponent {...props} /> : null;
+});

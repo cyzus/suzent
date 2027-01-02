@@ -1964,6 +1964,11 @@ class ChatOperationsMixin:
 
     def mark_chat_read(self, chat_id: str) -> None:
         """Reset unread count to zero when the user views a chat."""
+        # The desktop acknowledges every selection. A redundant write can scan
+        # the entire transcript under SQLite's writer lock, even with a warm UI.
+        config = self.get_chat_config(chat_id)
+        if not config or not config.get("unread_count"):
+            return
         self._settle_chat_log(chat_id, fold=False)
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
