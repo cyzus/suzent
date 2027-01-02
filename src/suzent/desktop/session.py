@@ -869,6 +869,16 @@ def abort_all_active_desktop_sessions(reason: str = "Stopped by user") -> int:
     return count
 
 
+@dataclass
+class CanvasStream:
+    """Single perform-owned producer; Watch can only read its validated publication."""
+
+    app: str
+    window_id: int
+    ready: asyncio.Event
+    latest: DesktopFrame | None = None
+
+
 class DesktopSession:
     """Per-chat / per-voice-call desktop session combining CuaDriver, ElementStore, and Resolver."""
 
@@ -924,6 +934,10 @@ class DesktopSession:
         self._last_action_abort_epoch: int = 0
         self._post_action_evaluated: bool = True
         self._watch_last_pushed_at: float = 0.0
+        # Ordinary execute_lines also sets reactive_owner but relies on Watch.
+        self._perform_active = False
+        self._canvas_stream: CanvasStream | None = None
+        self._capture_lock = asyncio.Lock()
         self.last_post_action_frame: DesktopFrame | None = None
         self.last_action_timings: dict[str, Any] = {}
         _ACTIVE_DESKTOP_SESSIONS.add(self)
@@ -1008,6 +1022,37 @@ class DesktopSession:
         """
         if self.denial_reason(action="observe", args={"action": "observe", "app": app}):
             return None, None
+        if self._perform_active:
+            # Don't start a second producer (or broaden a window crop to desktop).
+            stream = self._canvas_stream
+            if (
+                not stream
+                or not app
+                or app.strip().casefold() != stream.app.strip().casefold()
+            ):
+                return None, None
+            try:
+                await asyncio.wait_for(stream.ready.wait(), timeout=1.0)
+            except asyncio.TimeoutError:
+                return None, None
+            frame = self.store.ring.newest(max_age_s=1.25)
+            if (
+                self._canvas_stream is not stream
+                or self._abort_event.is_set()
+                or frame is None
+                or frame is not stream.latest
+                or self.denial_reason(
+                    action="observe",
+                    args={
+                        "action": "observe",
+                        "app": app,
+                        "window_id": stream.window_id,
+                    },
+                )
+            ):
+                return None, None
+            self._watch_last_pushed_at = time.monotonic()
+            return frame, None
         can_frame_only = hasattr(self.driver, "capture_frame_only") and (
             not isinstance(self.driver, CuaDesktopDriver)
             or (
@@ -1016,12 +1061,15 @@ class DesktopSession:
             )
         )
         if can_frame_only:
-            frame = await self.driver.capture_frame_only(
-                self.store,
-                app=app,
-                full_desktop_frame=True,
-                exclude_suzent_when_unscoped=True,
-            )
+            if self._capture_lock.locked():
+                return None, None
+            async with self._capture_lock:
+                frame = await self.driver.capture_frame_only(
+                    self.store,
+                    app=app,
+                    full_desktop_frame=True,
+                    exclude_suzent_when_unscoped=True,
+                )
             if frame is not None:
                 self._watch_last_pushed_at = time.monotonic()
             return frame, None
