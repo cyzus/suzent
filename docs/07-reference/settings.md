@@ -28,7 +28,7 @@ footer (beside the account and computer switcher). Pages are grouped into
 | **Devices** | Manage **Your devices**, **API keys shared between your computers**, **Relay**, **Screens and accessories**, and **Other connections**. | [Devices & other agents](../03-features/nodes.md) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](../03-features/nodes.md) |
 | **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals, questions, finished replies and the inbox. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
-| **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](../02-using/make-it-yours.md#look-and-language) |
+| **Appearance** | Theme, color scheme, language, fonts, text size, chat width, and motion. | [Making it yours](../02-using/make-it-yours.md#look-and-language) |
 | **Background Service** | Keep Suzent running after you quit, start it at sign-in, and choose what closing the window does. | [Automation](../03-features/automation.md#keep-suzent-running-in-the-background) |
 | **Security** | Turn the sandbox on for every chat, and create host tokens for remote administration. | [Workspace & sandbox](../03-features/filesystem.md), [Permissions & approvals](../03-features/tools/human-in-the-loop.md) |
 | **Usage** | See what you've spent and how many tokens you've used. | [FAQ](./faq.md#how-much-am-i-spending) |

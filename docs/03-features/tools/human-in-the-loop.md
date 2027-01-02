@@ -63,6 +63,13 @@ Pending requests survive a page refresh, and they also sync to any paired
 Suzent mobile app. From mobile you can approve or deny once (no "Always allow"
 options), and answering immediately clears the card on desktop.
 
+In the desktop app, the notification for a request also has **Allow** and
+**Deny** buttons (**Allow all** and **Deny all** when several tools wait), so
+you can answer without switching to Suzent. These answer once and never
+remember a rule. The notification shows the tool and the command or file it
+wants, marked **[High risk]** when it is, and disappears once you answer
+anywhere else.
+
 ## Where rules are kept
 
 Session rules live with the chat. "Always allow" rules and the default mode for

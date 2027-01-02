@@ -93,6 +93,10 @@ selected tab's title. Click **Show tab** to bring that tab forward, or turn on
 preview is on by default. The built-in browser needs no preview: the **Web**
 tab shows the page itself.
 
+While the agent acts on a page, a thin line along the top of the page and a
+marker where it points show what it is doing. They are drawn over the page and
+don't change it.
+
 Both you and the agent can use the browser at the same time, so avoid clicking
 around in the selected tab while the agent is in the middle of a step.
 

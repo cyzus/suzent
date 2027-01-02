@@ -74,8 +74,8 @@ theme, and the accent colors. It also sets how chats read:
 
 - **Interface font** and **Reply font**, including any font installed on your
   computer (**Choose from device…**).
-- **Chat history text size** and **Chat history width**, each **Small** /
-  **Narrow**, **Medium**, or **Large** / **Wide**.
+- **Text size** for the whole app: **Small**, **Default**, or **Large**.
+- **Chat history width**: **Narrow**, **Medium**, or **Wide**.
 - **Motion**: **Follow system**, or **Reduced** to calm the animations.
 
 ## Notifications
