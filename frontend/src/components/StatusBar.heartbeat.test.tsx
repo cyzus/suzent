@@ -17,7 +17,7 @@ vi.mock('../i18n', () => ({
 vi.mock('../hooks/useChatStore', () => ({
   useChatCoreStore: () => ({
     currentChatId: FOCAL_CHAT_ID,
-    config: { heartbeat_enabled: true },
+    config: { heartbeat_enabled: false },
     chats: [],
     pinnedChats: [],
     loadedChatMetadata: {},
@@ -34,12 +34,9 @@ vi.mock('../hooks/useHeartbeatRunning', () => ({
       lastPingAt: null,
       statusError: null,
       chatStatus: mockChatStatus,
-      pendingRegentHeartbeatNav: false,
       setRunning: vi.fn(),
       setStatus: vi.fn(),
       setChatStatus: vi.fn(),
-      requestRegentHeartbeatNav: vi.fn(),
-      clearRegentHeartbeatNav: vi.fn(),
     };
     return selector ? selector(state) : state;
   },
@@ -81,32 +78,29 @@ const baseStatus: HeartbeatStatus = {
   last_outcome_reason: null,
 };
 
-describe('StatusBar HeartbeatWidget (Plan B: idle-hidden)', () => {
+describe('StatusBar HeartbeatWidget (non-interactive EKG pulse)', () => {
   beforeEach(() => {
     mockChatStatus = {};
   });
 
-  it('stays hidden in the top bar when Regent heartbeat is idle/ok or skipped', () => {
-    mockChatStatus = { [FOCAL_CHAT_ID]: baseStatus };
-    const okHtml = renderToStaticMarkup(<StatusBar inline />);
-    expect(okHtml).not.toContain('chatWindow.heartbeatRunningShort');
-    expect(okHtml).not.toContain('chatWindow.heartbeatFailed');
-    expect(okHtml).not.toContain('chatWindow.heartbeatPaused');
-
-    mockChatStatus = {
-      [FOCAL_CHAT_ID]: {
-        ...baseStatus,
-        last_outcome: 'skipped',
-        last_outcome_reason: 'no_new_findings',
-      },
-    };
-    const skippedHtml = renderToStaticMarkup(<StatusBar inline />);
-    expect(skippedHtml).not.toContain('chatWindow.heartbeatRunningShort');
-    expect(skippedHtml).not.toContain('chatWindow.heartbeatFailed');
-    expect(skippedHtml).not.toContain('chatWindow.heartbeatPaused');
+  it('stays hidden when Regent heartbeat is disabled', () => {
+    mockChatStatus = { [FOCAL_CHAT_ID]: { ...baseStatus, enabled: false } };
+    const html = renderToStaticMarkup(<StatusBar inline />);
+    expect(html).not.toContain('ekg-active-wave');
+    expect(html).not.toContain('ekg-flatline');
+    expect(html).not.toContain('<button');
   });
 
-  it('surfaces the running badge while a Regent heartbeat check-in is executing', () => {
+  it('renders the animated pixel heart + EKG wave without a clickable popover while idle', () => {
+    mockChatStatus = { [FOCAL_CHAT_ID]: baseStatus };
+    const html = renderToStaticMarkup(<StatusBar inline />);
+    expect(html).toContain('ekg-active-wave');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('aria-haspopup="dialog"');
+    expect(html).not.toContain('chatWindow.heartbeatRunningShort');
+  });
+
+  it('speeds up the EKG wave and shows the running label while executing', () => {
     mockChatStatus = {
       [FOCAL_CHAT_ID]: {
         ...baseStatus,
@@ -114,10 +108,13 @@ describe('StatusBar HeartbeatWidget (Plan B: idle-hidden)', () => {
       },
     };
     const html = renderToStaticMarkup(<StatusBar inline />);
+    expect(html).toContain('pixel-heart-beat-fast');
+    expect(html).toContain('ekg-active-wave [animation-duration:1.5s]');
     expect(html).toContain('chatWindow.heartbeatRunningShort');
+    expect(html).not.toContain('<button');
   });
 
-  it('surfaces the failure badge when Regent heartbeat has an unresolved error', () => {
+  it('shows the failure label in red when Regent heartbeat has an unresolved error', () => {
     mockChatStatus = {
       [FOCAL_CHAT_ID]: {
         ...baseStatus,
@@ -127,9 +124,11 @@ describe('StatusBar HeartbeatWidget (Plan B: idle-hidden)', () => {
     };
     const html = renderToStaticMarkup(<StatusBar inline />);
     expect(html).toContain('chatWindow.heartbeatFailed');
+    expect(html).toContain('text-red-600');
+    expect(html).not.toContain('<button');
   });
 
-  it('surfaces the paused badge when Regent heartbeat is enabled but global runner is off', () => {
+  it('shows a flatline and paused label when Regent heartbeat is enabled but global runner is off', () => {
     mockChatStatus = {
       [FOCAL_CHAT_ID]: {
         ...baseStatus,
@@ -137,6 +136,8 @@ describe('StatusBar HeartbeatWidget (Plan B: idle-hidden)', () => {
       },
     };
     const html = renderToStaticMarkup(<StatusBar inline />);
+    expect(html).toContain('ekg-flatline');
     expect(html).toContain('chatWindow.heartbeatPaused');
+    expect(html).not.toContain('<button');
   });
 });

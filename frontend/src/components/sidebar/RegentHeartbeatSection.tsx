@@ -295,7 +295,7 @@ export const RegentHeartbeatSection: React.FC = () => {
       </div>
 
       {expanded && (
-        <div className="mx-2 my-1 space-y-2.5 border-l border-neutral-300 py-1.5 pl-3 text-[11px] dark:border-zinc-700">
+        <div className="space-y-3 pb-2 pl-8 pr-2 pt-1.5 text-[11px]">
           {toggleError && (
             <div
               role="alert"
@@ -387,9 +387,7 @@ export const RegentHeartbeatSection: React.FC = () => {
           </div>
 
           {/* Interval */}
-          <div
-            className={`space-y-1.5 border-t border-neutral-200 pt-2 dark:border-zinc-800 ${enabled ? '' : 'pointer-events-none opacity-45'}`}
-          >
+          <div className={`space-y-1.5 ${enabled ? '' : 'pointer-events-none opacity-45'}`}>
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-zinc-400">
                 {t('chatWindow.heartbeatInterval')}
@@ -449,7 +447,7 @@ export const RegentHeartbeatSection: React.FC = () => {
           </div>
 
           {/* Checklist (heartbeat.md) */}
-          <div className="border-t border-neutral-200 pt-2 dark:border-zinc-800">
+          <div>
             <button
               type="button"
               aria-expanded={mdOpen}
