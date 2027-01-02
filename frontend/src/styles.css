@@ -2,6 +2,7 @@
 
 @import 'tailwindcss';
 @import './tailwind3-compat.css';
+@import './scrollbars.css' layer(base);
 
 @config '../tailwind.config.cjs';
 
@@ -551,20 +552,12 @@
 
   :root {
     --suzent-text-scale: 1.08;
-    --scrollbar-track: #f1f5f9;
-    --scrollbar-thumb: #000000;
-    --scrollbar-thumb-hover: #333333;
-    --scrollbar-edge: #000000;
     --brutal-yellow: var(--suzent-yellow);
     --chart-ink: #18181b;
   }
 
   .dark {
     --chart-ink: #e4e4e7;
-    --scrollbar-track: #111111;
-    --scrollbar-thumb: var(--brutal-yellow);
-    --scrollbar-thumb-hover: var(--brutal-yellow);
-    --scrollbar-edge: var(--brutal-yellow);
   }
 
   /* ── Cold scheme: subtly blue-tinted dark surfaces ─────────────────────── */
@@ -595,16 +588,6 @@
     background-image: radial-gradient(rgba(74, 222, 128, 0.1) 1px, transparent 1px);
   }
 
-  /* Global themed scrollbar tuned for the neo-brutalist palette */
-  @supports not selector(::-webkit-scrollbar) {
-    *,
-    .scrollbar-thin {
-      scrollbar-width: thin;
-      /* Make track transparent to avoid white block overlaying header/border lines */
-      scrollbar-color: var(--scrollbar-thumb) transparent;
-    }
-  }
-
   /* Fixed navigation panes reserve space; dropdowns keep the default auto gutter. */
   .scrollbar-stable {
     scrollbar-gutter: stable;
@@ -616,39 +599,6 @@
     }
   }
 
-  *::-webkit-scrollbar,
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  *::-webkit-scrollbar-button,
-  .scrollbar-thin::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-
-  *::-webkit-scrollbar-track,
-  .scrollbar-thin::-webkit-scrollbar-track {
-    background-color: transparent;
-    margin: 2px 0;
-  }
-
-  *::-webkit-scrollbar-thumb,
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: var(--scrollbar-thumb);
-    border-radius: 0;
-    border: 2px solid transparent;
-    background-clip: padding-box;
-    transition: background-color 0.15s ease;
-  }
-
-  *::-webkit-scrollbar-thumb:hover,
-  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background-color: var(--scrollbar-thumb-hover);
-  }
-
   .scrollbar-none {
     scrollbar-width: none;
   }
@@ -657,30 +607,6 @@
     display: none;
     width: 0;
     height: 0;
-  }
-
-  /* A scroller inside a card: the thumb only takes the theme colour while the
-     pointer is over it, so a short scroll area does not carry a bar at rest. */
-  .scrollbar-on-hover::-webkit-scrollbar-thumb {
-    background-color: transparent;
-  }
-
-  .scrollbar-on-hover:hover::-webkit-scrollbar-thumb {
-    background-color: var(--scrollbar-thumb);
-  }
-
-  /* Optional top offset variant for memory view to clear header border */
-  .scrollbar-thin.scrollbar-offset-top::-webkit-scrollbar-track {
-    margin-top: 0;
-    /* Use container padding instead of artificial track gap */
-    margin-bottom: 4px;
-    /* keep a modest bottom gap */
-  }
-
-  /* Firefox can't style track margins; simulate with inner padding using outline gap */
-  .scrollbar-offset-top {
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-    padding-top: 0;
   }
 
   /* Code block styling */
@@ -1224,48 +1150,9 @@
     overflow-x: clip;
   }
 
-  /*
-   * Reserve a constant scrollbar gutter on the rail and any nested scrollers
-   * (tool argument/output blocks) so content never shifts. The thumb is
-   * transparent at rest and only colors in on hover.
-   */
   .activity-rail-scroll,
   .activity-rail [class*='overflow-y-auto'] {
     scrollbar-gutter: stable;
-    scrollbar-width: thin; /* Firefox */
-    scrollbar-color: transparent transparent; /* Firefox: hidden thumb */
-  }
-
-  .activity-rail-scroll:hover,
-  .activity-rail [class*='overflow-y-auto']:hover {
-    scrollbar-color: rgba(0, 0, 0, 0.25) transparent; /* Firefox */
-  }
-
-  .dark .activity-rail-scroll:hover,
-  .dark .activity-rail [class*='overflow-y-auto']:hover {
-    scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
-  }
-
-  .activity-rail-scroll::-webkit-scrollbar,
-  .activity-rail [class*='overflow-y-auto']::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .activity-rail-scroll::-webkit-scrollbar-thumb,
-  .activity-rail [class*='overflow-y-auto']::-webkit-scrollbar-thumb {
-    background: transparent;
-    border-radius: 0;
-  }
-
-  .activity-rail-scroll:hover::-webkit-scrollbar-thumb,
-  .activity-rail [class*='overflow-y-auto']:hover::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.25);
-  }
-
-  .dark .activity-rail-scroll:hover::-webkit-scrollbar-thumb,
-  .dark .activity-rail [class*='overflow-y-auto']:hover::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
   }
 
   .activity-rail {
@@ -3646,22 +3533,6 @@
     50% {
       opacity: 0.45;
     }
-  }
-
-  .activity-turn-history .activity-rail-scroll {
-    scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
-  }
-
-  .dark .activity-turn-history .activity-rail-scroll {
-    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
-  }
-
-  .activity-turn-history .activity-rail-scroll::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.2);
-  }
-
-  .dark .activity-turn-history .activity-rail-scroll::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.24);
   }
 
   @media (hover: hover) and (pointer: fine) {
