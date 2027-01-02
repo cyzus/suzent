@@ -10,6 +10,7 @@ import { DisclosureChevron } from '../DisclosureChevron';
 import { BrutalButton } from '../BrutalButton';
 import {
   ArrowPathIcon,
+  BellIcon,
   BoltIcon,
   ChatBubbleLeftRightIcon,
   ClockIcon,
@@ -352,8 +353,8 @@ interface EventLineProps {
   failed?: boolean;
   count?: number;
   timestamp?: string;
-  /** Puts the time in a column at the right edge, for lines stacked in a list. */
-  stacked?: boolean;
+  /** Keep the full row clickable, including the space after the disclosure. */
+  fullWidth?: boolean;
   /** Opens the chat the subject names. */
   onOpen?: () => void;
   /** Shown under the line once it is unfolded. */
@@ -380,7 +381,7 @@ export const EventLine: React.FC<EventLineProps> = ({
   failed = false,
   count = 1,
   timestamp,
-  stacked = false,
+  fullWidth = false,
   onOpen,
   details,
   alwaysShowChevron = false,
@@ -420,10 +421,7 @@ export const EventLine: React.FC<EventLineProps> = ({
         <span className="shrink-0 tabular-nums">{t('chatMessage.trigger.count', { count })}</span>
       )}
       {time && (
-        <time
-          dateTime={timestamp}
-          className={`shrink-0 text-[11px] tabular-nums ${stacked ? 'ml-auto pl-2' : ''}`}
-        >
+        <time dateTime={timestamp} className="shrink-0 text-[11px] tabular-nums">
           {day ? `${day} ${time}` : time}
         </time>
       )}
@@ -437,7 +435,7 @@ export const EventLine: React.FC<EventLineProps> = ({
   );
   const nameClass = preview ? 'max-w-[50%] shrink-0 truncate' : 'min-w-0 truncate';
   // A long preview gives way before the name does.
-  const restClass = `flex shrink-[4] items-center gap-2 ${onOpen && details ? 'min-w-6' : 'min-w-0'} ${stacked ? 'flex-1' : ''}`;
+  const restClass = `flex items-center gap-2 ${fullWidth && !preview ? 'shrink-0' : 'shrink-[4]'} ${onOpen && details ? 'min-w-6' : 'min-w-0'} ${fullWidth ? 'grow' : ''}`;
 
   return (
     <>
@@ -473,7 +471,7 @@ export const EventLine: React.FC<EventLineProps> = ({
         ) : details ? (
           <button
             type="button"
-            className={`${LINE_BUTTON_CLASS} flex min-w-0 items-center gap-2 pr-1 hover:text-neutral-800 dark:hover:text-zinc-100 ${stacked ? 'flex-1' : ''}`}
+            className={`${LINE_BUTTON_CLASS} flex min-w-0 items-center gap-2 pr-1 hover:text-neutral-800 dark:hover:text-zinc-100 ${fullWidth ? 'flex-1' : ''}`}
             onClick={toggle}
             aria-expanded={expanded}
           >
@@ -548,7 +546,7 @@ export const TriggerRow: React.FC<{
         failed={hasFailed(trigger)}
         count={entries.length}
         timestamp={last.timestamp}
-        stacked={stacked}
+        fullWidth
         onOpen={onOpen}
         details={
           hasTriggerDetails(entries) ? <TriggerDetails entries={entries} summaryShown /> : undefined
@@ -582,30 +580,31 @@ export const TriggerBlock: React.FC<{
       {runs.length > 1 && (
         <button
           type="button"
-          className={`${LINE_BUTTON_CLASS} flex min-h-6 flex-wrap items-center gap-2 text-[12px] text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-100`}
+          className={`${LINE_BUTTON_CLASS} flex min-h-6 w-full items-center gap-2 pr-1 text-[12px] text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-100`}
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
         >
-          <span className="flex w-3.5 justify-center">
-            <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
+          <BellIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+            {t('chatMessage.trigger.events', { count: runs.length })}
+            {[...alerts].map(([status, count]) => (
+              <span
+                key={status}
+                className={status === 'failed' ? 'text-red-600 dark:text-red-400' : ''}
+              >
+                {t('chatMessage.trigger.statusCount', {
+                  count,
+                  status: t(`chatMessage.trigger.session.${status}`),
+                })}
+              </span>
+            ))}
+            {folded && latest && (
+              <time dateTime={latest} className="text-[11px] tabular-nums">
+                {formatTriggerTime(latest, locale)}
+              </time>
+            )}
           </span>
-          {t('chatMessage.trigger.events', { count: runs.length })}
-          {[...alerts].map(([status, count]) => (
-            <span
-              key={status}
-              className={status === 'failed' ? 'text-red-600 dark:text-red-400' : ''}
-            >
-              {t('chatMessage.trigger.statusCount', {
-                count,
-                status: t(`chatMessage.trigger.session.${status}`),
-              })}
-            </span>
-          ))}
-          {folded && latest && (
-            <time dateTime={latest} className="tabular-nums">
-              {formatTriggerTime(latest, locale)}
-            </time>
-          )}
+          <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
         </button>
       )}
       {runs.map((run) => {
