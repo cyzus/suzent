@@ -806,24 +806,33 @@ def _new_unread_mailbox() -> list[Any]:
     ]
 
 
-def should_run_focal_heartbeat(instructions: str) -> bool:
+def focal_heartbeat_decision(instructions: str) -> tuple[bool, Optional[str]]:
     """Decide in code whether a Focal check-in is worth a model turn.
 
-    A checklist the user edited always runs, since only the model can judge
-    their items. The built-in one runs only when there is something to raise
-    that differs from the last check-in, so a quiet afternoon costs nothing.
+    Returns ``(should_run, skip_reason)``. A checklist the user edited always
+    runs, since only the model can judge their items. The built-in one runs
+    only when there is something to raise that differs from the last check-in,
+    so a quiet afternoon costs nothing.
     """
     built_in = {
         text.strip() for text in (DEFAULT_FOCAL_HEARTBEAT, *_PREVIOUS_FOCAL_HEARTBEATS)
     }
     if instructions.strip() not in built_in:
-        return True
+        return True, None
     findings = _heartbeat_findings(datetime.now(timezone.utc))
     if not findings:
-        return False
+        return False, "no_new_findings"
     chat = get_database().get_chat(FOCAL_CHAT_ID)
     raised = (chat.config or {}).get("focal_heartbeat_signature") if chat else None
-    return raised != _findings_signature(findings)
+    if raised == _findings_signature(findings):
+        return False, "unchanged_findings"
+    return True, None
+
+
+def should_run_focal_heartbeat(instructions: str) -> bool:
+    """Decide in code whether a Focal check-in is worth a model turn."""
+    should_run, _ = focal_heartbeat_decision(instructions)
+    return should_run
 
 
 def _findings_signature(findings: list[str]) -> str:
@@ -891,11 +900,15 @@ def record_focal_heartbeat_done(chat_id: str) -> None:
     get_database().merge_chat_config(FOCAL_CHAT_ID, update)
 
 
-def record_skipped_heartbeat() -> None:
+def record_skipped_heartbeat(reason: str = "no_new_findings") -> None:
     """Count a skipped check-in as run, so the schedule moves a full interval on."""
     get_database().merge_chat_config(
         FOCAL_CHAT_ID,
-        {"heartbeat_last_run_at": datetime.now(timezone.utc).isoformat()},
+        {
+            "heartbeat_last_run_at": datetime.now(timezone.utc).isoformat(),
+            "heartbeat_last_outcome": "skipped",
+            "heartbeat_last_outcome_reason": reason,
+        },
     )
 
 

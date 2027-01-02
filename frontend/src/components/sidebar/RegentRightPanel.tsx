@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftIcon,
-  BoltIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleStackIcon,
@@ -15,12 +14,6 @@ import { useI18n } from '../../i18n';
 import { useFocalStatus } from '../../hooks/useFocalStatus';
 import { useMemorySection } from '../../hooks/useMemorySection';
 import {
-  disableHeartbeat,
-  enableHeartbeat,
-  fetchHeartbeatStatus,
-  type HeartbeatStatus,
-} from '../../lib/api';
-import {
   cancelFocalWakeup,
   fetchFocalPanel,
   FOCAL_CHAT_ID,
@@ -29,12 +22,12 @@ import {
 } from '../../lib/focalAgent';
 import { openBesideRegent } from '../../lib/regentReturn';
 import { pollWhileVisible } from '../../lib/visiblePolling';
-import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalSegmentedTabs, type BrutalSegmentedTab } from '../BrutalSegmentedTabs';
 import { resolveCatalogText } from '../tools/CapabilityToolPicker';
 import { ContextUsageSummary } from './ContextUsageSummary';
 import { ContextWindowStats } from './ContextWindowStats';
 import { MemoryDetails } from './MemorySummary';
+import { RegentHeartbeatSection } from './RegentHeartbeatSection';
 import { RegentTodo } from './RegentTodo';
 import { RepositoryContextView } from './RepositoryContextView';
 import type { TabId } from '../chat/RightSidebar';
@@ -77,8 +70,6 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
 
   const [focalPanel, setFocalPanel] = useState<FocalPanel | null>(null);
   const [cancellingWakeupId, setCancellingWakeupId] = useState<number | null>(null);
-  const [heartbeat, setHeartbeat] = useState<HeartbeatStatus | null>(null);
-  const [heartbeatBusy, setHeartbeatBusy] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState(false);
   const [wakeupsExpanded, setWakeupsExpanded] = useState(false);
   const [memoryExpanded, setMemoryExpanded] = useState(false);
@@ -95,45 +86,17 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
     }
   }, []);
 
-  const loadHeartbeat = useCallback(async () => {
-    try {
-      const next = await fetchHeartbeatStatus(FOCAL_CHAT_ID);
-      setHeartbeat(next);
-    } catch {
-      // Heartbeat may be unavailable.
-    }
-  }, []);
-
   useEffect(() => {
     void loadFocalPanel();
-    void loadHeartbeat();
     return pollWhileVisible(() => {
       void loadFocalPanel();
-      void loadHeartbeat();
     }, PANEL_POLL_MS);
-  }, [loadFocalPanel, loadHeartbeat]);
+  }, [loadFocalPanel]);
 
   // Reset nested context files view when leaving Runtime & Context.
   useEffect(() => {
     if (activeTab !== 'context') setContextFilesOpen(false);
   }, [activeTab]);
-
-  const handleToggleHeartbeat = useCallback(async () => {
-    if (!heartbeat || heartbeatBusy) return;
-    setHeartbeatBusy(true);
-    try {
-      if (heartbeat.enabled) {
-        await disableHeartbeat(FOCAL_CHAT_ID);
-      } else {
-        await enableHeartbeat(FOCAL_CHAT_ID);
-      }
-      await loadHeartbeat();
-    } catch {
-      // ignore
-    } finally {
-      setHeartbeatBusy(false);
-    }
-  }, [heartbeat, heartbeatBusy, loadHeartbeat]);
 
   const handleCancelWakeup = useCallback(
     async (wakeup: FocalWakeup) => {
@@ -367,32 +330,8 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                     )}
                   </div>
 
-                  {/* Heartbeat toggle row */}
-                  {heartbeat && (
-                    <div className="flex items-center gap-2.5 px-2 py-1.5">
-                      <BoltIcon
-                        className="h-4 w-4 shrink-0 text-neutral-500 dark:text-zinc-400"
-                        aria-hidden="true"
-                      />
-                      <span className="text-xs text-neutral-800 dark:text-zinc-200">
-                        {t('sidebar.regentPanel.heartbeat')}
-                      </span>
-                      {heartbeat.interval_minutes ? (
-                        <span className="ml-auto font-mono text-[10.5px] tabular-nums text-neutral-500 dark:text-zinc-400">
-                          {heartbeat.interval_minutes}m
-                        </span>
-                      ) : (
-                        <span className="ml-auto" />
-                      )}
-                      <BrutalOnOff
-                        size="sm"
-                        checked={heartbeat.enabled}
-                        disabled={heartbeatBusy}
-                        aria-label={t('sidebar.regentPanel.heartbeat')}
-                        onChange={() => void handleToggleHeartbeat()}
-                      />
-                    </div>
-                  )}
+                  {/* Regent Heartbeat watchdog section */}
+                  <RegentHeartbeatSection />
                 </div>
               </section>
 
