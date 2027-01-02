@@ -3362,6 +3362,7 @@ export const en = {
     heartbeatLastRun: 'Last heartbeat {time}',
     heartbeatLastLabel: 'Last check-in',
     heartbeatNextLabel: 'Next check-in',
+    heartbeatAutoCheckIn: 'Auto check-in',
     heartbeatOutcomeOk: 'OK (nothing to report)',
     heartbeatOutcomeAlert: 'Alert sent',
     heartbeatOutcomeSkipped: 'Skipped (nothing new)',
