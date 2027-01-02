@@ -27,7 +27,10 @@ export interface RestartHistory {
   seconds?: number;
 }
 
-function activityOnly(parts: AGUIPart[] | undefined): parts is AGUIPart[] {
+type ActivityMessage = Message & { parts: AGUIPart[] };
+
+function activityOnly(row: Message): row is ActivityMessage {
+  const { parts } = row;
   return (
     !!parts?.some((p) => p.type === 'tool' || (p.type === 'reasoning' && p.text?.trim())) &&
     parts.every(
@@ -46,7 +49,7 @@ export function joinRestartActivity(
 ): Map<number, RestartHistory> {
   const histories = new Map<number, RestartHistory>();
   for (const [index, row] of plan.beforeRestart) {
-    if (!activityOnly(row.parts) || plan.skipIndices.has(index)) continue;
+    if (!activityOnly(row) || plan.skipIndices.has(index)) continue;
     let next = index + 1;
     while (plan.skipIndices.has(next)) next++;
     const live = next === messages.length && liveRestart;
@@ -64,7 +67,9 @@ export function joinRestartActivity(
     histories.set(target, {
       parts: row.parts,
       messageIndex: index + offset,
-      seconds: durations?.get(index + offset),
+      seconds: row.run_timings?.length
+        ? recordedWorkedSeconds([row])
+        : durations?.get(index + offset),
     });
     plan.skipIndices.add(index);
     if (!live) plan.skipIndices.add(next);
@@ -263,7 +268,7 @@ export function buildMessageRenderPlan(
 
     // A disconnected client can append a partial snapshot after the saved
     // approval step. Keep one expandable history without changing store indices.
-    let nextActivity: { index: number; parts: NonNullable<Message['parts']> } | undefined;
+    let nextActivity: { index: number; row: ActivityMessage } | undefined;
     for (let j = k - 1; j >= 0 && !isTurnBoundary(messages[j]); j--) {
       const row = messages[j];
       if (row.metadata?.kind === 'stream-interrupted') {
@@ -274,20 +279,25 @@ export function buildMessageRenderPlan(
         nextActivity = undefined;
         continue;
       }
-      let parts = row.parts;
-      if (!activityOnly(parts)) {
+      if (!activityOnly(row)) {
         beforeRestart.set(j, row);
         nextActivity = undefined;
         continue;
       }
+      let activity: ActivityMessage = row;
       if (nextActivity) {
-        const merged = mergeLiveToolContinuation([row], nextActivity.parts);
-        parts = merged.messages.length ? [...parts, ...nextActivity.parts] : merged.parts;
+        const later = nextActivity.row;
+        const merged = mergeLiveToolContinuation([row], later.parts);
+        activity = {
+          ...row,
+          parts: merged.messages.length ? [...row.parts, ...later.parts] : merged.parts,
+          run_timings: collectRunTimings([row, later]),
+        };
         skipIndices.add(nextActivity.index);
         beforeRestart.delete(nextActivity.index);
       }
-      beforeRestart.set(j, parts === row.parts ? row : { ...row, parts });
-      nextActivity = { index: j, parts };
+      beforeRestart.set(j, activity);
+      nextActivity = { index: j, row: activity };
     }
   }
 

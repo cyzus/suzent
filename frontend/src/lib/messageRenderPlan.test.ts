@@ -55,6 +55,26 @@ describe('restart recovery', () => {
     expect(plan.skipIndices).toEqual(new Set([1, 2, 3, 4]));
   });
 
+  it('counts each recorded run once across folded snapshots and the continuation', () => {
+    const run = (id: string, seconds: number): Message => ({
+      ...pending,
+      _streaming_run_id: id,
+      run_started_at: '2026-10-24T10:00:00Z',
+      run_finished_at: '2026-10-24T10:01:00Z',
+      run_active_seconds: seconds,
+    });
+    const rows = [run('a', 30), run('b', 20), run('b', 20), restart, run('c', 10)];
+    const durations = buildTurnWorkedSeconds(rows);
+    const plan = buildMessageRenderPlan(rows);
+    const joined = joinRestartActivity(rows, plan, false, 0, durations);
+    expect(joined.get(4)?.seconds).toBe(50);
+    expect(durations.get(4)).toBe(10);
+    expect(plan.beforeRestart.get(0)?.run_timings?.map((timing) => timing.run_id)).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
   it('handles a restart carried only by the live stream', () => {
     const plan = buildMessageRenderPlan([pending, interruption], true);
     expect(plan.skipIndices).toEqual(new Set([1]));
