@@ -22,9 +22,10 @@ small, cheap model while your conversations use the best one you have.
 | **Memory organizer** | Background [memory consolidation](../03-features/memory/README.md#how-memory-is-tidied) and notebook checks. | Primary |
 | **Vision** | Reading images and video when the chat's own model can't. A chat model that can see them reads them itself. | Primary, if it can see images |
 | **Embedding** | Searching memory by meaning, when **Vector search** is on in **Settings → Memory System**. | Nothing; assign one to use vector search |
-| **Image Generation**, **Image Editing**, **Video generation**, **TTS** | The [creative tools](../03-features/tools/media.md). Clicking **TTS** opens **Settings → Voice & audio**. | Nothing; assign one to use the tool |
-| **Transcription** | Turning your speech into text when you [dictate](../02-using/conversations.md#dictate-a-message). | Your Cheap or Primary model if it can hear audio (such as Gemini), else a speech model you starred; otherwise dictation asks you to pick one |
+| **Image Generation**, **Image Editing**, **Video generation** | The [creative tools](../03-features/tools/media.md). | Nothing; assign one to use the tool |
 | **Decision model** | Optional. A [decision model](#decision-models) that routes new kinds of [Mailbox](../03-features/mailbox.md) events. | Decision does it |
+
+Choose models for read-aloud, realtime voice, and [dictation](../02-using/conversations.md#dictate-a-message) in **Settings → Voice & audio**.
 
 ## Decision models
 

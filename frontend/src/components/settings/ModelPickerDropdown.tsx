@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckIcon, MagnifyingGlassIcon, StarIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import {
+  Squares2X2Icon,
+  CheckIcon,
+  MagnifyingGlassIcon,
+  StarIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
 import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../lib/ime';
-import {
-  getProviderVisual,
-  normalizeProviderId,
-  SHARED_PROVIDER_ICON_BADGES,
-} from '../../lib/providerVisuals';
+import { getProviderVisual, normalizeProviderId } from '../../lib/providerVisuals';
 import { ProviderMonoIcon } from '../ProviderMonoIcon';
 
 const useIsomorphicLayoutEffect =
@@ -105,7 +107,7 @@ export function canAddCustomModel(query: string, options: string[]): boolean {
   return !options.includes(trimmed);
 }
 
-type RailTab = 'starred' | `provider:${string}`;
+type RailTab = 'all' | 'starred' | `provider:${string}`;
 
 export interface ModelDropdownProps {
   label: string;
@@ -115,6 +117,11 @@ export interface ModelDropdownProps {
   unregisteredModels: Set<string>;
   starredModels?: string[];
   providerLabels?: Record<string, string>;
+  onToggleStar?: (model: string) => void;
+  modelLabels?: Record<string, string>;
+  disabledModels?: Set<string>;
+  allowCustom?: boolean;
+  autoLabel?: string;
   onSelect: (model: string) => void;
 }
 
@@ -134,12 +141,17 @@ export function ModelDropdown({
   unregisteredModels,
   starredModels = [],
   providerLabels,
+  onToggleStar,
+  modelLabels,
+  disabledModels,
+  allowCustom = true,
+  autoLabel,
   onSelect,
 }: ModelDropdownProps): React.ReactElement {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<RailTab>('starred');
+  const [activeTab, setActiveTab] = useState<RailTab>('all');
   const [activeIndex, setActiveIndex] = useState(0);
   const [pos, setPos] = useState<PopoverPosition | null>(null);
 
@@ -162,51 +174,58 @@ export function ModelDropdown({
     [options, providerLabels, otherLabel]
   );
 
-  const showRail = providerGroups.length > 1 || effectiveStarred.length > 0;
-
-  const resolveInitialTab = useCallback((): RailTab => {
-    if (selectedValue) {
-      const prefix = modelProviderPrefix(selectedValue);
-      const canonical = normalizeProviderId(prefix ?? '') || '_other';
-      if (providerGroups.some((g) => g.id === canonical)) {
-        return `provider:${canonical}`;
-      }
-    }
-    if (effectiveStarred.length > 0) return 'starred';
-    if (providerGroups.length > 0) return `provider:${providerGroups[0].id}`;
-    return 'starred';
-  }, [effectiveStarred.length, providerGroups, selectedValue]);
-
-  const effectiveTab = useMemo((): RailTab => {
-    if (activeTab === 'starred') {
-      if (effectiveStarred.length > 0) return 'starred';
-      return providerGroups[0] ? (`provider:${providerGroups[0].id}` as RailTab) : 'starred';
-    }
-    const pid = activeTab.slice('provider:'.length);
-    if (providerGroups.some((g) => g.id === pid)) return activeTab;
-    return providerGroups[0] ? (`provider:${providerGroups[0].id}` as RailTab) : 'starred';
-  }, [activeTab, effectiveStarred.length, providerGroups]);
+  const expanded = Boolean(onToggleStar);
+  const showRail = expanded || providerGroups.length > 1 || effectiveStarred.length > 0;
+  const tabs: { id: RailTab; label: string; icon: React.ReactNode }[] = [
+    {
+      id: 'all',
+      label: t('settings.roles.allModels'),
+      icon: <Squares2X2Icon className="h-4 w-4" />,
+    },
+    ...(expanded || effectiveStarred.length
+      ? [
+          {
+            id: 'starred' as const,
+            label: t('settings.roles.favorites'),
+            icon: <StarIcon className="h-4 w-4" />,
+          },
+        ]
+      : []),
+    ...providerGroups.map((group) => ({
+      id: ('provider:' + group.id) as RailTab,
+      label: group.label,
+      icon: <ProviderMonoIcon providerId={group.id} size="sm" labelFallback={group.label} />,
+    })),
+  ];
+  const effectiveTab = tabs.some((tab) => tab.id === activeTab) ? activeTab : 'all';
 
   const trimmedQuery = query.trim();
   const isSearching = trimmedQuery.length > 0;
 
   const pane = useMemo((): {
-    title: string;
     models: string[];
     showProviderMeta: boolean;
   } => {
     if (isSearching) {
-      const matched = options.filter((m) => matchesModelQuery(m, trimmedQuery, providerLabels));
+      const matched = options.filter(
+        (m) =>
+          matchesModelQuery(m, trimmedQuery, providerLabels) ||
+          modelLabels?.[m]?.toLowerCase().includes(trimmedQuery.toLowerCase())
+      );
       return {
-        title: t('chatInput.allMatchingResults'),
         models: matched,
         showProviderMeta: true,
       };
     }
 
+    if (effectiveTab === 'all') {
+      const favorites = new Set(effectiveStarred);
+      const models = [...effectiveStarred, ...options.filter((m) => !favorites.has(m))];
+      if (autoLabel) models.unshift('');
+      return { models, showProviderMeta: true };
+    }
     if (effectiveTab === 'starred') {
       return {
-        title: t('chatInput.engineGroups.starred'),
         models: effectiveStarred,
         showProviderMeta: true,
       };
@@ -215,49 +234,43 @@ export function ModelDropdown({
     const pid = effectiveTab.slice('provider:'.length);
     const group = providerGroups.find((g) => g.id === pid) ?? providerGroups[0];
     if (!group) {
-      return { title: '', models: [], showProviderMeta: false };
+      return { models: [], showProviderMeta: false };
     }
     return {
-      title: group.label,
       models: group.models,
       showProviderMeta: group.hasMixedPrefixes,
     };
   }, [
+    autoLabel,
+    modelLabels,
     effectiveStarred,
     effectiveTab,
     isSearching,
     options,
     providerGroups,
     providerLabels,
-    t,
     trimmedQuery,
   ]);
 
-  const showCustomAdd = canAddCustomModel(query, options);
+  const searchLabel = t(
+    allowCustom ? 'settings.roles.searchPlaceholder' : 'chatInput.searchModelsPlaceholder'
+  );
+  const rowCount = Math.max(tabs.length, options.length + (autoLabel ? 1 : 0));
+  const showCustomAdd = allowCustom && canAddCustomModel(query, options);
 
-  const flatSelectableItems = useMemo(() => {
-    const items: { kind: 'model' | 'custom'; value: string }[] = pane.models.map((m) => ({
-      kind: 'model',
-      value: m,
-    }));
-    if (showCustomAdd) {
-      items.push({ kind: 'custom', value: trimmedQuery });
-    }
-    return items;
-  }, [pane.models, showCustomAdd, trimmedQuery]);
+  const selectable = useMemo(() => {
+    const values = pane.models.filter((m) => !disabledModels?.has(m));
+    if (showCustomAdd) values.push(trimmedQuery);
+    return values;
+  }, [disabledModels, pane.models, showCustomAdd, trimmedQuery]);
+  const indices = useMemo(
+    () => new Map(selectable.map((value, index) => [value, index])),
+    [selectable]
+  );
 
-  // Reset highlighted index when tab or query changes
   useEffect(() => {
-    if (!open) return;
-    if (selectedValue) {
-      const idx = flatSelectableItems.findIndex(
-        (item) => item.kind === 'model' && item.value === selectedValue
-      );
-      setActiveIndex(idx >= 0 ? idx : 0);
-    } else {
-      setActiveIndex(0);
-    }
-  }, [open, effectiveTab, trimmedQuery, selectedValue, flatSelectableItems]);
+    if (open) setActiveIndex(indices.get(selectedValue ?? '') ?? 0);
+  }, [open, indices, selectedValue]);
 
   const closePopover = useCallback((restoreFocus = false) => {
     setOpen(false);
@@ -272,7 +285,18 @@ export function ModelDropdown({
       closePopover(false);
       return;
     }
-    setActiveTab(resolveInitialTab());
+    const provider =
+      normalizeProviderId(modelProviderPrefix(selectedValue ?? '') ?? '') || '_other';
+    const firstGroup = providerGroups.find((group) => group.id === provider) ?? providerGroups[0];
+    setActiveTab(
+      expanded
+        ? 'all'
+        : !selectedValue && effectiveStarred.length
+          ? 'starred'
+          : firstGroup
+            ? `provider:${firstGroup.id}`
+            : 'all'
+    );
     setQuery('');
     setOpen(true);
   };
@@ -295,11 +319,14 @@ export function ModelDropdown({
       if (!rect) return;
       const edge = 8;
       const gap = 4;
-      const width = Math.min(Math.max(rect.width, 320), window.innerWidth - edge * 2);
+      const width = Math.min(
+        Math.max(rect.width, expanded ? 480 : 340),
+        window.innerWidth - edge * 2
+      );
       const left = Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge));
       const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - gap - edge);
       const spaceAbove = Math.max(0, rect.top - gap - edge);
-      const desiredHeight = 304;
+      const desiredHeight = expanded ? Math.min(304, 48 + rowCount * 34) : 304;
       const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
       const available = Math.max(180, openUp ? spaceAbove : spaceBelow);
       const next: PopoverPosition = {
@@ -331,7 +358,7 @@ export function ModelDropdown({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', handleScroll, true);
     };
-  }, [open]);
+  }, [open, expanded, rowCount]);
 
   useEffect(() => {
     if (!open) return;
@@ -369,25 +396,23 @@ export function ModelDropdown({
     if (isImeComposing(e)) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (flatSelectableItems.length > 0) {
-        setActiveIndex((prev) => (prev + 1) % flatSelectableItems.length);
+      if (selectable.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % selectable.length);
       }
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (flatSelectableItems.length > 0) {
-        setActiveIndex(
-          (prev) => (prev - 1 + flatSelectableItems.length) % flatSelectableItems.length
-        );
+      if (selectable.length > 0) {
+        setActiveIndex((prev) => (prev - 1 + selectable.length) % selectable.length);
       }
       return;
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      const target = flatSelectableItems[activeIndex] ?? flatSelectableItems[0];
-      if (target) {
-        handleSelect(target.value);
+      const target = selectable[activeIndex] ?? selectable[0];
+      if (target !== undefined) {
+        handleSelect(target);
       }
       return;
     }
@@ -412,7 +437,7 @@ export function ModelDropdown({
         ref={triggerRef}
         type="button"
         onClick={handleOpenToggle}
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={open}
         title={title}
         className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 border bg-white dark:bg-zinc-800 dark:text-white font-mono font-bold text-xs hover:border-neutral-400 hover:bg-neutral-50 focus:outline-none focus-visible:outline-none focus-visible:border-neutral-500 dark:hover:border-zinc-500 dark:hover:bg-zinc-700 dark:focus-visible:border-zinc-400 transition-colors ${
@@ -469,211 +494,168 @@ export function ModelDropdown({
               bottom: pos.bottom,
               height: pos.maxHeight,
             }}
-            className="fixed z-9999 flex overflow-hidden border border-neutral-300 bg-white shadow-lg animate-brutal-drop dark:border-zinc-600 dark:bg-zinc-800 dark:text-white"
+            className="fixed z-9999 flex flex-col overflow-hidden border border-neutral-300 bg-white shadow-lg animate-brutal-drop dark:border-zinc-600 dark:bg-zinc-800 dark:text-white"
           >
-            {/* Compact 40px monochrome provider icon rail */}
-            {showRail && (
-              <div
-                role="tablist"
-                aria-orientation="vertical"
-                aria-label={t('settings.roles.providersLabel')}
-                className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-neutral-200 bg-neutral-50/90 px-1 py-1.5 scrollbar-none dark:border-zinc-700 dark:bg-zinc-900/70"
-              >
-                {effectiveStarred.length > 0 && (
-                  <>
-                    <button
-                      ref={
-                        !isSearching && effectiveTab === 'starred' ? activeRailTabRef : undefined
-                      }
-                      type="button"
-                      role="tab"
-                      aria-selected={!isSearching && effectiveTab === 'starred'}
-                      title={`${t('chatInput.engineGroups.starred')} (${effectiveStarred.length})`}
-                      onClick={() => {
-                        setQuery('');
-                        setActiveTab('starred');
-                        inputRef.current?.focus();
-                      }}
-                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center transition-colors ${
-                        isSearching
-                          ? 'text-neutral-400 opacity-45 hover:opacity-100 dark:text-zinc-500'
-                          : effectiveTab === 'starred'
-                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                            : 'text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white'
-                      }`}
-                    >
-                      {!isSearching && effectiveTab === 'starred' ? (
-                        <StarSolidIcon className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <StarIcon className="h-4 w-4 stroke-[1.8]" aria-hidden="true" />
-                      )}
-                    </button>
-                    {providerGroups.length > 0 && (
-                      <div className="my-0.5 h-px w-5 shrink-0 bg-neutral-200 dark:bg-zinc-700" />
-                    )}
-                  </>
-                )}
+            <div className="flex h-9 shrink-0 items-center gap-2 border-b border-neutral-200 px-3 dark:border-zinc-700">
+              <MagnifyingGlassIcon
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500"
+              />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={handleKeyDown}
+                aria-label={searchLabel}
+                placeholder={searchLabel}
+                className="h-full min-w-0 flex-1 bg-transparent font-mono text-xs text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden dark:text-white dark:placeholder:text-zinc-500"
+                spellCheck={false}
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    inputRef.current?.focus();
+                  }}
+                  aria-label={t('settings.roles.clearSearch')}
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-neutral-400 hover:text-neutral-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+                >
+                  <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
 
-                {providerGroups.map((group) => {
-                  const tabId: RailTab = `provider:${group.id}`;
-                  const active = !isSearching && effectiveTab === tabId;
-                  const subBadge = SHARED_PROVIDER_ICON_BADGES[group.id];
-                  return (
-                    <button
-                      key={group.id}
-                      ref={active ? activeRailTabRef : undefined}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      title={`${group.label} (${group.models.length})`}
-                      onClick={() => {
-                        setQuery('');
-                        setActiveTab(tabId);
-                        inputRef.current?.focus();
-                      }}
-                      className={`relative inline-flex h-7 w-7 shrink-0 items-center justify-center transition-colors ${
-                        isSearching
-                          ? 'text-neutral-400 opacity-45 hover:opacity-100 dark:text-zinc-500'
-                          : active
-                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                            : 'text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white'
-                      }`}
-                    >
-                      <ProviderMonoIcon
-                        providerId={group.id}
-                        size="md"
-                        labelFallback={group.label}
-                      />
-                      {subBadge && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute right-px bottom-px border border-neutral-300 bg-white/95 px-[2px] py-px font-mono text-[7px] font-bold leading-none text-neutral-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200"
-                        >
-                          {subBadge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Right search + clean borderless list */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-zinc-800">
-              <div className="flex h-9 shrink-0 items-center gap-2 border-b border-neutral-200 px-3 dark:border-zinc-700">
-                <MagnifyingGlassIcon
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500"
-                />
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  aria-label={t('settings.roles.searchPlaceholder')}
-                  placeholder={t('settings.roles.searchPlaceholder')}
-                  className="h-full min-w-0 flex-1 bg-transparent font-mono text-xs text-neutral-900 placeholder:text-neutral-400 focus:outline-hidden dark:text-white dark:placeholder:text-zinc-500"
-                  spellCheck={false}
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuery('');
-                      inputRef.current?.focus();
-                    }}
-                    aria-label={t('settings.roles.clearSearch')}
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-neutral-400 hover:text-neutral-700 dark:text-zinc-500 dark:hover:text-zinc-200"
-                  >
-                    <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              {pane.title && (
-                <div className="flex shrink-0 items-center justify-between gap-2 bg-neutral-50/80 px-3 py-1 text-[11px] text-neutral-500 dark:bg-zinc-900/40 dark:text-zinc-400">
-                  <span className="truncate font-medium">{pane.title}</span>
-                  <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-80">
-                    {pane.models.length}
-                  </span>
+            <div className="flex flex-1 min-h-0">
+              {showRail && (
+                <div
+                  role="tablist"
+                  aria-orientation="vertical"
+                  aria-label={t('settings.roles.providersLabel')}
+                  className={`flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 p-1 scrollbar-thin dark:border-zinc-700 dark:bg-zinc-900 ${expanded ? 'w-[30%] max-w-40' : 'w-10'}`}
+                >
+                  {tabs.map((tab) => {
+                    const active = !isSearching && effectiveTab === tab.id;
+                    return (
+                      <button
+                        type="button"
+                        role="tab"
+                        key={tab.id}
+                        ref={active ? activeRailTabRef : undefined}
+                        aria-selected={active}
+                        title={tab.label}
+                        onClick={() => {
+                          setQuery('');
+                          setActiveTab(tab.id);
+                          inputRef.current?.focus();
+                        }}
+                        className={`flex h-8 shrink-0 items-center gap-2 text-xs transition-colors ${expanded ? 'px-2' : 'justify-center'} ${active ? 'bg-neutral-200/70 font-medium text-neutral-900 dark:bg-zinc-700 dark:text-zinc-100' : 'text-neutral-600 hover:bg-neutral-100 dark:text-zinc-400 dark:hover:bg-zinc-800'}`}
+                      >
+                        <span className="shrink-0">{tab.icon}</span>
+                        {expanded && <span className="truncate">{tab.label}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
-
               <div
                 role="listbox"
                 aria-label={t('settings.roles.chooseModel')}
-                className="min-h-0 flex-1 overflow-y-auto py-1 scrollbar-thin"
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto py-1 scrollbar-thin"
               >
-                {flatSelectableItems.length === 0 ? (
+                {!pane.models.length && !showCustomAdd ? (
                   <div className="px-3 py-8 text-center text-xs text-neutral-400 dark:text-zinc-500">
                     {t('settings.roles.noModelsFound')}
                   </div>
                 ) : (
                   <>
-                    {pane.models.map((m, idx) => {
+                    {pane.models.map((m) => {
+                      const idx = indices.get(m) ?? -1;
+                      const starred = effectiveStarred.includes(m);
+                      const Star = starred ? StarSolidIcon : StarIcon;
+                      const display = m ? (modelLabels?.[m] ?? stripModelPrefix(m)) : autoLabel;
                       const isSelected = m === selectedValue;
                       const isActive = idx === activeIndex;
                       const rawPrefix = modelProviderPrefix(m);
                       return (
-                        <button
-                          key={m}
-                          ref={isActive ? activeOptionRef : undefined}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          onMouseEnter={() => setActiveIndex(idx)}
-                          onClick={() => handleSelect(m)}
-                          title={m}
-                          className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left font-mono text-xs transition-colors ${
-                            isActive
-                              ? 'bg-neutral-100 text-neutral-900 dark:bg-zinc-700 dark:text-white'
-                              : isSelected
-                                ? 'bg-neutral-50 text-neutral-900 dark:bg-zinc-700/50 dark:text-white'
-                                : 'text-neutral-800 hover:bg-neutral-50 dark:text-zinc-100 dark:hover:bg-zinc-700/50'
-                          }`}
-                        >
-                          <span className="flex min-w-0 flex-1 items-center gap-2">
-                            {pane.showProviderMeta && rawPrefix && (
-                              <span className="inline-flex shrink-0 items-center text-neutral-400 dark:text-zinc-500">
-                                <ProviderMonoIcon providerId={rawPrefix} size="xs" />
-                              </span>
-                            )}
-                            <span className="min-w-0 truncate">{stripModelPrefix(m)}</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5">
-                            {pane.showProviderMeta && rawPrefix && (
-                              <span className="font-sans text-[11px] text-neutral-400 dark:text-zinc-500">
-                                {resolveProviderLabel(rawPrefix, providerLabels, otherLabel)}
-                              </span>
-                            )}
-                            {unregisteredModels.has(m) && (
-                              <span className="border border-amber-200/80 bg-amber-50/70 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-300">
-                                {t('settings.roles.unverified')}
-                              </span>
-                            )}
-                            {isSelected && (
-                              <CheckIcon
-                                aria-hidden="true"
-                                className="h-3.5 w-3.5 shrink-0 stroke-[2.5] text-neutral-900 dark:text-white"
-                              />
-                            )}
-                          </span>
-                        </button>
+                        <div key={m} className="flex items-center">
+                          <button
+                            disabled={idx < 0}
+                            ref={isActive ? activeOptionRef : undefined}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onMouseEnter={() => {
+                              if (idx >= 0) setActiveIndex(idx);
+                            }}
+                            onClick={() => handleSelect(m)}
+                            title={modelLabels?.[m] ?? (m || autoLabel)}
+                            className={`flex min-w-0 flex-1 items-center justify-between gap-2 disabled:opacity-45 px-3 py-1.5 text-left font-mono text-xs transition-colors ${
+                              isActive
+                                ? 'bg-neutral-100 text-neutral-900 dark:bg-zinc-700 dark:text-white'
+                                : isSelected
+                                  ? 'bg-neutral-50 text-neutral-900 dark:bg-zinc-700/50 dark:text-white'
+                                  : 'text-neutral-800 hover:bg-neutral-50 dark:text-zinc-100 dark:hover:bg-zinc-700/50'
+                            }`}
+                          >
+                            <span className="flex min-w-0 flex-1 items-center gap-2">
+                              {pane.showProviderMeta && rawPrefix && (
+                                <span className="inline-flex shrink-0 items-center text-neutral-400 dark:text-zinc-500">
+                                  <ProviderMonoIcon providerId={rawPrefix} size="xs" />
+                                </span>
+                              )}
+                              <span className="min-w-0 truncate">{display}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              {!expanded && pane.showProviderMeta && rawPrefix && (
+                                <span className="font-sans text-[11px] text-neutral-400 dark:text-zinc-500">
+                                  {resolveProviderLabel(rawPrefix, providerLabels, otherLabel)}
+                                </span>
+                              )}
+                              {unregisteredModels.has(m) && (
+                                <span className="border border-amber-200/80 bg-amber-50/70 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-300">
+                                  {t('settings.roles.unverified')}
+                                </span>
+                              )}
+                              {isSelected && (
+                                <CheckIcon
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 shrink-0 stroke-[2.5] text-neutral-900 dark:text-white"
+                                />
+                              )}
+                            </span>
+                          </button>
+                          {onToggleStar && rawPrefix && idx >= 0 && (
+                            <button
+                              type="button"
+                              aria-pressed={starred}
+                              aria-label={
+                                t(starred ? 'chatInput.unstarModel' : 'chatInput.starModel') +
+                                ' ' +
+                                m
+                              }
+                              onClick={() => onToggleStar(m)}
+                              className={`shrink-0 p-2 hover:bg-neutral-100 dark:hover:bg-zinc-700 ${starred ? 'text-neutral-800 dark:text-zinc-200' : 'text-neutral-400 dark:text-zinc-500'}`}
+                            >
+                              <Star className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
 
                     {showCustomAdd && (
                       <button
-                        ref={pane.models.length === activeIndex ? activeOptionRef : undefined}
+                        ref={selectable.length - 1 === activeIndex ? activeOptionRef : undefined}
                         type="button"
                         role="option"
                         aria-selected={false}
-                        onMouseEnter={() => setActiveIndex(pane.models.length)}
+                        onMouseEnter={() => setActiveIndex(selectable.length - 1)}
                         onClick={() => handleSelect(trimmedQuery)}
                         title={trimmedQuery}
                         className={`mt-1 w-full truncate border-t border-neutral-200 px-3 py-2 text-left font-mono text-xs font-bold transition-colors dark:border-zinc-700 dark:text-white ${
-                          pane.models.length === activeIndex
+                          selectable.length - 1 === activeIndex
                             ? 'bg-neutral-100 dark:bg-zinc-700'
                             : 'hover:bg-neutral-100 dark:hover:bg-zinc-700'
                         }`}

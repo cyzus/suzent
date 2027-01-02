@@ -21,13 +21,11 @@ import {
 export { ModelDropdown, stripModelPrefix };
 
 interface ModelRolesTabProps {
-  inlineVoiceModel?: boolean;
   roleModels: Record<string, string[]>;
   suggestions: Record<string, string[]>;
   unregisteredModels: string[];
   starredModels?: string[];
   providerLabels?: Record<string, string>;
-  onOpenVoiceSettings?: () => void;
   onChange: (roles: Record<string, string[]>) => void;
   codeMode?: boolean;
   onCodeModeChange?: (enabled: boolean) => void;
@@ -93,13 +91,6 @@ const ROLES: { key: string; labelKey: string; descKey: string; fallback: Fallbac
     key: 'video_generation',
     labelKey: 'roles.videoGeneration',
     descKey: 'roles.videoGenerationDesc',
-    fallback: 'none',
-  },
-  { key: 'tts', labelKey: 'roles.tts', descKey: 'roles.ttsDesc', fallback: 'none' },
-  {
-    key: 'transcription',
-    labelKey: 'roles.transcription',
-    descKey: 'roles.transcriptionDesc',
     fallback: 'none',
   },
   {
@@ -411,14 +402,12 @@ function RoleRow({
 }
 
 export function ModelRolesTab({
-  inlineVoiceModel = false,
   roleModels,
   suggestions,
   unregisteredModels,
   starredModels,
   providerLabels,
   onChange,
-  onOpenVoiceSettings,
   codeMode = false,
   onCodeModeChange,
 }: ModelRolesTabProps): React.ReactElement {
@@ -441,53 +430,6 @@ export function ModelRolesTab({
   }
 
   function renderRole(role: (typeof ROLES)[number]): React.ReactElement {
-    if (role.key === 'tts' && !inlineVoiceModel) {
-      const ttsModel = roleModels.tts?.[0];
-      const ttsProvider = ttsModel ? modelProviderPrefix(ttsModel) : null;
-      const ttsProviderLabel = ttsProvider
-        ? resolveProviderLabel(ttsProvider, providerLabels, t('settings.roles.otherProviders'))
-        : null;
-      return (
-        <button
-          key="tts"
-          type="button"
-          onClick={onOpenVoiceSettings}
-          disabled={!onOpenVoiceSettings}
-          className={ROLE_ROW_GRID_CLASS}
-        >
-          <span className="text-sm font-semibold text-neutral-900 dark:text-white">
-            {t('settings.roles.tts')}
-          </span>
-          <span className="col-start-1 row-start-2 min-w-0 sm:col-start-2 sm:row-start-1">
-            <span
-              className={`flex items-center gap-1.5 min-w-0 font-mono text-xs ${ttsModel ? '' : 'font-sans text-neutral-400'}`}
-              title={ttsModel}
-            >
-              {ttsProvider && (
-                <span className="shrink-0 text-neutral-400 dark:text-zinc-500 inline-flex items-center">
-                  <ProviderMonoIcon
-                    providerId={ttsProvider}
-                    size="xs"
-                    labelFallback={ttsProviderLabel ?? undefined}
-                  />
-                </span>
-              )}
-              <span className="min-w-0 truncate">
-                {ttsModel ? stripModelPrefix(ttsModel) : t('settings.roles.notConfigured')}
-              </span>
-              {ttsProviderLabel && (
-                <span className="hidden shrink-0 font-sans text-[11px] text-neutral-400 dark:text-zinc-500 sm:inline">
-                  {ttsProviderLabel}
-                </span>
-              )}
-            </span>
-          </span>
-          <span className="col-start-2 row-start-1 row-span-2 flex items-center justify-end text-xs text-neutral-500 transition-colors group-hover:text-neutral-900 dark:text-neutral-400 dark:group-hover:text-white sm:col-start-3 sm:row-span-1">
-            {t('speech.openSettings')}
-          </span>
-        </button>
-      );
-    }
     const { models, source } = resolveParent(role.fallback);
     return (
       <RoleRow
@@ -536,8 +478,6 @@ export function ModelRolesTab({
         'image_generation',
         'image_edit',
         'video_generation',
-        'tts',
-        'transcription',
         'decision_model',
       ],
     },
