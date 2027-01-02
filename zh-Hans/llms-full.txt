@@ -647,9 +647,8 @@ you're done: the words are added where your text ends, ready to edit and send.
 Press Esc or click **✕** to throw the recording away. A recording stops by
 itself after 3 minutes.
 
-Dictation needs a speech-to-text model. Pick one under **Transcription** in
-[Settings → Model Roles](https://suzent.com/zh-Hans/docs/models/model-roles), such as one of OpenAI's
-transcribe models or a Gemini model. If you leave it empty, Suzent uses your
+In **Settings → Voice & audio → Dictation**, choose **TinyASR** on supported desktops for offline dictation, or pick a speech-to-text model, such as one of OpenAI's
+transcribe models or a Gemini model. If you choose **Auto**, Suzent uses your
 Cheap or Primary model when that model can hear audio (Gemini can), or a
 speech model you starred; it never guesses one for you.
 The language is detected from what you say, and Chinese and English can mix.
