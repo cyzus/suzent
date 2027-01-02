@@ -87,6 +87,23 @@ class ForkChatRequest(BaseModel):
     target_acp_agent_name: str | None = None
 
 
+class PullRequestStatusLookupItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    owner: str = Field(min_length=1, max_length=100)
+    repo: str = Field(min_length=1, max_length=100)
+    number: Annotated[StrictInt, Field(ge=1)]
+
+
+class PullRequestStatusBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    pull_requests: list[PullRequestStatusLookupItem] = Field(
+        default_factory=list, max_length=20
+    )
+    refresh: bool = False
+
+
 async def get_chat_git_status_route(request: Request) -> JSONResponse:
     """GET /api/chats/{chat_id}/git-status."""
     from suzent.core.git_status import get_chat_git_status
@@ -96,6 +113,29 @@ async def get_chat_git_status_route(request: Request) -> JSONResponse:
     payload = await asyncio.to_thread(
         get_chat_git_status, chat_id, force_pr_refresh=refresh
     )
+    return JSONResponse(payload)
+
+
+async def get_pull_request_statuses_route(request: Request) -> JSONResponse:
+    """POST /api/git/pull-requests/status."""
+    from pydantic import ValidationError
+
+    from suzent.core.git_pr_status import resolve_pr_statuses_async
+
+    try:
+        raw_body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+
+    try:
+        parsed = PullRequestStatusBatchRequest.model_validate(raw_body)
+    except ValidationError:
+        return JSONResponse(
+            {"error": "Invalid pull_requests lookup payload"}, status_code=400
+        )
+
+    refs = [(item.owner, item.repo, item.number) for item in parsed.pull_requests]
+    payload = await resolve_pr_statuses_async(refs, force_refresh=parsed.refresh)
     return JSONResponse(payload)
 
 
