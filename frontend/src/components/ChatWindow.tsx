@@ -3369,10 +3369,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             seedParts,
             resumeCursor: resume?.cursor,
             baseParts,
-            onStreamStart: () => {
+            onStreamStart: (replacedRun) => {
               setApprovalCheck(null);
               streamCheckpoints.discard(chatIdAtMount, resume);
-              if (resume) {
+              if (replacedRun) {
+                resumeBasePartsRef.current.delete(chatIdAtMount);
+                streamStartByChatRef.current.delete(chatIdAtMount);
+                setCurrentStreamDisplayRole('assistant');
+              } else if (resume) {
                 setCurrentStreamDisplayRole(resume.role);
                 if (resume.startedAtMs)
                   streamStartByChatRef.current.set(chatIdAtMount, resume.startedAtMs);
@@ -3387,7 +3391,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 streamStartByChatRef.current.set(chatIdAtMount, Date.now());
               }
               setIsStreaming(true, chatIdAtMount);
-              if (!resume) void loadChat(chatIdAtMount, { force: true }).catch(() => {});
+              // A replacement snapshot only contains the new run, not its prompt.
+              if (!resume?.cursor || replacedRun) {
+                void loadChat(chatIdAtMount, { force: true }).catch(() => {});
+              }
             },
             // Attaching mid-run (a sub-agent opened while it works, a reload)
             // must time the turn from when it began, not from when we connected.

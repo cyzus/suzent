@@ -37,7 +37,7 @@ interface UseAGUIReturn {
     body: Record<string, unknown>,
     opts?: {
       urlOverride?: string;
-      onStreamStart?: () => void;
+      onStreamStart?: (replacedRun: boolean) => void;
       /** When the attached run began, per the backend, on every reset replay. */
       onRunStartedAt?: (startedAtMs: number) => void;
       seedParts?: AGUIPart[];
@@ -971,7 +971,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
       body: Record<string, unknown>,
       opts?: {
         urlOverride?: string;
-        onStreamStart?: () => void;
+        onStreamStart?: (replacedRun: boolean) => void;
         onRunStartedAt?: (startedAtMs: number) => void;
         seedParts?: AGUIPart[];
         resumeCursor?: StreamCursor;
@@ -1057,6 +1057,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
         const liveUrl = isProbe ? targetUrl : targetUrl.replace(/\/chat$/, '/chat/live');
         const observeBody = isProbe ? requestBody : { chat_id: requestBody.chat_id, wait_ms: 8000 };
         let started = false;
+        let baseParts = opts?.baseParts;
         for await (const batch of recoverableStream(
           liveUrl,
           observeBody,
@@ -1064,6 +1065,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
           () => {
             if (controller.signal.aborted) return;
             const firstAttach = !started;
+            if (!firstAttach) baseParts = undefined;
             started = true;
             settleStartRegistration();
             setError(undefined);
@@ -1072,14 +1074,14 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
             const seeded = partsOnAttach(
               isProbe,
               firstAttach && resume ? [] : partsRef.current,
-              opts?.seedParts
+              firstAttach ? opts?.seedParts : undefined
             );
             if (firstAttach && resume) {
               runIdRef.current = resume.runId;
               cursorRef.current = resume;
             }
             if (seeded) publishParts(seeded, true);
-            opts?.onStreamStart?.();
+            opts?.onStreamStart?.(!firstAttach);
             setStatus('streaming');
           },
           isProbe ? undefined : { url: targetUrl, body: requestBody },
@@ -1091,7 +1093,7 @@ export function useAGUI(options: UseAGUIOptions): UseAGUIReturn {
           if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
           runIdRef.current = batch.runId;
           if (batch.startedAtMs !== undefined) opts?.onRunStartedAt?.(batch.startedAtMs);
-          let currentParts = partsForBatch(batch.reset, partsRef.current, opts?.baseParts);
+          let currentParts = partsForBatch(batch.reset, partsRef.current, baseParts);
           if (batch.reset) resetApprovalTracking();
           for (const data of batch.events) {
             const result = processEvent(

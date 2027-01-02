@@ -62,7 +62,8 @@ export async function* recoverableStream(
 ): AsyncGenerator<StreamBatch> {
   let runId = resume?.runId;
   let seq = resume?.seq;
-  let lastRunId: string | undefined;
+  // The first snapshot can already belong to a newer turn than the saved cursor.
+  let lastRunId = resume?.runId;
   let started = false;
   let failures = 0;
   let initialRequest = startRequest;
