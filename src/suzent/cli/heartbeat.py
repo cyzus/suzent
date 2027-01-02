@@ -60,8 +60,8 @@ def heartbeat_status(
             res = await client.heartbeat.status(_resolve_chat_id(chat_id))
 
             enabled = res.get("enabled", False)
-            interval = res.get("interval_minutes", 10)
-            last = res.get("last_ping_time", "Never")
+            interval = res.get("interval_minutes", 30)
+            last = res.get("last_run_at") or "Never"
 
             if enabled:
                 typer.echo(f"💓 Heartbeat: ENABLED (every {interval} min)")

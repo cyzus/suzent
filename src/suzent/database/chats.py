@@ -1324,8 +1324,11 @@ class ChatOperationsMixin:
             if archived is not None:
                 chat.archived = archived
                 if archived:
-                    # A pin would keep an archived chat in the sidebar.
+                    # A pin would keep an archived chat in the sidebar, and an
+                    # archived chat must not keep running or holding a heartbeat.
                     chat.pinned = False
+                    if (chat.config or {}).get("heartbeat_enabled"):
+                        _set_config_keys(session, chat_id, {"heartbeat_enabled": False})
 
             should_update_timestamp = False
 
@@ -2554,15 +2557,19 @@ class ChatOperationsMixin:
             ).one()
 
     def get_active_heartbeats(self) -> List[ChatModel]:
-        """Get all chats that have heartbeat enabled in their config."""
+        """Get all non-archived chats that have heartbeat enabled in their config."""
         with self._session() as session:
-            statement = select(
-                ChatModel.id,
-                ChatModel.title,
-                ChatModel.created_at,
-                ChatModel.updated_at,
-                ChatModel.config,
-            ).where(text("json_extract(config, '$.heartbeat_enabled') = 1"))
+            statement = (
+                select(
+                    ChatModel.id,
+                    ChatModel.title,
+                    ChatModel.created_at,
+                    ChatModel.updated_at,
+                    ChatModel.config,
+                )
+                .where(ChatModel.archived == False)  # noqa: E712
+                .where(text("json_extract(config, '$.heartbeat_enabled') = 1"))
+            )
             return [
                 ChatModel(
                     id=chat_id,

@@ -140,6 +140,7 @@ describe('RegentRightPanel', () => {
     expect(html).toContain('context.md');
     expect(html).toContain('sidebar.regentPanel.memoryRow');
     expect(html).toContain('sidebar.regentPanel.wakeupsRow');
+    expect(html).toContain('sidebar.regentPanel.heartbeat');
     expect(html).toContain('sidebar.regentPanel.contextSection');
     expect(html).toContain('sidebar.regentPanel.fixedTools:0');
     expect(html).toContain('context-window-stats');
