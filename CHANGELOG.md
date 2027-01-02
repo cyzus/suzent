@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep activity times and expand arrows next to session names
 - Cache decision models & GoogleProvider per loop and offload create_agent
 - Open long conversations and switch between chats faster
+- Unify Runtime & Context inspector rows and add Workspace back button
 
 ## [v0.34.7] - 2027-01-02
 
