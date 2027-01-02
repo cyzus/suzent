@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Dictate chat messages offline on iOS and Android, with optional TinyASR on desktop
+- Stabilize DashScope Qwen-Omni realtime sessions and error recovery
 
 ## [v0.34.7] - 2027-01-02
 
