@@ -137,13 +137,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                     if (count <= 0) error("Microphone unavailable")
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastMeter >= 80) {
-                        var sum = 0.0
-                        for (index in 0 until count - 1 step 2) {
-                            val sample = ((bytes[index].toInt() and 255) or (bytes[index + 1].toInt() shl 8)).toShort().toDouble() / 32768
-                            sum += sample * sample
-                        }
-                        val rms = kotlin.math.sqrt(sum / maxOf(1, count / 2))
-                        val level = ((20 * kotlin.math.log10(maxOf(rms, 0.00001)) + 60) / 50).coerceIn(0.0, 1.0)
+                        val level = pcmLevel(bytes, count)
                         withContext(Dispatchers.Main) { micLevel = level }
                         lastMeter = now
                     }
@@ -203,4 +197,14 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
         job?.cancel()
         socket?.cancel()
     }
+}
+
+internal fun pcmLevel(bytes: ByteArray, count: Int): Double {
+    var sum = 0.0
+    for (index in 0 until count - 1 step 2) {
+        val sample = ((bytes[index].toInt() and 255) or (bytes[index + 1].toInt() shl 8)).toShort().toDouble() / 32768
+        sum += sample * sample
+    }
+    val rms = kotlin.math.sqrt(sum / maxOf(1, count / 2))
+    return ((20 * kotlin.math.log10(maxOf(rms, 0.00001)) + 60) / 50).coerceIn(0.0, 1.0)
 }

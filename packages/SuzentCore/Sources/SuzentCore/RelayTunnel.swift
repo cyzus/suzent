@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 import zlib
 
-enum RelayGzip {
-    static func decompress(_ data: Data, maxOutputBytes: Int = 64 * 1024 * 1024) throws -> Data {
+public enum RelayGzip {
+    public static func decompress(_ data: Data, maxOutputBytes: Int = 64 * 1024 * 1024) throws -> Data {
         guard !data.isEmpty else { return Data() }
         var stream = z_stream()
         let initStatus = inflateInit2_(&stream, MAX_WBITS + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))

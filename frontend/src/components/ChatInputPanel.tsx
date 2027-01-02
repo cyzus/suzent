@@ -140,6 +140,12 @@ interface FileMentionSuggestion extends Omit<FileMentionSelection, 'type'> {
 
 const CJK_END = /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]$/;
 const CJK_START = /^[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/;
+
+function dictationSuffix(before: string, text: string): string {
+  const joined = !before || /\s$/.test(before) || CJK_END.test(before) || CJK_START.test(text);
+  return joined ? text : ` ${text}`;
+}
+
 const INPUT_TEXT_METRIC_CLASS = 'text-lg leading-7 tracking-normal font-sans font-medium tab-4';
 const PERMISSION_MODES: PermissionMode[] = ['default', 'auto', 'full_access'];
 
@@ -749,13 +755,18 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   inputValueRef.current = input;
   const dictation = useDictation(
     React.useCallback((text: string) => {
-      const before = inputValueRef.current;
-      // CJK runs on without a space; other scripts get one between phrases.
-      const joined = !before || /\s$/.test(before) || CJK_END.test(before) || CJK_START.test(text);
-      editorRef.current?.appendText(joined ? text : ` ${text}`);
+      editorRef.current?.appendText(dictationSuffix(inputValueRef.current, text));
     }, [])
   );
   const dictating = dictation.status !== 'idle';
+  const preview =
+    dictating && dictation.liveText?.trim()
+      ? dictationSuffix(input, dictation.liveText.trim())
+      : '';
+  React.useLayoutEffect(() => {
+    const editor = editorRef.current?.element;
+    if (editor && preview) editor.scrollTop = editor.scrollHeight;
+  }, [preview]);
   const cancelDictation = dictation.cancel;
   React.useEffect(() => {
     if (dictation.status !== 'recording') return;
@@ -780,6 +791,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   // Quotes ride in the message as Markdown blockquotes. They join the input
   // first and the send waits a render, because send() reads the input prop.
   const submit = (mode: 'send' | 'queue'): void => {
+    if (dictating) return;
     if (!quotes.length) {
       if (mode === 'queue') queue?.();
       else send();
@@ -1111,43 +1123,48 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         {(voice.active || !isAcpRuntime) && <VoiceBar voice={voice} />}
         {!voice.active && <DictationBar dictation={dictation} />}
         <div className="relative">
-          {!input && !ghost && configReady && streamingForCurrentChat && !voice.active && (
-            <div
-              className={
-                'pointer-events-none absolute inset-0 px-2 py-1.5 text-neutral-400 dark:text-neutral-500 ' +
-                INPUT_TEXT_METRIC_CLASS
-              }
-            >
-              {t('chatInput.placeholderRedirect', { queueKey })
-                .split(/(Ctrl\+Enter|⌘\+Enter|Enter)/)
-                .map((part, index) =>
-                  part.endsWith('Enter') ? (
-                    <span
-                      key={index}
-                      className="inline-flex items-center gap-1 align-baseline whitespace-nowrap"
-                    >
-                      {part !== 'Enter' && (
-                        <>
-                          <kbd className="inline-flex h-6 items-center rounded-[2px] border border-neutral-300 dark:border-zinc-600 px-1.5 font-sans text-sm font-medium leading-none">
-                            {part.slice(0, -6)}
-                          </kbd>
-                          <span className="text-sm">+</span>
-                        </>
-                      )}
-                      <kbd
-                        aria-label="Enter"
-                        className="inline-flex h-6 min-w-6 items-center justify-center rounded-[2px] border border-neutral-300 dark:border-zinc-600 px-1 font-sans text-base font-medium leading-none"
+          {!preview &&
+            !input &&
+            !ghost &&
+            configReady &&
+            streamingForCurrentChat &&
+            !voice.active && (
+              <div
+                className={
+                  'pointer-events-none absolute inset-0 px-2 py-1.5 text-neutral-400 dark:text-neutral-500 ' +
+                  INPUT_TEXT_METRIC_CLASS
+                }
+              >
+                {t('chatInput.placeholderRedirect', { queueKey })
+                  .split(/(Ctrl\+Enter|⌘\+Enter|Enter)/)
+                  .map((part, index) =>
+                    part.endsWith('Enter') ? (
+                      <span
+                        key={index}
+                        className="inline-flex items-center gap-1 align-baseline whitespace-nowrap"
                       >
-                        <span aria-hidden="true">↵</span>
-                      </kbd>
-                    </span>
-                  ) : (
-                    <React.Fragment key={index}>{part}</React.Fragment>
-                  )
-                )}
-            </div>
-          )}
-          {ghost && (
+                        {part !== 'Enter' && (
+                          <>
+                            <kbd className="inline-flex h-6 items-center rounded-[2px] border border-neutral-300 dark:border-zinc-600 px-1.5 font-sans text-sm font-medium leading-none">
+                              {part.slice(0, -6)}
+                            </kbd>
+                            <span className="text-sm">+</span>
+                          </>
+                        )}
+                        <kbd
+                          aria-label="Enter"
+                          className="inline-flex h-6 min-w-6 items-center justify-center rounded-[2px] border border-neutral-300 dark:border-zinc-600 px-1 font-sans text-base font-medium leading-none"
+                        >
+                          <span aria-hidden="true">↵</span>
+                        </kbd>
+                      </span>
+                    ) : (
+                      <React.Fragment key={index}>{part}</React.Fragment>
+                    )
+                  )}
+              </div>
+            )}
+          {!preview && ghost && (
             <div
               ref={ghostOverlayRef}
               aria-hidden="true"
@@ -1162,6 +1179,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           )}
           <MentionTextArea
             ref={editorRef}
+            dictationPreview={preview}
             value={input}
             onChange={setInput}
             onQueryChange={setMentionQuery}
@@ -1535,7 +1553,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             <button
               type="submit"
               className="w-9 h-9 inline-flex items-center justify-center transition-colors p-0 text-sm font-semibold disabled:opacity-35 disabled:cursor-not-allowed shrink-0 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
-              disabled={!configReady}
+              disabled={!configReady || dictating}
               title={t('chatInput.redirectAgent')}
               aria-label={t('chatInput.redirectAgent')}
             >
@@ -1560,7 +1578,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             <button
               type="submit"
               className="relative w-9 h-9 inline-flex items-center justify-center transition-colors p-0 text-sm font-semibold disabled:opacity-35 disabled:cursor-not-allowed text-white dark:text-zinc-900 shrink-0 bg-neutral-900 hover:bg-neutral-800 dark:bg-zinc-100 dark:hover:bg-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
-              disabled={streamingForCurrentChat || !configReady || !hasContent}
+              disabled={streamingForCurrentChat || !configReady || !hasContent || dictating}
               title={t('chatInput.sendMessage')}
               aria-label={t('chatInput.sendMessage')}
             >

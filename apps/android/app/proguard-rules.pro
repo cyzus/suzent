@@ -10,3 +10,6 @@
 
 # Rhino resolves parts of the interpreter reflectively. Leave its names intact.
 -keep class org.mozilla.javascript.** { *; }
+
+# Rust JNI entry points use the Kotlin class and method names.
+-keep class com.suzent.mobile.NativeDictation { *; }

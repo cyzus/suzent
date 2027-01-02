@@ -496,6 +496,7 @@ struct ContentView: View {
     @State private var mailboxPath: [String] = []
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .all
     @FocusState private var composing: Bool
+    @State private var dictation = HoldDictation()
     @State private var keyboardVisible = false
     @State private var attachmentsExpanded = false
     @State private var railChoices = RailChoices()
@@ -625,6 +626,14 @@ struct ContentView: View {
         .background(Color.suzentBackground)
         .foregroundStyle(Color.suzentText)
         // The compact home keeps its tab bar uncovered.
+        .overlay {
+            if conversationVisible && dictation.active && !dictation.released {
+                DictationOverlay(hold: dictation)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 14)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.17), value: dictation.active && !dictation.released)
+        .onChange(of: dictation.active) { if dictation.active { composing = false } }
         .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 64 : 0) }
         .task { if model.canReconnect && !model.connected { await model.connect() } }
         .tint(Color.suzentText)
@@ -1616,6 +1625,7 @@ struct ContentView: View {
     private var preferencesSettingsPage: some View {
         Form {
             PreferencesSection(onAutoplaySpeechChanged: { model.setAutoplaySpeech($0) })
+            DictationPacks()
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -1958,7 +1968,22 @@ struct ContentView: View {
     }
 
     private func composer(_ chat: Chat) -> some View {
-        let actionWidth: CGFloat = composerAction(chat) == .redirect ? 88 : 44
+        let canDictate = !model.voice.active && !model.busy && model.device?.permissions.send == true
+        let holdField = canDictate && (dictation.active ? dictation.field : !composing && model.draft.isEmpty && !attachmentsExpanded)
+        let actionWidth: CGFloat = (composerAction(chat) == .redirect ? 88 : 44) + (canDictate && !holdField ? 44 : 0)
+        let finishDictation: (String, Bool) -> Void = { text, send in
+            guard model.selected?.id == chat.id else { return }
+            if send && !model.streaming && chat.isRunning != true && (!chat.id.isEmpty || model.device?.permissions.createChats == true) {
+                sends += 1
+                Task { @MainActor in
+                    guard model.selected?.id == chat.id else { return }
+                    await model.sendPrompt(text)
+                }
+            } else {
+                model.draft = dictation.appending(text, to: model.draft)
+                composing = true
+            }
+        }
         // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
         // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
         let fresh = chat.id.isEmpty
@@ -1979,6 +2004,7 @@ struct ContentView: View {
                 }.padding(.horizontal, 4)
             }
             PendingAttachmentStrip(model: model)
+            DictationHint(hold: dictation)
             HStack(alignment: .center) {
                 if model.attachmentsSupported && model.device?.permissions.send == true {
                     Button {
@@ -1993,11 +2019,21 @@ struct ContentView: View {
                     }.buttonStyle(.plain).accessibilityLabel("Attach")
                         .disabled(model.busy || model.attachments.count >= maxAttachments)
                 }
-                TextField("Message", text: $model.draft, axis: .vertical).lineLimit(composing ? 1...6 : 1...1).focused($composing)
+                TextField("Message", text: Binding(
+                    get: { model.draft },
+                    set: { if !dictation.active { model.draft = $0 } }
+                ), axis: .vertical).lineLimit(composing || dictation.active ? 1...6 : 1...1).focused($composing)
+                    .allowsHitTesting(!holdField && !dictation.active)
                     .tint(Color.suzentLink)
                     // One line is exactly 44pt, the height of the buttons beside it, so the send button lines up with it.
                     .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 10).frame(minHeight: 44).disabled(model.busy)
-                Color.clear.frame(width: actionWidth, height: 44)
+                    .opacity(holdField ? 0 : 1)
+                    .overlay {
+                        if holdField {
+                            DictationButton(hold: dictation, onTap: { composing = true }, onResult: finishDictation).id(chat.id)
+                        }
+                    }
+                if !composing { Color.clear.frame(width: actionWidth, height: 44) }
             }
             if composing { HStack(spacing: 8) {
                 Button {
@@ -2022,10 +2058,14 @@ struct ContentView: View {
             .animation(reduceMotion ? nil : .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500), value: composing)
             .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 0) {
-                    // Redirect is the main action mid-turn, as Enter is on desktop; waiting for the turn to end sits beside it.
-                    if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
-                    sendAction(chat, action: composerAction(chat))
-                }.padding(inset)
+                    if canDictate && !holdField {
+                        DictationButton(hold: dictation, onTap: nil, onResult: finishDictation).id(chat.id)
+                    }
+                    if !dictation.active {
+                        if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
+                        sendAction(chat, action: composerAction(chat))
+                    }
+                }.frame(width: actionWidth, alignment: .leading).padding(inset)
             }
             .task(id: QueueRelease(chat: chat.id, queued: model.queued.map(\.id), busy: model.busy || model.approvalBusy,
                                    running: model.streaming || chat.isRunning == true, waiting: !model.pendingApprovals.isEmpty)) {
