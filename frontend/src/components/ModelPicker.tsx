@@ -198,6 +198,16 @@ interface PopoverPosition {
   maxHeight: number;
 }
 
+function updateScrollFade(element: HTMLElement): void {
+  const { scrollTop, scrollHeight, clientHeight } = element;
+  const top = Math.min(12, Math.max(0, scrollTop));
+  const bottom = Math.min(12, Math.max(0, scrollHeight - clientHeight - scrollTop));
+  element.style.maskImage =
+    top || bottom
+      ? `linear-gradient(to bottom, transparent, black ${top}px, black calc(100% - ${bottom}px), transparent)`
+      : 'none';
+}
+
 export function ModelPicker({
   layout = 'compact',
   dropUp,
@@ -230,6 +240,8 @@ export function ModelPicker({
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeOptionRef = useRef<HTMLButtonElement | null>(null);
   const activeRailTabRef = useRef<HTMLButtonElement | null>(null);
@@ -418,6 +430,19 @@ export function ModelPicker({
     } else onSelect(item.value);
     closePopover(true);
   };
+
+  useIsomorphicLayoutEffect(() => {
+    if (!open || !pos) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) updateScrollFade(entry.target as HTMLElement);
+    });
+    for (const pane of [railRef.current, listRef.current]) {
+      if (!pane) continue;
+      updateScrollFade(pane);
+      observer.observe(pane);
+    }
+    return () => observer.disconnect();
+  }, [open, pos, items.length, tabs.length, showRail]);
 
   const hasFooter = Boolean(footer);
   useIsomorphicLayoutEffect(() => {
@@ -660,10 +685,12 @@ export function ModelPicker({
             <div className={hasFooter ? 'flex h-64 min-h-0' : 'flex flex-1 min-h-0'}>
               {showRail && (
                 <div
+                  ref={railRef}
+                  onScroll={(event) => updateScrollFade(event.currentTarget)}
                   role="tablist"
                   aria-orientation="vertical"
                   aria-label={t('settings.roles.providersLabel')}
-                  className={`flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 p-1 scrollbar-thin scrollbar-compact scrollbar-on-hover dark:border-zinc-700 dark:bg-zinc-900 ${expanded ? 'w-[30%] max-w-40' : 'w-10'}`}
+                  className={`flex shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-neutral-200 bg-neutral-50 px-1 py-2.5 scroll-py-2.5 scrollbar-thin scrollbar-compact scrollbar-on-hover dark:border-zinc-700 dark:bg-zinc-900 ${expanded ? 'w-[30%] max-w-40' : 'w-10'}`}
                 >
                   {tabs.map((tab) => {
                     const active = !isSearching && effectiveTab === tab.id;
@@ -690,12 +717,14 @@ export function ModelPicker({
                 </div>
               )}
               <div
+                ref={listRef}
+                onScroll={(event) => updateScrollFade(event.currentTarget)}
                 role="listbox"
                 aria-label={t('settings.roles.chooseModel')}
-                className="min-h-0 min-w-0 flex-1 overflow-y-auto py-1 scrollbar-thin"
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto py-1.5 scroll-py-1.5 scrollbar-thin"
               >
                 {dropUp !== undefined && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-1 text-[11px] text-neutral-500 dark:text-zinc-400">
+                  <div className="flex h-6 items-center justify-between gap-2 px-3 text-[11px] text-neutral-500 dark:text-zinc-400">
                     <span className="truncate">
                       {isSearching ? t('chatInput.allMatchingResults') : currentTab.label}
                     </span>
@@ -726,27 +755,24 @@ export function ModelPicker({
                       const isActive = idx === activeIndex;
                       const rawPrefix = item.kind === 'model' ? modelProviderPrefix(m) : null;
                       return (
-                        <div key={item.kind + ':' + (extra?.id ?? m)} className="flex items-center">
+                        <div
+                          key={item.kind + ':' + (extra?.id ?? m)}
+                          onMouseEnter={() => {
+                            if (idx >= 0) setActiveIndex(idx);
+                          }}
+                          className={`group/option flex items-stretch transition-colors ${dropUp !== undefined ? 'min-h-11' : 'min-h-8'} ${isActive ? 'bg-neutral-100 dark:bg-zinc-700' : isSelected ? 'bg-neutral-50 dark:bg-zinc-700/50' : 'focus-within:bg-neutral-50 dark:focus-within:bg-zinc-700/50'}`}
+                        >
                           <button
                             disabled={idx < 0}
                             ref={isActive ? activeOptionRef : undefined}
                             type="button"
                             role="option"
                             aria-selected={isSelected}
-                            onMouseEnter={() => {
-                              if (idx >= 0) setActiveIndex(idx);
-                            }}
                             onClick={() => handleSelect(item)}
                             title={
                               extra?.hint ?? extra?.label ?? modelLabels?.[m] ?? (m || autoLabel)
                             }
-                            className={`flex min-w-0 flex-1 items-center justify-between gap-2 disabled:opacity-45 px-3 py-1.5 text-left font-mono text-xs transition-colors ${
-                              isActive
-                                ? 'bg-neutral-100 text-neutral-900 dark:bg-zinc-700 dark:text-white'
-                                : isSelected
-                                  ? 'bg-neutral-50 text-neutral-900 dark:bg-zinc-700/50 dark:text-white'
-                                  : 'text-neutral-800 hover:bg-neutral-50 dark:text-zinc-100 dark:hover:bg-zinc-700/50'
-                            }`}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-1 text-left font-mono text-xs text-neutral-800 disabled:opacity-45 dark:text-zinc-100"
                           >
                             <span className="flex min-w-0 flex-1 items-center gap-2">
                               {pane.showProviderMeta && rawPrefix && (
@@ -793,7 +819,7 @@ export function ModelPicker({
                                 m
                               }
                               onClick={() => onToggleStar(m, !starred)}
-                              className={`shrink-0 p-2 hover:bg-neutral-100 dark:hover:bg-zinc-700 ${starred ? 'text-neutral-800 dark:text-zinc-200' : 'text-neutral-400 dark:text-zinc-500'}`}
+                              className={`flex shrink-0 items-center justify-center px-2.5 transition-[color,opacity] hover:text-neutral-900 dark:hover:text-zinc-100 ${starred ? 'text-neutral-500 dark:text-zinc-400' : 'text-neutral-400 dark:text-zinc-500 [@media(hover:hover)]:opacity-0 group-hover/option:opacity-100 group-focus-within/option:opacity-100'}`}
                             >
                               <Star className="h-4 w-4" />
                             </button>
