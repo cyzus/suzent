@@ -113,10 +113,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal object SwitchTest {
+    var enabled = false
+    var start = 0L
+    var target = ""
+    var round = 0
+    fun frame(id: String, live: Boolean) {
+        if (id != target || live != (target == "bench-live") || start == 0L) return
+        val ms = (System.nanoTime() - start) / 1_000_000.0
+        start = 0L
+        android.util.Log.i("SwitchBench", "BENCH $id $round $ms")
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val model: MobileModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SwitchTest.enabled = BuildConfig.DEBUG && intent.getBooleanExtra("switchbench", false)
         AppPreferences.load(this)
         enableEdgeToEdge()
         setContent {
@@ -167,7 +181,40 @@ private fun MobileScreen(model: MobileModel) {
     var searching by rememberSaveable { mutableStateOf(false) }
     val pageState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
-    LaunchedEffect(Unit) { if (model.canReconnect && !model.connected) model.connect() }
+    LaunchedEffect(Unit) {
+        if (SwitchTest.enabled) {
+            kotlinx.coroutines.delay(1500)
+            model.startDemo()
+            while (!model.connected || model.busy) kotlinx.coroutines.delay(100)
+            kotlinx.coroutines.delay(1500)
+            showHome = false
+            val rows = List(22) { n -> ChatMessage(if (n % 2 == 0) "user" else "assistant",
+                if (n % 2 == 0) "Question $n" else "### Result $n\n" + "Some **formatted** output and `code`. ".repeat(36)) }
+            val tools = List(149) { n -> MessagePart("tool", toolName = "read", toolCallId = "tool$n", output = "data".repeat(1024), state = "completed") }
+            val control = Chat("bench-control", "Control", false, rows.take(2))
+            model.seedTest(control)
+            val targets = listOf("history", "live").map { kind ->
+                val target = Chat("bench-$kind", kind, false, if (kind == "live") rows.dropLast(1) else rows.dropLast(1) + rows.last().copy(parts = tools + MessagePart("text", rows.last().content)))
+                model.seedTest(target)
+                model.open(target)
+                if (kind == "live") model.liveParts = tools + MessagePart("text", rows.last().content)
+                kotlinx.coroutines.delay(2000)
+                target
+            }
+            repeat(10) { n ->
+                for (target in targets) {
+                    model.open(control)
+                    kotlinx.coroutines.delay(800)
+                    SwitchTest.target = target.id
+                    SwitchTest.round = n
+                    SwitchTest.start = System.nanoTime()
+                    model.open(target.copy(messages = emptyList()))
+                    kotlinx.coroutines.delay(1200)
+                }
+            }
+            android.util.Log.i("SwitchBench", "BENCH done")
+        } else if (model.canReconnect && !model.connected) model.connect()
+    }
     LaunchedEffect(model.connected, model.isDemo, model.desktops.activeId) {
         showSettings = false
         showHome = true
@@ -1939,7 +1986,7 @@ private fun ColumnScope.Conversation(
             val newest = index == messages.lastIndex
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
             // Its own layer: when the keyboard slides the list, a message moves without re-recording its content.
-            Box(Modifier.graphicsLayer()) {
+            Box(Modifier.graphicsLayer().drawWithContent { drawContent(); if (newest) SwitchTest.frame(chat.id, false) }) {
             MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(),
                 showRegentHeader = chat.isRegent && !live && index == lastAssistantIndex,
                 fallbackModel = chat.model,
@@ -1963,7 +2010,7 @@ private fun ColumnScope.Conversation(
         if (live) item(key = "live") {
             // Each new line grows the turn over a moment instead of in one frame, so the bot under the text
             // glides down (and the followed end glides up) rather than dropping a line at a time.
-            Column(Modifier.then(if (android.animation.ValueAnimator.areAnimatorsEnabled())
+            Column(Modifier.drawWithContent { drawContent(); SwitchTest.frame(chat.id, true) }.then(if (android.animation.ValueAnimator.areAnimatorsEnabled())
                 Modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing)) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {

@@ -433,7 +433,8 @@ struct MessageView: View {
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
             if !user && botPlacement(message.parts, live: false, latest: isLatest, regent: regent) == .footer {
-                SuzentBotBadge(parts: message.parts, streaming: false, size: 40).frame(width: 48, height: 48, alignment: .leading)
+                // The idle footer has no new errors to detect. Pending approvals use the rail.
+                SuzentBotBadge(parts: [], streaming: false, size: 40).frame(width: 48, height: 48, alignment: .leading)
             }
         VStack(alignment: .trailing, spacing: 2) {
         HStack(spacing: 5) {

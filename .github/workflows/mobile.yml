@@ -189,7 +189,51 @@ jobs:
           if unzip -Z1 "$apk" | grep -E '^assets/TinyASR/.*\.(tzf|onnx|gz)$'; then
             exit 1
           fi
+      - name: Measure cached switches in Android Emulator
+        timeout-minutes: 12
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME/bench.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/bench.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/bench.ini"
+          cat > "$ANDROID_AVD_HOME/bench.avd/config.ini" <<'EOF'
+          AvdId=bench
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2400
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.lcd.density=420
+          hw.gpu.enabled=yes
+          hw.keyboard=yes
+          disk.dataPartition.size=3G
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          EOF
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd bench -no-window -no-snapshot -no-audio -no-boot-anim -gpu software > "$RUNNER_TEMP/emu.log" 2>&1 &
+          pid=$!
+          sleep 8
+          kill -0 $pid || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          timeout 120 adb wait-for-device || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          for i in {1..120}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -n com.suzent.mobile.dev/com.suzent.mobile.MainActivity --ez switchbench true
+          for i in {1..85}; do
+            if adb logcat -d -s SwitchBench | grep -q 'BENCH done'; then break; fi
+            sleep 1
+          done
+          adb logcat -d -s SwitchBench AndroidRuntime | tail -45
+          test "$(adb logcat -d -s SwitchBench | grep -c 'BENCH bench-')" -ge 12
       - uses: actions/upload-artifact@v7
+        if: false
         with:
           name: suzent-android-${{ needs.version.outputs.name }}-${{ needs.version.outputs.build }}-debug
           path: apps/android/app/build/outputs/apk/debug/app-debug.apk
