@@ -146,3 +146,47 @@ async def test_warm_up_records_why_a_server_failed(monkeypatch):
     assert mcp_health.status() == {
         "local": {"state": "error", "error": "command not found: uvx"}
     }
+
+
+async def test_unentered_wrapper_skips_underlying_get_tools():
+    calls = 0
+
+    class _Counting(FunctionToolset):
+        async def get_tools(self, ctx):
+            nonlocal calls
+            calls += 1
+            raise RuntimeError("Client is not connected.")
+
+    wrapper = mcp_health.tolerant_server(_Counting(), "unentered", stdio=False)
+    assert await wrapper.get_tools(None) == {}
+    assert await wrapper.get_instructions(None) is None
+    assert calls == 0
+
+
+async def test_mid_run_disconnect_stops_repeating_get_tools_and_still_exits():
+    get_tools_calls = 0
+    exits = 0
+
+    class _DropsMidRun(FunctionToolset):
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            nonlocal exits
+            exits += 1
+            return None
+
+        async def get_tools(self, ctx):
+            nonlocal get_tools_calls
+            get_tools_calls += 1
+            raise RuntimeError("Client is not connected.")
+
+    wrapper = mcp_health.tolerant_server(_DropsMidRun(), "flaky", stdio=False)
+    async with wrapper:
+        assert await wrapper.get_tools(None) == {}
+        assert await wrapper.get_tools(None) == {}
+        assert await wrapper.get_instructions(None) is None
+
+    assert get_tools_calls == 1
+    assert exits == 1
+    assert "Client is not connected" in mcp_health.status()["flaky"]["error"]

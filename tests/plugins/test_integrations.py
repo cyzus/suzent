@@ -458,6 +458,30 @@ async def test_google_calendar_desktop_oauth(plugins, secrets, monkeypatch, tmp_
     assert (await restored.token_storage_adapter.get_tokens()).refresh_token == "r"
     assert integrations.build_toolset("google-calendar", calendar) is not None
 
+    # Transient refresh failures (429 rate limit, 408 timeout, or temporary OAuth
+    # error) must preserve stored tokens so a subsequent turn can retry.
+    import httpx
+
+    for transient in (
+        httpx.Response(429, json={"error": "rate_limit_exceeded"}),
+        httpx.Response(408, text="Request Timeout"),
+        httpx.Response(400, json={"error": "temporarily_unavailable"}),
+    ):
+        await restored._initialize()
+        assert await restored._handle_refresh_response(transient) is False
+        assert (await restored.token_storage_adapter.get_tokens()).refresh_token == "r"
+        assert mcp_oauth.has_stored_tokens(key)
+
+    # A permanent 400 invalid_grant rejection must clear the dead stored token so
+    # subsequent turns don't reload and retry the same revoked refresh token forever.
+    await restored._initialize()
+    ok = await restored._handle_refresh_response(
+        httpx.Response(400, json={"error": "invalid_grant"})
+    )
+    assert ok is False
+    assert await restored.token_storage_adapter.get_tokens() is None
+    assert not mcp_oauth.has_stored_tokens(key)
+
 
 def test_google_calendar_byoc_routes_store_and_clear_credentials(
     plugins, secrets, monkeypatch

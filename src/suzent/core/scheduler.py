@@ -469,12 +469,25 @@ class SchedulerBrain(BaseBrain):
 
         self._initialize_schedules()
 
+    def _spawn_job(self, job_id: int, *, require_due: bool = False) -> bool:
+        """Reserve ``job_id`` in ``_in_flight`` and schedule its execution task."""
+        if job_id in self._in_flight:
+            return False
+        self._in_flight.add(job_id)
+        try:
+            asyncio.create_task(
+                self._execute_job(job_id, _reserved=True, require_due=require_due)
+            )
+        except BaseException:
+            self._in_flight.discard(job_id)
+            raise
+        return True
+
     async def trigger_job_now(self, job_id: int):
         """Manually trigger a job for immediate execution."""
-        if job_id in self._in_flight:
+        if not self._spawn_job(job_id):
             logger.info(f"Scheduled task {job_id} is already running, not re-firing")
             return
-        asyncio.create_task(self._execute_job(job_id))
 
     def fire_webhook(self, job, payload: str) -> bool:
         """Start a webhook task's run, or return False if it can't start now.
@@ -628,11 +641,12 @@ class SchedulerBrain(BaseBrain):
         now = datetime.now()
 
         try:
-            sync_heartbeat_tasks(db)
+            await asyncio.to_thread(sync_heartbeat_tasks, db)
         except Exception as e:
             logger.error(f"Failed to sync heartbeat tasks: {e}")
 
-        for job in db.list_cron_jobs(active_only=True):
+        active_jobs = await asyncio.to_thread(db.list_cron_jobs, active_only=True)
+        for job in active_jobs:
             if job.id in self._in_flight:
                 continue
 
@@ -640,7 +654,7 @@ class SchedulerBrain(BaseBrain):
                 continue
 
             if not job.next_run_at:
-                self._arm(db, job, after=now)
+                await asyncio.to_thread(self._arm, db, job, after=now)
                 continue
 
             if job.next_run_at > now:
@@ -651,50 +665,63 @@ class SchedulerBrain(BaseBrain):
                     f"Skipping missed run of scheduled task {job.id} "
                     f"(due {job.next_run_at.isoformat()}, catch_up=skip)"
                 )
-                self._arm(db, job, after=now)
+                await asyncio.to_thread(self._arm, db, job, after=now)
                 continue
 
-            asyncio.create_task(self._execute_job(job.id))
+            self._spawn_job(job.id, require_due=True)
 
-    async def _execute_job(self, job_id: int):
+    async def _execute_job(
+        self, job_id: int, *, _reserved: bool = False, require_due: bool = False
+    ):
         """Execute a single scheduled task."""
-        db = get_database()
-        job = db.get_cron_job(job_id)
-        if not job or not job.active:
-            return
-
-        bound = (job.context_mode or "isolated") == "bound" and bool(job.chat_id)
-        chat_id = job.chat_id if bound else f"cron-{job_id}"
-
-        if chat_id in stream_controls:
-            if (job.schedule_kind or "cron") == WEBHOOK_KIND:
-                logger.info(
-                    f"Chat {chat_id} is busy, not running webhook task {job_id}"
-                )
+        if not _reserved:
+            if job_id in self._in_flight:
                 return
-            if bound:
-                # The chat this task rides on is mid-turn. Competing with the
-                # user is the normal case for a bound task, not a failure, so
-                # slide to the next tick rather than spending a retry -- five
-                # retries would otherwise deactivate the task during a
-                # conversation.
-                self._defer_bound_job(db, job)
-                return
-
-            error = "Previous cron run is still active"
-            logger.warning(f"Deferring cron job {job_id} -- {error.lower()}")
-            now = datetime.now()
-            run_id = db.create_cron_run(job_id, now)
-            db.finish_cron_run(run_id, "error", error=error)
-            self._handle_retry(db, job_id, job.retry_count or 0, now, error)
-            return
-
-        if job.source == HEARTBEAT_SOURCE:
-            self._dispatch_heartbeat(db, job)
-            return
-
-        self._in_flight.add(job_id)
+            self._in_flight.add(job_id)
         try:
+            db = get_database()
+            job = await asyncio.to_thread(db.get_cron_job, job_id)
+            if not job or not job.active:
+                return
+            if require_due and (
+                job.next_run_at is None or job.next_run_at > datetime.now()
+            ):
+                return
+
+            bound = (job.context_mode or "isolated") == "bound" and bool(job.chat_id)
+            chat_id = job.chat_id if bound else f"cron-{job_id}"
+
+            if chat_id in stream_controls:
+                if (job.schedule_kind or "cron") == WEBHOOK_KIND:
+                    logger.info(
+                        f"Chat {chat_id} is busy, not running webhook task {job_id}"
+                    )
+                    return
+                if bound:
+                    # The chat this task rides on is mid-turn. Competing with the
+                    # user is the normal case for a bound task, not a failure, so
+                    # slide to the next tick rather than spending a retry -- five
+                    # retries would otherwise deactivate the task during a
+                    # conversation.
+                    await asyncio.to_thread(self._defer_bound_job, db, job)
+                    return
+
+                error = "Previous cron run is still active"
+                logger.warning(f"Deferring cron job {job_id} -- {error.lower()}")
+                now = datetime.now()
+
+                def _record_busy_deferral() -> None:
+                    run_id = db.create_cron_run(job_id, now)
+                    db.finish_cron_run(run_id, "error", error=error)
+                    self._handle_retry(db, job_id, job.retry_count or 0, now, error)
+
+                await asyncio.to_thread(_record_busy_deferral)
+                return
+
+            if job.source == HEARTBEAT_SOURCE:
+                self._dispatch_heartbeat(db, job)
+                return
+
             try:
                 from suzent.core.mailbox import InboundEnvelope, record_inbound
 

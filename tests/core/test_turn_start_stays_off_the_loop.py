@@ -60,3 +60,41 @@ def test_a_voice_call_rechecks_the_desktop_plugin_at_most_once_a_second(
     now[0] += 0.1
     assert enabled() is False
     assert calls == pytest.approx([100.0, 101.0])
+
+
+@pytest.mark.asyncio
+async def test_build_agent_deps_in_worker_thread_preserves_event_loop_for_social_brain(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from suzent.core import social_brain
+    from suzent.core.context_injection import build_agent_deps
+
+    monkeypatch.setattr("suzent.database.get_database", lambda: temp_db)
+    fake_manager = object()
+    monkeypatch.setattr(
+        social_brain,
+        "get_active_social_brain",
+        lambda: SimpleNamespace(channel_manager=fake_manager),
+    )
+
+    chat_id = temp_db.create_chat("Desktop social", {"sandbox_enabled": False})
+    loop = asyncio.get_running_loop()
+
+    deps = await asyncio.to_thread(
+        build_agent_deps,
+        chat_id=chat_id,
+        user_id="user-1",
+        config={
+            "sandbox_enabled": False,
+            "workspace_root": str(tmp_path / "workspace"),
+            "sandbox_data_path": str(tmp_path / "sandbox"),
+            "memory_enabled": False,
+        },
+        event_loop=loop,
+    )
+
+    assert deps.channel_manager is fake_manager
+    assert deps.event_loop is loop
