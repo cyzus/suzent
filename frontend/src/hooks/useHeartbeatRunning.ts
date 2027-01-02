@@ -15,9 +15,15 @@ interface HeartbeatRunningState {
   // Per-chat heartbeat status: populated by App.tsx 8s poll alongside global status.
   chatStatus: Record<string, HeartbeatStatus>;
 
+  // Pending navigation from the top-bar heartbeat badge to Regent's Runtime & environment tab.
+  // Persists across view mounts (e.g. Memory -> Chat) and async chat switches until Regent mounts.
+  pendingRegentHeartbeatNav: boolean;
+
   setRunning: (running: boolean, chatId: string | null) => void;
   setStatus: (status: HeartbeatStatus) => void;
   setChatStatus: (chatId: string, status: HeartbeatStatus) => void;
+  requestRegentHeartbeatNav: () => void;
+  clearRegentHeartbeatNav: () => void;
 }
 
 export const useHeartbeatRunning = create<HeartbeatRunningState>((set) => ({
@@ -27,6 +33,7 @@ export const useHeartbeatRunning = create<HeartbeatRunningState>((set) => ({
   lastPingAt: null,
   statusError: null,
   chatStatus: {},
+  pendingRegentHeartbeatNav: false,
   setRunning: (running, chatId) => set({ inFlight: running, inFlightChatId: chatId }),
   setStatus: (status) => {
     const s = status as any;
@@ -40,4 +47,6 @@ export const useHeartbeatRunning = create<HeartbeatRunningState>((set) => ({
     set((s) => ({
       chatStatus: { ...s.chatStatus, [chatId]: status },
     })),
+  requestRegentHeartbeatNav: () => set({ pendingRegentHeartbeatNav: true }),
+  clearRegentHeartbeatNav: () => set({ pendingRegentHeartbeatNav: false }),
 }));

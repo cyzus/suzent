@@ -34,9 +34,12 @@ vi.mock('../hooks/useHeartbeatRunning', () => ({
       lastPingAt: null,
       statusError: null,
       chatStatus: mockChatStatus,
+      pendingRegentHeartbeatNav: false,
       setRunning: vi.fn(),
       setStatus: vi.fn(),
       setChatStatus: vi.fn(),
+      requestRegentHeartbeatNav: vi.fn(),
+      clearRegentHeartbeatNav: vi.fn(),
     };
     return selector ? selector(state) : state;
   },

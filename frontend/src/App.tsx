@@ -1248,15 +1248,17 @@ function AppInner(): React.ReactElement {
                     setMainView('memory');
                   }}
                   onOpenRegentHeartbeat={() => {
+                    useHeartbeatRunning.getState().requestRegentHeartbeatNav();
                     setMainView('chat');
                     if (currentChatId !== FOCAL_CHAT_ID) {
                       void loadChat(
                         FOCAL_CHAT_ID,
                         isChatRunning(FOCAL_CHAT_ID) ? { force: true } : { authoritative: true }
-                      );
+                      ).catch(() => {
+                        useHeartbeatRunning.getState().clearRegentHeartbeatNav();
+                      });
                     }
                     handleRightSidebarToggle(true);
-                    window.dispatchEvent(new CustomEvent('suzent:open-regent-heartbeat'));
                   }}
                 />
                 <UpdateButton />

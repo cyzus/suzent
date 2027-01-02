@@ -119,12 +119,25 @@ class HeartbeatRunner(BaseBrain):
         return self._enabled
 
     def _emit_status(self, chat_id: Optional[str] = None) -> None:
-        """Broadcast live heartbeat status changes over the event bus."""
+        """Broadcast live heartbeat status changes on the owning event-loop thread."""
         try:
             payload: dict[str, Any] = {
                 "event": "heartbeat_status",
                 "chat_id": chat_id,
                 "status": self.get_status(chat_id),
+            }
+            emit_bus_event(payload)
+        except Exception as e:
+            logger.debug(f"Could not broadcast heartbeat status for {chat_id}: {e}")
+
+    async def emit_status(self, chat_id: Optional[str] = None) -> None:
+        """Fetch status off-loop, then broadcast on the owning event-loop thread."""
+        try:
+            status = await asyncio.to_thread(self.get_status, chat_id)
+            payload: dict[str, Any] = {
+                "event": "heartbeat_status",
+                "chat_id": chat_id,
+                "status": status,
             }
             emit_bus_event(payload)
         except Exception as e:
@@ -147,7 +160,7 @@ class HeartbeatRunner(BaseBrain):
         logger.info("HeartbeatRunner enabled.")
         from suzent.core.focal_agent import FOCAL_CHAT_ID
 
-        self._emit_status(FOCAL_CHAT_ID)
+        await self.emit_status(FOCAL_CHAT_ID)
 
     async def disable(self):
         """Stop running heartbeats; scheduled rows stay armed but are skipped."""
@@ -157,7 +170,7 @@ class HeartbeatRunner(BaseBrain):
         logger.info("HeartbeatRunner disabled.")
         from suzent.core.focal_agent import FOCAL_CHAT_ID
 
-        self._emit_status(FOCAL_CHAT_ID)
+        await self.emit_status(FOCAL_CHAT_ID)
 
     @staticmethod
     def _next_run_iso(db, chat_id: str) -> Optional[str]:

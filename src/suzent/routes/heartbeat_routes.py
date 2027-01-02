@@ -125,7 +125,7 @@ async def enable_heartbeat(request: Request) -> JSONResponse:
     if runner := _get_runner():
         await runner.enable()
         if chat_id:
-            await asyncio.to_thread(runner._emit_status, chat_id)
+            await runner.emit_status(chat_id)
 
     return JSONResponse({"success": True})
 
@@ -141,7 +141,7 @@ async def disable_heartbeat(request: Request) -> JSONResponse:
         if not ok:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
         if runner := _get_runner():
-            await asyncio.to_thread(runner._emit_status, chat_id)
+            await runner.emit_status(chat_id)
         return JSONResponse({"success": True})
     else:
         # No chat_id — disable global runner
@@ -229,7 +229,7 @@ async def save_heartbeat_md(request: Request) -> JSONResponse:
     try:
         await asyncio.to_thread(save)
         if runner := _get_runner():
-            await asyncio.to_thread(runner._emit_status, chat_id)
+            await runner.emit_status(chat_id)
         return JSONResponse({"success": True})
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -256,7 +256,7 @@ async def set_heartbeat_interval(request: Request) -> JSONResponse:
     if not ok:
         return JSONResponse({"error": "Chat not found"}, status_code=404)
     if runner := _get_runner():
-        await asyncio.to_thread(runner._emit_status, chat_id)
+        await runner.emit_status(chat_id)
     return JSONResponse({"success": True, "interval_minutes": minutes})
 
 

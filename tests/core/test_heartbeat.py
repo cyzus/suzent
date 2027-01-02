@@ -1,5 +1,6 @@
 """Tests for HeartbeatRunner interval configuration."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -202,3 +203,32 @@ class TestHeartbeatOutcomesAndTrigger:
         assert runner._last_run_at is not None
         assert len(events) == 1
         assert events[0]["status"]["last_outcome"] == "skipped"
+
+    async def test_emit_status_broadcasts_on_event_loop_thread(
+        self, temp_db, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from suzent.core.stream_registry import (
+            register_bus_subscriber,
+            unregister_bus_subscriber,
+        )
+
+        monkeypatch.setattr("suzent.core.heartbeat.get_database", lambda: temp_db)
+        chat_id = temp_db.create_chat(title="Watch", config={"heartbeat_enabled": True})
+        runner = HeartbeatRunner()
+        await runner.start()
+
+        loop = asyncio.get_running_loop()
+        prev_debug = loop.get_debug()
+        loop.set_debug(True)
+        q = register_bus_subscriber()
+        try:
+            waiter = asyncio.create_task(q.get())
+            await asyncio.sleep(0)
+            await runner.emit_status(chat_id)
+            event = await asyncio.wait_for(waiter, timeout=2.0)
+            assert event["event"] == "heartbeat_status"
+            assert event["chat_id"] == chat_id
+            assert event["status"]["enabled"] is True
+        finally:
+            unregister_bus_subscriber(q)
+            loop.set_debug(prev_debug)
