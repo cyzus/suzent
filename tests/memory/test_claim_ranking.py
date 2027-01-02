@@ -118,8 +118,17 @@ def test_a_page_without_frontmatter_is_still_indexable():
 
 
 @pytest.mark.asyncio
-async def test_vault_pages_are_scored_and_logs_are_not(tmp_path):
+async def test_vault_pages_are_scored_and_logs_are_not(tmp_path, monkeypatch):
     """Daily logs are raw capture with no lifecycle; only the vault carries claims."""
+    from datetime import datetime, timezone
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 8, 23, tzinfo=timezone.utc).astimezone(tz)
+
+    # Evaluate the fixture before its expiry regardless of the CI runner date.
+    monkeypatch.setattr("suzent.memory.indexer.datetime", FixedClock)
     indexer = CoreMemoryFileIndexer()
     captured = []
 
