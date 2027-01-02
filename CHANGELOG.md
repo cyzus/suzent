@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verify explicit title goals locally and compare bounded observations
 - Choose models consistently across chat, Model Roles and Voice & audio
 - Streamline PR hover card and add on-demand PR status lookup
+- Scope heartbeat UX to Regent with idle-hidden header badge and live status
 
 ## [v0.34.7] - 2027-01-02
 
