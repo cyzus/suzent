@@ -68,7 +68,7 @@ import {
 import { useComposerEditorMaxHeight } from '../lib/composerHeight';
 import type { VoiceSession } from '../hooks/useVoiceSession';
 import { VoiceBar } from './chat/VoiceBar';
-import { DictationBar } from './chat/DictationBar';
+import { DictationButtonMeter } from './chat/DictationButtonMeter';
 import { VoiceModeIcon } from './VoiceModeIcon';
 import { useDictation } from '../hooks/useDictation';
 import { isImeComposing } from '../lib/ime';
@@ -748,15 +748,36 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   );
 
   const [quotes, setQuotes] = React.useState<string[]>([]);
+  const quotesRef = React.useRef(quotes);
+  quotesRef.current = quotes;
   const pendingSubmitRef = React.useRef<'send' | 'queue' | null>(null);
+  const pendingDictationSubmitRef = React.useRef<'send' | 'queue' | null>(null);
   const hasContent = !!input.trim() || quotes.length > 0;
 
   const inputValueRef = React.useRef(input);
   inputValueRef.current = input;
   const dictation = useDictation(
-    React.useCallback((text: string) => {
-      editorRef.current?.appendText(dictationSuffix(inputValueRef.current, text));
-    }, [])
+    React.useCallback(
+      (text: string) => {
+        const mode = pendingDictationSubmitRef.current;
+        pendingDictationSubmitRef.current = null;
+        const appended = dictationSuffix(inputValueRef.current, text);
+        if (mode) {
+          if (quotesRef.current.length) {
+            const prefix = quotesRef.current.map(formatQuote).join('');
+            pendingSubmitRef.current = mode;
+            setQuotes([]);
+            setInput((prev) => prefix + (prev + appended).replace(/^\s+/, ''));
+          } else {
+            pendingSubmitRef.current = mode;
+            editorRef.current?.appendText(appended);
+          }
+          return;
+        }
+        editorRef.current?.appendText(appended);
+      },
+      [setInput]
+    )
   );
   const dictating = dictation.status !== 'idle';
   const preview =
@@ -768,30 +789,43 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     if (editor && preview) editor.scrollTop = editor.scrollHeight;
   }, [preview]);
   const cancelDictation = dictation.cancel;
+  const cancelDictationAndPending = React.useCallback(() => {
+    pendingDictationSubmitRef.current = null;
+    cancelDictation();
+  }, [cancelDictation]);
   React.useEffect(() => {
-    if (dictation.status !== 'recording') return;
+    if (!dictating) return;
     const onKey = (event: KeyboardEvent) => {
       if (isImeComposing(event) || event.key !== 'Escape') return;
       event.preventDefault();
-      cancelDictation();
+      cancelDictationAndPending();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dictation.status, cancelDictation]);
+  }, [dictating, cancelDictationAndPending]);
   // Voice mode takes the mic; a dictation in progress gives way.
   React.useEffect(() => {
-    if (voice.active) cancelDictation();
-  }, [voice.active, cancelDictation]);
+    if (voice.active) cancelDictationAndPending();
+  }, [voice.active, cancelDictationAndPending]);
   // The composer outlives chat switches; words spoken for one chat must not
   // land in the next chat's draft.
-  React.useEffect(() => cancelDictation, [currentChatId, cancelDictation]);
+  React.useEffect(() => cancelDictationAndPending, [currentChatId, cancelDictationAndPending]);
 
   React.useEffect(() => setQuotes([]), [currentChatId]);
 
   // Quotes ride in the message as Markdown blockquotes. They join the input
   // first and the send waits a render, because send() reads the input prop.
+  // Submitting while recording finishes dictation first and then sends once
+  // the transcribed text lands in `input`.
   const submit = (mode: 'send' | 'queue'): void => {
-    if (dictating) return;
+    if (dictation.status === 'transcribing') return;
+    if (dictation.status === 'recording') {
+      pendingDictationSubmitRef.current = mode;
+      void dictation.finish().then((inserted) => {
+        if (!inserted) pendingDictationSubmitRef.current = null;
+      });
+      return;
+    }
     if (!quotes.length) {
       if (mode === 'queue') queue?.();
       else send();
@@ -1121,14 +1155,14 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         {/* Outside the editor's box: its placeholder and ghost overlays cover
             that box with `absolute inset-0` and would paint over the bar. */}
         {(voice.active || !isAcpRuntime) && <VoiceBar voice={voice} />}
-        {!voice.active && <DictationBar dictation={dictation} />}
         <div className="relative">
           {!preview &&
             !input &&
             !ghost &&
             configReady &&
             streamingForCurrentChat &&
-            !voice.active && (
+            !voice.active &&
+            !dictating && (
               <div
                 className={
                   'pointer-events-none absolute inset-0 px-2 py-1.5 text-neutral-400 dark:text-neutral-500 ' +
@@ -1199,11 +1233,15 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   ? t('chatInput.placeholderLoading').toUpperCase()
                   : voice.active
                     ? t('voice.composerPlaceholder')
-                    : streamingForCurrentChat
-                      ? ''
-                      : !isAcpRuntime && voice.supported && wakeListening && handsFree?.phrase
-                        ? t('chatInput.placeholderWake', { phrase: handsFree.phrase })
-                        : t('chatInput.placeholderReady')
+                    : dictation.status === 'recording'
+                      ? t('voice.dictation.placeholderRecording')
+                      : dictation.status === 'transcribing'
+                        ? t('voice.dictation.transcribing')
+                        : streamingForCurrentChat
+                          ? ''
+                          : !isAcpRuntime && voice.supported && wakeListening && handsFree?.phrase
+                            ? t('chatInput.placeholderWake', { phrase: handsFree.phrase })
+                            : t('chatInput.placeholderReady')
             }
             onCompositionStart={() => {
               isComposingRef.current = true;
@@ -1222,7 +1260,9 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
               // Enter as accept-and-send and would redirect the running turn.
               if (e.key === 'Enter' && queue && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
                 e.preventDefault();
-                if (configReady && hasContent) submit('queue');
+                if (configReady && (hasContent || dictation.status === 'recording')) {
+                  submit('queue');
+                }
                 return;
               }
 
@@ -1327,7 +1367,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
 
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                if (configReady && hasContent) {
+                if (configReady && (hasContent || dictation.status === 'recording')) {
                   submit('send');
                 }
               }
@@ -1485,6 +1525,20 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
 
           {/* Spacer */}
           <div className="flex-1 min-w-0" />
+          {!voice.active && dictating && (
+            <>
+              <span className="sr-only" role="status" aria-live="polite">
+                {dictation.status === 'recording'
+                  ? t('voice.dictation.recording')
+                  : t('voice.dictation.transcribing')}
+              </span>
+              {dictation.liveText?.trim() && (
+                <span className="sr-only" data-testid="dictation-live-text" aria-live="polite">
+                  {dictation.liveText.trim()}
+                </span>
+              )}
+            </>
+          )}
 
           {/* Right: unified engine + thinking/ACP config picker (shrinks) + action button (fixed) */}
           {configReady && (
@@ -1526,34 +1580,50 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
               }
               disabled={!configReady || dictation.status === 'transcribing'}
               aria-pressed={dictation.status === 'recording'}
+              aria-busy={dictation.status === 'transcribing' || undefined}
               title={
                 dictation.status === 'recording'
-                  ? t('voice.dictation.done')
-                  : t('voice.dictation.button')
+                  ? t('voice.dictation.doneHint')
+                  : dictation.status === 'transcribing'
+                    ? t('voice.dictation.transcribing')
+                    : t('voice.dictation.button')
               }
               aria-label={
                 dictation.status === 'recording'
                   ? t('voice.dictation.done')
-                  : t('voice.dictation.button')
+                  : dictation.status === 'transcribing'
+                    ? t('voice.dictation.transcribing')
+                    : t('voice.dictation.button')
               }
               className={`w-9 h-9 inline-flex items-center justify-center shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue ${
                 dictation.status === 'recording'
                   ? 'bg-brutal-red text-white hover:opacity-90'
-                  : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-zinc-700/60 hover:text-brutal-black dark:hover:text-white'
+                  : dictation.status === 'transcribing'
+                    ? 'bg-neutral-100 text-neutral-600 dark:bg-zinc-700/60 dark:text-zinc-300'
+                    : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-zinc-700/60 hover:text-brutal-black dark:hover:text-white'
               }`}
             >
-              <MicrophoneIcon className="w-5 h-5 stroke-2" aria-hidden="true" />
+              {dictation.status === 'recording' ? (
+                <DictationButtonMeter level={dictation.micLevel} />
+              ) : dictation.status === 'transcribing' ? (
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin"
+                />
+              ) : (
+                <MicrophoneIcon className="w-5 h-5 stroke-2" aria-hidden="true" />
+              )}
             </button>
           )}
 
-          {/* Action button: redirect (streaming + text) → stop (streaming) →
-              send (has text, active voice call, or ACP runtime) → voice (empty native input).
+          {/* Action button: redirect (streaming + text/dictating) → stop (streaming) →
+              send (has text, dictating, active voice call, or ACP runtime) → voice (empty native input).
               While a call is live, the voice bar's ✕ is the single way to end it. */}
-          {stopStreaming && streamingForCurrentChat && hasContent ? (
+          {stopStreaming && streamingForCurrentChat && (hasContent || dictating) ? (
             <button
               type="submit"
               className="w-9 h-9 inline-flex items-center justify-center transition-colors p-0 text-sm font-semibold disabled:opacity-35 disabled:cursor-not-allowed shrink-0 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
-              disabled={!configReady || dictating}
+              disabled={!configReady || dictation.status === 'transcribing'}
               title={t('chatInput.redirectAgent')}
               aria-label={t('chatInput.redirectAgent')}
             >
@@ -1574,11 +1644,16 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             >
               <StopIcon className="w-4 h-4 fill-current" aria-hidden="true" />
             </button>
-          ) : isAcpRuntime || hasContent || voice.active ? (
+          ) : isAcpRuntime || hasContent || voice.active || dictating ? (
             <button
               type="submit"
               className="relative w-9 h-9 inline-flex items-center justify-center transition-colors p-0 text-sm font-semibold disabled:opacity-35 disabled:cursor-not-allowed text-white dark:text-zinc-900 shrink-0 bg-neutral-900 hover:bg-neutral-800 dark:bg-zinc-100 dark:hover:bg-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
-              disabled={streamingForCurrentChat || !configReady || !hasContent || dictating}
+              disabled={
+                streamingForCurrentChat ||
+                !configReady ||
+                (!hasContent && dictation.status !== 'recording') ||
+                dictation.status === 'transcribing'
+              }
               title={t('chatInput.sendMessage')}
               aria-label={t('chatInput.sendMessage')}
             >

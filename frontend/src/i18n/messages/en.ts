@@ -28,9 +28,11 @@ export const en = {
       localError: 'Local dictation failed. Check that TinyASR is installed.',
       button: 'Dictate',
       done: 'Insert text',
+      doneHint: 'Insert text · Esc to discard',
       cancel: 'Discard recording',
       dismiss: 'Dismiss',
       recording: 'Dictating',
+      placeholderRecording: 'Dictating… · Esc to discard',
       transcribing: 'Transcribing…',
       hint: 'Text goes in the box to edit before sending · Esc discards',
       errors: {

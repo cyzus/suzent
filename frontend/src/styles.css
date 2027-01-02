@@ -3317,6 +3317,12 @@
     pointer-events: none;
   }
 
+  /* Clearing contentEditable leaves a lone <br> (or empty block); hide it
+     while showing dictation preview so provisional text starts on line 1. */
+  .mention-editor.is-empty[data-dictation-preview] > * {
+    display: none;
+  }
+
   .mention-editor.is-empty::before {
     content: attr(data-placeholder);
     position: absolute;

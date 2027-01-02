@@ -28,9 +28,11 @@ export const zhCN = {
       localError: '本地听写失败，请检查 TinyASR 模型是否已安装。',
       button: '听写',
       done: '插入文字',
+      doneHint: '插入文字 · Esc 丢弃',
       cancel: '丢弃录音',
       dismiss: '关闭',
       recording: '听写中',
+      placeholderRecording: '正在听写… · Esc 丢弃',
       transcribing: '正在转文字…',
       hint: '文字进输入框，改好再发 · Esc 丢弃',
       errors: {
