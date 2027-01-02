@@ -2,17 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useChatCoreStore } from '../hooks/useChatStore';
 import type { ChatSummary } from '../types/api';
 import { useI18n } from '../i18n';
-import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { useHeartbeatPulse } from '../hooks/useHeartbeatPulse';
 import { useSubAgentStatus } from '../hooks/useSubAgentStatus';
 import { useDreamStatus } from '../hooks/useDreamStatus';
 import { isChatRunning, useEventBus } from '../hooks/useEventBus';
-import {
-  fetchHeartbeatStatus,
-  fetchServiceRuntimeStatus,
-  triggerHeartbeat,
-  type ServiceRuntimeStatus,
-} from '../lib/api';
+import { fetchServiceRuntimeStatus, type ServiceRuntimeStatus } from '../lib/api';
+import { HeartbeatPulse } from './HeartbeatPulse';
 import { InformationPopover } from './InformationPopover';
 import { isImeComposing } from '../lib/ime';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
@@ -100,154 +95,47 @@ function useStatusHoverPopover() {
   };
 }
 
-function HeartbeatWidget({ onOpenRegentHeartbeat }: { onOpenRegentHeartbeat?: () => void }) {
+function HeartbeatWidget() {
   const { t } = useI18n();
   const pulse = useHeartbeatPulse(FOCAL_CHAT_ID);
-  const setChatStatus = useHeartbeatRunning((s) => s.setChatStatus);
-  const [open, setOpen] = useState(false);
-  const [triggering, setTriggering] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
 
   const running = pulse.inFlightForChat;
   const failed = pulse.enabled && Boolean(pulse.failure) && !running;
   const paused = pulse.paused && !running;
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isImeComposing(event)) return;
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  if (!pulse.enabled && !running) return null;
 
-  // Plan B: stay completely out of the top bar while idle/ok/skipped/off
-  // (matching DreamWidget). Surface only when running, failing, or paused.
-  if (!running && !failed && !paused && !open) return null;
-
+  const showLabel = running || failed || paused;
   const label = running
     ? t('chatWindow.heartbeatRunningShort')
     : failed
       ? t('chatWindow.heartbeatFailed')
-      : t('chatWindow.heartbeatPaused');
+      : paused
+        ? t('chatWindow.heartbeatPaused')
+        : pulse.text;
 
-  const badgeClass = running
-    ? 'rounded-sm bg-brutal-blue text-white animate-pulse'
-    : failed
-      ? 'rounded-sm bg-brutal-red text-white'
-      : 'rounded-sm bg-neutral-200 text-neutral-700 dark:bg-zinc-700 dark:text-zinc-200';
+  const toneClass = failed
+    ? 'text-red-600 dark:text-red-400'
+    : running
+      ? 'text-neutral-800 dark:text-neutral-100'
+      : paused
+        ? 'opacity-50'
+        : '';
 
-  const handleRetry = async () => {
-    if (triggering || running) return;
-    setTriggering(true);
-    setFeedback(null);
-    try {
-      const res = await triggerHeartbeat(FOCAL_CHAT_ID);
-      if (res.status === 'busy') {
-        setFeedback(t('chatWindow.heartbeatTriggerBusy'));
-      } else if (res.status === 'already_running') {
-        setFeedback(t('chatWindow.heartbeatTriggerAlreadyRunning'));
-      } else if (!res.success) {
-        setFeedback(res.error || t('chatWindow.heartbeatFailed'));
-      } else {
-        setFeedback(t('chatWindow.heartbeatTriggerStarted'));
-        const fresh = await fetchHeartbeatStatus(FOCAL_CHAT_ID).catch(() => null);
-        if (fresh) setChatStatus(FOCAL_CHAT_ID, fresh);
-      }
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : t('chatWindow.heartbeatFailed'));
-    } finally {
-      setTriggering(false);
-    }
-  };
+  const tooltip = failed ? hoverText(pulse.failure) || pulse.text : pulse.text;
 
   return (
-    <div ref={rootRef} className="relative ml-3 shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={label}
-        title={failed ? hoverText(pulse.failure) || label : label}
-        className={`flex items-center gap-1.5 px-1.5 py-0.5 font-bold uppercase tracking-wider transition-opacity hover:opacity-90 ${badgeClass}`}
+    <div
+      className={`ml-3 flex shrink-0 select-none items-center gap-1 ${toneClass}`}
+      title={tooltip}
+      aria-label={label}
+    >
+      <HeartbeatPulse pulse={pulse} lineClassName="hidden md:block" />
+      <span
+        className={`${showLabel ? 'hidden md:inline' : 'sr-only'} text-[10px] font-bold uppercase tracking-wider`}
       >
-        <span className="text-[10px]" aria-hidden="true">
-          {running ? '♥' : failed ? '!' : '⏸'}
-        </span>
-        <span className="hidden md:inline text-[9px]">{label}</span>
-      </button>
-
-      {open && (
-        <InformationPopover
-          role="dialog"
-          aria-label={t('sidebar.regentPanel.heartbeat')}
-          className="absolute top-full right-0 z-50 mt-1 w-64 space-y-2 font-sans normal-case tracking-normal font-normal"
-        >
-          <div className="font-bold text-neutral-900 dark:text-white" role="status">
-            {running
-              ? t('chatWindow.heartbeatRunning')
-              : failed
-                ? t('chatWindow.heartbeatFailed')
-                : t('chatWindow.heartbeatPaused')}
-          </div>
-
-          {failed && pulse.failure && (
-            <div
-              role="alert"
-              className="wrap-break-word border-l-2 border-red-600 bg-neutral-100 px-2 py-1 font-mono text-[10.5px] text-red-700 dark:bg-zinc-800 dark:text-red-400"
-            >
-              {pulse.failure}
-            </div>
-          )}
-
-          {paused && (
-            <div className="text-[11px] text-neutral-600 dark:text-zinc-300">
-              {t('chatWindow.heartbeatPausedHint')}
-            </div>
-          )}
-
-          {feedback && (
-            <div className="text-[10.5px] text-neutral-600 dark:text-zinc-300">{feedback}</div>
-          )}
-
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            {!running && pulse.enabled && (
-              <button
-                type="button"
-                disabled={triggering}
-                onClick={() => void handleRetry()}
-                className="border border-neutral-800 bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-900 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-40 dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-100 dark:hover:text-zinc-900"
-              >
-                {failed ? t('chatWindow.heartbeatRetryNow') : t('chatWindow.heartbeatCheckNow')}
-              </button>
-            )}
-            {onOpenRegentHeartbeat && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenRegentHeartbeat();
-                }}
-                className="ml-auto text-[11px] underline hover:no-underline"
-              >
-                {t('chatWindow.heartbeatOpenSettings')}
-              </button>
-            )}
-          </div>
-        </InformationPopover>
-      )}
+        {label}
+      </span>
     </div>
   );
 }
@@ -576,7 +464,6 @@ export function ChatIdentity({
 
 interface StatusBarProps {
   onOpenMemorySettings?: () => void;
-  onOpenRegentHeartbeat?: () => void;
   showActiveChatTitle?: boolean;
   /** Render just the status marks, to sit inside the app header. */
   inline?: boolean;
@@ -584,7 +471,6 @@ interface StatusBarProps {
 
 export const StatusBar: React.FC<StatusBarProps> = ({
   onOpenMemorySettings,
-  onOpenRegentHeartbeat,
   showActiveChatTitle = false,
   inline = false,
 }) => {
@@ -593,7 +479,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       <div className="hidden sm:flex min-w-0 items-center font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
         <BackendServiceWidget />
         <DreamWidget onOpenMemorySettings={onOpenMemorySettings} />
-        <HeartbeatWidget onOpenRegentHeartbeat={onOpenRegentHeartbeat} />
+        <HeartbeatWidget />
       </div>
     );
   }
@@ -622,7 +508,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       <div className="flex shrink-0 items-center justify-end">
         <SubAgentWidget />
         <DreamWidget onOpenMemorySettings={onOpenMemorySettings} />
-        <HeartbeatWidget onOpenRegentHeartbeat={onOpenRegentHeartbeat} />
+        <HeartbeatWidget />
       </div>
     </div>
   );
