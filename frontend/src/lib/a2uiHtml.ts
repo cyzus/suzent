@@ -1,3 +1,5 @@
+import scrollbarStyles from '../scrollbars.css?raw';
+
 export type HtmlSurfaceTheme = 'light' | 'dark';
 
 export const A2UI_HTML_CSP =
@@ -34,8 +36,6 @@ const BASE_STYLE = `<style>
   --suzent-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --suzent-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --suzent-radius: 2px;
-  --suzent-scrollbar-thumb: #18181b;
-  --suzent-scrollbar-hover: #3f3f46;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -52,19 +52,12 @@ const BASE_STYLE = `<style>
   --suzent-warning: #fde047;
   --suzent-error: #fca5a5;
   --suzent-info: #93c5fd;
-  --suzent-scrollbar-thumb: #71717a;
-  --suzent-scrollbar-hover: #a1a1aa;
 }
 html, body { background: transparent; }
 :where(body) { color: var(--suzent-fg); font-family: var(--suzent-font-sans); line-height: 1.5; }
 :where(a) { color: var(--suzent-info); }
 :where(code, pre) { font-family: var(--suzent-font-mono); }
-* { scrollbar-width: thin; scrollbar-color: var(--suzent-scrollbar-thumb) transparent; }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background-color: transparent; }
-::-webkit-scrollbar-thumb { background-color: var(--suzent-scrollbar-thumb); border-radius: 0; border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: var(--suzent-scrollbar-hover); }
-::-webkit-scrollbar-corner { background: transparent; }
+${scrollbarStyles}
 </style>`;
 
 function buildBootstrapScript(initialTheme: HtmlSurfaceTheme): string {

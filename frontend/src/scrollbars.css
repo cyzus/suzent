@@ -1,0 +1,101 @@
+/* Shared by the app and the isolated HTML canvas. Chromium paints scrollbar
+   pseudo-elements without transitions, so animate the color on the scroller. */
+@property --suzent-scrollbar-ink {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+:root {
+  --suzent-scrollbar-thumb: rgb(24 24 27 / 16%);
+  --suzent-scrollbar-hover: rgb(24 24 27 / 32%);
+  --suzent-scrollbar-drag: rgb(24 24 27 / 50%);
+}
+
+.dark,
+:root[data-theme='dark'] {
+  --suzent-scrollbar-thumb: rgb(255 255 255 / 18%);
+  --suzent-scrollbar-hover: rgb(255 255 255 / 34%);
+  --suzent-scrollbar-drag: rgb(255 255 255 / 50%);
+}
+
+@media (forced-colors: none) {
+  :root,
+  .dark {
+    --suzent-scrollbar-ink: var(--suzent-scrollbar-thumb);
+  }
+
+  /* Reset nested panes so hovering the parent does not highlight every child. */
+  :where(
+    .scrollbar-thin,
+    .scrollbar-on-hover,
+    .overflow-auto,
+    .overflow-y-auto,
+    .overflow-x-auto,
+    .overflow-scroll,
+    .overflow-y-scroll,
+    .overflow-x-scroll,
+    textarea,
+    pre
+  ) {
+    --suzent-scrollbar-ink: var(--suzent-scrollbar-thumb);
+
+    @media (hover: hover) {
+      &:hover {
+        --suzent-scrollbar-ink: var(--suzent-scrollbar-hover);
+      }
+
+      &.scrollbar-on-hover:not(:hover, :focus-within) {
+        --suzent-scrollbar-ink: transparent;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: --suzent-scrollbar-ink 150ms ease;
+    }
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--suzent-scrollbar-ink) transparent;
+    }
+  }
+
+  /* Keep an 8px drag target around the 4px thumb, on either axis. */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track {
+    margin: 2px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--suzent-scrollbar-ink);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+
+  .scrollbar-compact::-webkit-scrollbar-thumb {
+    border-left-width: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--suzent-scrollbar-drag);
+  }
+}
