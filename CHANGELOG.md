@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.34.8] - 2027-01-02
+
+### Release notes
+- Dictate chat messages offline on iOS and Android, with optional TinyASR on desktop
+- Stabilize DashScope Qwen-Omni realtime sessions and error recovery
+- Observe canvas changes while the actor is deciding
+- Verify explicit title goals locally and compare bounded observations
+- Choose models consistently across chat, Model Roles and Voice & audio
+- Streamline PR hover card and add on-demand PR status lookup
+- Scope heartbeat UX to Regent with idle-hidden header badge and live status
+- Open cached conversations faster and keep streaming progress and pending approvals visible
+- Use subtle rounded scrollbars in light and dark mode
+- Collapse consecutive chat events and show details on demand
+- Unblock event loop, shorten SQLite write locks, and fix P2 runtime bugs
+- Restore EKG pulse animation, remove top-bar popover, and drop sidebar dividers
+- Keep activity times and expand arrows next to session names
+- Cache decision models & GoogleProvider per loop and offload create_agent
+- Open long conversations and switch between chats faster
+- Unify Runtime & Context inspector rows and add Workspace back button
+- Show work before and after a restart in one activity timeline
+- Keep dictation in-place without top bar or layout shift
+
 ## [v0.34.7] - 2027-01-02
 
 ### Release notes
