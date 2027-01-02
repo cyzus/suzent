@@ -2,6 +2,23 @@ import SwiftUI
 import SuzentCore
 import MarkdownUI
 
+@MainActor enum SwitchTest {
+    static let enabled = ProcessInfo.processInfo.arguments.contains("-switchbench")
+    static var start: Double = 0
+    static var target = ""
+    static var samples: [String] = []
+    static var round = 0
+    static func frame(_ id: String, live: Bool) {
+        guard target == id, live == (id == "bench-live"), start > 0 else { return }
+        let ms = (CACurrentMediaTime() - start) * 1000
+        start = 0
+        let line = "BENCH \(id) \(round) \(ms)"
+        print(line)
+        samples.append(line)
+        try? samples.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "bench.txt"), atomically: true, encoding: .utf8)
+    }
+}
+
 @main struct SuzentApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = MobileModel()
@@ -635,7 +652,10 @@ struct ContentView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.17), value: dictation.active && !dictation.released)
         .onChange(of: dictation.active) { if dictation.active { composing = false } }
         .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 64 : 0) }
-        .task { if model.canReconnect && !model.connected { await model.connect() } }
+        .task {
+            if SwitchTest.enabled { await runSwitchTest() }
+            else if model.canReconnect && !model.connected { await model.connect() }
+        }
         .tint(Color.suzentText)
         .task(id: model.connected) { if model.connected { await model.watchNavigation() } }
         .task(id: model.error) {
@@ -719,6 +739,43 @@ struct ContentView: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }.animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.error)
+    }
+
+    private func runSwitchTest() async {
+        try? await Task.sleep(for: .seconds(1))
+        await model.startDemo()
+        try? await Task.sleep(for: .seconds(2))
+        showConversation()
+        let rows = (0..<22).map { n in
+            ChatMessage(role: n % 2 == 0 ? "user" : "assistant", content: n % 2 == 0 ? "Question \(n)" :
+                "### Result \(n)\n" + String(repeating: "Some **formatted** output and `code`. ", count: 36))
+        }
+        let tools = (0..<149).map { n in MessagePart(type: "tool", toolName: "read", output: String(repeating: "data", count: 1024), toolCallId: "tool\(n)", state: "completed") }
+        let parts = tools + [MessagePart(type: "text", text: rows[21].content)]
+        var control = Chat(id: "bench-control", title: "Control")
+        control.messages = Array(rows.prefix(2))
+        model.seedTest(control)
+        for kind in ["history", "live"] {
+            var target = Chat(id: "bench-\(kind)", title: kind)
+            target.messages = Array(rows.dropLast())
+            if kind == "history" { target.messages?.append(ChatMessage(role: "assistant", content: rows[21].content, parts: parts)) }
+            model.seedTest(target)
+            let summary = Chat(id: target.id, title: kind)
+            Task { await model.open(summary) }
+            try? await Task.sleep(for: .milliseconds(400))
+            if kind == "live" { model.liveParts = parts }
+            try? await Task.sleep(for: .seconds(2))
+            for n in 0..<7 {
+                Task { await model.open(control) }
+                try? await Task.sleep(for: .milliseconds(800))
+                SwitchTest.target = target.id
+                SwitchTest.round = n
+                SwitchTest.start = CACurrentMediaTime()
+                Task { await model.open(summary) }
+                try? await Task.sleep(for: .milliseconds(1200))
+            }
+        }
+        print("BENCH done")
     }
 
     private func showConversation() {
@@ -1741,7 +1798,11 @@ struct ContentView: View {
             liveShown: !model.liveParts.isEmpty
         )
         let cached = model.cachedRows(chat, tools: liveToolIDs, live: taskKey.liveShown)
-        let savedMessages = cached ?? (preparedChatID == chat.id ? preparedRows : [])
+        // Seed the bottom-anchored scroll view with the latest exchange. SwiftUI
+        // otherwise measures offscreen Markdown before placing the bottom anchor.
+        let opening = preparedChatID != chat.id
+        let savedMessages = opening ? Array((cached ?? []).suffix(taskKey.liveShown ? 1 : 2))
+            : (cached ?? preparedRows)
         _ = handoffTick  // read so the hold's timeouts redraw the conversation
         let liveParts = withoutStoredTriggers(handoff.parts(live: model.liveParts, key: taskKey, preparedKey: preparedKey), messages: chat.messages ?? [])
         let holding = handoff.holding
@@ -1819,7 +1880,8 @@ struct ContentView: View {
                                 onOpenChat: chat.isRegent ? { id, title in openFromRegent(chatID: id, title: title) } : nil,
                                 foldOnAppear: foldNewest && index == lastAssistantIndex)
                                 .environment(\.railScope, railScope(chatId: chat.id, messageKey: "m\(message.messageIndex)"))
-                                .id("m-\(message.messageIndex)")
+                                .onAppear { if index == messages.count - 1 { SwitchTest.frame(chat.id, live: false) } }
+                                .id("\(chat.id)-m-\(message.messageIndex)")
                         }
                         if hasLiveMessage && !(model.attaching && liveParts.isEmpty) {
                             VStack(alignment: .leading, spacing: 10) {
@@ -1837,6 +1899,7 @@ struct ContentView: View {
                                     ActivityTurn(parts: continued.map { normalizeParts($0.parts + liveParts) } ?? liveParts, live: liveNow, regent: false, citationSources: sources)
                                 }
                             }
+                            .onAppear { SwitchTest.frame(chat.id, live: true) }
                             .modifier(SmoothGrowth())
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
                         }
@@ -1856,6 +1919,7 @@ struct ContentView: View {
                     }.padding(16).readingWidth()
                     .environment(\.surfaceHandler, surfaceHandler(chat))
             }.id(chat.id).environment(\.railChoices, railChoices)
+                .environment(\.chatMarkdownCache, model.markdownCache)
                 .environment(\.mediaLoader, MediaLoader(
                     load: { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) },
                     video: { [model, chatID = chat.id] item in model.mediaVideo(chatID, item: item) }))
@@ -1931,6 +1995,10 @@ struct ContentView: View {
                 }
                 let rows: [DisplayMessage]
                 if let cached {
+                    if opening && savedMessages.count < cached.count {
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                    }
                     rows = cached
                 } else {
                     rows = await Task.detached(priority: .userInitiated) {

@@ -1128,6 +1128,42 @@ private final class CitationContentCache {
     }
 }
 
+/// Stored per desktop session. Only parsed content is reused, never link
+/// callbacks, rendered views or the current appearance.
+@MainActor final class ChatMarkdownCache {
+    private final class Entry {
+        let content: MarkdownContent
+        init(_ content: MarkdownContent) { self.content = content }
+    }
+    private let entries = NSCache<NSString, Entry>()
+
+    init() {
+        entries.countLimit = 48
+        entries.totalCostLimit = 512 * 1024
+    }
+
+    func content(_ text: String) -> MarkdownContent {
+        let key = text as NSString
+        if let entry = entries.object(forKey: key) { return entry.content }
+        let content = MarkdownContent(text)
+        entries.setObject(Entry(content), forKey: key, cost: text.utf8.count)
+        return content
+    }
+
+    func clear() { entries.removeAllObjects() }
+}
+
+private struct ChatMarkdownCacheKey: EnvironmentKey {
+    static let defaultValue: ChatMarkdownCache? = nil
+}
+
+extension EnvironmentValues {
+    var chatMarkdownCache: ChatMarkdownCache? {
+        get { self[ChatMarkdownCacheKey.self] }
+        set { self[ChatMarkdownCacheKey.self] = newValue }
+    }
+}
+
 struct SuzentMarkdown: View {
     let text: String
     var citationSources: [CitationSource] = []
@@ -1138,6 +1174,7 @@ struct SuzentMarkdown: View {
     @State private var browserLink: URL?
     @StateObject private var icons = CitationIcons()
     @State private var contentCache = CitationContentCache()
+    @Environment(\.chatMarkdownCache) private var markdownCache
     @ScaledMetric(relativeTo: .body) private var scale: Double = 100
     @ViewBuilder private var markdown: some View {
         let linked = contentCache.content(text, sources: citationSources)
@@ -1145,7 +1182,7 @@ struct SuzentMarkdown: View {
             ForEach(Array(markdownPieces(linked).enumerated()), id: \.offset) { _, piece in
                 switch piece {
                 case .markdown(let part):
-                    let rendered = Markdown(MarkdownContent(part)).markdownTheme(suzentMarkdownTheme)
+                    let rendered = Markdown(markdownCache?.content(part) ?? MarkdownContent(part)).markdownTheme(suzentMarkdownTheme)
                     if selectable { rendered.textSelection(.enabled) } else { rendered }
                 case .inline(let part):
                     let paragraph = InlineCodeParagraph(text: part) { pendingLink = $0 }
@@ -1242,7 +1279,7 @@ struct SuzentMarkdown: View {
                         .padding(.horizontal, 10).padding(.vertical, 7)
                 }
                 .paragraph { configuration in
-                    if configuration.content.renderMarkdown().contains("suzent-citation://") {
+                    if !citationSources.isEmpty && configuration.content.renderMarkdown().contains("suzent-citation://") {
                         CitationParagraph(markdown: configuration.content.renderMarkdown(), selectedURL: pendingLink, sources: citationSources, icons: icons.images) { pendingLink = $0 }
                     } else { configuration.label }
                 }

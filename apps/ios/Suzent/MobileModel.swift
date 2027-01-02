@@ -689,7 +689,8 @@ private actor DownloadGate {
     @ObservationIgnored private var detailFetch: (id: String, includeModels: Bool, task: Task<ChatFetch, Error>)?
     @ObservationIgnored private var detailFetchedAt: [String: Date] = [:]
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
-    private var cacheDesktopID: String? { isDemo ? nil : store.activeId }
+    private var cacheDesktopID: String? { isDemo && SwitchTest.enabled ? "bench" : (isDemo ? nil : store.activeId) }
+    func seedTest(_ chat: Chat) { chatCache.putMemory(desktopID: "bench", chatID: chat.id, chat: chat, etag: nil) }
     private static let initialMessageLimit = 40
     private static let olderMessageLimit = 40
     private static let prefetchChatCount = 6
@@ -750,6 +751,7 @@ private actor DownloadGate {
         includeModels: Bool = false,
         ifNoneMatch: String? = nil
     ) async throws -> ChatFetch {
+        if id.hasPrefix("bench-") { try await Task.sleep(for: .seconds(5)); return .notModified }
         if let pending = detailFetch,
            pending.id == id,
            pending.includeModels || !includeModels,
@@ -2125,6 +2127,7 @@ private actor DownloadGate {
         let rows: [DisplayMessage]
     }
     @ObservationIgnored private var prepared: [Prepared] = []
+    let markdownCache = ChatMarkdownCache()
 
     func cachedRows(_ chat: Chat, tools: Set<String>, live: Bool) -> [DisplayMessage]? {
         prepared.first {
@@ -2143,6 +2146,7 @@ private actor DownloadGate {
 
     private func clearSwitchCache() {
         prepared = []
+        markdownCache.clear()
         suspendedChats = []
         activityBuffer = nil
         liveCitationSources = []
@@ -2752,6 +2756,7 @@ private actor DownloadGate {
     }
 
     func watchApprovals(_ id: String) async {
+        if id.hasPrefix("bench-") { return }
         guard !id.isEmpty else { return }
         checkingApprovals = !pendingApprovals.isEmpty
         let current = generation
