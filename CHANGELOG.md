@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restore EKG pulse animation, remove top-bar popover, and drop sidebar dividers
 - Keep activity times and expand arrows next to session names
 - Cache decision models & GoogleProvider per loop and offload create_agent
+- Open long conversations and switch between chats faster
 
 ## [v0.34.7] - 2027-01-02
 
