@@ -13,6 +13,7 @@
 - Render resolved status marks as neutral borderless checkmarks
 - Dictate chat messages offline on iOS and Android, with optional TinyASR on desktop
 - Stabilize DashScope Qwen-Omni realtime sessions and error recovery
+- Keep chat events compact and open sources with a tap
 
 ## [mobile-v0.16.3] - 2026-12-26
 
