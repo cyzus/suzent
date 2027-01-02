@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from suzent.config import paths
 
 
@@ -58,3 +60,46 @@ def test_sync_does_not_create_managed_mirror_directories(
     assert not (skills_root / "official").exists()
     assert not (skills_root / "external").exists()
     assert not legacy_root.exists()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_toggle_skill_preserves_both_updates(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Overlapping toggle_skill requests must serialize load->mutate->save."""
+    import asyncio
+    import time
+    from unittest.mock import MagicMock
+
+    from suzent.routes import skill_routes
+    from suzent.skills import manager as skill_manager_mod
+    from suzent.skills.manager import SkillManager
+
+    skills_dir = tmp_path / "skills"
+    _write_skill(skills_dir, "alpha", "Alpha skill")
+    _write_skill(skills_dir, "beta", "Beta skill")
+    monkeypatch.setattr(skill_manager_mod, "USER_CONFIG_DIR", tmp_path)
+
+    def build_manager(_chat_id=None):
+        mgr = SkillManager(skills_dir=skills_dir)
+        time.sleep(0.05)
+        return mgr
+
+    monkeypatch.setattr(skill_routes, "get_skill_manager_for_chat", build_manager)
+
+    def _make_req(skill_name: str):
+        req = MagicMock()
+        req.path_params = {"skill_name": skill_name}
+        req.query_params = {}
+        return req
+
+    r1, r2 = await asyncio.gather(
+        skill_routes.toggle_skill(_make_req("alpha")),
+        skill_routes.toggle_skill(_make_req("beta")),
+    )
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+
+    reloaded = SkillManager(skills_dir=skills_dir)
+    assert reloaded.is_skill_enabled("alpha")
+    assert reloaded.is_skill_enabled("beta")
