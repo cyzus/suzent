@@ -500,6 +500,7 @@ export const TurnActivity: React.FC<{
   const surfaces = children
     .slice(0, finalStart)
     .filter((_, index) => persistentIndices.includes(index));
+  const chevronClass = `w-3 h-3 shrink-0 transition-[opacity,transform,rotate] ${approvalPending ? '' : 'turn-chevron'}`;
   if (identity || regent) {
     const showHeader = Boolean(identity) || (!isStreaming && work.length > 0);
     return (
@@ -524,7 +525,7 @@ export const TurnActivity: React.FC<{
                 ) : (
                   <span>{t('activityRail.activity')}</span>
                 )}
-                <DisclosureChevron expanded={expanded} className="w-3 h-3 shrink-0" />
+                <DisclosureChevron expanded={expanded} className={chevronClass} />
               </button>
             )}
           </div>
@@ -580,10 +581,7 @@ export const TurnActivity: React.FC<{
                 {t('activityRail.activity')}
               </span>
             )}
-            <DisclosureChevron
-              expanded={expanded}
-              className="w-3 h-3 shrink-0 text-neutral-400 transition-transform duration-200"
-            />
+            <DisclosureChevron expanded={expanded} className={`${chevronClass} text-neutral-400`} />
           </button>
           <div
             id={bodyId}

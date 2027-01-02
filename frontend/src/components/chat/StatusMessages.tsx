@@ -22,7 +22,6 @@ import {
 } from '@heroicons/react/24/outline';
 import {
   parseTrigger,
-  triggerPreview,
   type CommandResult,
   type ParsedTrigger,
   type TriggerEntry,
@@ -247,17 +246,18 @@ function outcomeSummary(
     : t(`chatMessage.trigger.command.${key}`);
 }
 
-/** What a line says after its name: how the work ended, or the first words of the message. */
 function triggerSummary(
   trigger: ParsedTrigger,
-  t: (key: string, params?: Record<string, string>) => string
+  t: (key: string, params?: Record<string, string>) => string,
+  includeDetail = false
 ): string | undefined {
   if (trigger.outcome) return outcomeSummary(trigger.outcome, t);
   if (trigger.notice) {
+    if (!includeDetail && trigger.notice.status === 'finished') return undefined;
     const status = t(`chatMessage.trigger.session.${trigger.notice.status}`);
-    return trigger.notice.detail ? `${status} · ${trigger.notice.detail}` : status;
+    return includeDetail && trigger.notice.detail ? `${status} · ${trigger.notice.detail}` : status;
   }
-  return triggerPreview(trigger.body) || undefined;
+  return undefined;
 }
 
 function hasFailed(trigger: ParsedTrigger): boolean {
@@ -304,9 +304,9 @@ const TriggerDetails: React.FC<{ entries: TriggerEntry[]; summaryShown?: boolean
   const { t, locale } = useI18n();
   const showState = entries.length > 1;
   return (
-    <div className="mt-1 max-h-80 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain border-l-2 border-neutral-200 pl-3 dark:border-zinc-700">
+    <div className="mt-1 max-h-80 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain">
       {entries.map((entry) => {
-        const time = formatTriggerTime(entry.timestamp, locale);
+        const time = summaryShown && !showState ? null : formatTriggerTime(entry.timestamp, locale);
         return (
           <div key={entry.index} className="min-w-0">
             {(time || showState) && (
@@ -358,6 +358,7 @@ interface EventLineProps {
   onOpen?: () => void;
   /** Shown under the line once it is unfolded. */
   details?: React.ReactNode;
+  alwaysShowChevron?: boolean;
 }
 
 const LINE_BUTTON_CLASS =
@@ -369,7 +370,7 @@ const LINE_BUTTON_CLASS =
  * icon slot and left edge, so a run of them reads as a quiet log. The name
  * opens its chat; the rest of the line unfolds the details.
  */
-const EventLine: React.FC<EventLineProps> = ({
+export const EventLine: React.FC<EventLineProps> = ({
   icon: Icon,
   label,
   subject,
@@ -382,6 +383,7 @@ const EventLine: React.FC<EventLineProps> = ({
   stacked = false,
   onOpen,
   details,
+  alwaysShowChevron = false,
 }) => {
   const { t, locale } = useI18n();
   const [expanded, setExpanded] = React.useState(false);
@@ -426,19 +428,22 @@ const EventLine: React.FC<EventLineProps> = ({
         </time>
       )}
       {details && (
-        <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
+        <DisclosureChevron
+          expanded={expanded}
+          className={`h-3 w-3 transition-[opacity,transform,rotate] ${alwaysShowChevron ? '' : 'trigger-chevron'}`}
+        />
       )}
     </>
   );
-  const nameClass = 'min-w-0 truncate';
+  const nameClass = preview ? 'max-w-[50%] shrink-0 truncate' : 'min-w-0 truncate';
   // A long preview gives way before the name does.
-  const restClass = `flex min-w-0 shrink-[4] items-center gap-2 ${stacked ? 'flex-1' : ''}`;
+  const restClass = `flex shrink-[4] items-center gap-2 ${onOpen && details ? 'min-w-6' : 'min-w-0'} ${stacked ? 'flex-1' : ''}`;
 
   return (
     <>
       <div
         title={kind}
-        className="flex min-h-6 max-w-full min-w-0 items-center gap-2 text-[12px] leading-5 text-neutral-500 dark:text-zinc-400"
+        className="chat-event-line flex min-h-6 max-w-full min-w-0 items-center gap-2 text-[12px] leading-5 text-neutral-500 dark:text-zinc-400"
       >
         <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {onOpen ? (
@@ -553,41 +558,63 @@ export const TriggerRow: React.FC<{
   );
 };
 
-const FOLDED_BLOCK_LINES = 3;
-
-/**
- * Events that came in one after another with nothing said between them. They
- * read as one list; all but the latest few wait behind a count.
- */
+/** Consecutive standalone events share one disclosure, with attention states still visible. */
 export const TriggerBlock: React.FC<{
   runs: TriggerEntry[][];
   /** The `data-message-index` a run is jumped to by. */
   rowIndex: (index: number) => number;
 }> = ({ runs, rowIndex }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [expanded, setExpanded] = React.useState(false);
-  // Folding a single line away would save nothing.
-  const folds = runs.length > FOLDED_BLOCK_LINES + 1;
-  const shown = folds && !expanded ? runs.slice(-FOLDED_BLOCK_LINES) : runs;
+  const folded = runs.length > 1 && !expanded;
+  const alerts = new Map<string, number>();
+  const latest = runs.at(-1)?.at(-1)?.timestamp;
+  if (folded) {
+    for (const run of runs) {
+      const trigger = run.at(-1)?.trigger;
+      if (!trigger) continue;
+      const status = hasFailed(trigger) ? 'failed' : trigger.notice?.status;
+      if (status && status !== 'finished') alerts.set(status, (alerts.get(status) ?? 0) + 1);
+    }
+  }
   return (
-    <div className="w-full max-w-3xl space-y-1">
-      {folds && (
+    <div className="relative w-full max-w-3xl space-y-1">
+      {runs.length > 1 && (
         <button
           type="button"
-          className={`${LINE_BUTTON_CLASS} flex min-h-6 items-center gap-2 text-[12px] text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-100`}
+          className={`${LINE_BUTTON_CLASS} flex min-h-6 flex-wrap items-center gap-2 text-[12px] text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-100`}
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
         >
           <span className="flex w-3.5 justify-center">
             <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
           </span>
-          {expanded
-            ? t('chatMessage.trigger.hideEarlier')
-            : t('chatMessage.trigger.earlier', { count: runs.length - shown.length })}
+          {t('chatMessage.trigger.events', { count: runs.length })}
+          {[...alerts].map(([status, count]) => (
+            <span
+              key={status}
+              className={status === 'failed' ? 'text-red-600 dark:text-red-400' : ''}
+            >
+              {t('chatMessage.trigger.statusCount', {
+                count,
+                status: t(`chatMessage.trigger.session.${status}`),
+              })}
+            </span>
+          ))}
+          {folded && latest && (
+            <time dateTime={latest} className="tabular-nums">
+              {formatTriggerTime(latest, locale)}
+            </time>
+          )}
         </button>
       )}
-      {shown.map((run) => {
+      {runs.map((run) => {
         const index = run[run.length - 1].index;
+        // Keep minimap jumps anchored to the group while its rows are unmounted.
+        if (folded)
+          return (
+            <span key={index} className="absolute top-0" data-message-index={rowIndex(index)} />
+          );
         return (
           <div key={index} data-message-index={rowIndex(index)}>
             <TriggerRow entries={run} stacked={runs.length > 1} />
@@ -617,7 +644,7 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
         subject={triggerSourceLabel(trigger, t)}
         subjectTitle={trigger.reference}
         kind={t(`chatMessage.trigger.kind.${trigger.kind}`)}
-        preview={trigger.outcome || trigger.notice ? triggerSummary(trigger, t) : undefined}
+        preview={triggerSummary(trigger, t, true)}
         failed={hasFailed(trigger)}
         count={entries.length}
         onOpen={onOpen}
@@ -651,6 +678,7 @@ export const DispatchReference: React.FC<{ chats: LinkedChat[] }> = ({ chats }) 
           icon={PaperAirplaneIcon}
           label={() => t('chatMessage.dispatch.sentToMany', { count: chats.length })}
           subject=""
+          alwaysShowChevron
           details={<div className="max-h-60 overflow-y-auto">{chats.map(line)}</div>}
         />
       )}

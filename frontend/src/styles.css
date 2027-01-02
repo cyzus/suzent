@@ -3535,6 +3535,13 @@
     }
   }
 
+  @media (hover: hover) and (pointer: fine) {
+    .chat-event-line:not(:hover):not(:has(:focus-visible)) [aria-expanded='false'] .trigger-chevron,
+    button[aria-expanded='false']:not(:hover):not(:focus-visible) > .turn-chevron {
+      opacity: 0;
+    }
+  }
+
   @media (hover: hover) {
     .activity-rail-header .activity-rail-chevron {
       opacity: 0;
