@@ -265,10 +265,19 @@ public func triggerPreview(_ body: String) -> String {
         .trimmingCharacters(in: .whitespaces)
 }
 
-/// A lone trigger whose whole body is one short plain line: shown in full on its row, with nothing to open.
-public func triggerFitsInline(_ entries: [TriggerEntry]) -> Bool {
-    guard entries.count == 1, let body = entries.first?.trigger.body.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
-    return !body.contains("\n") && body.count <= 120 && triggerPreview(body) == body
+public enum TriggerAlert: Sendable { case blocked, waiting, failed }
+
+extension ParsedTrigger {
+    /// Only session notification headers carry status. Leave ordinary message text alone.
+    public var alert: TriggerAlert? {
+        guard kind == .agent else { return nil }
+        let header = body.prefix(while: { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
+        guard header.hasSuffix(".") else { return nil }
+        if header.hasPrefix("Task blocked in project ") { return .blocked }
+        if header.hasPrefix("Session waiting on the user in project ") { return .waiting }
+        if header.hasPrefix("Session run failed in project ") { return .failed }
+        return nil
+    }
 }
 
 /// Mirrors is_quiet_reply in suzent/core/heartbeat.py: the token a background turn answers with when it has nothing to report.
