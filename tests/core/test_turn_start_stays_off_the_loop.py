@@ -98,3 +98,53 @@ async def test_build_agent_deps_in_worker_thread_preserves_event_loop_for_social
 
     assert deps.channel_manager is fake_manager
     assert deps.event_loop is loop
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_agent_runs_off_loop_and_honors_mid_build_invalidation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import threading
+
+    from suzent import agent_manager
+
+    agent_manager.invalidate_agent()
+    monkeypatch.setattr(agent_manager, "agent_lock", asyncio.Lock())
+
+    entered = threading.Event()
+    release = threading.Event()
+    loop_thread_id = threading.get_ident()
+    builds: list[tuple[int, object]] = []
+
+    def slow_create_agent(_config):
+        agent = object()
+        builds.append((threading.get_ident(), agent))
+        if len(builds) == 1:
+            entered.set()
+            assert release.wait(5), "create_agent was never released"
+        return agent
+
+    monkeypatch.setattr(agent_manager, "create_agent", slow_create_agent)
+
+    cfg = {"model": "gemini/gemini-test"}
+    task = asyncio.create_task(agent_manager.get_or_create_agent(cfg))
+    await asyncio.to_thread(entered.wait, 3)
+
+    # Event loop stays responsive while create_agent runs off-thread.
+    await asyncio.sleep(0.01)
+
+    # Invalidation during an in-flight build must prevent the stale agent from being cached.
+    agent_manager.invalidate_agent()
+    release.set()
+
+    first = await task
+    assert builds[0][0] != loop_thread_id
+    assert agent_manager.agent_instance is None
+
+    second = await agent_manager.get_or_create_agent(cfg)
+    assert second is not first
+    assert len(builds) == 2
+    assert agent_manager.agent_instance is second
+
+    agent_manager.invalidate_agent()
