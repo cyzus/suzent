@@ -153,7 +153,7 @@ fun ActivityTurn(parts: List<MessagePart>, live: Boolean = false, regent: Boolea
                 }, modifier = Modifier.semantics { stateDescription = label }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (workedSeconds != null) stringResource(R.string.activity_worked_for, activityDuration(workedSeconds)) else stringResource(R.string.activity_label),
                         fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ActivityChevron(visible)
+                    if (visible) ActivityChevron(true)
                 }
                 timestamp?.let { Text(formattedTimestamp(it), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
             }
@@ -788,12 +788,16 @@ fun RailSheet(state: RailSheetState) {
         val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.lastIndex.coerceAtLeast(0))
         LaunchedEffect(rows.size) { if (target.live && rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
         val accent = activityToneColor(activityHeaderTone(target.parts, target.live, target.current))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(railTotals(target.parts, target.live).ifEmpty { stringResource(R.string.activity_label) }, modifier = Modifier.weight(1f),
-                fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, color = accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(R.string.activity_steps, activityStepCount(target.parts)), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
+        SuzentDetailHeader(stringResource(R.string.activity_label), state::close) {
+            Text(stringResource(R.string.activity_steps, activityStepCount(target.parts)), fontSize = PresentationTokens.typeMeta.sp,
+                fontFamily = FontFamily.Monospace, color = accent)
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .1f)))
+        val totals = railTotals(target.parts, target.live)
+        if (totals.isNotEmpty()) {
+            Text(totals, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp),
+                fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, color = accent,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
         // A fixed share of the screen, so the list scrolls inside it and the latest step sits at the bottom edge.
         val height = (LocalConfiguration.current.screenHeightDp * .6f).dp
         LazyColumn(state = list, modifier = Modifier.fillMaxWidth().heightIn(max = height), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp)) {

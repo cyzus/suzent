@@ -30,7 +30,7 @@
 "Enter an HTTPS origin without a path. HTTP is available in debug builds." = "请输入不含路径的 HTTPS 后端地址。调试版本支持 HTTP。";
 "Backend request failed (HTTP %lld)." = "后端请求失败（HTTP %lld）。";
 "The backend returned an invalid response." = "后端返回的响应无效。";
-"Activity" = "活动";
+"Activity" = "活动记录";
 "Tool activity" = "工具活动";
 "Reasoning" = "思考过程";
 "Additional activity" = "其他活动";
@@ -142,6 +142,7 @@
 "Replying to %@" = "回应 %@";
 "Sources" = "引用来源";
 "Read article" = "阅读原文";
+"More source actions" = "更多来源操作";
 "Copy link" = "复制链接";
 "Open externally" = "外部浏览器打开";
 "Conversation actions" = "会话操作";
@@ -517,7 +518,7 @@
 "Sent by %@" = "由 %@ 发送";
 "Sent by %@ via %@" = "由 %1$@ 通过 %2$@ 发送";
 "Your message, passed on by Regent" = "你的原话，由 Regent 转交";
-"Regent: %@" = "Regent 补充：%@";
+"Regent’s note" = "Regent 补充";
 "Context shown to the agent · %d KB" = "发给 agent 的背景信息 · %d KB";
 "Continued from %@" = "延续自「%@」";
 "Continued from another conversation" = "延续自另一个对话";
@@ -663,7 +664,12 @@
 "Paste invitation" = "粘贴邀请";
 "Demo" = "离线演示";
 "Privacy" = "隐私";
-"%lld reminders" = "%lld 条提醒";
+"%lld events" = "%lld 条动态";
+"Session blocked" = "已阻塞";
+"Waiting for reply" = "等待回复";
+"Run failed" = "运行失败";
+"Need attention" = "需关注";
+"%lld · %@" = "%lld 条%@";
 
 "Ready for review" = "待查看";
 "Suggested next steps" = "下一步建议";

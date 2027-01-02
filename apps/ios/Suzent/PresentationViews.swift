@@ -352,9 +352,11 @@ struct MessageView: View {
             try? await Task.sleep(for: .seconds(1.8))
             copied = false
         }
-        .alert("Model", isPresented: Binding(get: { modelDetails != nil }, set: { if !$0 { modelDetails = nil } })) {
-            Button("Dismiss") { modelDetails = nil }
-        } message: { Text(modelDetails ?? "") }
+        .sheet(isPresented: Binding(get: { modelDetails != nil }, set: { if !$0 { modelDetails = nil } })) {
+            SuzentDetailSheet(title: String(localized: "Model")) {
+                Text(modelDetails ?? "").suzentFont(PresentationTokens.typeChat).textSelection(.enabled)
+            }
+        }
         .alert(confirming == "fork" ? String(localized: "Branch conversation") : String(localized: "Retry reply"),
                isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
             Button("Cancel", role: .cancel) { confirming = nil }
@@ -382,32 +384,12 @@ struct MessageView: View {
             }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
         }
         .sheet(isPresented: $selecting) {
-            NavigationStack {
-                ScrollView {
-                    Text(message.text).suzentFont(PresentationTokens.typeChat).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
-                }.navigationTitle("Select text").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { selecting = false } } }
-            }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
+            SuzentDetailSheet(title: String(localized: "Select text")) {
+                Text(message.text).suzentFont(PresentationTokens.typeChat).textSelection(.enabled)
+            }
         }
         .sheet(isPresented: $sourcesOpen) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(message.citationSources) { source in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(source.title).font(.headline)
-                                if let snippet = source.snippet, !snippet.isEmpty { Text(snippet).font(.subheadline).lineLimit(5) }
-                                if let raw = source.url, let url = URL(string: raw), ["http", "https"].contains(url.scheme) {
-                                    Link("Read article", destination: url)
-                                }
-                            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                                .overlay(RoundedRectangle(cornerRadius: MobileRadius.card, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
-                        }
-                    }.padding(20)
-                }.navigationTitle("Sources").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { sourcesOpen = false } } }
-            }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
+            CitationSourcesSheet(sources: message.citationSources.map(CitationPreview.init))
         }
     }
 
@@ -520,33 +502,76 @@ private func triggerTime(_ raw: String?) -> String? {
     return date.suzentStamp
 }
 
-/// Each merged trigger's time and body, under a rule like a quote.
+private func triggerAlertLabel(_ alert: TriggerAlert) -> String {
+    switch alert {
+    case .blocked: String(localized: "Session blocked")
+    case .waiting: String(localized: "Waiting for reply")
+    case .failed: String(localized: "Run failed")
+    }
+}
+
+struct SuzentDetailHeader<Title: View>: View {
+    let dismiss: () -> Void
+    @ViewBuilder var title: () -> Title
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                title().frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.suzentMuted)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Dismiss")
+            }.padding(.leading, 20).padding(.trailing, 8).padding(.top, 20).padding(.bottom, 4)
+            Rectangle().fill(Color.suzentLine).frame(height: 1)
+        }
+    }
+}
+
+private struct SuzentDetailSheet<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SuzentDetailHeader(dismiss: { dismiss() }) {
+                Text(title).suzentFont(18, weight: .bold).lineLimit(2).accessibilityAddTraits(.isHeader)
+            }
+            ScrollView {
+                content().frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.vertical, 16)
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(MobileRadius.sheet)
+        .presentationBackground(Color.suzentSurface)
+    }
+}
+
 /// A reminder's full text in a sheet: reports run long, and opening them inline pushed the whole chat around.
 private struct TriggerSheet: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    ForEach(Array(entries.reversed().enumerated()), id: \.offset) { _, entry in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Image(systemName: triggerSymbol(entry.trigger.kind)).font(.system(size: 11)).accessibilityHidden(true)
-                                Text(triggerTime(entry.timestamp) ?? triggerSource(entry.trigger)).suzentFont(PresentationTokens.typeMeta)
-                            }.foregroundStyle(Color.suzentMuted)
-                            if !entry.trigger.body.isEmpty {
-                                SuzentMarkdown(text: entry.trigger.body, citationSources: citationSources)
-                            }
+        SuzentDetailSheet(title: triggerSource(entries[entries.count - 1].trigger)) {
+            VStack(alignment: .leading, spacing: 20) {
+                ForEach(Array(entries.reversed().enumerated()), id: \.offset) { _, entry in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: triggerSymbol(entry.trigger.kind)).font(.system(size: 11)).accessibilityHidden(true)
+                            Text(triggerTime(entry.timestamp) ?? triggerSource(entry.trigger)).suzentFont(PresentationTokens.typeMeta)
+                        }.foregroundStyle(Color.suzentMuted)
+                        if !entry.trigger.body.isEmpty {
+                            SuzentMarkdown(text: entry.trigger.body, citationSources: citationSources)
                         }
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                }
             }
-            .navigationTitle(triggerSource(entries[entries.count - 1].trigger)).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { dismiss() } } }
-        }.presentationDetents([.medium, .large]).presentationCornerRadius(MobileRadius.sheet)
+        }
     }
 }
 
@@ -595,15 +620,23 @@ struct IncomingMessageRow: View {
 /// What Regent added under the person's words it passed on, quieter than the words themselves.
 private struct RegentNoteView: View {
     let note: String
+    @State private var open = false
+
     var body: some View {
-        Text(String(format: String(localized: "Regent: %@"), note))
-            .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-            .multilineTextAlignment(.trailing).textSelection(.enabled)
+        Button { open = true } label: {
+            Label("Regent’s note", systemImage: "text.bubble")
+                .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .sheet(isPresented: $open) {
+            SuzentDetailSheet(title: String(localized: "Regent’s note")) {
+                SuzentMarkdown(text: note)
+            }
+        }
     }
 }
 
-/// Background reminders: one line, or for several in a row, one line naming them that opens into a tight list.
-/// Shown a message apart each, a busy morning of reminders filled the screen with gaps.
+/// The stack counts the same source groups that open beneath it.
 private struct TriggerRowView: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
@@ -619,17 +652,19 @@ private struct TriggerRowView: View {
     var body: some View {
         let groups = groups
         if groups.count > 1 {
-            let names = groups.reversed().map { triggerSource($0[$0.count - 1].trigger) }
+            let alerts = groups.compactMap { $0.last?.trigger.alert }
             VStack(alignment: .leading, spacing: 0) {
                 Button { withAnimation(.easeInOut(duration: 0.25)) { expanded.toggle() } } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "bell").font(.system(size: 13)).accessibilityHidden(true)
-                        Text("\(entries.count) reminders").suzentFont(PresentationTokens.typeCaption, weight: .medium)
+                        Text("\(groups.count) events").suzentFont(PresentationTokens.typeCaption, weight: .medium)
                             .foregroundStyle(Color.primary).lineLimit(1).fixedSize()
-                        Text(verbatim: names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: " · "))
-                            .suzentFont(PresentationTokens.typeCaption).lineLimit(1)
+                        if !expanded, let first = alerts.first {
+                            let status = alerts.allSatisfy { $0 == first } ? triggerAlertLabel(first) : String(localized: "Need attention")
+                            Text("\(alerts.count) · \(status)").suzentFont(PresentationTokens.typeMeta)
+                        }
                         Spacer(minLength: 4)
-                        if let time = triggerTime(entries.last?.timestamp) { Text(time).suzentFont(PresentationTokens.typeMeta) }
+                        if !expanded, let time = triggerTime(entries.last?.timestamp) { Text(time).suzentFont(PresentationTokens.typeMeta) }
                         Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 11))
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
@@ -637,11 +672,10 @@ private struct TriggerRowView: View {
                 if expanded {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                            TriggerLine(entries: group, citationSources: citationSources, compact: true)
+                            TriggerLine(entries: group, citationSources: citationSources)
                         }
                     }
                     .padding(.leading, 14)
-                    .overlay(alignment: .leading) { Rectangle().fill(Color.suzentLine).frame(width: 1).padding(.leading, 6) }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading).clipped()
@@ -654,12 +688,10 @@ private struct TriggerRowView: View {
 private struct TriggerLine: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
-    var compact = false
     @State private var open = false
 
     private var last: TriggerEntry { entries[entries.count - 1] }
-    private var inline: Bool { triggerFitsInline(entries) }
-    private var hasDetails: Bool { !inline && entries.contains { !$0.trigger.body.isEmpty } }
+    private var hasDetails: Bool { entries.contains { !$0.trigger.body.isEmpty } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -667,15 +699,16 @@ private struct TriggerLine: View {
                 HStack(spacing: 8) {
                     Image(systemName: triggerSymbol(last.trigger.kind)).font(.system(size: 13)).accessibilityHidden(true)
                     Text(triggerSource(last.trigger)).suzentFont(PresentationTokens.typeCaption, weight: .medium)
-                        .foregroundStyle(Color.primary).lineLimit(1).frame(maxWidth: 180, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-                    Text(triggerPreview(last.trigger.body)).suzentFont(PresentationTokens.typeCaption).lineLimit(inline ? nil : 1)
+                        .foregroundStyle(Color.primary).lineLimit(1)
                     Spacer(minLength: 4)
+                    if let alert = last.trigger.alert {
+                        Text(triggerAlertLabel(alert)).suzentFont(PresentationTokens.typeMeta).layoutPriority(1)
+                    }
                     if entries.count > 1 {
                         Text(verbatim: "×\(entries.count)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
                     }
                     if let time = triggerTime(last.timestamp) { Text(time).suzentFont(PresentationTokens.typeMeta) }
-                    if hasDetails { Image(systemName: "chevron.right").font(.system(size: 11)) }
-                }.frame(minHeight: hasDetails ? (compact ? 36 : 44) : 28).contentShape(Rectangle())
+                }.frame(minHeight: hasDetails ? 44 : 28).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(!hasDetails)
         }
         .sheet(isPresented: $open) { TriggerSheet(entries: entries, citationSources: citationSources) }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading)
@@ -701,8 +734,10 @@ struct TriggerReferenceView: View {
                     if entries.count > 1 {
                         Text(verbatim: "×\(entries.count)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
                     }
-                    if hasDetails { Image(systemName: "chevron.right").font(.system(size: 10)) }
-                }.frame(minHeight: hasDetails ? 44 : 24).contentShape(Rectangle())
+                    if let alert = last.trigger.alert {
+                        Text(triggerAlertLabel(alert)).suzentFont(PresentationTokens.typeMeta).layoutPriority(1)
+                    }
+                }.frame(maxWidth: .infinity, minHeight: hasDetails ? 44 : 24, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(!hasDetails)
         }
         .sheet(isPresented: $open) { TriggerSheet(entries: entries, citationSources: citationSources) }.foregroundStyle(Color.suzentMuted).frame(maxWidth: .infinity, alignment: .leading)
@@ -877,10 +912,89 @@ struct SuzentWordmark: View {
 }
 
 private struct CitationPreview {
-    let url: URL
+    let url: URL?
     let title: String
     let snippet: String
     let favicon: String?
+
+    init(_ source: CitationSource) {
+        self.init(url: source.url.flatMap { URL(string: $0) }, title: source.title,
+                  snippet: source.snippet ?? "", favicon: source.favicon)
+    }
+
+    init(url: URL?, title: String, snippet: String, favicon: String?) {
+        self.url = url.flatMap { link in
+            guard let scheme = link.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  let host = link.host, !host.isEmpty else { return nil }
+            return link
+        }
+        self.title = title
+        self.snippet = snippet
+        self.favicon = favicon
+    }
+}
+
+private struct CitationSourcesSheet: View {
+    let sources: [CitationPreview]
+    var icons: [String: UIImage] = [:]
+    @State private var browserLink: URL?
+
+    var body: some View {
+        SuzentDetailSheet(title: String(localized: "Sources")) {
+            VStack(spacing: 0) {
+                ForEach(sources.indices, id: \.self) { index in
+                    let source = sources[index]
+                    if index > 0 { Divider() }
+                    if let url = source.url {
+                        sourceText(source)
+                            .contentShape(Rectangle())
+                            .onTapGesture { browserLink = url }
+                            .accessibilityAddTraits(.isLink)
+                            .accessibilityAction(named: Text("Read article")) { browserLink = url }
+                            .overlay(alignment: .topTrailing) {
+                                Menu {
+                                    Button { UIPasteboard.general.url = url } label: {
+                                        Label("Copy link", systemImage: "doc.on.doc")
+                                    }
+                                    Button { UIApplication.shared.open(url) } label: {
+                                        Label("Open externally", systemImage: "arrow.up.right.square")
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis").foregroundStyle(Color.suzentMuted)
+                                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                                }.accessibilityLabel("More source actions")
+                            }
+                    } else {
+                        sourceText(source)
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { browserLink != nil }, set: { if !$0 { browserLink = nil } })) {
+            if let browserLink { CitationBrowser(url: browserLink).ignoresSafeArea() }
+        }
+    }
+
+    private func sourceText(_ source: CitationPreview) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let host = source.url?.host {
+                HStack(spacing: 8) {
+                    if let favicon = source.favicon, let image = icons[favicon] {
+                        Image(uiImage: image).resizable().scaledToFit().frame(width: 16, height: 16)
+                    } else {
+                        Image(systemName: "globe").frame(width: 16, height: 16)
+                    }
+                    Text(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host).lineLimit(1)
+                }.font(.caption).foregroundStyle(Color.suzentMuted).padding(.trailing, 44).frame(minHeight: 44)
+            }
+            Text(source.title).font(.headline).textSelection(.enabled)
+            if !source.snippet.isEmpty {
+                Text(source.snippet).font(.subheadline).foregroundStyle(Color.suzentMuted)
+                    .lineLimit(6).textSelection(.enabled)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, source.url == nil ? 16 : 0).padding(.bottom, 16)
+    }
 }
 
 @MainActor
@@ -1134,7 +1248,6 @@ struct SuzentMarkdown: View {
     /// Off where a long press should open a context menu instead of starting a text selection.
     var selectable = true
     @State private var pendingLink: URL?
-    @State private var browserLink: URL?
     @StateObject private var icons = CitationIcons()
     @State private var contentCache = CitationContentCache()
     @ScaledMetric(relativeTo: .body) private var scale: Double = 100
@@ -1166,35 +1279,7 @@ struct SuzentMarkdown: View {
                 get: { pendingLink != nil },
                 set: { if !$0 { pendingLink = nil } }
             )) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Sources").font(.title2.bold())
-                        ForEach(previewSources, id: \.url) { source in
-                            VStack(alignment: .leading, spacing: 12) {
-                                HStack(spacing: 8) {
-                                    if let favicon = source.favicon, let image = icons.images[favicon] {
-                                        Image(uiImage: image).resizable().scaledToFit().frame(width: 18, height: 18).accessibilityHidden(true)
-                                    } else { Image(systemName: "globe").frame(width: 18, height: 18).accessibilityHidden(true) }
-                                    Text((source.url.host ?? "").replacingOccurrences(of: "www.", with: ""))
-                                }.font(.caption).foregroundStyle(Color.suzentMuted)
-                                Text(source.title).font(.headline)
-                                if !source.snippet.isEmpty { Text(source.snippet).font(.subheadline).lineLimit(6) }
-                                Button("Read article") { browserLink = source.url }.buttonStyle(SuzentButtonStyle(prominent: true, compact: true))
-                                HStack {
-                                    Button("Copy link") { UIPasteboard.general.url = source.url }
-                                    Spacer()
-                                    Button("Open externally") { UIApplication.shared.open(source.url) }
-                                }.font(.caption)
-                            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                                .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
-                        }
-                    }.padding(24)
-                }
-                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-                .presentationCornerRadius(MobileRadius.sheet)
-                .sheet(isPresented: Binding(get: { browserLink != nil }, set: { if !$0 { browserLink = nil } })) {
-                    if let browserLink { CitationBrowser(url: browserLink).ignoresSafeArea() }
-                }
+                CitationSourcesSheet(sources: previewSources, icons: icons.images)
             }
     }
 
@@ -1202,9 +1287,7 @@ struct SuzentMarkdown: View {
         guard let link = pendingLink else { return [] }
         if link.scheme == "suzent-citation" {
             return link.lastPathComponent.split(separator: ",").compactMap { id in
-                guard let source = citationSources.first(where: { $0.id == id }), let raw = source.url,
-                      let url = URL(string: raw), ["http", "https"].contains(url.scheme) else { return nil }
-                return CitationPreview(url: url, title: source.title, snippet: source.snippet ?? "", favicon: source.favicon)
+                citationSources.first(where: { $0.id == id }).map(CitationPreview.init)
             }
         }
         let source = citationSources.first { $0.url == link.absoluteString }
@@ -1710,14 +1793,10 @@ struct SuzentSelectionPanel: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(title).suzentFont(18, weight: .bold)
+            SuzentDetailHeader(dismiss: dismiss) {
+                Text(title).suzentFont(18, weight: .bold).lineLimit(2)
                     .accessibilityAddTraits(.isHeader).accessibilityFocused($titleFocused)
-                Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44) }
-                    .accessibilityLabel("Dismiss")
-            }.padding(.leading, 20).padding(.trailing, 8).padding(.top, 20).padding(.bottom, 4).foregroundStyle(Color.suzentText)
-            Rectangle().fill(Color.suzentLine).frame(height: 1)
+            }
             if modelPicker {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Applies to your next message in this conversation.").suzentFont(13).foregroundStyle(Color.suzentMuted)
