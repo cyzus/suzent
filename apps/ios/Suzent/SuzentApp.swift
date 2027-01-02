@@ -629,8 +629,10 @@ struct ContentView: View {
         .overlay {
             if conversationVisible && dictation.active && !dictation.released {
                 DictationOverlay(hold: dictation)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 14)))
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.17), value: dictation.active && !dictation.released)
         .onChange(of: dictation.active) { if dictation.active { composing = false } }
         .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 64 : 0) }
         .task { if model.canReconnect && !model.connected { await model.connect() } }
@@ -1967,7 +1969,21 @@ struct ContentView: View {
 
     private func composer(_ chat: Chat) -> some View {
         let canDictate = !model.voice.active && !model.busy && model.device?.permissions.send == true
-        let actionWidth: CGFloat = (composerAction(chat) == .redirect ? 88 : 44) + (canDictate ? 44 : 0)
+        let holdField = canDictate && (dictation.active ? dictation.field : !composing && model.draft.isEmpty && !attachmentsExpanded)
+        let actionWidth: CGFloat = (composerAction(chat) == .redirect ? 88 : 44) + (canDictate && !holdField ? 44 : 0)
+        let finishDictation: (String, Bool) -> Void = { text, send in
+            guard model.selected?.id == chat.id else { return }
+            if send && !model.streaming && chat.isRunning != true && (!chat.id.isEmpty || model.device?.permissions.createChats == true) {
+                sends += 1
+                Task { @MainActor in
+                    guard model.selected?.id == chat.id else { return }
+                    await model.sendPrompt(text)
+                }
+            } else {
+                model.draft = dictation.appending(text, to: model.draft)
+                composing = true
+            }
+        }
         // A new chat's box is roomier, still one line: the page has nothing else to read. Its contents sit a
         // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
         let fresh = chat.id.isEmpty
@@ -2004,13 +2020,19 @@ struct ContentView: View {
                         .disabled(model.busy || model.attachments.count >= maxAttachments)
                 }
                 TextField("Message", text: Binding(
-                    get: { dictation.preview(model.draft) },
+                    get: { model.draft },
                     set: { if !dictation.active { model.draft = $0 } }
                 ), axis: .vertical).lineLimit(composing || dictation.active ? 1...6 : 1...1).focused($composing)
-                    .allowsHitTesting(!dictation.active)
+                    .allowsHitTesting(!holdField && !dictation.active)
                     .tint(Color.suzentLink)
                     // One line is exactly 44pt, the height of the buttons beside it, so the send button lines up with it.
                     .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 10).frame(minHeight: 44).disabled(model.busy)
+                    .opacity(holdField ? 0 : 1)
+                    .overlay {
+                        if holdField {
+                            DictationButton(hold: dictation, onTap: { composing = true }, onResult: finishDictation).id(chat.id)
+                        }
+                    }
                 if !composing { Color.clear.frame(width: actionWidth, height: 44) }
             }
             if composing { HStack(spacing: 8) {
@@ -2036,8 +2058,8 @@ struct ContentView: View {
             .animation(reduceMotion ? nil : .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500), value: composing)
             .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 0) {
-                    if canDictate {
-                        DictationButton(hold: dictation, draft: $model.draft).id(chat.id)
+                    if canDictate && !holdField {
+                        DictationButton(hold: dictation, onTap: nil, onResult: finishDictation).id(chat.id)
                     }
                     if !dictation.active {
                         if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }

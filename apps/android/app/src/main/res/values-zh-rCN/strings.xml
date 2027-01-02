@@ -647,12 +647,13 @@
     <string name="dictate_hold">按住说话</string>
     <string name="dictate_title">语音听写</string>
     <string name="dictate_placeholder">请说话…</string>
-    <string name="dictate_back">滑回继续听写</string>
-    <string name="dictate_slide">上滑取消</string>
+    <string name="dictate_prompt">轻触输入 · 按住说话</string>
+    <string name="dictate_edit">编辑</string>
+    <string name="dictate_edit_release">松开编辑</string>
     <string name="dictate_cancel_release">松开取消</string>
     <string name="dictate_ready">完成</string>
-    <string name="dictate_again">按住麦克风即可听写。</string>
-    <string name="dictate_release">松开插入草稿</string>
+    <string name="dictate_again">再次按住即可听写。</string>
+    <string name="dictate_release">松开发送</string>
     <string name="dictate_start">正在准备听写…</string>
     <string name="dictate_downloading">下载中…</string>
     <string name="dictate_verifying">校验中…</string>

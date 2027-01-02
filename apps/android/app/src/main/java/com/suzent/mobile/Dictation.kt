@@ -16,16 +16,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import android.content.pm.PackageManager
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -52,10 +48,20 @@ internal fun appendDictation(draft: String, transcript: String): String {
     return draft + (if (space) " " else "") + text
 }
 
+internal enum class DictationAction { SEND, CANCEL, EDIT }
+
+internal fun dictationAction(dx: Float, previous: DictationAction): DictationAction = when {
+    dx <= -46f -> DictationAction.CANCEL
+    dx >= 46f -> DictationAction.EDIT
+    dx < -32f && previous == DictationAction.CANCEL -> previous
+    dx > 32f && previous == DictationAction.EDIT -> previous
+    else -> DictationAction.SEND
+}
+
 internal class HoldDictation {
     var current by mutableStateOf<Dictation?>(null)
         private set
-    var armed by mutableStateOf(false)
+    var action by mutableStateOf(DictationAction.SEND)
         private set
     var notice by mutableIntStateOf(0)
     var missing by mutableStateOf<DictationPack?>(null)
@@ -63,16 +69,19 @@ internal class HoldDictation {
 
     fun preview(draft: String) = appendDictation(draft, current?.text.orEmpty())
 
-    fun begin() {
+    fun begin(field: Boolean = false) {
         if (active) return
         notice = 0
-        current = Dictation()
+        action = DictationAction.SEND
+        current = Dictation(field)
     }
 
-    fun slide(cancel: Boolean) { armed = active && cancel }
+    fun slide(dx: Float) {
+        if (current?.finishing == false) action = dictationAction(dx, action)
+    }
 
     fun release() {
-        if (armed) cancel() else current?.let {
+        if (action == DictationAction.CANCEL) cancel() else current?.let {
             it.stop.complete(Unit)
             it.finishing = true
             it.released.complete(Unit)
@@ -82,7 +91,6 @@ internal class HoldDictation {
     fun cancel() {
         current?.stop?.complete(Unit)
         current = null
-        armed = false
     }
 }
 
@@ -90,25 +98,29 @@ internal class HoldDictation {
 internal fun DictationHint(hold: HoldDictation) {
     val session = hold.current
     val message = when {
-        hold.armed -> stringResource(R.string.dictate_cancel_release)
         session == null -> if (hold.notice != 0) stringResource(hold.notice) else return
         session.finishing -> stringResource(R.string.dictate_finish)
-        else -> stringResource(session.status) + " · " + stringResource(R.string.dictate_slide)
+        else -> return
     }
     Text(message, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-        color = if (hold.armed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable
-internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
+internal fun DictationButton(
+    hold: HoldDictation,
+    onTap: (() -> Unit)? = null,
+    onResult: (String, Boolean) -> Unit
+) {
     val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         hold.notice = if (it) R.string.dictate_again else R.string.voice_permission
     }
     val session = hold.current
-    val insert by rememberUpdatedState(onInsert)
+    val result by rememberUpdatedState(onResult)
+    val tap by rememberUpdatedState(onTap)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { hold.cancel() }
     DisposableEffect(hold) { onDispose { hold.cancel() } }
     LaunchedEffect(hold.notice) {
@@ -124,7 +136,7 @@ internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
         if (session !== hold.current) return@LaunchedEffect
         hold.cancel()
         if (session.missing != null) hold.missing = session.missing
-        else if (session.text.isNotBlank()) insert(session.text)
+        else if (session.text.isNotBlank()) result(session.text, hold.action == DictationAction.SEND && session.finalized)
         else hold.notice = session.status
     }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -133,41 +145,52 @@ internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        if (AppPreferences.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        view.suzentHaptic(SuzentHaptic.LongPress)
         keyboard?.hide()
-        hold.begin()
+        hold.begin(tap != null)
     }
     val label = stringResource(R.string.dictate_hold)
-    Box(Modifier.size(44.dp)
-        .background(when {
-            hold.armed -> MaterialTheme.colorScheme.errorContainer
-            hold.active -> MaterialTheme.colorScheme.secondaryContainer
-            else -> Color.Transparent
-        }, CircleShape)
+    val field = onTap != null
+    Box((if (field) Modifier.fillMaxWidth().heightIn(min = 44.dp) else Modifier.size(44.dp))
         .semantics {
             role = Role.Button
-            onClick { if (hold.active) hold.release() else start(); true }
+            onClick { if (hold.active) hold.release() else if (field) tap?.invoke() else start(); true }
         }
         .pointerInput(hold) {
-            val limit = 64.dp.toPx()
+            val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown()
                 if (hold.active) return@awaitEachGesture
                 down.consume()
+                if (field) {
+                    val ended = withTimeoutOrNull(300L) {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                ?: return@withTimeoutOrNull true
+                            if (change.isConsumed || (change.position - down.position).getDistance() > slop)
+                                return@withTimeoutOrNull true
+                            change.consume()
+                            if (!change.pressed) {
+                                tap?.invoke()
+                                break
+                            }
+                        }
+                        true
+                    }
+                    if (ended == true) return@awaitEachGesture
+                }
                 start()
                 val started = hold.current ?: return@awaitEachGesture
-                var dy = 0f
+                var dx = 0f
                 try {
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                         if (change.isConsumed || hold.current !== started) break
-                        dy += change.positionChange().y
+                        dx += change.positionChange().x
                         change.consume()
-                        val cancel = dy <= -limit
-                        if (cancel != hold.armed && AppPreferences.haptics) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        }
-                        hold.slide(cancel)
+                        val previous = hold.action
+                        hold.slide(dx / density)
+                        if (hold.action != previous) view.suzentHaptic(SuzentHaptic.Tick)
                         if (!change.pressed) {
                             hold.release()
                             break
@@ -178,7 +201,9 @@ internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
                 }
             }
         }, contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_dictate), label)
+        if (field) Text(stringResource(R.string.dictate_prompt), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        else Icon(painterResource(R.drawable.ic_dictate), label)
     }
     hold.missing?.let { pack ->
         AlertDialog(onDismissRequest = { hold.missing = null },
@@ -188,7 +213,7 @@ internal fun DictationButton(hold: HoldDictation, onInsert: (String) -> Unit) {
     }
 }
 
-internal class Dictation {
+internal class Dictation(val field: Boolean = false) {
     val stop = CompletableDeferred<Unit>()
     val released = CompletableDeferred<Unit>()
     var finishing by mutableStateOf(false)
@@ -196,6 +221,8 @@ internal class Dictation {
     var text by mutableStateOf("")
     var status by mutableIntStateOf(R.string.dictate_start)
     var missing: DictationPack? = null
+    var finalized = false
+        private set
 
     suspend fun run(context: Context, mode: RecognitionMode) {
         try {
@@ -206,7 +233,11 @@ internal class Dictation {
                 currentCoroutineContext().ensureActive()
                 false
             }
-            if (!recognized && !stop.isCompleted && text.isBlank()) {
+            if (!recognized && text.isNotBlank()) {
+                status = R.string.dictate_error
+                return
+            }
+            if (!recognized && !stop.isCompleted) {
                 if (mode == RecognitionMode.SYSTEM) {
                     status = R.string.dictate_system_error
                     return
@@ -214,7 +245,8 @@ internal class Dictation {
                 offline(context)
                 if (missing != null) return
             }
-            status = if (text.isBlank()) R.string.dictate_empty else R.string.dictate_release
+            finalized = text.isNotBlank()
+            status = if (finalized) R.string.dictate_release else R.string.dictate_empty
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             status = R.string.dictate_error

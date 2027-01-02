@@ -700,9 +700,10 @@
 "Verifying…" = "校验中…";
 "Unpacking…" = "解压中…";
 "Hold to dictate" = "按住说话";
-"Slide up to cancel" = "上滑取消";
+"Tap to type · Hold to talk" = "轻触输入 · 按住说话";
+"Edit" = "编辑";
 "Release to cancel" = "松开取消";
-"Release to insert" = "松开插入草稿";
+"Release to send" = "松开发送";
 "Recognition method" = "识别方式";
 "Automatic" = "自动";
 "On-device system recognition" = "系统本机识别";
@@ -710,7 +711,7 @@
 "System recognition unavailable. Try Automatic or TinyASR." = "系统本机识别不可用，请切换到自动或 TinyASR。";
 "Dictation" = "语音听写";
 "Speak now…" = "请说话…";
-"Slide back to keep dictating" = "滑回继续听写";
+"Release to edit" = "松开编辑";
 "Arabic (Levantine)" = "阿拉伯语（黎凡特）";
 "Arabic (Gulf)" = "阿拉伯语（海湾）";
 "Uzbek (Latin and Russian)" = "乌兹别克语（拉丁文和俄文）";

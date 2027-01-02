@@ -1985,8 +1985,28 @@ private fun ColumnScope.Conversation(
     // uniform inset from the edge, so the plus and the send button are concentric with its rounded ends.
     val inset = if (chat.id.isEmpty()) 10.dp else 4.dp
     val canDictate = !model.voice.active && !model.busy && model.device?.permissions?.send == true
+    val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val holdField = canDictate && (dictation.current?.field ?: (!expanded && model.draft.isEmpty() && !attachmentsExpanded))
+    var focusAfterDictation by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(focusAfterDictation) {
+        if (focusAfterDictation) {
+            fieldFocus.requestFocus()
+            keyboard?.show()
+            focusAfterDictation = false
+        }
+    }
+    val finishDictation: (String, Boolean) -> Unit = { text, send ->
+        if (model.selected?.id == chat.id) {
+            if (send && !model.streaming && !chat.running && (chat.id.isNotEmpty() || model.device?.permissions?.createChats == true)) {
+                model.sendPrompt(text)
+            } else {
+                model.draft = appendDictation(model.draft, text)
+                focusAfterDictation = true
+            }
+        }
+    }
     val actionWidth = (if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp) +
-        (if (canDictate) 44.dp else 0.dp)
+        (if (canDictate && !holdField) 44.dp else 0.dp)
     val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp + inset)
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
     // Each part that comes and goes animates its own height; sizing the whole panel as well chased the
@@ -2023,14 +2043,20 @@ private fun ColumnScope.Conversation(
                 Icon(painterResource(R.drawable.ic_attach), null, Modifier.graphicsLayer { rotationZ = turn },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        BasicTextField(value = dictation.preview(model.draft), onValueChange = { if (!dictation.active) model.draft = it },
-            readOnly = dictation.active, enabled = !model.busy,
-            // One line is exactly 44dp, the height of the buttons beside it, so the send button lines up with it.
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded || dictation.active) 6 else 1,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-            decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (dictation.preview(model.draft).isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            BasicTextField(value = model.draft, onValueChange = { if (!dictation.active) model.draft = it },
+                readOnly = dictation.active, enabled = !model.busy,
+                // One line is exactly 44dp, the height of the buttons beside it, so the send button lines up with it.
+                modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded || dictation.active) 6 else 1,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+                decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (!holdField && model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+            if (holdField) DictationButton(dictation, onTap = {
+                fieldFocus.requestFocus()
+                keyboard?.show()
+            }, onResult = finishDictation)
+        }
         if (!expanded) Spacer(Modifier.width(actionWidth))
         }
         // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.
@@ -2054,11 +2080,7 @@ private fun ColumnScope.Conversation(
     // Keep the mic mounted as the keyboard moves so an active press isn't interrupted.
     Row(Modifier.align(Alignment.BottomEnd).padding(inset).width(actionWidth),
         verticalAlignment = Alignment.CenterVertically) {
-        if (canDictate) {
-            DictationButton(dictation) { text ->
-                if (model.selected?.id == chat.id) model.draft = appendDictation(model.draft, text)
-            }
-        }
+        if (canDictate && !holdField) DictationButton(dictation, onResult = finishDictation)
         if (!dictation.active) SendAction(model, chat, startVoice)
     }
     }

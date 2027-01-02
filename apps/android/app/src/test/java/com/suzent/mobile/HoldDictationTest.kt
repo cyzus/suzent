@@ -12,6 +12,21 @@ class HoldDictationTest {
         }
     }
 
+    @Test fun editStaysSelectedThroughJitterAndFinalization() {
+        val hold = HoldDictation()
+        hold.begin(field = true)
+        hold.slide(20f)
+        assertEquals(DictationAction.SEND, hold.action)
+        hold.slide(47f)
+        hold.slide(40f)
+        hold.release()
+        hold.slide(0f)
+        assertEquals(DictationAction.EDIT, hold.action)
+        hold.cancel()
+        hold.begin()
+        assertEquals(DictationAction.SEND, hold.action)
+    }
+
     @Test fun partialRevisionsNeverChangeTheOriginalDraft() {
         val hold = HoldDictation()
         hold.begin()
@@ -20,7 +35,7 @@ class HoldDictationTest {
         assertEquals("你好今", hold.preview("你好"))
         session.text = "今天"
         assertEquals("你好今天", hold.preview("你好"))
-        hold.slide(true)
+        hold.slide(-52f)
         hold.release()
         assertFalse(hold.active)
         assertTrue(session.stop.isCompleted)
@@ -33,10 +48,11 @@ class HoldDictationTest {
         hold.begin()
         val session = requireNotNull(hold.current)
         session.text = "world"
-        hold.slide(true)
-        hold.slide(false)
+        hold.slide(-52f)
+        hold.slide(0f)
         hold.release()
         assertTrue(session.stop.isCompleted)
+        assertEquals(DictationAction.SEND, hold.action)
         assertTrue(session.released.isCompleted)
         session.text = "world!"
         assertEquals("Hello world!", hold.preview("Hello"))

@@ -9,15 +9,25 @@ enum RecognitionMode: String, CaseIterable {
 
 @MainActor @Observable final class HoldDictation {
     fileprivate var session: DictationSession?
-    var armed = false
+    enum Action: Equatable { case send, edit, cancel }
+    var action: Action = .send
+    var field = false
+
+    func slide(_ dx: CGFloat) {
+        guard active, !released else { return }
+        if dx <= -46 { action = .cancel }
+        else if dx >= 46 { action = .edit }
+        else if abs(dx) <= 32 || (dx < 0 && action == .edit) || (dx > 0 && action == .cancel) {
+            action = .send
+        }
+    }
     var released = false
     var notice: LocalizedStringKey?
     var missing: DictationPack?
 
     var active: Bool { session != nil }
 
-    func preview(_ draft: String) -> String {
-        guard let text = session?.text.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return draft }
+    func appending(_ text: String, to draft: String) -> String {
         if let last = draft.last, last.isLetter || last.isNumber,
            let first = text.first, first.isASCII, first.isLetter || first.isNumber {
             return draft + " " + text
@@ -29,7 +39,6 @@ enum RecognitionMode: String, CaseIterable {
         session?.stop()
         session = nil
         released = false
-        armed = false
         notice = nil
     }
 }
@@ -39,16 +48,8 @@ struct DictationHint: View {
 
     var body: some View {
         Group {
-            if hold.armed {
-                Text("Release to cancel").foregroundStyle(Color.red)
-            } else if hold.released {
+            if hold.released {
                 Text("Finishing dictation…")
-            } else if let session = hold.session {
-                HStack {
-                    Text(session.status)
-                    Spacer()
-                    Text("Slide up to cancel")
-                }
             } else if let notice = hold.notice {
                 Text(notice).task {
                     try? await Task.sleep(for: .seconds(4))
@@ -62,40 +63,62 @@ struct DictationHint: View {
 
 struct DictationButton: View {
     let hold: HoldDictation
-    @Binding var draft: String
+    let onTap: (() -> Void)?
+    let onResult: (String, Bool) -> Void
+    @State private var pending: Task<Void, Never>?
     @AppStorage(RecognitionMode.key) private var mode: RecognitionMode = .automatic
     @Environment(\.scenePhase) private var phase
     @GestureState private var touching = false
     @State private var tracking = false
 
     var body: some View {
-        Image(systemName: hold.active ? "mic.fill" : "mic")
-            .font(.system(size: 19))
-            .foregroundStyle(hold.armed ? Color.red : hold.active ? Color.suzentLink : Color.suzentMuted)
-            .frame(width: 44, height: 44)
-            .background(hold.active ? (hold.armed ? Color.red : Color.suzentLink).opacity(0.12) : Color.clear, in: Circle())
+        Group {
+            if onTap != nil {
+                Text("Tap to type · Hold to talk").font(.subheadline).lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            } else {
+                Image(systemName: "mic").font(.system(size: 19)).frame(width: 44, height: 44)
+            }
+        }
+            .foregroundStyle(Color.suzentMuted)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .updating($touching) { _, state, _ in state = true }
                 .onChanged { value in
                     if !tracking && !hold.active {
                         tracking = true
-                        begin()
+                        if onTap == nil { begin() }
+                        else {
+                            pending = Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(300))
+                                if !Task.isCancelled && tracking { begin() }
+                            }
+                        }
                     }
-                    if tracking { hold.armed = value.translation.height <= -64 }
+                    guard tracking else { return }
+                    if !hold.active && hypot(value.translation.width, value.translation.height) > 12 {
+                        pending?.cancel()
+                        pending = nil
+                    }
+                    hold.slide(value.translation.width)
                 }
                 .onEnded { value in
                     guard tracking else { return }
                     tracking = false
-                    if value.translation.height <= -64 { hold.cancel() }
+                    let tapped = pending != nil && !hold.active
+                    pending?.cancel()
+                    pending = nil
+                    if tapped { onTap?(); return }
+                    hold.slide(value.translation.width)
+                    if hold.action == .cancel { cancel() }
                     else { release() }
                 })
             .onChange(of: touching) {
-                if !touching && tracking { tracking = false; hold.cancel() }
+                if !touching && tracking { cancel() }
             }
             .accessibilityLabel("Hold to dictate")
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { if hold.active { release() } else { begin() } }
+            .accessibilityAction { if hold.active { release() } else if let onTap { onTap() } else { begin() } }
             .suzentFeedback(trigger: hold.active) { _, active in active ? .impact(weight: .light) : nil }
             .task(id: hold.session.map { ObjectIdentifier($0) }) {
                 guard let session = hold.session else { return }
@@ -124,26 +147,29 @@ struct DictationButton: View {
 
     private func begin() {
         hold.notice = nil
+        hold.field = onTap != nil
+        hold.action = .send
         hold.session = DictationSession()
     }
 
     private func release() {
         guard let session = hold.session else { return }
-        hold.armed = false
         hold.released = true
         session.stop()
         if session.done { finish(session) }
     }
 
     private func finish(_ session: DictationSession) {
-        let result = hold.preview(draft)
+        let result = session.text.trimmingCharacters(in: .whitespacesAndNewlines)
         hold.cancel()
         if let pack = session.missing { hold.missing = pack }
-        else if result != draft { draft = result }
+        else if !result.isEmpty { onResult(result, hold.action == .send && session.finalized) }
         else { hold.notice = session.status }
     }
 
     private func cancel() {
+        pending?.cancel()
+        pending = nil
         tracking = false
         hold.cancel()
     }
@@ -155,37 +181,35 @@ struct DictationOverlay: View {
     @State private var transcriptHeight: CGFloat = 0
     @Environment(\.verticalSizeClass) private var sizeClass
 
-    private var accent: Color { hold.armed ? .red : .suzentText }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var compact: Bool { sizeClass == .compact }
-    private var gap: CGFloat { compact ? 8 : 20 }
+    private let ink = Color(uiColor: .suzentAdaptive(light: 0x303035, dark: 0xE4E4E7))
+    private let paper = Color(uiColor: .suzentAdaptive(light: 0xF6F6F7, dark: 0x18181B))
+    private let selected = Color(uiColor: .suzentAdaptive(light: 0xDCDCE0, dark: 0x414148))
+    private let surface = Color(uiColor: .suzentAdaptive(light: 0xFFFFFF, dark: 0x29292E))
+    private let cancelFill = Color(uiColor: .suzentAdaptive(light: 0xF9E0DF, dark: 0x592F34))
+    private let cancelInk = Color(uiColor: .suzentAdaptive(light: 0x992C2B, dark: 0xFFCECA))
 
     var body: some View {
         GeometryReader { bounds in
             if let session = hold.session {
-                let shape = RoundedRectangle(cornerRadius: MobileRadius.card)
-                VStack(spacing: gap) {
-                    HStack {
-                        Image(systemName: "mic.fill").foregroundStyle(accent)
-                        Text(session.listening ? session.status : "Dictation")
-                        Spacer()
-                        Text(started, style: .timer).monospacedDigit()
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 6) {
+                        GreetingCube(engaged: false).frame(width: 34, height: 34)
+                        Text(started, style: .timer).monospacedDigit().fixedSize()
                     }
-                    .foregroundStyle(Color.suzentMuted).font(.subheadline.weight(.medium))
-                    transcript(session, limit: bounds.size.height * 0.55)
+                    .foregroundStyle(Color.suzentMuted).font(.subheadline)
+                    transcript(session, limit: max(32, bounds.size.height - (compact ? 192 : 320)))
+                        .frame(maxWidth: 550).padding(.horizontal, 24).padding(.top, compact ? 4 : 16)
+                    Spacer(minLength: 0)
                     guidance(session)
                 }
-                .padding(.horizontal, 20).padding(.vertical, gap)
-                .background(Color.suzentSurface, in: shape)
-                .overlay(shape.stroke(hold.armed ? accent : Color.suzentHairline, lineWidth: 1))
-                .shadow(color: Color.suzentShadow.opacity(0.12), radius: 8, y: 2)
-                .frame(maxWidth: 600)
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .animation(.easeOut(duration: 0.15), value: hold.armed)
-                .suzentFeedback(.selection, trigger: hold.armed)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .suzentFeedback(.selection, trigger: hold.action)
             }
         }
-        .background(Color.black.opacity(0.38).ignoresSafeArea())
+        .background(paper.opacity(0.98).ignoresSafeArea())
         .allowsHitTesting(false)
     }
 
@@ -194,10 +218,10 @@ struct DictationOverlay: View {
             if session.text.isEmpty {
                 Text(session.listening ? "Speak now…" : session.status).foregroundStyle(Color.suzentMuted)
             } else {
-                Text(verbatim: session.text).foregroundStyle(hold.armed ? Color.suzentMuted : Color.suzentText)
+                Text(verbatim: session.text).foregroundStyle(ink)
             }
         }
-        .font(compact ? .title3 : .title2).fontWeight(.medium).lineSpacing(6)
+        .font(compact ? .title3 : .system(size: 24)).fontWeight(.medium).lineSpacing(6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
 
@@ -207,35 +231,71 @@ struct DictationOverlay: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptHeight = $0 }
                     .id("transcript")
             }
-            .frame(height: min(limit, max(compact ? 32 : 94, transcriptHeight)))
+            .frame(height: min(limit, max(compact ? 32 : 140, transcriptHeight)))
             .onChange(of: session.text) { reader.scrollTo("transcript", anchor: .bottom) }
             .onChange(of: transcriptHeight) { reader.scrollTo("transcript", anchor: .bottom) }
         }
     }
 
-    private func guidance(_ session: DictationSession) -> some View {
-        VStack(spacing: 3) {
-            Text(hold.armed ? LocalizedStringKey("Release to cancel") : "Release to insert")
-                .font(.headline).foregroundStyle(accent)
-            HStack(spacing: 4) {
-                Image(systemName: hold.armed ? "chevron.down" : "chevron.up")
-                Text(hold.armed ? LocalizedStringKey("Slide back to keep dictating") : "Slide up to cancel")
-            }
-            .font(.subheadline).foregroundStyle(Color.suzentMuted)
-            HStack(spacing: 3) {
-                ForEach(session.levels.indices, id: \.self) { index in
-                    let level = session.levels[index]
-                    Capsule().fill(accent.opacity(0.4 + level * 0.6))
-                        .frame(maxWidth: 4)
-                        .frame(height: 4 + CGFloat(level) * (compact ? 16 : 36))
-                }
-            }
-            .frame(height: compact ? 22 : 42)
-            .padding(.top, gap)
+    private func target(_ action: HoldDictation.Action) -> some View {
+        let edit = action == .edit
+        let active = hold.action == action
+        let diameter: CGFloat = compact ? 52 : 72
+        return VStack(spacing: 3) {
+            Image(systemName: edit ? "pencil" : "xmark").font(.system(size: 19))
+            if !compact { Text(edit ? LocalizedStringKey("Edit") : "Cancel").font(.caption) }
         }
-        .padding(.vertical, compact ? 6 : 14)
-        .frame(maxWidth: .infinity)
-        .background(accent.opacity(hold.armed ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: MobileRadius.control))
+        .frame(width: diameter, height: diameter)
+        .foregroundStyle(active && !edit ? cancelInk : ink)
+        .background(active ? (edit ? selected : cancelFill) : surface, in: Circle())
+        .overlay(Circle().stroke(Color.suzentHairline, lineWidth: 1))
+        .scaleEffect(active && !reduceMotion ? 1.1 : 1)
+    }
+
+    private var releaseLabel: LocalizedStringKey {
+        switch hold.action {
+        case .send: "Release to send"
+        case .cancel: "Release to cancel"
+        case .edit: "Release to edit"
+        }
+    }
+
+    private func guidance(_ session: DictationSession) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                target(.cancel)
+                HStack(spacing: 3) {
+                    ForEach(0..<19, id: \.self) { index in
+                        let level = session.levels[index + 24]
+                        Capsule().fill(Color.suzentMuted)
+                            .frame(maxWidth: 4)
+                            .frame(height: 3 + CGFloat(level) * 32)
+                            .animation(reduceMotion ? nil : .linear(duration: 0.07), value: level)
+                    }
+                }.frame(maxWidth: .infinity)
+                target(.edit)
+            }
+            .padding(.horizontal, 32).frame(maxWidth: 480).frame(height: compact ? 60 : 92)
+            Text(releaseLabel).font(.headline).foregroundStyle(ink)
+                .contentTransition(.opacity)
+                .frame(maxWidth: .infinity).padding(.top, compact ? 16 : 26)
+                .frame(height: compact ? 74 : 116, alignment: .top)
+                .background(DispatchArc().fill(hold.action == .send ? selected : surface).ignoresSafeArea(edges: .bottom))
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hold.action)
+    }
+}
+
+private struct DispatchArc: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: rect.height * 0.26))
+            path.addQuadCurve(to: CGPoint(x: rect.width, y: rect.height * 0.26),
+                              control: CGPoint(x: rect.midX, y: -rect.height * 0.22))
+            path.addLine(to: CGPoint(x: rect.width, y: rect.height))
+            path.addLine(to: CGPoint(x: 0, y: rect.height))
+            path.closeSubpath()
+        }
     }
 }
 
@@ -254,6 +314,7 @@ struct DictationOverlay: View {
     var status: LocalizedStringKey = "Preparing dictation…"
     var listening = false
     var done = false
+    var finalized = false
     var missing: DictationPack?
     private var endCapture: (() -> Void)?
     private var stopped = false
@@ -289,7 +350,10 @@ struct DictationOverlay: View {
             if mode != .tinyASR, let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition,
                recognizer.isAvailable, await authorized() {
                 try Task.checkCancellation()
-                if !stopped { try? await system(recognizer) }
+                if !stopped {
+                    do { try await system(recognizer) }
+                    catch { if !text.isEmpty { throw error } }
+                }
             }
             try Task.checkCancellation()
             if text.isEmpty && !stopped {
@@ -301,7 +365,8 @@ struct DictationOverlay: View {
             }
             stop()
             if missing != nil { return }
-            status = text.isEmpty ? "No speech detected" : "Release to insert"
+            finalized = !text.isEmpty
+            status = text.isEmpty ? "No speech detected" : "Release to send"
         } catch {
             stop()
             status = "Dictation interrupted"
@@ -368,7 +433,7 @@ struct DictationOverlay: View {
             }
             request.endAudio()
             try await Task.sleep(for: .seconds(5))
-            sink.finish()
+            sink.finish(throwing: Failure.unavailable)
         }
         defer {
             feed.cancel()

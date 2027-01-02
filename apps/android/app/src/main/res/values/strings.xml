@@ -650,12 +650,13 @@
     <string name="dictate_hold">Hold to dictate</string>
     <string name="dictate_title">Dictation</string>
     <string name="dictate_placeholder">Speak now…</string>
-    <string name="dictate_back">Slide back to keep dictating</string>
-    <string name="dictate_slide">Slide up to cancel</string>
+    <string name="dictate_prompt">Tap to type · Hold to talk</string>
+    <string name="dictate_edit">Edit</string>
+    <string name="dictate_edit_release">Release to edit</string>
     <string name="dictate_cancel_release">Release to cancel</string>
     <string name="dictate_ready">Done</string>
-    <string name="dictate_again">Hold the microphone to dictate.</string>
-    <string name="dictate_release">Release to insert</string>
+    <string name="dictate_again">Hold again to dictate.</string>
+    <string name="dictate_release">Release to send</string>
     <string name="dictate_start">Preparing dictation…</string>
     <string name="dictate_downloading">Downloading…</string>
     <string name="dictate_verifying">Verifying…</string>

@@ -1,16 +1,15 @@
 # Native dictation
 
-Dictation previews words inside the message field. Only the final transcript
-is appended to the draft. Send the message separately after reviewing it.
 Recording is limited to three minutes. Voice calls have separate controls.
 
 ## Mobile
 
-Press and hold the microphone to see a full-screen live transcript, input
-level and elapsed time. Release to insert the text, or
-slide up until “Release to cancel” appears and release to discard. Sliding
-back down resumes the normal release action. If prompted for permission or
-a language pack, grant access or download first, then hold again.
+Tap the empty message field to type or hold it to dictate. When editing,
+hold the microphone instead. The full-screen preview shows live words and
+the input level. Release to send just the spoken text. Slide left to cancel
+or right to append it to your draft for editing. Slide back to the starting
+point to send. If a turn is running, the text stays in the draft.
+If prompted for permission or a language pack, grant access or download first, then hold again.
 
 Choose Recognition method in Settings → Preferences → Offline dictation.
 Automatic tries the on-device system recognizer first and falls back to
