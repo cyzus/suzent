@@ -193,13 +193,16 @@ private fun MobileScreen(model: MobileModel) {
             val tools = List(149) { n -> MessagePart("tool", toolName = "read", toolCallId = "tool$n", output = "data".repeat(1024), state = "completed") }
             val control = Chat("bench-control", "Control", false, rows.take(2))
             model.seedTest(control)
-            for (kind in listOf("history", "live")) {
+            val targets = listOf("history", "live").map { kind ->
                 val target = Chat("bench-$kind", kind, false, if (kind == "live") rows.dropLast(1) else rows.dropLast(1) + rows.last().copy(parts = tools + MessagePart("text", rows.last().content)))
                 model.seedTest(target)
                 model.open(target)
                 if (kind == "live") model.liveParts = tools + MessagePart("text", rows.last().content)
                 kotlinx.coroutines.delay(2000)
-                repeat(7) { n ->
+                target
+            }
+            repeat(10) { n ->
+                for (target in targets) {
                     model.open(control)
                     kotlinx.coroutines.delay(800)
                     SwitchTest.target = target.id
@@ -1811,11 +1814,12 @@ private fun ColumnScope.Conversation(
     // Set during composition: effects run before the list lays out new items, so its layoutInfo is a pass behind.
     var lastItem by remember(chat.id) { mutableIntStateOf(-1) }
     suspend fun toEnd() {
-        if (lastItem < 0) return
-        // Lands the last item's top in view, then the list clamps the rest at its end. A huge delta overflows
-        // the list's integer scroll arithmetic, so the remainder is bounded by one (tall) item.
-        scroll.scrollToItem(lastItem)
-        scroll.scrollBy(1_000_000f)
+        val layout = scroll.layoutInfo
+        if (lastItem < 0 || layout.totalItemsCount <= lastItem || !scroll.canScrollForward) return
+        // Several effects can follow the same layout. Jumping back to the top
+        // of a tall reply rebuilds its Markdown even if the end is already visible.
+        if (layout.visibleItemsInfo.lastOrNull()?.index != lastItem) scroll.scrollToItem(lastItem)
+        if (scroll.canScrollForward) scroll.scrollBy(1_000_000f)
     }
     // Programmatic scrolls must not decide this: messages can arrive after the first scroll to the end.
     var dragged by remember(chat.id) { mutableStateOf(false) }
@@ -1830,7 +1834,7 @@ private fun ColumnScope.Conversation(
     LaunchedEffect(scroll) {
         var previous = -1
         snapshotFlow { scroll.layoutInfo.viewportSize.height }.collect { height ->
-            if (following) { if (previous > 0) scroll.scrollBy((previous - height).toFloat()) else toEnd() }
+            if (following && previous > 0) scroll.scrollBy((previous - height).toFloat())
             previous = height
         }
     }
@@ -1843,7 +1847,11 @@ private fun ColumnScope.Conversation(
             if (more && following && !dragged && (streaming || System.nanoTime() < settleUntil)) toEnd()
         }
     }
-    LaunchedEffect(model.openedVersion) { following = true; settleUntil = System.nanoTime() + 1_500_000_000L; toEnd() }
+    LaunchedEffect(model.openedVersion) {
+        following = true
+        settleUntil = System.nanoTime() + 1_500_000_000L
+        toEnd()
+    }
     var modelsExpanded by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(chat.id, model.openedVersion) { model.watchApprovals(chat.id) }
     LaunchedEffect(model.sentVersion) {
@@ -1907,7 +1915,7 @@ private fun ColumnScope.Conversation(
             positionedVersion = model.openedVersion
         }
     }
-    val preparedOffset = prepared?.takeIf { it.chatId == chat.id }?.indexOffset ?: chat.messageOffset
+    val preparedOffset = activePrepared?.indexOffset ?: chat.messageOffset
     var previousMessageOffset by remember(chat.id) { mutableIntStateOf(preparedOffset) }
     var previousRowCount by remember(chat.id) { mutableIntStateOf(messages.size) }
     if (!loadingHistory && preparedOffset < previousMessageOffset && messages.size > previousRowCount) {

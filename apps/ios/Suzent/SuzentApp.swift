@@ -6,12 +6,16 @@ import MarkdownUI
     static let enabled = ProcessInfo.processInfo.arguments.contains("-switchbench")
     static var start: Double = 0
     static var target = ""
+    static var samples: [String] = []
     static var round = 0
     static func frame(_ id: String, live: Bool) {
         guard target == id, live == (id == "bench-live"), start > 0 else { return }
         let ms = (CACurrentMediaTime() - start) * 1000
         start = 0
-        print("BENCH \(id) \(round) \(ms)")
+        let line = "BENCH \(id) \(round) \(ms)"
+        print(line)
+        samples.append(line)
+        try? samples.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "bench.txt"), atomically: true, encoding: .utf8)
     }
 }
 

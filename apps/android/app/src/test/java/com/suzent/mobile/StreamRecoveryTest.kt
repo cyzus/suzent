@@ -61,6 +61,33 @@ class StreamRecoveryTest {
         } finally { client.close(); server.shutdown() }
     }
 
+    @Test fun returningToAChatRequestsOnlyTheMissingTail() = runBlocking {
+        val buffer = LiveActivityBuffer()
+        val recovery = StreamRecovery()
+        val saved = JSONObject("""{"type":"STREAM_SNAPSHOT","run_id":"run","seq":1,
+            "events":[{"type":"TEXT_MESSAGE_CONTENT","delta":"hello"}]}""")
+        buffer.applyFrame(recovery.consume(saved), recovery)
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(
+            """data: {"type":"STREAM_EVENT","run_id":"run","seq":2,"event":{"type":"TEXT_MESSAGE_CONTENT","delta":" world"}}
+
+data: {"type":"STREAM_END","run_id":"run","seq":2,"persisted":true}
+
+"""))
+        server.start()
+        val client = BackendClient(Backend.parse(server.url("/").toString(), true), "fixture")
+        try {
+            val resumed = buffer.fork()
+            client.observe("chat", resumed) {}
+            val request = JSONObject(server.takeRequest().body.readUtf8())
+            assertEquals("run", request.getString("run_id"))
+            assertEquals(1L, request.getLong("after_seq"))
+            assertEquals("hello world", resumed.drain()!!.single().text)
+            assertEquals(2L, resumed.recovery().sequence)
+            assertEquals(1, server.requestCount)
+        } finally { client.close(); server.shutdown() }
+    }
+
     @Test fun interruptedObserverResumesCursorWithoutResending() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(
