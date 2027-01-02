@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scope heartbeat UX to Regent with idle-hidden header badge and live status
 - Open cached conversations faster and keep streaming progress and pending approvals visible
 - Use subtle rounded scrollbars in light and dark mode
+- Collapse consecutive chat events and show details on demand
 
 ## [v0.34.7] - 2027-01-02
 
