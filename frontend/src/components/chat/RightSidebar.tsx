@@ -3,6 +3,7 @@ import React, { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallba
 import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n';
 import { FOCAL_CHAT_ID, readFocalBoardOpen } from '../../lib/focalAgent';
+import { useHeartbeatRunning } from '../../hooks/useHeartbeatRunning';
 import { readStatusSidebarOpen, writeStatusSidebarOpen } from '../../lib/statusSidebar';
 import { markOpenedFromRegent, unmarkOpenedFromRegent } from '../../lib/regentReturn';
 import { TaskPanel } from '../sidebar/TaskPanel';
@@ -128,12 +129,17 @@ export interface AutoOpenFlags {
   goalResolved: boolean;
   /** On the Focal Agent chat with room for its board: how the user last left it. */
   focalBoard?: 'open' | 'closed';
+  /** Explicit Regent tab navigation pending (e.g. from top-bar heartbeat badge). */
+  pendingFocalTab?: TabId | null;
 }
 
 export function evaluateSidebarAutoOpen(
   prev: AutoOpenFlags,
   flags: AutoOpenFlags
 ): { nextTab: TabId | null; shouldOpen: boolean; shouldClose?: boolean } {
+  if (flags.pendingFocalTab) {
+    return { nextTab: flags.pendingFocalTab, shouldOpen: true };
+  }
   if (prev.chatId !== flags.chatId) {
     if (flags.focalBoard === 'open') return { nextTab: 'plan', shouldOpen: true };
     if (flags.focalBoard === 'closed')
@@ -472,6 +478,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   //   - overlayMode (normal agent chats only): ONLY activated when a workspace drawer
   //     is ALREADY open and the user clicks Status (☰) or Context (11%). Closing the
   //     workspace drawer while the overlay is open docks Status back into the sidebar.
+  const pendingRegentHeartbeatNav = useHeartbeatRunning((s) => s.pendingRegentHeartbeatNav);
   const [statusBaseOpen, setStatusBaseOpen] = useState(readStatusSidebarOpen);
   const [overlayMode, setOverlayMode] = useState<'overview' | 'context' | null>(null);
   const autoOpenedChatRef = useRef<string | null>(null);
@@ -500,13 +507,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       }
       previousChatId.current = currentChatId;
       setOverlayMode(null);
-      setActiveTab(
-        currentChatId ? (selectedTabByChat.current.get(currentChatId) ?? 'overview') : 'tools'
-      );
+      if (currentChatId === FOCAL_CHAT_ID && pendingRegentHeartbeatNav) {
+        selectedTabByChat.current.set(FOCAL_CHAT_ID, 'context');
+        regentStatusTabRef.current = 'context';
+        setActiveTab('context');
+      } else {
+        setActiveTab(
+          currentChatId ? (selectedTabByChat.current.get(currentChatId) ?? 'overview') : 'tools'
+        );
+      }
     } else if (currentChatId) {
       selectedTabByChat.current.set(currentChatId, activeTab);
     }
-  }, [activeTab, currentChatId]);
+  }, [activeTab, currentChatId, pendingRegentHeartbeatNav]);
   // Default-open the docked Status Bar on desktop when arriving at a normal agent chat,
   // unless the user closed it in one. Read back rather than kept, as Regent's panel
   // shares statusBaseOpen and closing that one says nothing about other chats.
@@ -525,6 +538,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       onOpen();
     }
   }, [currentChatId, isOpen, onOpen, viewportWidthPx]);
+
   // If the sidebar closes completely from outside (e.g. drag-to-collapse), dismiss overlay.
   useEffect(() => {
     if (!isOpen) {
@@ -824,9 +838,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             ? 'open'
             : 'closed'
           : undefined,
+      pendingFocalTab:
+        currentChatId === FOCAL_CHAT_ID && pendingRegentHeartbeatNav ? 'context' : null,
     };
 
     const { nextTab, shouldOpen, shouldClose } = evaluateSidebarAutoOpen(prev, flags);
+    if (flags.pendingFocalTab) {
+      selectedTabByChat.current.set(FOCAL_CHAT_ID, flags.pendingFocalTab);
+      if (flags.pendingFocalTab === 'context' || flags.pendingFocalTab === 'overview') {
+        regentStatusTabRef.current = flags.pendingFocalTab;
+      }
+      setOverlayMode(null);
+      useHeartbeatRunning.getState().clearRegentHeartbeatNav();
+    }
     if (nextTab === 'agents' && !prev.viewingSubAgentTaskId) {
       taskReturnTab.current = activeTab === 'overview' ? 'overview' : 'agents';
     }
@@ -866,6 +890,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     hasChatTasks,
     goalMatchesChat,
     viewportWidthPx,
+    pendingRegentHeartbeatNav,
     isOpen,
     onOpen,
     onClose,

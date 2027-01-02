@@ -1276,7 +1276,10 @@ export function MailboxView({
   const handleRunHeartbeatNow = async (chatId: string) => {
     setBusyId(`hb-${chatId}`);
     try {
-      await triggerHeartbeat(chatId);
+      const res = await triggerHeartbeat(chatId);
+      if (!res.success && res.error) {
+        console.warn('Heartbeat trigger did not start:', res.status, res.error);
+      }
       await loadAll();
     } catch (err) {
       console.error('Failed to trigger heartbeat:', err);

@@ -739,6 +739,7 @@ class ProjectOperationsMixin:
             stmt = (
                 select(ChatModel)
                 .where(ChatModel.project_id == project_id)
+                .where(ChatModel.archived == False)  # noqa: E712
                 .where(text("json_extract(config, '$.heartbeat_enabled') = 1"))
             )
             if excluded:

@@ -5,12 +5,9 @@ import {
   Cog6ToothIcon,
   ComputerDesktopIcon,
   FolderIcon,
-  HeartIcon,
 } from '@heroicons/react/24/outline';
 import { useChatCoreStore } from '../../hooks/useChatStore';
 import { subscribeToBusPayloads } from '../../hooks/useEventBus';
-import { useHeartbeatPulse } from '../../hooks/useHeartbeatPulse';
-import { useHeartbeatToggle } from '../../hooks/useHeartbeatToggle';
 import { useProjects } from '../../hooks/useProjects';
 import { useI18n } from '../../i18n';
 import {
@@ -34,8 +31,6 @@ import {
   syncGitStatusPullRequests,
 } from '../../lib/pullRequestStatus';
 import { PrStateIcon } from '../chat/PullRequestChip';
-import { BrutalOnOff } from '../BrutalOnOff';
-import { HeartbeatPulse } from '../HeartbeatPulse';
 import { ProjectSettingsDialog, SYSTEM_PROJECT_SLUGS } from '../ProjectSettingsDialog';
 
 const GIT_STATUS_POLL_MS = 20_000;
@@ -652,8 +647,6 @@ export function EnvironmentSummary({
   const pullRequests = externalPullRequests ?? fetched.pullRequests;
   const { updateProjectSettings } = useProjects();
   const project = useCurrentProject();
-  const heartbeat = useHeartbeatToggle();
-  const pulse = useHeartbeatPulse();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const workingDirectory = project?.workingDirectory;
   const primaryRepo = repositories.find((repo) => repo.primary);
@@ -777,36 +770,6 @@ export function EnvironmentSummary({
           <span className="font-mono text-[11px]">{folders.map(folderName).join(', ')}</span>
         </Row>
       )}
-      <div className="flex items-center justify-between gap-3 pt-0.5 text-xs">
-        <span className="flex min-w-0 items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
-          <HeartIcon
-            className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
-            aria-hidden="true"
-          />
-          <span className="truncate">{t('chatWindow.heartbeatLabel')}</span>
-        </span>
-        <span className="flex items-center gap-2">
-          {pulse.enabled && (
-            <span
-              title={pulse.text}
-              className={`flex items-center gap-1 ${
-                pulse.failure && !pulse.inFlightForChat
-                  ? 'text-red-600 dark:text-red-400'
-                  : 'text-neutral-500 dark:text-neutral-400'
-              }`}
-            >
-              <HeartbeatPulse pulse={pulse} />
-              <span className="sr-only">{pulse.text}</span>
-            </span>
-          )}
-          <BrutalOnOff
-            size="sm"
-            checked={heartbeat.enabled}
-            onChange={() => void heartbeat.toggle()}
-            disabled={heartbeat.toggling}
-          />
-        </span>
-      </div>
       {settingsOpen && project && (
         <ProjectSettingsDialog
           project={project}
