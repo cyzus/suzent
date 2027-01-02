@@ -260,8 +260,22 @@ class ChatSearchMixin:
     # -- indexing ----------------------------------------------------------
 
     @staticmethod
+    def _prepare_fts_rows(
+        messages: List[Dict[str, Any]],
+    ) -> Dict[int, tuple[str, str, str]]:
+        """Extract sanitized text and content digests for *messages* off the DB lock."""
+        return {
+            r["index"]: (r["role"], r["text"], _text_digest(r["text"]))
+            for r in sanitize_messages(messages, role_filter=DEFAULT_ROLE_FILTER)
+        }
+
+    @staticmethod
     def _reindex_chat_fts(
-        conn: Any, chat_id: str, messages: List[Dict[str, Any]]
+        conn: Any,
+        chat_id: str,
+        messages: List[Dict[str, Any]],
+        *,
+        wanted: Optional[Dict[int, tuple[str, str, str]]] = None,
     ) -> None:
         """Bring *chat_id*'s FTS rows in line with freshly extracted message text.
 
@@ -273,6 +287,8 @@ class ChatSearchMixin:
         are deleted and inserted: trigram-indexing a long chat whole on every
         appended message held SQLite's write lock for up to a second.
         """
+        if wanted is None:
+            wanted = ChatSearchMixin._prepare_fts_rows(messages)
         # Take the write lock before reading the chat's rows, so a concurrent
         # write to the same chat can't slip in between and leave duplicates.
         conn.exec_driver_sql(f"DELETE FROM {FTS_ROWS_TABLE} WHERE id = -1")
@@ -287,10 +303,6 @@ class ChatSearchMixin:
                 stale.append(rowid)
             else:
                 indexed[index] = (rowid, role, digest)
-        wanted = {
-            r["index"]: (r["role"], r["text"], _text_digest(r["text"]))
-            for r in sanitize_messages(messages, role_filter=DEFAULT_ROLE_FILTER)
-        }
         inserts = []
         for index, (rowid, role, digest) in indexed.items():
             want = wanted.get(index)

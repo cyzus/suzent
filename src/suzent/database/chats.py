@@ -806,8 +806,7 @@ class ChatOperationsMixin:
         with _BASE_QUEUE_LOCK:
             _BASES_QUEUED.discard((self, chat_id))
         try:
-            with self.chat_log.lock(chat_id):
-                written = self.chat_log.write_base(chat_id)
+            written = self.chat_log.write_base_unlocked(chat_id)
             if written is None:
                 return False
             (size_before, mtime_before), seq, size, mtime_ns = written
@@ -1313,6 +1312,16 @@ class ChatOperationsMixin:
         self._settle_chat_log(
             chat_id, fold=messages is not None or agent_state is not None
         )
+        msg_summary = _message_summary(messages) if messages is not None else None
+        wanted_fts = (
+            self._prepare_fts_rows(messages)
+            if messages is not None and reindex and self.fts_available()
+            else None
+        )
+        if messages is not None:
+            self.chat_log.pre_externalize(messages[-4:])
+        if isinstance(agent_state, DumpedState) and agent_state.history:
+            self.chat_log.pre_externalize(agent_state.history[-4:])
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:
@@ -1353,7 +1362,7 @@ class ChatOperationsMixin:
 
             if messages is not None:
                 chat.messages = messages
-                _set_config_keys(session, chat_id, _message_summary(messages))
+                _set_config_keys(session, chat_id, msg_summary)
                 should_update_timestamp = True
 
             if context_usage is not None:
@@ -1374,7 +1383,7 @@ class ChatOperationsMixin:
 
             session.add(chat)
             if messages is not None and reindex:
-                self._reindex_in_session(session, chat_id, messages)
+                self._reindex_in_session(session, chat_id, messages, wanted=wanted_fts)
             self.commit_chat_changes(session, [chat_id])
         return True
 
@@ -1587,6 +1596,12 @@ class ChatOperationsMixin:
         """
         now = datetime.now()
         self._settle_chat_log(chat_id)
+        if append_display_messages:
+            self.chat_log.pre_externalize(append_display_messages)
+        if streamed_message is not None:
+            self.chat_log.pre_externalize(streamed_message)
+        if isinstance(agent_state, DumpedState) and agent_state.history:
+            self.chat_log.pre_externalize(agent_state.history[-4:])
         with self._session() as session:
             if expected_revision is not None:
                 claimed = session.execute(
@@ -1630,25 +1645,33 @@ class ChatOperationsMixin:
                     if cut and _is_draft_of_run(existing[cut - 1], draft_run_id):
                         cut -= 1
                     appended_messages = existing[:cut] + added + existing[cut:]
-                    chat.messages = appended_messages
-                    flag_modified(chat, "messages")
-                    # This is now a durable content write, so it owes the same
-                    # derived state as update_chat: without these, a search for
-                    # the trigger misses the chat and the sidebar preview stays
-                    # on the previous message whenever post-processing never runs.
-                    _set_config_keys(
-                        session, chat_id, _message_summary(appended_messages)
-                    )
 
             if streamed_message is not None:
                 from suzent.core.display_log import merge_streamed_message
 
+                base_messages = (
+                    appended_messages
+                    if appended_messages is not None
+                    else list(chat.messages or [])
+                )
                 appended_messages = merge_streamed_message(
-                    list(chat.messages or []), streamed_message
+                    base_messages, streamed_message
+                )
+
+            # Compute derived summary and FTS payloads BEFORE the first UPDATE
+            # acquires the process-wide SQLite write lock.
+            if appended_messages is not None:
+                msg_summary = _message_summary(appended_messages)
+                wanted_fts = (
+                    self._prepare_fts_rows(appended_messages)
+                    if self.fts_available()
+                    else None
                 )
                 chat.messages = appended_messages
                 flag_modified(chat, "messages")
-                _set_config_keys(session, chat_id, _message_summary(appended_messages))
+                _set_config_keys(session, chat_id, msg_summary)
+            else:
+                wanted_fts = None
 
             next_revision = (chat.state_revision or 0) + 1
             chat.agent_state = agent_state
@@ -1659,7 +1682,9 @@ class ChatOperationsMixin:
 
             session.add(chat)
             if appended_messages is not None:
-                self._reindex_in_session(session, chat_id, appended_messages)
+                self._reindex_in_session(
+                    session, chat_id, appended_messages, wanted=wanted_fts
+                )
             self.commit_chat_changes(session, [chat_id])
         _postprocess_metrics.snapshot_committed += 1
         return next_revision
@@ -1676,6 +1701,7 @@ class ChatOperationsMixin:
             True when the chat exists.
         """
         self._settle_chat_log(chat_id)
+        self.chat_log.pre_externalize(rows)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1685,13 +1711,17 @@ class ChatOperationsMixin:
             if not added:
                 return True
             messages = existing + added
+            msg_summary = _message_summary(messages)
+            wanted_fts = (
+                self._prepare_fts_rows(messages) if self.fts_available() else None
+            )
             chat.messages = messages
             flag_modified(chat, "messages")
-            _set_config_keys(session, chat_id, _message_summary(messages))
+            _set_config_keys(session, chat_id, msg_summary)
             chat.state_revision = (chat.state_revision or 0) + 1
             chat.updated_at = datetime.now()
             session.add(chat)
-            self._reindex_in_session(session, chat_id, messages)
+            self._reindex_in_session(session, chat_id, messages, wanted=wanted_fts)
             self.commit_chat_changes(session, [chat_id])
         return True
 
@@ -1714,6 +1744,16 @@ class ChatOperationsMixin:
         """
         now = datetime.now()
         self._settle_chat_log(chat_id)
+        msg_summary = _message_summary(messages) if messages is not None else None
+        wanted_fts = (
+            self._prepare_fts_rows(messages)
+            if messages is not None and self.fts_available()
+            else None
+        )
+        if messages is not None:
+            self.chat_log.pre_externalize(messages[-4:])
+        if isinstance(agent_state, DumpedState) and agent_state.history:
+            self.chat_log.pre_externalize(agent_state.history[-4:])
         with self._session() as session:
             # Claim the revision before reading so replay cannot race finalization.
             result = session.execute(
@@ -1737,8 +1777,8 @@ class ChatOperationsMixin:
             chat.agent_state = agent_state
             if messages is not None:
                 chat.messages = messages
-                _set_config_keys(session, chat_id, _message_summary(messages))
-                self._reindex_in_session(session, chat_id, messages)
+                _set_config_keys(session, chat_id, msg_summary)
+                self._reindex_in_session(session, chat_id, messages, wanted=wanted_fts)
             chat.finalized_revision = expected_revision
             chat.state_stage = "finalized"
             chat.state_updated_at = now
@@ -1821,7 +1861,14 @@ class ChatOperationsMixin:
             )
         )
 
-    def _reindex_in_session(self, session, chat_id: str, messages) -> None:
+    def _reindex_in_session(
+        self,
+        session,
+        chat_id: str,
+        messages,
+        *,
+        wanted: Optional[Dict[int, tuple[str, str, str]]] = None,
+    ) -> None:
         """Reindex a chat's FTS rows inside an open SQLModel session/transaction.
 
         Runs on the session's SQLAlchemy Connection so it shares the chat write's
@@ -1831,7 +1878,9 @@ class ChatOperationsMixin:
         try:
             if not self.fts_available():
                 return
-            self._reindex_chat_fts(session.connection(), chat_id, messages or [])
+            self._reindex_chat_fts(
+                session.connection(), chat_id, messages or [], wanted=wanted
+            )
         except Exception as exc:
             from suzent.logger import get_logger
 

@@ -767,6 +767,10 @@ def context_overhead_tokens(messages: list, limit: Optional[int] = None) -> int:
     return measured_overhead_tokens(messages, limit) or 0
 
 
+def _message_tokens(msg: Any) -> int:
+    return sum(_part_tokens(part) for part in getattr(msg, "parts", []))
+
+
 def estimate_tokens(
     messages: list, limit: int, fallback_overhead: int = 0
 ) -> TokenBudget:
@@ -777,9 +781,38 @@ def estimate_tokens(
     schemas, used only until the provider has measured a request to calibrate
     against.
     """
-    overhead = measured_overhead_tokens(messages, limit)
+    # Find the most recent measured request first, then sum message token
+    # estimates in a single pass instead of scanning `messages[:index]` and
+    # `messages` twice.
+    measured_index: Optional[int] = None
+    measured_input = 0
+    for index in range(len(messages) - 1, -1, -1):
+        usage = getattr(messages[index], "usage", None)
+        measured = int(getattr(usage, "input_tokens", 0) or 0)
+        if measured:
+            measured_index = index
+            measured_input = measured
+            break
+
+    prefix_tokens = 0
+    total_tokens = 0
+    for index, msg in enumerate(messages):
+        msg_tokens = _message_tokens(msg)
+        if measured_index is not None and index < measured_index:
+            prefix_tokens += msg_tokens
+        total_tokens += msg_tokens
+
+    overhead: Optional[int] = None
+    if measured_index is not None:
+        raw_overhead = measured_input - prefix_tokens
+        ceiling = int(
+            (limit or resolve_context_limit()) * MAX_PLAUSIBLE_CONTEXT_OVERHEAD_RATIO
+        )
+        if raw_overhead <= ceiling:
+            overhead = max(0, raw_overhead)
+
     return TokenBudget(
-        estimated_tokens=estimate_history_tokens(messages)
+        estimated_tokens=total_tokens
         + (fallback_overhead if overhead is None else overhead),
         limit=limit,
         trigger_threshold=compaction_trigger_tokens(limit) / limit if limit else 0.0,
@@ -962,7 +995,7 @@ class ContextCompressor:
         if not messages:
             return messages
 
-        budget = estimate_tokens(messages, self.context_limit)
+        budget = await asyncio.to_thread(estimate_tokens, messages, self.context_limit)
         if not budget.over_trigger:
             return messages
 

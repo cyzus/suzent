@@ -458,6 +458,18 @@ async def test_google_calendar_desktop_oauth(plugins, secrets, monkeypatch, tmp_
     assert (await restored.token_storage_adapter.get_tokens()).refresh_token == "r"
     assert integrations.build_toolset("google-calendar", calendar) is not None
 
+    # A 400 refresh failure must clear the dead stored token so subsequent turns
+    # don't reload and retry the same revoked refresh token forever.
+    import httpx
+
+    await restored._initialize()
+    ok = await restored._handle_refresh_response(
+        httpx.Response(400, json={"error": "invalid_grant"})
+    )
+    assert ok is False
+    assert await restored.token_storage_adapter.get_tokens() is None
+    assert not mcp_oauth.has_stored_tokens(key)
+
 
 def test_google_calendar_byoc_routes_store_and_clear_credentials(
     plugins, secrets, monkeypatch

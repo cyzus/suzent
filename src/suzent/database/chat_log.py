@@ -665,13 +665,42 @@ class ChatEventLog:
         target = self.media_root / digest
         if not target.exists():
             self.media_root.mkdir(parents=True, exist_ok=True)
-            partial = target.with_name(f"{digest}.{os.getpid()}.tmp")
-            with partial.open("wb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(partial, target)
+            partial = target.with_name(
+                f"{digest}.{os.getpid()}.{threading.get_ident()}.tmp"
+            )
+            try:
+                with partial.open("wb") as handle:
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(partial, target)
+            except BaseException:
+                try:
+                    partial.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                if not target.exists():
+                    raise
         return digest
+
+    def pre_externalize(self, value: Any) -> None:
+        """Persist any large strings in *value* to content-addressed media files.
+
+        Safe to call before taking SQLite or chat-log locks: media files are
+        immutable by SHA-256 digest, so the later locked ``_externalize`` pass
+        hits ``target.exists()`` without blocking other writers on media fsyncs.
+        """
+        if isinstance(value, str):
+            if len(value) >= MEDIA_THRESHOLD:
+                self._store_media(value)
+            return
+        if isinstance(value, list):
+            for item in value:
+                self.pre_externalize(item)
+            return
+        if isinstance(value, dict):
+            for item in value.values():
+                self.pre_externalize(item)
 
     def _externalize(self, value: Any) -> Any:
         if isinstance(value, str):
@@ -1439,19 +1468,18 @@ class ChatEventLog:
         written = file_stat[0] - end
         return written >= max(self.BASE_MIN_BYTES, self.BASE_GROWTH_FACTOR * size)
 
-    def write_base(
+    def _snapshot_for_base(
         self, chat_id: str
-    ) -> Optional[tuple[tuple[int, int], int, int, int]]:
-        """Append a base when one is due. The caller holds :meth:`lock`.
-
-        Returns the log's (size, mtime_ns) before the base, and the base's seq
-        with the log's new size and mtime_ns, or None when nothing was written.
-        """
+    ) -> Optional[tuple[Projection, int, dict[str, Any], tuple[int, int], int]]:
+        """Collect everything needed to serialize a base. Caller holds :meth:`lock`."""
         if not self.base_due(chat_id):
             return None
         # Folding learns where the latest base is, which may make one not due.
         projection, seq = self.logged(chat_id)
         if projection is None or seq == 0 or not self.base_due(chat_id):
+            return None
+        before = self.stat(chat_id)
+        if before is None:
             return None
         # Legacy replies without run timings get their end from the time their
         # first append was logged, which only the events before the base know.
@@ -1470,24 +1498,41 @@ class ChatEventLog:
         data = {
             "meta": {key: projection[key] for key in (*META_FIELDS, "config")},
             "run_ends": run_ends,
-            "messages": projection["messages"],
-            "checkpoint": projection.get("checkpoint"),
-            "state": projection["state"],
+            "messages": list(projection["messages"]),
+            "checkpoint": copy.deepcopy(projection.get("checkpoint")),
+            "state": {
+                **projection["state"],
+                "history": list(projection["state"].get("history", [])),
+            },
         }
+        end, _ = self._bases.get(chat_id, (0, 0))
+        return projection, seq, data, before, end
+
+    def _serialize_base(self, seq: int, data: dict[str, Any]) -> bytes:
         event = self._event(seq + 1, "base", self._externalize(data))
-        payload = (json.dumps(event, ensure_ascii=False, default=str) + "\n").encode(
+        return (json.dumps(event, ensure_ascii=False, default=str) + "\n").encode(
             "utf-8"
         )
-        path = self.path(chat_id)
-        before = self.stat(chat_id)
-        if before is None:
+
+    def _commit_base_payload(
+        self,
+        chat_id: str,
+        projection: Projection,
+        seq: int,
+        before: tuple[int, int],
+        end: int,
+        payload: bytes,
+    ) -> Optional[tuple[tuple[int, int], int, int, int]]:
+        """Append a pre-serialized base if the log has not moved. Caller holds :meth:`lock`."""
+        current_stat = self.stat(chat_id)
+        if current_stat != before or not self.base_due(chat_id):
             return None
-        end, _ = self._bases.get(chat_id, (0, 0))
         if before[0] - end < self.BASE_GROWTH_FACTOR * len(payload):
             # Far larger than the events since the last base: wait until a
             # base saves more than it costs.
             self._bases[chat_id] = (end, len(payload))
             return None
+        path = self.path(chat_id)
         try:
             with path.open("ab") as handle:
                 handle.write(payload)
@@ -1500,6 +1545,43 @@ class ChatEventLog:
         self._bases[chat_id] = (after[0], len(payload))
         self._remember(chat_id, projection, seq + 1, after)
         return before, seq + 1, after[0], after[1]
+
+    def write_base(
+        self, chat_id: str
+    ) -> Optional[tuple[tuple[int, int], int, int, int]]:
+        """Append a base when one is due. The caller holds :meth:`lock`.
+
+        Returns the log's (size, mtime_ns) before the base, and the base's seq
+        with the log's new size and mtime_ns, or None when nothing was written.
+        """
+        snapshot = self._snapshot_for_base(chat_id)
+        if snapshot is None:
+            return None
+        projection, seq, data, before, end = snapshot
+        payload = self._serialize_base(seq, data)
+        return self._commit_base_payload(chat_id, projection, seq, before, end, payload)
+
+    def write_base_unlocked(
+        self, chat_id: str
+    ) -> Optional[tuple[tuple[int, int], int, int, int]]:
+        """Append a base while keeping media externalization and JSON encoding off the chat lock.
+
+        Holding ``lock(chat_id)`` across a multi-megabyte JSON dump stalls any
+        concurrent writer for the same chat inside ``commit_chat_changes`` —
+        which already holds the process-wide SQLite write lock. Serializing
+        between two short lock acquisitions lets writers commit uninterrupted;
+        if the log advances in the meantime, this pass bails out cleanly.
+        """
+        with self.lock(chat_id):
+            snapshot = self._snapshot_for_base(chat_id)
+        if snapshot is None:
+            return None
+        projection, seq, data, before, end = snapshot
+        payload = self._serialize_base(seq, data)
+        with self.lock(chat_id):
+            return self._commit_base_payload(
+                chat_id, projection, seq, before, end, payload
+            )
 
     def _write(
         self, chat_id: str, events: list[Event], current: Optional[Projection]

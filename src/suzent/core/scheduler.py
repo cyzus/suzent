@@ -628,11 +628,12 @@ class SchedulerBrain(BaseBrain):
         now = datetime.now()
 
         try:
-            sync_heartbeat_tasks(db)
+            await asyncio.to_thread(sync_heartbeat_tasks, db)
         except Exception as e:
             logger.error(f"Failed to sync heartbeat tasks: {e}")
 
-        for job in db.list_cron_jobs(active_only=True):
+        active_jobs = await asyncio.to_thread(db.list_cron_jobs, active_only=True)
+        for job in active_jobs:
             if job.id in self._in_flight:
                 continue
 
@@ -640,7 +641,7 @@ class SchedulerBrain(BaseBrain):
                 continue
 
             if not job.next_run_at:
-                self._arm(db, job, after=now)
+                await asyncio.to_thread(self._arm, db, job, after=now)
                 continue
 
             if job.next_run_at > now:
@@ -651,7 +652,7 @@ class SchedulerBrain(BaseBrain):
                     f"Skipping missed run of scheduled task {job.id} "
                     f"(due {job.next_run_at.isoformat()}, catch_up=skip)"
                 )
-                self._arm(db, job, after=now)
+                await asyncio.to_thread(self._arm, db, job, after=now)
                 continue
 
             asyncio.create_task(self._execute_job(job.id))
@@ -659,7 +660,7 @@ class SchedulerBrain(BaseBrain):
     async def _execute_job(self, job_id: int):
         """Execute a single scheduled task."""
         db = get_database()
-        job = db.get_cron_job(job_id)
+        job = await asyncio.to_thread(db.get_cron_job, job_id)
         if not job or not job.active:
             return
 
@@ -678,15 +679,19 @@ class SchedulerBrain(BaseBrain):
                 # slide to the next tick rather than spending a retry -- five
                 # retries would otherwise deactivate the task during a
                 # conversation.
-                self._defer_bound_job(db, job)
+                await asyncio.to_thread(self._defer_bound_job, db, job)
                 return
 
             error = "Previous cron run is still active"
             logger.warning(f"Deferring cron job {job_id} -- {error.lower()}")
             now = datetime.now()
-            run_id = db.create_cron_run(job_id, now)
-            db.finish_cron_run(run_id, "error", error=error)
-            self._handle_retry(db, job_id, job.retry_count or 0, now, error)
+
+            def _record_busy_deferral() -> None:
+                run_id = db.create_cron_run(job_id, now)
+                db.finish_cron_run(run_id, "error", error=error)
+                self._handle_retry(db, job_id, job.retry_count or 0, now, error)
+
+            await asyncio.to_thread(_record_busy_deferral)
             return
 
         if job.source == HEARTBEAT_SOURCE:

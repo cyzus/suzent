@@ -163,6 +163,24 @@ def _oauth_class(*, google_calendar: bool = False):
             finally:
                 self.context.protocol_version = saved_version
 
+        async def _clear_stored_tokens(self) -> None:
+            storage = self.context.storage
+            token_store = getattr(storage, "_storage_oauth_token", None)
+            token_key_fn = getattr(storage, "_get_token_cache_key", None)
+            kv_store = getattr(storage, "_key_value_store", None)
+            expiry_key_fn = getattr(storage, "_get_token_expiry_cache_key", None)
+            if token_store is not None and callable(token_key_fn):
+                await token_store.delete(key=token_key_fn())
+                if kv_store is not None and callable(expiry_key_fn):
+                    await kv_store.delete(
+                        key=expiry_key_fn(),
+                        collection="mcp-oauth-token-expiry",
+                    )
+                return
+            clear = getattr(storage, "clear", None)
+            if callable(clear):
+                await clear()
+
         async def _handle_refresh_response(self, response) -> bool:
             previous_refresh = (
                 self.context.current_tokens.refresh_token
@@ -170,6 +188,17 @@ def _oauth_class(*, google_calendar: bool = False):
                 else None
             )
             ok = await super()._handle_refresh_response(response)
+            if not ok and 400 <= getattr(response, "status_code", 0) < 500:
+                # mcp's base handler only clears in-memory tokens and resets
+                # `_initialized = False`, which would otherwise reload the same
+                # rejected refresh token from persistent storage on every turn.
+                try:
+                    await self._clear_stored_tokens()
+                except Exception as exc:
+                    logger.debug(
+                        "Failed to clear rejected OAuth tokens from storage: {}", exc
+                    )
+                return False
             if (
                 ok
                 and previous_refresh

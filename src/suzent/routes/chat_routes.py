@@ -69,11 +69,12 @@ def _resolve_chat_runtime(chat_id: str | None, config: dict) -> str:
     config.  Consolidates the detection that ``chat()``, ``chat_send()``,
     and the steer routes all need.
     """
+    explicit = config.get("runtime")
+    if explicit:
+        return str(explicit).lower()
     # Config only: a full chat load here folded the whole log on every send.
     persisted = get_database().get_chat_config(chat_id) if chat_id else None
-    return str(
-        config.get("runtime") or (persisted or {}).get("runtime") or "native"
-    ).lower()
+    return str((persisted or {}).get("runtime") or "native").lower()
 
 
 class ForkChatRequest(BaseModel):
@@ -281,7 +282,9 @@ async def chat(request: Request) -> StreamingResponse:
         config_override = build_agent_config(
             config, require_social_tool=False, from_client=True
         )
-        effective_runtime = _resolve_chat_runtime(chat_id, config)
+        effective_runtime = await asyncio.to_thread(
+            _resolve_chat_runtime, chat_id, config
+        )
         if origin is not None:
             config_override["permission_mode"] = (
                 "full_access"
@@ -481,10 +484,10 @@ async def chat_send(request: Request) -> JSONResponse:
     config_override = build_agent_config(
         config, require_social_tool=False, from_client=True
     )
-    effective_runtime = _resolve_chat_runtime(chat_id, config)
+    effective_runtime = await asyncio.to_thread(_resolve_chat_runtime, chat_id, config)
     if is_background_streaming(chat_id):
-        if client_message_id is not None and get_database().has_client_message(
-            chat_id, client_message_id
+        if client_message_id is not None and await asyncio.to_thread(
+            get_database().has_client_message, chat_id, client_message_id
         ):
             return JSONResponse(
                 {"chat_id": chat_id, "client_message_id": client_message_id},
@@ -497,8 +500,12 @@ async def chat_send(request: Request) -> JSONResponse:
     # stopped turn left behind.
     prewritten: bool | None = False
     if not resume_approvals and not message.startswith("/"):
-        message, prewritten = prewrite_prompt(
-            chat_id, message, files_list, client_message_id=client_message_id
+        message, prewritten = await asyncio.to_thread(
+            prewrite_prompt,
+            chat_id,
+            message,
+            files_list,
+            client_message_id=client_message_id,
         )
         if prewritten is None:
             return JSONResponse(
@@ -619,9 +626,11 @@ async def steer_chat_send(request: Request) -> JSONResponse:
     config_override = build_agent_config(
         config, require_social_tool=False, from_client=True
     )
-    effective_runtime = _resolve_chat_runtime(chat_id, config)
+    effective_runtime = await asyncio.to_thread(_resolve_chat_runtime, chat_id, config)
     stop_stream(chat_id, reason="Steered by user")
-    message, prewritten = prewrite_prompt(chat_id, message, files_list)
+    message, prewritten = await asyncio.to_thread(
+        prewrite_prompt, chat_id, message, files_list
+    )
 
     stream_queue = register_background_stream(chat_id)
     attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
@@ -2472,11 +2481,11 @@ def _public_permission_mode(mode: str) -> str:
 
 async def get_permission_mode(request: Request) -> JSONResponse:
     chat_id = request.path_params["chat_id"]
-    chat = get_database().get_chat(chat_id)
-    if chat is None:
+    chat_config = await asyncio.to_thread(get_database().get_chat_config, chat_id)
+    if chat_config is None:
         return JSONResponse({"error": "Chat not found"}, status_code=404)
-    mode = str((chat.config or {}).get("permission_mode") or "default")
-    pre_plan_mode = str((chat.config or {}).get("pre_plan_permission_mode") or "")
+    mode = str(chat_config.get("permission_mode") or "default")
+    pre_plan_mode = str(chat_config.get("pre_plan_permission_mode") or "")
     mode = _public_permission_mode(mode)
     if pre_plan_mode not in _PERMISSION_MODES or pre_plan_mode == "plan":
         pre_plan_mode = ""
@@ -2503,12 +2512,12 @@ async def set_permission_mode(request: Request) -> JSONResponse:
     mode = str(data.get("mode") or "").strip().lower()
     restore_previous = bool(data.get("restorePrevious"))
     db = get_database()
-    chat = db.get_chat(chat_id)
-    if chat is None:
+    chat_config = await asyncio.to_thread(db.get_chat_config, chat_id)
+    if chat_config is None:
         return JSONResponse({"error": "Chat not found"}, status_code=404)
 
-    current_mode = str((chat.config or {}).get("permission_mode") or "default")
-    pre_plan_mode = str((chat.config or {}).get("pre_plan_permission_mode") or "")
+    current_mode = str(chat_config.get("permission_mode") or "default")
+    pre_plan_mode = str(chat_config.get("pre_plan_permission_mode") or "")
     if restore_previous:
         if current_mode != "plan":
             return JSONResponse(
@@ -2539,7 +2548,7 @@ async def set_permission_mode(request: Request) -> JSONResponse:
         )
     elif current_mode == "plan" and mode != "plan":
         updates["pre_plan_permission_mode"] = None
-    db.merge_chat_config(chat_id, updates)
+    await asyncio.to_thread(db.merge_chat_config, chat_id, updates)
 
     # Make the chosen mode the baseline for new chats. `plan` is intentionally
     # excluded: it is a transient per-task state (the code stashes the prior
@@ -2550,7 +2559,8 @@ async def set_permission_mode(request: Request) -> JSONResponse:
             from suzent.config import PROJECT_DIR, USER_CONFIG_DIR
             from suzent.permissions.loader import persist_default_permission_mode
 
-            persist_default_permission_mode(
+            await asyncio.to_thread(
+                persist_default_permission_mode,
                 PROJECT_DIR,
                 logger,
                 mode,
@@ -2593,7 +2603,9 @@ async def steer_chat(request: Request) -> StreamingResponse:
         config_override = build_agent_config(
             config, require_social_tool=False, from_client=True
         )
-        effective_runtime = _resolve_chat_runtime(chat_id, config)
+        effective_runtime = await asyncio.to_thread(
+            _resolve_chat_runtime, chat_id, config
+        )
 
         if effective_runtime == "acp":
             from suzent.acp.runtime import stream_acp_steer

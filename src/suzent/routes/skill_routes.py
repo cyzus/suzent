@@ -19,7 +19,7 @@ async def get_skills(request):
     Get list of available skills with metadata.
     """
     chat_id = request.query_params.get("chat_id")
-    manager = get_skill_manager_for_chat(chat_id)
+    manager = await asyncio.to_thread(get_skill_manager_for_chat, chat_id)
     skills = manager.loader.list_skills()
 
     response_data = [
@@ -62,7 +62,7 @@ async def toggle_skill(request):
         return JSONResponse({"error": "Skill id is required"}, status_code=400)
 
     chat_id = request.query_params.get("chat_id")
-    manager = get_skill_manager_for_chat(chat_id)
+    manager = await asyncio.to_thread(get_skill_manager_for_chat, chat_id)
 
     # Check if skill exists
     skill = manager.loader.get_skill(skill_name)
