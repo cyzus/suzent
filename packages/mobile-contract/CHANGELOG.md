@@ -12,6 +12,7 @@
 - Align daily brief and resolved status mark colors across desktop and mobile
 - Render resolved status marks as neutral borderless checkmarks
 - Dictate chat messages offline on iOS and Android, with optional TinyASR on desktop
+- Stabilize DashScope Qwen-Omni realtime sessions and error recovery
 
 ## [mobile-v0.16.3] - 2026-12-26
 
