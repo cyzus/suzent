@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { BrutalSelect } from '../BrutalSelect';
+import { BrutalButton } from '../BrutalButton';
 import { useI18n } from '../../i18n';
 import type { AGUIPart, ApprovalRememberScope, PermissionAction } from '../../types/agui';
 import { isImeComposing } from '../../lib/ime';
@@ -13,6 +14,7 @@ import {
 
 interface PermissionApprovalDockProps {
   parts: AGUIPart[];
+  verification?: { retry?: () => void };
   chatId?: string | null;
   onDecision: (
     approvalId: string,
@@ -200,8 +202,9 @@ function getActionCommand(action: PermissionAction): ActionCommand | null {
 
 const ApprovalCard: React.FC<{
   approval: PendingApproval;
+  verification?: PermissionApprovalDockProps['verification'];
   onDecision: PermissionApprovalDockProps['onDecision'];
-}> = ({ approval, onDecision }) => {
+}> = ({ approval, verification, onDecision }) => {
   const { t } = useI18n();
   const isMac = React.useMemo(
     () => detectDesktopPlatform(navigator.userAgent, navigator.platform) === 'macos',
@@ -269,6 +272,7 @@ const ApprovalCard: React.FC<{
 
   const submitAction = React.useCallback(
     (action: PermissionAction, actionFeedback?: string) => {
+      if (verification) return;
       onDecision(
         approval.approvalId,
         approval.toolCallId,
@@ -279,7 +283,7 @@ const ApprovalCard: React.FC<{
         action.behavior === 'deny' ? actionFeedback?.trim() || undefined : undefined
       );
     },
-    [approval, onDecision]
+    [approval, onDecision, verification]
   );
 
   const selectAction = React.useCallback(
@@ -291,7 +295,7 @@ const ApprovalCard: React.FC<{
 
   const rejectAction = orderedActions.find((action) => action.behavior === 'deny');
   React.useEffect(() => {
-    if (editingFeedback) return;
+    if (editingFeedback || verification) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isImeComposing(event)) return;
       const target = event.target as HTMLElement | null;
@@ -310,7 +314,7 @@ const ApprovalCard: React.FC<{
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedAction, selectAction, editingFeedback, isMac]);
+  }, [selectedAction, selectAction, editingFeedback, isMac, verification]);
 
   const actionLabel = (action: PermissionAction): string => {
     if (action.scope === 'once') return t('permissionDock.once');
@@ -392,7 +396,28 @@ const ApprovalCard: React.FC<{
       )}
 
       <div className="permission-dock-controls mx-4 mb-3 mt-4 border-t border-neutral-200 pt-3 dark:border-zinc-700">
-        <div className="permission-dock-persistent flex h-full items-center gap-3">
+        {verification && (
+          <div
+            role="status"
+            className="flex h-9 items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400"
+          >
+            {verification.retry ? (
+              <>
+                {t('permissionDock.checkFailed')}
+                <BrutalButton size="xs" onClick={verification.retry}>
+                  {t('common.retry')}
+                </BrutalButton>
+              </>
+            ) : (
+              t('permissionDock.checking')
+            )}
+          </div>
+        )}
+        <div
+          className={
+            verification ? 'hidden' : 'permission-dock-persistent flex h-full items-center gap-3'
+          }
+        >
           {rejectAction && (
             <input
               ref={feedbackInputRef}
@@ -499,6 +524,7 @@ const ApprovalCard: React.FC<{
 export const PermissionApprovalDock: React.FC<PermissionApprovalDockProps> = ({
   parts,
   chatId,
+  verification,
   onDecision,
 }) => {
   const [approval] = React.useMemo(() => getPendingApprovals(parts), [parts]);
@@ -510,7 +536,12 @@ export const PermissionApprovalDock: React.FC<PermissionApprovalDockProps> = ({
 
   return (
     <div className="pb-1 pr-1">
-      <ApprovalCard key={approval.approvalId} approval={approval} onDecision={onDecision} />
+      <ApprovalCard
+        key={approval.approvalId}
+        approval={approval}
+        verification={verification}
+        onDecision={onDecision}
+      />
     </div>
   );
 };

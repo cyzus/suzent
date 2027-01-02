@@ -49,6 +49,88 @@ afterEach(() => {
 });
 
 describe('useAGUI with a second stream', () => {
+  it.each(['saved', 'new'])('detects a %s run on the first checkpoint snapshot', async (runId) => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(cb, 0));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+    const stream = openStream();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream.response));
+    let hook!: ReturnType<typeof useAGUI>;
+    const Probe: React.FC = () => {
+      hook = useAGUI({ url: '/chat' });
+      return null;
+    };
+    renderToStaticMarkup(<Probe />);
+    const onStreamStart = vi.fn();
+    const seedParts = [{ type: 'text' as const, text: 'before approval' }];
+    const result = hook.sendMessage(
+      { chat_id: 'A' },
+      {
+        urlOverride: '/chat/live',
+        seedParts,
+        baseParts: seedParts,
+        resumeCursor: { runId: 'saved', seq: 1 },
+        onStreamStart,
+      }
+    );
+    stream.push(snapshot(runId, 'reply'));
+    stream.push({ type: 'STREAM_END', run_id: runId, seq: 1, persisted: true });
+    await expect(result).resolves.toBe(true);
+    expect(onStreamStart.mock.calls).toEqual(runId === 'saved' ? [[false]] : [[false], [true]]);
+    expect(hook.getParts().map((part) => part.text)).toEqual(
+      runId === 'saved' ? ['before approval', 'reply'] : ['reply']
+    );
+  });
+
+  it('resumes from the last applied event, ignoring duplicates and replacing an expired run', async () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(cb, 0));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+    const first = openStream();
+    const resumed = openStream();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(first.response)
+      .mockResolvedValueOnce(resumed.response);
+    vi.stubGlobal('fetch', fetch);
+    let hook!: ReturnType<typeof useAGUI>;
+    const Probe: React.FC = () => {
+      hook = useAGUI({ url: '/chat' });
+      return null;
+    };
+    renderToStaticMarkup(<Probe />);
+    const urlOverride = '/chat/live';
+    const run = hook.sendMessage({ chat_id: 'A' }, { urlOverride });
+    first.push(snapshot('run-a', 'step'));
+    first.push(content('run-a', 2, ' one'));
+    await flush();
+    const seedParts = hook.getParts();
+    const resumeCursor = hook.getCursor();
+    expect(resumeCursor).toEqual({ runId: 'run-a', seq: 2 });
+    hook.stopSilently();
+    hook.clearParts();
+    first.push(content('run-a', 3, ' stale'));
+    await run;
+    expect(hook.getCursor()).toBeUndefined();
+
+    const next = hook.sendMessage({ chat_id: 'A' }, { urlOverride, seedParts, resumeCursor });
+    await flush();
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+      run_id: 'run-a',
+      after_seq: 2,
+    });
+    expect(hook.getParts()[0].text).toBe('step one');
+    expect(hook.getCursor()).toEqual(resumeCursor);
+    resumed.push(content('run-a', 2, ' one'));
+    resumed.push(content('run-a', 3, ' two'));
+    await flush();
+    expect(hook.getParts()[0].text).toBe('step one two');
+    expect(hook.getCursor()?.seq).toBe(3);
+    resumed.push(snapshot('replacement', 'new run'));
+    resumed.push({ type: 'STREAM_END', run_id: 'replacement', seq: 1, persisted: true });
+    await expect(next).resolves.toBe(true);
+    expect(hook.getParts().map((part) => part.text)).toEqual(['new run']);
+    expect(hook.getCursor()).toEqual({ runId: 'replacement', seq: 1 });
+  });
+
   it('stops folding the first stream into the buffer the second one owns', async () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(cb, 0));
     vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));

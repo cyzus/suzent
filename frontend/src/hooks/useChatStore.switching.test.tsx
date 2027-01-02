@@ -31,6 +31,7 @@ vi.mock('./useProjects', () => ({
 }));
 
 vi.mock('./useEventBus', () => ({
+  isBusStreaming: (chatId: string) => chatId === 'running',
   subscribeToBusPayloads: () => () => {},
   useEventBus: () => ({
     activeStreams: new Set<string>(),
@@ -229,6 +230,47 @@ describe('fork pre-seeding and snapshot helpers', () => {
 });
 
 describe('ChatProvider seedChatSnapshot and loadChat deduplication', () => {
+  it('opens a cached active stream without reading history again until reconciliation', async () => {
+    stubMemoryStorage();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(Response.json({ id: 'running', messages: [], config: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = captureStore();
+    store.seedChatSnapshot('running', { messages: [{ role: 'user', content: 'ok' }], config: {} });
+    store.streamCheckpoints.save('running', {
+      role: 'assistant',
+      parts: [{ type: 'tool', toolCallId: 'step' }],
+      cursor: { runId: 'run', seq: 7 },
+    });
+    await store.loadChat('running', { force: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await store.loadChat('running', { force: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks a fresh tool checkpoint when opening a chat', async () => {
+    stubMemoryStorage();
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({
+        id: 'away',
+        messages: [{ role: 'assistant', content: 'Done' }],
+        config: {},
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const store = captureStore();
+    store.seedChatSnapshot('away', {
+      messages: [
+        { role: 'user', content: 'ok' },
+        { role: 'assistant', content: '', parts: [{ type: 'tool', state: 'completed' }] },
+      ],
+      config: {},
+    });
+    await store.loadChat('away', { authoritative: true, preferFreshCache: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('skips network fetch when switching to a freshly seeded fork/adopt snapshot', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-15T10:00:00Z'));

@@ -168,7 +168,11 @@ export const SuzentBotMark: React.FC<SuzentBotMarkProps> = React.memo(
       const draw = (now: number): boolean => {
         configRef.current.reducedMotion = readReducedMotion();
         configRef.current.dark = readDark();
-        configRef.current.bounds = readBounds(svg, configRef.current.size);
+        // Only gaze tracking needs screen coordinates. A layout read on mount
+        // otherwise forces the entire incoming transcript to lay out early.
+        if (configRef.current.pointerClient) {
+          configRef.current.bounds = readBounds(svg, configRef.current.size);
+        }
         const frame = engine.step(now);
         applySuzentBotScene(svg, frame);
         return frame.settled || Boolean(configRef.current.reducedMotion) || !playingRef.current;
@@ -216,7 +220,6 @@ export const SuzentBotMark: React.FC<SuzentBotMarkProps> = React.memo(
     useEffect(() => {
       if (!interactive || !isActive) return undefined;
       const move = (event: PointerEvent) => {
-        configRef.current.bounds = readBounds(svgRef.current, configRef.current.size);
         configRef.current.pointerClient = { x: event.clientX, y: event.clientY };
         kickRef.current();
       };

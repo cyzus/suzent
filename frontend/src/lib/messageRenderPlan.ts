@@ -49,6 +49,15 @@ function isTurnBoundary(message: Message): boolean {
   return false;
 }
 
+/** Start with the latest prompt and its reply. Bound long legacy tool runs too. */
+export function initialTranscriptStart(messages: Message[]): number {
+  const floor = Math.max(0, messages.length - 6);
+  for (let i = messages.length - 1; i >= floor; i--) {
+    if (isTurnBoundary(messages[i]) || messages[i].role === 'canvas_action') return i;
+  }
+  return floor;
+}
+
 function parseTimestamp(value?: string): number | undefined {
   if (!value) return undefined;
   const parsed = new Date(value).getTime();

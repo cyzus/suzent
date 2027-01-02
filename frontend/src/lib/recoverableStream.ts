@@ -4,10 +4,13 @@ export interface StreamEvent {
   [key: string]: unknown;
 }
 
-export interface StreamBatch {
-  reset: boolean;
-  /** The run these events belong to, so a caller can name it back to the backend. */
+export interface StreamCursor {
   runId: string;
+  seq: number;
+}
+
+export interface StreamBatch extends StreamCursor {
+  reset: boolean;
   events: StreamEvent[];
   /** Wall-clock start of the run, carried by reset snapshots. */
   startedAtMs?: number;
@@ -54,11 +57,13 @@ export async function* recoverableStream(
   body: Record<string, unknown>,
   signal: AbortSignal,
   onStart: () => void,
-  startRequest?: { url: string; body: Record<string, unknown> }
+  startRequest?: { url: string; body: Record<string, unknown> },
+  resume?: StreamCursor
 ): AsyncGenerator<StreamBatch> {
-  let runId: string | undefined;
-  let seq: number | undefined;
-  let lastRunId: string | undefined;
+  let runId = resume?.runId;
+  let seq = resume?.seq;
+  // The first snapshot can already belong to a newer turn than the saved cursor.
+  let lastRunId = resume?.runId;
   let started = false;
   let failures = 0;
   let initialRequest = startRequest;
@@ -127,6 +132,7 @@ export async function* recoverableStream(
             failures = 0;
             yield {
               reset: true,
+              seq,
               runId: frame.run_id,
               events: frame.events as StreamEvent[],
               startedAtMs: Number.isFinite(frame.started_at_ms)
@@ -144,7 +150,8 @@ export async function* recoverableStream(
             if (nextSeq <= seq) continue;
             seq = nextSeq;
             failures = 0;
-            yield { reset: false, runId: frame.run_id, events: [frame.event as StreamEvent] };
+            lastRunId = frame.run_id;
+            yield { reset: false, runId: frame.run_id, seq, events: [frame.event as StreamEvent] };
           } else if (frame.type === 'STREAM_END') {
             if (frame.superseded === true) {
               runId = undefined;
