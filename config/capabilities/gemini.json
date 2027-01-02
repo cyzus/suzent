@@ -199,8 +199,8 @@
         "/v1/completions",
         "/v1/batch"
       ],
-      "input_cost_per_token": 7.5e-07,
-      "output_cost_per_token": 3.75e-06
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06
     },
     "gemini/gemini-flash-lite-latest": {
       "mode": "chat",
@@ -837,8 +837,8 @@
         "/v1/completions",
         "/v1/batch"
       ],
-      "input_cost_per_token": 7.5e-07,
-      "output_cost_per_token": 3.75e-06
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06
     },
     "gemini/imagen-3.0-fast-generate-001": {
       "mode": "image_generation"
@@ -864,8 +864,8 @@
         "/v1/batch"
       ],
       "supports_video": true,
-      "input_cost_per_token": 1e-06,
-      "output_cost_per_token": 5e-06
+      "input_cost_per_token": 2e-06,
+      "output_cost_per_token": 1e-05
     },
     "gemini/gemini-3.7-flash": {
       "mode": "chat",
@@ -882,8 +882,8 @@
         "/v1/completions",
         "/v1/batch"
       ],
-      "input_cost_per_token": 7.5e-07,
-      "output_cost_per_token": 3.75e-06
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06
     },
     "gemini/gemini-robotics-er-2-streaming-preview": {
       "mode": "chat",
@@ -896,8 +896,8 @@
       "max_output_tokens": 65536,
       "supports_reasoning": true,
       "supports_video": true,
-      "input_cost_per_token": 1e-06,
-      "output_cost_per_token": 5e-06
+      "input_cost_per_token": 2e-06,
+      "output_cost_per_token": 1e-05
     },
     "gemini/gemini-3.5-live-translate-preview": {
       "mode": "chat",
@@ -926,8 +926,8 @@
         "/v1/completions",
         "/v1/batch"
       ],
-      "input_cost_per_token": 7.5e-07,
-      "output_cost_per_token": 3.75e-06
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06
     },
     "gemini/gemini-omni-1.1-flash": {
       "mode": "chat",
@@ -1008,8 +1008,8 @@
       "max_input_tokens": 8192,
       "max_output_tokens": 16384,
       "supports_prompt_caching": false,
-      "input_cost_per_token": 5e-07,
-      "output_cost_per_token": 9e-06
+      "input_cost_per_token": 1e-06,
+      "output_cost_per_token": 1.8e-05
     },
     "gemini/gemini-3.8-flash-lite-tts": {
       "mode": "tts",
@@ -1019,8 +1019,8 @@
       "max_input_tokens": 8192,
       "max_output_tokens": 16384,
       "supports_prompt_caching": false,
-      "input_cost_per_token": 5e-07,
-      "output_cost_per_token": 6e-06
+      "input_cost_per_token": 1e-06,
+      "output_cost_per_token": 1.2e-05
     },
     "gemini/lyria-realtime-exp": {
       "mode": "chat",

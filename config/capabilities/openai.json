@@ -875,8 +875,7 @@
       "supported_endpoints": [
         "/v1/chat/completions",
         "/v1/responses",
-        "/v1/realtime",
-        "/v1/batch"
+        "/v1/realtime"
       ],
       "max_input_tokens": 128000,
       "max_output_tokens": 16384,
@@ -915,8 +914,7 @@
       "supported_endpoints": [
         "/v1/chat/completions",
         "/v1/responses",
-        "/v1/realtime",
-        "/v1/batch"
+        "/v1/realtime"
       ],
       "max_input_tokens": 128000,
       "max_output_tokens": 16384,
@@ -988,8 +986,7 @@
       "supported_endpoints": [
         "/v1/chat/completions",
         "/v1/responses",
-        "/v1/realtime",
-        "/v1/batch"
+        "/v1/realtime"
       ],
       "max_input_tokens": 128000,
       "max_output_tokens": 16384,
@@ -1277,8 +1274,7 @@
       "supported_endpoints": [
         "/v1/chat/completions",
         "/v1/responses",
-        "/v1/realtime",
-        "/v1/batch"
+        "/v1/realtime"
       ],
       "max_input_tokens": 128000,
       "max_output_tokens": 16384,
@@ -1848,7 +1844,6 @@
       "mode": "chat",
       "supported_endpoints": [
         "/v1/chat/completions",
-        "/v1/batch",
         "/v1/responses"
       ],
       "max_input_tokens": 922000,
