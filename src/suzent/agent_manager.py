@@ -18,7 +18,11 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import DeferredToolRequests
 
 from suzent.core.agent_deps import AgentDeps
-from suzent.core.model_factory import build_thinking_settings, create_pydantic_ai_model
+from suzent.core.model_factory import (
+    bind_model_cache_loop,
+    build_thinking_settings,
+    create_pydantic_ai_model,
+)
 from suzent.core.providers import get_enabled_models_from_db
 
 from suzent.config import CONFIG
@@ -37,6 +41,7 @@ logger = get_logger(__name__)
 # --- Agent State ---
 agent_instance: Optional[Agent] = None
 agent_config: Optional[dict] = None
+_agent_generation: int = 0
 agent_lock = asyncio.Lock()
 
 # Tools hidden by the user after native ToolSearch discovered them. This is
@@ -592,7 +597,8 @@ _TRANSIENT_KEYS = {
 
 def invalidate_agent() -> None:
     """Build a fresh agent on the next request, e.g. after a plugin added tools."""
-    global agent_instance
+    global agent_instance, _agent_generation
+    _agent_generation += 1
     agent_instance = None
 
 
@@ -625,7 +631,12 @@ async def get_or_create_agent(config: Dict[str, Any], reset: bool = False) -> Ag
             # served to whoever the agent is reused for next. Core memory is
             # resolved per run from ctx.deps instead — see
             # prompts.inject_memory_context.
-            agent_instance = create_agent(config)
-            agent_config = config
+            generation = _agent_generation
+            with bind_model_cache_loop(asyncio.get_running_loop()):
+                built = await asyncio.to_thread(create_agent, config)
+            if _agent_generation == generation:
+                agent_instance = built
+                agent_config = config
+            return built
 
         return agent_instance
