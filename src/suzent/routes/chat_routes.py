@@ -54,6 +54,10 @@ from suzent.core.stream_registry import (
 logger = get_logger(__name__)
 _chat_send_tasks: set[asyncio.Task[None]] = set()
 _worktree_cleanup_tasks: set[asyncio.Task[Any]] = set()
+# Chats currently awaiting prompt persistence before registering a background
+# stream. Maps chat_id -> client_message_id so concurrent /chat/send requests
+# cannot both pass is_background_streaming() and overwrite each other.
+_in_flight_chat_sends: dict[str, str | None] = {}
 
 
 def _schedule_worktree_cleanup(coro: Any) -> None:
@@ -485,6 +489,16 @@ async def chat_send(request: Request) -> JSONResponse:
         config, require_social_tool=False, from_client=True
     )
     effective_runtime = await asyncio.to_thread(_resolve_chat_runtime, chat_id, config)
+    if chat_id in _in_flight_chat_sends:
+        if (
+            client_message_id is not None
+            and _in_flight_chat_sends[chat_id] == client_message_id
+        ):
+            return JSONResponse(
+                {"chat_id": chat_id, "client_message_id": client_message_id},
+                status_code=202,
+            )
+        return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
     if is_background_streaming(chat_id):
         if client_message_id is not None and await asyncio.to_thread(
             get_database().has_client_message, chat_id, client_message_id
@@ -495,26 +509,34 @@ async def chat_send(request: Request) -> JSONResponse:
             )
         return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
 
-    # Whether this route wrote the turn's user row, which the turn cannot infer:
-    # a prompt sent again after being stopped looks exactly like the row the
-    # stopped turn left behind.
-    prewritten: bool | None = False
-    if not resume_approvals and not message.startswith("/"):
-        message, prewritten = await asyncio.to_thread(
-            prewrite_prompt,
-            chat_id,
-            message,
-            files_list,
-            client_message_id=client_message_id,
-        )
-        if prewritten is None:
-            return JSONResponse(
-                {"chat_id": chat_id, "client_message_id": client_message_id},
-                status_code=202,
+    # Reserve this chat synchronously before awaiting prompt persistence so a
+    # second concurrent /chat/send cannot pass the busy check and supersede our
+    # stream. Released only after register_background_stream() takes over or on
+    # duplicate/error exit.
+    _in_flight_chat_sends[chat_id] = client_message_id
+    try:
+        # Whether this route wrote the turn's user row, which the turn cannot infer:
+        # a prompt sent again after being stopped looks exactly like the row the
+        # stopped turn left behind.
+        prewritten: bool | None = False
+        if not resume_approvals and not message.startswith("/"):
+            message, prewritten = await asyncio.to_thread(
+                prewrite_prompt,
+                chat_id,
+                message,
+                files_list,
+                client_message_id=client_message_id,
             )
+            if prewritten is None:
+                return JSONResponse(
+                    {"chat_id": chat_id, "client_message_id": client_message_id},
+                    status_code=202,
+                )
 
-    stream_queue = register_background_stream(chat_id)
-    attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+        stream_queue = register_background_stream(chat_id)
+        attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+    finally:
+        _in_flight_chat_sends.pop(chat_id, None)
 
     approvals_already_resolved = False
     if resume_approvals:

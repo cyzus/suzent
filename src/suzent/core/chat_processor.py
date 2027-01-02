@@ -866,9 +866,21 @@ class ChatProcessor:
         record_turn_config(chat_id, config, getattr(agent, "_model_id", None))
 
         # 3. Build AgentDeps (replaces inject_chat_context)
+        running_loop = asyncio.get_running_loop()
         deps = await asyncio.to_thread(
-            build_agent_deps, chat_id=chat_id, user_id=user_id, config=config
+            build_agent_deps,
+            chat_id=chat_id,
+            user_id=user_id,
+            config=config,
         )
+        if (
+            getattr(deps, "channel_manager", None) is not None
+            and getattr(deps, "event_loop", None) is None
+        ):
+            # Desktop social fallback inside build_agent_deps cannot read
+            # asyncio.get_running_loop() from the worker thread; restore the
+            # owning loop here without changing build_agent_deps' call signature.
+            deps.event_loop = running_loop
         deps.model_id = getattr(agent, "_model_id", None) or config.get("model")
         deps.incoming_citation_sources = list(incoming_citation_sources or [])
         deps.message_origin = None if resume_approvals else message_origin

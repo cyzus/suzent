@@ -73,3 +73,64 @@ def test_a_heartbeat_stream_gets_the_check_in_prompt(
     sent = str(mock_process_turn.call_args)
     assert "Background Heartbeat Check" in sent
     assert "- check email" in sent
+
+
+async def test_concurrent_chat_send_rejects_second_request_while_prewriting(
+    monkeypatch, temp_db
+):
+    """A second /chat/send arriving during off-loop prewrite must get 409, not supersede."""
+    import asyncio
+    import threading
+    from unittest.mock import MagicMock
+
+    from suzent.core.chat_processor import ChatProcessor
+    from suzent.routes import chat_routes
+
+    monkeypatch.setattr(chat_routes, "get_database", lambda: temp_db)
+    chat_id = temp_db.create_chat("Concurrent send", {})
+
+    entered = threading.Event()
+    release = threading.Event()
+    prewrite_calls: list[str] = []
+
+    def slow_prewrite(cid, msg, files, client_message_id=None):
+        prewrite_calls.append(msg)
+        entered.set()
+        assert release.wait(5), "prewrite was never released"
+        return msg, True
+
+    async def fake_process_turn(*args, **kwargs):
+        yield 'data: {"type": "RUN_FINISHED"}\n\n'
+
+    monkeypatch.setattr(chat_routes, "prewrite_prompt", slow_prewrite)
+    monkeypatch.setattr(ChatProcessor, "process_turn", fake_process_turn)
+
+    def _make_request(payload: dict):
+        req = MagicMock()
+
+        async def _json():
+            return payload
+
+        req.json = _json
+        return req
+
+    req1 = _make_request({"chat_id": chat_id, "message": "first"})
+    req2 = _make_request({"chat_id": chat_id, "message": "second"})
+
+    task1 = asyncio.create_task(chat_routes.chat_send(req1))
+    await asyncio.to_thread(entered.wait, 3)
+
+    resp2 = await chat_routes.chat_send(req2)
+    release.set()
+    resp1 = await task1
+
+    # Wait for the background turn task spawned by resp1 to settle.
+    if chat_routes._chat_send_tasks:
+        await asyncio.gather(
+            *list(chat_routes._chat_send_tasks), return_exceptions=True
+        )
+
+    assert resp1.status_code == 202
+    assert resp2.status_code == 409
+    assert prewrite_calls == ["first"]
+    assert chat_id not in chat_routes._in_flight_chat_sends

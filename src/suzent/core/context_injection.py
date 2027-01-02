@@ -40,6 +40,7 @@ def build_agent_deps(
     chat_id: str,
     user_id: str = None,
     config: Optional[dict] = None,
+    event_loop: Optional[asyncio.AbstractEventLoop] = None,
 ) -> AgentDeps:
     """
     Build an AgentDeps instance from chat configuration.
@@ -217,7 +218,7 @@ def build_agent_deps(
     runtime = _get_config_value(config, "_runtime", {})
     social_ctx = _get_config_value(config, "social_context", {})
     channel_manager = runtime.get("channel_manager") if runtime else None
-    event_loop = runtime.get("event_loop") if runtime else None
+    resolved_event_loop = runtime.get("event_loop") if runtime else None
 
     # Desktop mode fallback for social
     if not channel_manager:
@@ -227,10 +228,14 @@ def build_agent_deps(
             brain = get_active_social_brain()
             if brain:
                 channel_manager = brain.channel_manager
-                try:
-                    event_loop = asyncio.get_running_loop()
-                except RuntimeError:
-                    event_loop = None
+                if resolved_event_loop is None:
+                    if event_loop is not None:
+                        resolved_event_loop = event_loop
+                    else:
+                        try:
+                            resolved_event_loop = asyncio.get_running_loop()
+                        except RuntimeError:
+                            resolved_event_loop = None
         except Exception:
             pass
 
@@ -312,7 +317,7 @@ def build_agent_deps(
         path_resolver=path_resolver,
         memory_manager=memory_manager,
         channel_manager=channel_manager,
-        event_loop=event_loop,
+        event_loop=resolved_event_loop,
         social_context=social_ctx,
         skill_manager=skill_manager,
         repository_agent_files=repository_agent_files,
