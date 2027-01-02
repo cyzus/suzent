@@ -46,7 +46,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
         status = R.string.voice_connecting
         transcript = ""
         job = scope.launch {
-            val frames = Channel<Any>(128)
+            val frames = Channel<Any>(1024)
             try {
                 val (client, chatId, projectId) = prepare()
                 ensureActive()
@@ -105,7 +105,9 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
         var echo: AcousticEchoCanceler? = null
         var capture: Job? = null
         var playback: Job? = null
-        val audio = Channel<Pair<Int, ByteArray>>(128)
+        // Providers such as Qwen-Omni stream audio far faster than real time (~5-6x);
+        // keep enough headroom for long replies while playback drains at 1x.
+        val audio = Channel<Pair<Int, ByteArray>>(1024)
         val playbackEpoch = java.util.concurrent.atomic.AtomicInteger()
         try {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -175,7 +177,7 @@ class VoiceSession(private val context: Context, private val scope: CoroutineSco
                             while (audio.tryReceive().isSuccess) { }
                             track.pause(); track.flush(); track.play()
                         }
-                        "error" -> error("Voice service unavailable")
+                        "error" -> error(message.optString("message").ifEmpty { "Voice service unavailable" })
                         "closed" -> break
                     }
                 }
