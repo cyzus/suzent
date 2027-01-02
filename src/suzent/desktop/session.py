@@ -2975,6 +2975,14 @@ class DesktopSession:
         finally:
             self.reactive_owner, self.reactive_status = previous
 
+    def clear_perform_frames(self) -> None:
+        """Release task screenshots without invalidating exposed element IDs."""
+        self.store.ring.clear()
+        self.store.latest_frame = None
+        self._last_pre_frame = None
+        self._last_settled_frame = None
+        self.last_post_action_frame = None
+
     async def _wait_for_region(
         self,
         spec: RegionWait,
