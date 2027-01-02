@@ -1,5 +1,8 @@
 import presentation from '../../../packages/presentation/tokens.json';
 import type { Message } from '../types/api';
+import type { AGUIPart } from '../types/agui';
+import { parseTrigger } from './triggerRows';
+import { mergeLiveToolContinuation } from './toolCallReconciliation';
 import { collectRunTimings, recordedWorkedSeconds } from './runTiming';
 import {
   isIntermediateStepContent,
@@ -13,8 +16,65 @@ export interface StepGroupRender {
 }
 
 export interface MessageRenderPlan {
+  beforeRestart: Map<number, Message>;
   skipIndices: Set<number>;
   groupRenders: Map<number, StepGroupRender>;
+}
+
+export interface RestartHistory {
+  parts: AGUIPart[];
+  messageIndex: number;
+  seconds?: number;
+}
+
+type ActivityMessage = Message & { parts: AGUIPart[] };
+
+function activityOnly(row: Message): row is ActivityMessage {
+  const { parts } = row;
+  return (
+    !!parts?.some((p) => p.type === 'tool' || (p.type === 'reasoning' && p.text?.trim())) &&
+    parts.every(
+      (p) => p.type === 'tool' || p.type === 'reasoning' || (p.type === 'text' && !p.text?.trim())
+    )
+  );
+}
+
+/** Attach only adjacent work to its continuation. Prose, notices and user messages stay in order. */
+export function joinRestartActivity(
+  messages: Message[],
+  plan: MessageRenderPlan,
+  liveRestart: boolean,
+  offset: number,
+  durations?: ReadonlyMap<number, number>
+): Map<number, RestartHistory> {
+  const histories = new Map<number, RestartHistory>();
+  for (const [index, row] of plan.beforeRestart) {
+    if (!activityOnly(row) || plan.skipIndices.has(index)) continue;
+    let next = index + 1;
+    while (plan.skipIndices.has(next)) next++;
+    const live = next === messages.length && liveRestart;
+    const target = live ? next : next + 1;
+    if (
+      !live &&
+      (messages[next]?.role !== 'system_triggered' ||
+        parseTrigger(messages[next].content).kind !== 'restart' ||
+        messages[target]?.role !== 'assistant' ||
+        !messages[target].parts?.length ||
+        plan.skipIndices.has(target) ||
+        plan.beforeRestart.has(target))
+    )
+      continue;
+    histories.set(target, {
+      parts: row.parts,
+      messageIndex: index + offset,
+      seconds: row.run_timings?.length
+        ? recordedWorkedSeconds([row])
+        : durations?.get(index + offset),
+    });
+    plan.skipIndices.add(index);
+    if (!live) plan.skipIndices.add(next);
+  }
+  return histories;
 }
 
 // Older chats still hold calls to the retired final_answer tool.
@@ -183,14 +243,61 @@ function filterIgnoredToolCalls(blocks: ContentBlock[]): ContentBlock[] {
   });
 }
 
-export function buildMessageRenderPlan(messages: Message[]): MessageRenderPlan {
+export function buildMessageRenderPlan(
+  messages: Message[],
+  liveRestart = false
+): MessageRenderPlan {
   const skipIndices = new Set<number>();
   const groupRenders = new Map<number, StepGroupRender>();
+  const beforeRestart = new Map<number, Message>();
 
   // Hide any synthetic compaction summary rows that leaked into the display log.
   for (let k = 0; k < messages.length; k++) {
     if (isCompactionSummaryMessage(messages[k])) {
       skipIndices.add(k);
+    }
+  }
+
+  for (let k = messages.length; k >= 0; k--) {
+    const restart =
+      k === messages.length
+        ? liveRestart
+        : messages[k].role === 'system_triggered' &&
+          parseTrigger(messages[k].content).kind === 'restart';
+    if (!restart) continue;
+
+    // A disconnected client can append a partial snapshot after the saved
+    // approval step. Keep one expandable history without changing store indices.
+    let nextActivity: { index: number; row: ActivityMessage } | undefined;
+    for (let j = k - 1; j >= 0 && !isTurnBoundary(messages[j]); j--) {
+      const row = messages[j];
+      if (row.metadata?.kind === 'stream-interrupted') {
+        skipIndices.add(j);
+        continue;
+      }
+      if (row.role !== 'assistant' || skipIndices.has(j)) {
+        nextActivity = undefined;
+        continue;
+      }
+      if (!activityOnly(row)) {
+        beforeRestart.set(j, row);
+        nextActivity = undefined;
+        continue;
+      }
+      let activity: ActivityMessage = row;
+      if (nextActivity) {
+        const later = nextActivity.row;
+        const merged = mergeLiveToolContinuation([row], later.parts);
+        activity = {
+          ...row,
+          parts: merged.messages.length ? [...row.parts, ...later.parts] : merged.parts,
+          run_timings: collectRunTimings([row, later]),
+        };
+        skipIndices.add(nextActivity.index);
+        beforeRestart.delete(nextActivity.index);
+      }
+      beforeRestart.set(j, activity);
+      nextActivity = { index: j, row: activity };
     }
   }
 
@@ -263,5 +370,5 @@ export function buildMessageRenderPlan(messages: Message[]): MessageRenderPlan {
     i = turnEnd;
   }
 
-  return { skipIndices, groupRenders };
+  return { skipIndices, groupRenders, beforeRestart };
 }

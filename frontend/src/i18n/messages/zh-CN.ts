@@ -4094,6 +4094,7 @@ export const zhCN = {
       failed: '{count} 次调用失败',
     },
     workedFor: '用时 {duration}',
+    restartResumed: '后端已重启，任务继续执行',
     activity: '活动',
     approvalNeeded: '需要审批',
     approvalWaiting: '等待审批后继续',
