@@ -879,6 +879,21 @@
       "supports_response_schema": true,
       "supports_reasoning": true,
       "supports_prompt_caching": true
+    },
+    "xai/grok-5-beta": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/responses"
+      ],
+      "max_input_tokens": 576000,
+      "max_output_tokens": 128000,
+      "input_cost_per_token": 1e-06,
+      "output_cost_per_token": 3e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     }
   }
 }
