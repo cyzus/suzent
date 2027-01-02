@@ -158,10 +158,12 @@ async def extension_websocket(websocket: WebSocket) -> None:
             await bridge.adopt(websocket)
             await websocket.send_json({"type": "ready"})
         await bridge.serve(websocket)
-    except (WebSocketDisconnect, TimeoutError, ValidationError, ValueError, OSError):
+    except WebSocketDisconnect:
+        pass
+    except (TimeoutError, ValidationError, ValueError, OSError):
         try:
             await websocket.close(code=1008)
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             pass
     finally:
         if bridge.socket is websocket:

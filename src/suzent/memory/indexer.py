@@ -329,23 +329,42 @@ class CoreMemoryFileIndexer:
 
         stats = dict(_EMPTY_STATS)
 
-        # Build list of (path, label, filename) for all files to check
-        entries: list[tuple[Path, str, str]] = []
+        def _collect_index_entries() -> list[
+            tuple[Path, str, str, Optional[float], Optional[float]]
+        ]:
+            # Enumerate core files, archive logs, and notebook pages (recursive
+            # vault scan + Win32 cloud placeholder checks) off the event loop so
+            # synced drives like OneDrive cannot stall incoming HTTP/WS requests.
+            raw_entries: list[tuple[Path, str, str]] = []
+            for label, filename in self.CORE_FILES.items():
+                if label == "facts":
+                    path = markdown_store.memory_file_path
+                else:
+                    path = markdown_store._block_path(label)
+                raw_entries.append((path, label, filename))
 
-        for label, filename in self.CORE_FILES.items():
-            if label == "facts":
-                path = markdown_store.memory_file_path
-            else:
-                path = markdown_store._block_path(label)
-            entries.append((path, label, filename))
+            for archive_path in sorted(
+                markdown_store.archive_dir.glob("????-??-??.md")
+            ):
+                raw_entries.append((archive_path, "archive", archive_path.name))
 
-        # Archive daily logs
-        for archive_path in sorted(markdown_store.archive_dir.glob("????-??-??.md")):
-            entries.append((archive_path, "archive", archive_path.name))
+            for page in markdown_store.list_notebook_pages():
+                raw_entries.append(
+                    (page, "notebook", markdown_store.notebook_rel(page))
+                )
 
-        # Notebook vault pages (recursive; root-relative source_file key)
-        for page in markdown_store.list_notebook_pages():
-            entries.append((page, "notebook", markdown_store.notebook_rel(page)))
+            collected: list[
+                tuple[Path, str, str, Optional[float], Optional[float]]
+            ] = []
+            for path, label, filename in raw_entries:
+                if not path.exists():
+                    collected.append((path, label, filename, None, None))
+                    continue
+                mtime, birthtime = self.file_times(path)
+                collected.append((path, label, filename, mtime, birthtime))
+            return collected
+
+        entries = await asyncio.to_thread(_collect_index_entries)
 
         # Watermark (archives ≤ W are consolidated → dropped) + tombstones (skip deleted facts)
         watermark = await asyncio.to_thread(markdown_store.read_watermark)
@@ -355,10 +374,10 @@ class CoreMemoryFileIndexer:
 
         state_dirty = False
 
-        for path, label, filename in entries:
+        for path, label, filename, mtime, birthtime in entries:
             stats["files_checked"] += 1
 
-            if not path.exists():
+            if mtime is None:
                 continue
 
             path_key = self._state_key(label, filename)
@@ -380,9 +399,8 @@ class CoreMemoryFileIndexer:
                         state_dirty = True
                     continue
 
-            mtime, birthtime = self.file_times(path)
-            if mtime is None or self._mtimes.get(path_key) == mtime:
-                continue  # File unchanged (or unreadable) — nothing to do
+            if self._mtimes.get(path_key) == mtime:
+                continue  # File unchanged — nothing to do
 
             try:
                 raw = await read_text_off_loop(path)
@@ -449,16 +467,17 @@ class CoreMemoryFileIndexer:
             else:
                 path = markdown_store._block_path(label)
 
-            if not path.exists():
+            if not await asyncio.to_thread(path.exists):
                 return 0
 
-            file_mtime, file_birthtime = self.file_times(path)
+            file_mtime, file_birthtime = await asyncio.to_thread(self.file_times, path)
             raw = await read_text_off_loop(path)
             if raw is None:
                 return 0
             content = raw.strip()
             if not content:
-                self._mtimes[self._state_key(label, filename)] = path.stat().st_mtime
+                if file_mtime is not None:
+                    self._mtimes[self._state_key(label, filename)] = file_mtime
                 await asyncio.to_thread(self._save_state)
                 return 0
 

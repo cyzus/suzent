@@ -385,28 +385,80 @@ async def resolve_system_prompt_sections(
     the sections separate lets callers report *what* the prompt is made of and
     how large each part is without putting any of the text in a log line.
     """
-    static_instructions, instruction_runners = agent._get_instructions(None)
+    raw_instructions = agent._get_instructions(None)
 
+    model = (
+        agent._get_model(None)
+        if hasattr(agent, "_get_model")
+        else getattr(agent, "model", None)
+    )
     run_context = RunContext(
         deps=deps,
-        model=agent._get_model(None),
+        model=model,
         usage=RunUsage(),
         prompt=user_prompt,
         messages=list(message_history or []),
     )
 
     sections: list[tuple[str, str]] = []
-    if static_instructions:
-        sections.append(("static", static_instructions))
+    if isinstance(raw_instructions, tuple) and len(raw_instructions) == 2:
+        static_instructions, instruction_runners = raw_instructions
+        if static_instructions:
+            sections.append(("static", static_instructions))
 
-    for runner in instruction_runners:
-        runner_func = getattr(runner, "function", None)
-        runner_name = getattr(runner_func, "__name__", runner.__class__.__name__)
+        for runner in instruction_runners:
+            runner_func = getattr(runner, "function", None)
+            runner_name = getattr(runner_func, "__name__", runner.__class__.__name__)
+            try:
+                section = await asyncio.wait_for(
+                    runner.run(run_context),
+                    timeout=_DEBUG_INSTRUCTION_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "[SystemPrompt] Dynamic instruction '{}' timed out after {:.1f}s",
+                    runner_name,
+                    _DEBUG_INSTRUCTION_TIMEOUT_SECONDS,
+                )
+                continue
+            if section:
+                sections.append((runner_name, section))
+        return sections
+
+    from pydantic_ai._instructions import resolve_instruction_function
+    from pydantic_ai.messages import InstructionPart
+
+    for sourced in raw_instructions:
+        instruction = getattr(sourced, "instruction", sourced)
+        sourced_name = getattr(sourced, "name", None)
+        if isinstance(instruction, str):
+            text = instruction.strip()
+            if text:
+                sections.append((sourced_name or "static", text))
+            continue
+        if isinstance(instruction, InstructionPart):
+            text = instruction.content.strip()
+            if text:
+                sections.append((sourced_name or instruction.name or "static", text))
+            continue
+
+        runner_func = getattr(instruction, "function", instruction)
+        runner_name = (
+            sourced_name
+            or getattr(runner_func, "__name__", None)
+            or instruction.__class__.__name__
+        )
         try:
-            section = await asyncio.wait_for(
-                runner.run(run_context),
-                timeout=_DEBUG_INSTRUCTION_TIMEOUT_SECONDS,
-            )
+            if hasattr(instruction, "run") and callable(instruction.run):
+                result = await asyncio.wait_for(
+                    instruction.run(run_context),
+                    timeout=_DEBUG_INSTRUCTION_TIMEOUT_SECONDS,
+                )
+            else:
+                result = await asyncio.wait_for(
+                    resolve_instruction_function(sourced, instruction, run_context),
+                    timeout=_DEBUG_INSTRUCTION_TIMEOUT_SECONDS,
+                )
         except asyncio.TimeoutError:
             logger.warning(
                 "[SystemPrompt] Dynamic instruction '{}' timed out after {:.1f}s",
@@ -414,8 +466,15 @@ async def resolve_system_prompt_sections(
                 _DEBUG_INSTRUCTION_TIMEOUT_SECONDS,
             )
             continue
-        if section:
-            sections.append((runner_name, section))
+
+        if isinstance(result, InstructionPart):
+            text = result.content.strip()
+            name = result.name or runner_name
+        else:
+            text = result.strip() if isinstance(result, str) else ""
+            name = runner_name
+        if text:
+            sections.append((name, text))
 
     return sections
 

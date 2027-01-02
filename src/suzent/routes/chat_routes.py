@@ -54,6 +54,21 @@ from suzent.core.stream_registry import (
 logger = get_logger(__name__)
 _chat_send_tasks: set[asyncio.Task[None]] = set()
 _worktree_cleanup_tasks: set[asyncio.Task[Any]] = set()
+# Chats currently awaiting prompt persistence before registering a background
+# stream. Maps chat_id -> (token, client_message_id) so concurrent /chat/send
+# requests cannot both pass is_background_streaming() and overwrite each other.
+_in_flight_chat_sends: dict[str, tuple[int, str | None]] = {}
+# Shared per-chat pre-registration stream ownership token across /chat/send and
+# /chat/steer-send. A newer steer bumps the token so an earlier send or steer
+# finishing off-loop prewrite later cannot overwrite the newer owner's stream.
+_in_flight_stream_tokens: dict[str, int] = {}
+_stream_token_seq: int = 0
+
+
+def _next_stream_token() -> int:
+    global _stream_token_seq
+    _stream_token_seq += 1
+    return _stream_token_seq
 
 
 def _schedule_worktree_cleanup(coro: Any) -> None:
@@ -69,11 +84,12 @@ def _resolve_chat_runtime(chat_id: str | None, config: dict) -> str:
     config.  Consolidates the detection that ``chat()``, ``chat_send()``,
     and the steer routes all need.
     """
+    explicit = config.get("runtime")
+    if explicit:
+        return str(explicit).lower()
     # Config only: a full chat load here folded the whole log on every send.
     persisted = get_database().get_chat_config(chat_id) if chat_id else None
-    return str(
-        config.get("runtime") or (persisted or {}).get("runtime") or "native"
-    ).lower()
+    return str((persisted or {}).get("runtime") or "native").lower()
 
 
 class ForkChatRequest(BaseModel):
@@ -321,7 +337,9 @@ async def chat(request: Request) -> StreamingResponse:
         config_override = build_agent_config(
             config, require_social_tool=False, from_client=True
         )
-        effective_runtime = _resolve_chat_runtime(chat_id, config)
+        effective_runtime = await asyncio.to_thread(
+            _resolve_chat_runtime, chat_id, config
+        )
         if origin is not None:
             config_override["permission_mode"] = (
                 "full_access"
@@ -521,10 +539,22 @@ async def chat_send(request: Request) -> JSONResponse:
     config_override = build_agent_config(
         config, require_social_tool=False, from_client=True
     )
-    effective_runtime = _resolve_chat_runtime(chat_id, config)
+    effective_runtime = await asyncio.to_thread(_resolve_chat_runtime, chat_id, config)
+    if chat_id in _in_flight_chat_sends:
+        if (
+            client_message_id is not None
+            and _in_flight_chat_sends[chat_id][1] == client_message_id
+        ):
+            return JSONResponse(
+                {"chat_id": chat_id, "client_message_id": client_message_id},
+                status_code=202,
+            )
+        return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
+    if chat_id in _in_flight_stream_tokens:
+        return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
     if is_background_streaming(chat_id):
-        if client_message_id is not None and get_database().has_client_message(
-            chat_id, client_message_id
+        if client_message_id is not None and await asyncio.to_thread(
+            get_database().has_client_message, chat_id, client_message_id
         ):
             return JSONResponse(
                 {"chat_id": chat_id, "client_message_id": client_message_id},
@@ -532,22 +562,43 @@ async def chat_send(request: Request) -> JSONResponse:
             )
         return JSONResponse({"error": "Chat is already streaming"}, status_code=409)
 
-    # Whether this route wrote the turn's user row, which the turn cannot infer:
-    # a prompt sent again after being stopped looks exactly like the row the
-    # stopped turn left behind.
-    prewritten: bool | None = False
-    if not resume_approvals and not message.startswith("/"):
-        message, prewritten = prewrite_prompt(
-            chat_id, message, files_list, client_message_id=client_message_id
-        )
-        if prewritten is None:
-            return JSONResponse(
-                {"chat_id": chat_id, "client_message_id": client_message_id},
-                status_code=202,
+    # Reserve this chat synchronously before awaiting prompt persistence so a
+    # second concurrent /chat/send gets 409 and a concurrent /chat/steer-send
+    # supersedes this token instead of being clobbered when prewrite completes.
+    send_token = _next_stream_token()
+    _in_flight_chat_sends[chat_id] = (send_token, client_message_id)
+    _in_flight_stream_tokens[chat_id] = send_token
+    try:
+        # Whether this route wrote the turn's user row, which the turn cannot infer:
+        # a prompt sent again after being stopped looks exactly like the row the
+        # stopped turn left behind.
+        prewritten: bool | None = False
+        if not resume_approvals and not message.startswith("/"):
+            message, prewritten = await asyncio.to_thread(
+                prewrite_prompt,
+                chat_id,
+                message,
+                files_list,
+                client_message_id=client_message_id,
             )
+            if prewritten is None:
+                return JSONResponse(
+                    {"chat_id": chat_id, "client_message_id": client_message_id},
+                    status_code=202,
+                )
+            if _in_flight_stream_tokens.get(chat_id) != send_token:
+                return JSONResponse(
+                    {"chat_id": chat_id, "client_message_id": client_message_id},
+                    status_code=202,
+                )
 
-    stream_queue = register_background_stream(chat_id)
-    attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+        stream_queue = register_background_stream(chat_id)
+        attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+    finally:
+        if _in_flight_chat_sends.get(chat_id, (None, None))[0] == send_token:
+            _in_flight_chat_sends.pop(chat_id, None)
+        if _in_flight_stream_tokens.get(chat_id) == send_token:
+            _in_flight_stream_tokens.pop(chat_id, None)
 
     approvals_already_resolved = False
     if resume_approvals:
@@ -659,12 +710,26 @@ async def steer_chat_send(request: Request) -> JSONResponse:
     config_override = build_agent_config(
         config, require_social_tool=False, from_client=True
     )
-    effective_runtime = _resolve_chat_runtime(chat_id, config)
-    stop_stream(chat_id, reason="Steered by user")
-    message, prewritten = prewrite_prompt(chat_id, message, files_list)
+    steer_token = _next_stream_token()
+    _in_flight_stream_tokens[chat_id] = steer_token
+    try:
+        effective_runtime = await asyncio.to_thread(
+            _resolve_chat_runtime, chat_id, config
+        )
+        if _in_flight_stream_tokens.get(chat_id) != steer_token:
+            return JSONResponse({"chat_id": chat_id}, status_code=202)
+        stop_stream(chat_id, reason="Steered by user")
+        message, prewritten = await asyncio.to_thread(
+            prewrite_prompt, chat_id, message, files_list
+        )
+        if _in_flight_stream_tokens.get(chat_id) != steer_token:
+            return JSONResponse({"chat_id": chat_id}, status_code=202)
 
-    stream_queue = register_background_stream(chat_id)
-    attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+        stream_queue = register_background_stream(chat_id)
+        attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+    finally:
+        if _in_flight_stream_tokens.get(chat_id) == steer_token:
+            _in_flight_stream_tokens.pop(chat_id, None)
 
     async def _run() -> None:
         bind_producer_replay(stream_queue.replay)
@@ -2512,11 +2577,11 @@ def _public_permission_mode(mode: str) -> str:
 
 async def get_permission_mode(request: Request) -> JSONResponse:
     chat_id = request.path_params["chat_id"]
-    chat = get_database().get_chat(chat_id)
-    if chat is None:
+    chat_config = await asyncio.to_thread(get_database().get_chat_config, chat_id)
+    if chat_config is None:
         return JSONResponse({"error": "Chat not found"}, status_code=404)
-    mode = str((chat.config or {}).get("permission_mode") or "default")
-    pre_plan_mode = str((chat.config or {}).get("pre_plan_permission_mode") or "")
+    mode = str(chat_config.get("permission_mode") or "default")
+    pre_plan_mode = str(chat_config.get("pre_plan_permission_mode") or "")
     mode = _public_permission_mode(mode)
     if pre_plan_mode not in _PERMISSION_MODES or pre_plan_mode == "plan":
         pre_plan_mode = ""
@@ -2543,12 +2608,12 @@ async def set_permission_mode(request: Request) -> JSONResponse:
     mode = str(data.get("mode") or "").strip().lower()
     restore_previous = bool(data.get("restorePrevious"))
     db = get_database()
-    chat = db.get_chat(chat_id)
-    if chat is None:
+    chat_config = await asyncio.to_thread(db.get_chat_config, chat_id)
+    if chat_config is None:
         return JSONResponse({"error": "Chat not found"}, status_code=404)
 
-    current_mode = str((chat.config or {}).get("permission_mode") or "default")
-    pre_plan_mode = str((chat.config or {}).get("pre_plan_permission_mode") or "")
+    current_mode = str(chat_config.get("permission_mode") or "default")
+    pre_plan_mode = str(chat_config.get("pre_plan_permission_mode") or "")
     if restore_previous:
         if current_mode != "plan":
             return JSONResponse(
@@ -2579,7 +2644,7 @@ async def set_permission_mode(request: Request) -> JSONResponse:
         )
     elif current_mode == "plan" and mode != "plan":
         updates["pre_plan_permission_mode"] = None
-    db.merge_chat_config(chat_id, updates)
+    await asyncio.to_thread(db.merge_chat_config, chat_id, updates)
 
     # Make the chosen mode the baseline for new chats. `plan` is intentionally
     # excluded: it is a transient per-task state (the code stashes the prior
@@ -2590,7 +2655,8 @@ async def set_permission_mode(request: Request) -> JSONResponse:
             from suzent.config import PROJECT_DIR, USER_CONFIG_DIR
             from suzent.permissions.loader import persist_default_permission_mode
 
-            persist_default_permission_mode(
+            await asyncio.to_thread(
+                persist_default_permission_mode,
                 PROJECT_DIR,
                 logger,
                 mode,
@@ -2633,7 +2699,9 @@ async def steer_chat(request: Request) -> StreamingResponse:
         config_override = build_agent_config(
             config, require_social_tool=False, from_client=True
         )
-        effective_runtime = _resolve_chat_runtime(chat_id, config)
+        effective_runtime = await asyncio.to_thread(
+            _resolve_chat_runtime, chat_id, config
+        )
 
         if effective_runtime == "acp":
             from suzent.acp.runtime import stream_acp_steer

@@ -350,3 +350,57 @@ def test_a_base_waits_until_it_saves_more_than_it_costs(tmp_path, monkeypatch) -
         assert chat_log.base_due("c")
         assert chat_log.write_base("c") is not None
         assert not chat_log.base_due("c")
+
+
+def test_write_base_unlocked_releases_lock_during_serialization(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writers must not stall on chat_log.lock while a background base serializes."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    db = temp_db
+    monkeypatch.setattr(ChatEventLog, "BASE_MIN_BYTES", 1)
+    monkeypatch.setattr(ChatEventLog, "BASE_GROWTH_FACTOR", 0)
+    # Suppress automatic base scheduling during setup writes.
+    monkeypatch.setattr(ChatDatabase, "_schedule_chat_base", lambda self, cid: None)
+
+    chat_id = db.create_chat("Concurrent base", {})
+    db.update_chat(chat_id, messages=[{"role": "user", "content": "a" * 500}])
+
+    entered = threading.Event()
+    release = threading.Event()
+    original_serialize = db.chat_log._serialize_base
+
+    def slow_serialize(seq, data):
+        entered.set()
+        assert release.wait(5), "base serializer was never released"
+        return original_serialize(seq, data)
+
+    monkeypatch.setattr(db.chat_log, "_serialize_base", slow_serialize)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        base_future = executor.submit(db.chat_log.write_base_unlocked, chat_id)
+        try:
+            assert entered.wait(3)
+            # While the base is serializing, a write on the SAME chat must finish
+            # immediately without waiting for `release`.
+            assert db.update_chat(chat_id, title="Updated mid-base")
+        finally:
+            release.set()
+        # Because the log moved while serializing, the stale base bails out cleanly.
+        assert base_future.result(timeout=3) is None
+
+    chat = db.get_chat(chat_id)
+    assert chat is not None
+    assert chat.title == "Updated mid-base"
+    assert chat.messages[0]["content"] == "a" * 500
+
+
+def test_pre_externalize_writes_media_files_before_lock(tmp_path: Path) -> None:
+    chat_log = ChatEventLog(tmp_path / "logs")
+    large = "z" * (MEDIA_THRESHOLD + 64)
+    chat_log.pre_externalize([{"role": "assistant", "content": large}])
+    media_files = list(chat_log.media_root.iterdir())
+    assert len(media_files) == 1
+    assert media_files[0].read_text("utf-8") == large
