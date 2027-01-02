@@ -146,11 +146,11 @@ export function useDictation(onText: (text: string) => void) {
     setStartedAt(null);
   }, [closeLive, release]);
 
-  const finish = useCallback(async () => {
+  const finish = useCallback(async (): Promise<boolean> => {
     // Still waiting on the mic prompt: nothing recorded yet, so just stop.
     if (!releaseRef.current) {
       cancel();
-      return;
+      return false;
     }
     const generation = ++generationRef.current;
     release();
@@ -163,25 +163,26 @@ export function useDictation(onText: (text: string) => void) {
       liveRef.current = null;
       setLiveText('');
       setStatus('idle');
-      return;
+      return false;
     }
     setStatus('transcribing');
     if (live) {
       const text = await live.stop();
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current) return false;
       liveRef.current = null;
       setLiveText('');
       // A local recording must never enter the server upload fallback.
       if (live instanceof LocalDictation && text === null) {
         setErrorKey('voice.dictation.localError');
         setStatus('idle');
-        return;
+        return false;
       }
       if (text !== null) {
-        if (text.trim()) onTextRef.current(text.trim());
+        const trimmed = text.trim();
+        if (trimmed) onTextRef.current(trimmed);
         else setErrorKey('voice.dictation.errors.empty');
         setStatus('idle');
-        return;
+        return Boolean(trimmed);
       }
       // The live session dropped: send the recording in one piece instead.
     }
@@ -192,12 +193,21 @@ export function useDictation(onText: (text: string) => void) {
         body: encodeWav(chunks, SAMPLE_RATE),
       });
       const data = (await response.json().catch(() => ({}))) as { text?: string; code?: string };
-      if (generation !== generationRef.current) return;
-      if (!response.ok) setErrorKey(dictationErrorKey(data.code ?? 'failed'));
-      else if (data.text?.trim()) onTextRef.current(data.text.trim());
-      else setErrorKey('voice.dictation.errors.empty');
+      if (generation !== generationRef.current) return false;
+      if (!response.ok) {
+        setErrorKey(dictationErrorKey(data.code ?? 'failed'));
+        return false;
+      }
+      const trimmed = data.text?.trim() ?? '';
+      if (trimmed) {
+        onTextRef.current(trimmed);
+        return true;
+      }
+      setErrorKey('voice.dictation.errors.empty');
+      return false;
     } catch {
       if (generation === generationRef.current) setErrorKey(dictationErrorKey('failed'));
+      return false;
     } finally {
       if (generation === generationRef.current) setStatus('idle');
     }

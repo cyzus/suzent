@@ -371,32 +371,49 @@ describe('dictation beside voice mode', () => {
     expect(button(html, 'chatInput.sendMessage')).not.toMatch(DISABLED);
   });
 
-  it('shows the dictation strip while recording and blocks starting a call', () => {
+  it('replaces voice mode with an active send button while recording without adding bars or timers', () => {
     dictationState.status = 'recording';
     const html = render(makeVoice('idle'), '');
-    expect(html).toContain('data-testid="dictation-bar"');
+    expect(html).not.toContain('dictation-bar');
+    expect(html).not.toContain('dictation-status');
+    expect(html).not.toContain('voice.dictation.cancel');
+    expect(html).not.toContain('voice.micButton');
+    expect(html).toContain('data-testid="dictation-button-meter"');
     expect(html).toContain('voice.dictation.recording');
+    expect(html).toContain('data-placeholder="voice.dictation.placeholderRecording"');
     expect(button(html, 'voice.dictation.done')).not.toMatch(DISABLED);
-    expect(button(html, 'voice.micButton')).toMatch(DISABLED);
+    expect(button(html, 'chatInput.sendMessage')).not.toMatch(DISABLED);
+    expect(html.match(/aria-label="voice\.dictation\.done"/g)).toHaveLength(1);
   });
 
-  it('shows the words heard so far in place of the hint', () => {
+  it('keeps the send button disabled and shows a spinner while transcribing', () => {
+    dictationState.status = 'transcribing';
+    const html = render(makeVoice('idle'), '');
+    expect(html).not.toContain('dictation-bar');
+    expect(html).not.toContain('voice.micButton');
+    expect(html).toContain('data-placeholder="voice.dictation.transcribing"');
+    const transcribeBtn = button(html, 'voice.dictation.transcribing');
+    expect(transcribeBtn).toMatch(DISABLED);
+    expect(transcribeBtn).toContain('aria-busy="true"');
+    expect(button(html, 'chatInput.sendMessage')).toMatch(DISABLED);
+  });
+
+  it('shows the words heard so far inline in the editor', () => {
     dictationState.status = 'recording';
     dictationState.liveText = '今天天气不错';
     const html = render(makeVoice('idle'), '');
     expect(html).toContain('data-testid="dictation-live-text"');
     expect(html).toContain('data-dictation-preview="今天天气不错"');
     expect(html).toContain('data-value=""');
-    expect(html).not.toContain('voice.dictation.hint');
   });
 
-  it('previews words after the draft without enabling submission', () => {
+  it('previews words after the draft and allows sending directly to finish and submit', () => {
     dictationState.status = 'recording';
     dictationState.liveText = 'there';
     const html = render(makeVoice('idle'), 'Hello');
     expect(html).toContain('data-value="Hello"');
     expect(html).toContain('data-dictation-preview=" there"');
-    expect(button(html, 'chatInput.sendMessage')).toMatch(DISABLED);
+    expect(button(html, 'chatInput.sendMessage')).not.toMatch(DISABLED);
   });
 
   it('hides dictation during a call and shows its errors under the composer', () => {
