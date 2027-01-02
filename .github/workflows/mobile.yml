@@ -122,8 +122,22 @@ jobs:
       - run: >-
           xcodebuild -project Suzent.xcodeproj -scheme Suzent
           -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
-          CODE_SIGNING_ALLOWED=NO build
+          -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
         working-directory: apps/ios
+      - name: Measure cached switches in Simulator
+        working-directory: apps/ios
+        timeout-minutes: 6
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/Suzent.app
+          SIMCTL_CHILD_NSUnbufferedIO=YES xcrun simctl launch --stdout="$RUNNER_TEMP/out.log" --stderr="$RUNNER_TEMP/err.log" "$device" com.suzent.mobile -switchbench
+          for i in {1..90}; do
+            if grep -qs 'BENCH done' "$RUNNER_TEMP/out.log"; then break; fi
+            sleep 1
+          done
+          grep 'BENCH' "$RUNNER_TEMP/out.log" || tail -30 "$RUNNER_TEMP/err.log"
+          test "$(grep -c 'BENCH bench-' "$RUNNER_TEMP/out.log")" -ge 12
   android:
     needs: version
     runs-on: ubuntu-latest
@@ -163,7 +177,29 @@ jobs:
           if unzip -Z1 "$apk" | grep -E '^assets/TinyASR/.*\.(tzf|onnx|gz)$'; then
             exit 1
           fi
+      - name: Measure cached switches in Android Emulator
+        timeout-minutes: 12
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
+          echo no | avdmanager create avd -n bench -k 'system-images;android-35;google_apis;x86_64' -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd bench -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emu.log" 2>&1 &
+          timeout 240 adb wait-for-device || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          for i in {1..120}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -n com.suzent.mobile.dev/com.suzent.mobile.MainActivity --ez switchbench true
+          for i in {1..85}; do
+            if adb logcat -d -s SwitchBench | grep -q 'BENCH done'; then break; fi
+            sleep 1
+          done
+          adb logcat -d -s SwitchBench AndroidRuntime | tail -45
+          test "$(adb logcat -d -s SwitchBench | grep -c 'BENCH bench-')" -ge 12
       - uses: actions/upload-artifact@v7
+        if: false
         with:
           name: suzent-android-${{ needs.version.outputs.name }}-${{ needs.version.outputs.build }}-debug
           path: apps/android/app/build/outputs/apk/debug/app-debug.apk

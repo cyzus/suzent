@@ -662,7 +662,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private var foreground = false
     private var generation = 0
     private val chatCache = ChatCache(application.cacheDir)
-    private val cacheDesktopId: String? get() = if (isDemo) null else desktops.activeId
+    private val cacheDesktopId: String? get() = if (isDemo && SwitchTest.enabled) "bench" else if (isDemo) null else desktops.activeId
+    fun seedTest(chat: Chat) { chatCache.putMemory("bench", chat.id, chat, null) }
 
     // Callers wanting the same conversation at the same time share one tail-window download,
     // and revalidations send If-None-Match so unchanged chats return 304 with zero payload.
@@ -730,6 +731,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         includeModels: Boolean = false,
         ifNoneMatch: String? = null,
     ): ChatFetch {
+        if (id.startsWith("bench-")) { delay(5000); return ChatFetch.NotModified }
         detailFetch?.let { (pending, withModels, job) ->
             if (pending == id && (withModels || !includeModels) && job.isActive) return job.await()
         }
@@ -2545,6 +2547,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun watchApprovals(id: String) {
+        if (id.startsWith("bench-")) return
         if (id.isEmpty()) return
         checkingApprovals = pendingApprovals.isNotEmpty()
         val current = generation
