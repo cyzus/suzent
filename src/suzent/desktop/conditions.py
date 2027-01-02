@@ -15,6 +15,27 @@ from .elements import (
 )
 
 
+def validate_perform_options(
+    expected_title: str | None, after_action_wait: str | None
+) -> None:
+    if expected_title is not None and not (
+        isinstance(expected_title, str)
+        and expected_title.strip()
+        and len(expected_title) <= 400
+    ):
+        raise ValueError(
+            "expected_title requires an exact nonblank title up to 400 characters"
+        )
+    if after_action_wait is not None:
+        if (
+            not isinstance(after_action_wait, str)
+            or len(after_action_wait) > 100
+            or len(after_action_wait.splitlines()) != 1
+        ):
+            raise ValueError("after_action_wait requires a single region wait")
+        RegionWait.parse(after_action_wait)
+
+
 def matches_canvas(frame: DesktopFrame, table: ElementTable, since: float) -> bool:
     return bool(
         table.pid

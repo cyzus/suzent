@@ -25,6 +25,12 @@ Use ordered top-left and bottom-right corners on the observed 0–1000 grid. Tim
 - For overlapped items (fanned cards, stacked tabs) or continuous sliders, describe the visible region or percentage directly (e.g. `click @"底部进度条约 30% 处"`).
 - Supported `lines` verbs (1–12 per call): `open`, `focus`, `click`, `double`, `right`, `hover`, `drag`, `type`, `press`, `scroll`, `wait`.
 
+## Bounded navigation
+
+Batch known steps with `act`. For uncertain navigation in one observed window, `perform` (vision, Auto/Full) chooses from 1–5 distinct single-use grid clicks, hovers or scrolls. Supply `app`, `window_id`, `objective`, `expected` and `lines`. Each input is rechecked and gated separately. Optionally set `after_action_wait` to one region wait as above; it runs in the same batch after each input. Timeout stops the task.
+
+Use `expected_title="Preferences"` only if that exact, case-sensitive window title is the entire success criterion. The scoped title is checked before selection and after each action; a match needs no model confirmation. A title cannot prove that a setting was saved. Otherwise omit it and inspect the actor's report and current image. A small visual update may include the immediately preceding image for comparison; neither change nor stability proves success. Comparison images are task-local.
+
 ## Guardrails
 
 - Password inputs, shell/terminal apps (`cmd`, `powershell`, `bash`, `Terminal`), and OS run launchers (`Win+R`, `Alt+F2`) are hard-blocked.
