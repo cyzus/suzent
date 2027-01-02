@@ -104,7 +104,7 @@
     <string name="sent_by">Sent by %1$s</string>
     <string name="sent_by_via">Sent by %1$s via %2$s</string>
     <string name="forwarded_by_regent">Your message, passed on by Regent</string>
-    <string name="regent_note">Regent: %1$s</string>
+    <string name="regent_note">Regent’s note</string>
     <string name="prompt_context">Context shown to the agent · %1$d KB</string>
     <string name="forked_from">Continued from %1$s</string>
     <string name="forked_from_untitled">Continued from another conversation</string>
@@ -135,6 +135,7 @@
     <string name="cancel_link">Cancel</string>
     <string name="citation_sources">Sources</string>
     <string name="citation_read">Read article</string>
+    <string name="citation_more">More source actions</string>
     <string name="citation_copy">Copy link</string>
     <string name="citation_external">Open externally</string>
     <string name="conversation_actions">Conversation actions</string>
@@ -629,7 +630,12 @@
     <string name="paste_invitation_short">Paste invitation</string>
     <string name="demo_short">Demo</string>
     <string name="privacy_short">Privacy</string>
-    <string name="trigger_stack">%1$d reminders</string>
+    <string name="trigger_stack">%1$d events</string>
+    <string name="trigger_blocked">Blocked</string>
+    <string name="trigger_waiting">Waiting for reply</string>
+    <string name="trigger_failed">Run failed</string>
+    <string name="trigger_attention">Need attention</string>
+    <string name="trigger_alert_count">%1$d · %2$s</string>
     <string name="regent_reviews">Ready for review</string>
     <string name="regent_next_steps">Suggested next steps</string>
     <string name="regent_step_start">Start</string>

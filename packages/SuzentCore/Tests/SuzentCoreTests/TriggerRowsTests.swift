@@ -68,11 +68,13 @@ private func rows(_ messages: [String]) throws -> [DisplayMessage] {
     #expect(regentMessages([user, reply]).first?.reaction == nil)
 }
 
-@Test func onlyAShortPlainReminderShowsInline() {
-    func entry(_ body: String) -> TriggerEntry { TriggerEntry(trigger: ParsedTrigger(kind: .goal, source: "", body: body, key: "goal"), timestamp: nil) }
-    #expect(triggerFitsInline([entry("Keep going")]))
-    #expect(!triggerFitsInline([entry("## Report\nAll good")]))
-    #expect(!triggerFitsInline([entry("See **this**")]))
-    #expect(!triggerFitsInline([entry(String(repeating: "x", count: 121))]))
-    #expect(!triggerFitsInline([entry("Keep going"), entry("Keep going")]))
+@Test func onlySessionHeadersRaiseTriggerAlerts() {
+    func agent(_ body: String) -> ParsedTrigger { parseTrigger("[Agent message from Logs (c1)]\n" + body) }
+    #expect(agent("Task blocked in project web.\nReason: Retry").alert == .blocked)
+    #expect(agent("Session waiting on the user in project web.").alert == .waiting)
+    #expect(agent("Session run failed in project web.").alert == .failed)
+    #expect(agent("Session finished in project web.").alert == nil)
+    #expect(agent("Report\nTask blocked in project web.").alert == nil)
+    #expect(parseTrigger("[Goal mode] Task blocked in project web.").alert == nil)
+    #expect(agent("Keep going").body == "Keep going")
 }

@@ -112,7 +112,7 @@
     <string name="sent_by">由 %1$s 发送</string>
     <string name="sent_by_via">由 %1$s 通过 %2$s 发送</string>
     <string name="forwarded_by_regent">你的原话，由 Regent 转交</string>
-    <string name="regent_note">Regent 补充：%1$s</string>
+    <string name="regent_note">Regent 补充</string>
     <string name="prompt_context">发给 agent 的背景信息 · %1$d KB</string>
     <string name="forked_from">延续自「%1$s」</string>
     <string name="forked_from_untitled">延续自另一个对话</string>
@@ -134,6 +134,7 @@
     <string name="cancel_link">取消</string>
     <string name="citation_sources">引用来源</string>
     <string name="citation_read">阅读原文</string>
+    <string name="citation_more">更多来源操作</string>
     <string name="citation_copy">复制链接</string>
     <string name="citation_external">外部浏览器打开</string>
     <string name="conversation_actions">会话操作</string>
@@ -626,7 +627,12 @@
     <string name="paste_invitation_short">粘贴邀请</string>
     <string name="demo_short">离线演示</string>
     <string name="privacy_short">隐私</string>
-    <string name="trigger_stack">%1$d 条提醒</string>
+    <string name="trigger_stack">%1$d 条动态</string>
+    <string name="trigger_blocked">已阻塞</string>
+    <string name="trigger_waiting">等待回复</string>
+    <string name="trigger_failed">运行失败</string>
+    <string name="trigger_attention">需关注</string>
+    <string name="trigger_alert_count">%1$d 条%2$s</string>
     <string name="regent_reviews">待查看</string>
     <string name="regent_next_steps">下一步建议</string>
     <string name="regent_step_start">启动</string>
