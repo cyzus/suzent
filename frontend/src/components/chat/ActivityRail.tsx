@@ -1,4 +1,4 @@
-import { ShieldCheckIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { NoteLine } from './NoteLine';
 import { RailImageThumbnails } from './RailImageThumbnails';
 import {
@@ -395,10 +395,11 @@ function formatActivityDuration(totalSeconds: number): string {
 }
 
 export const WorkedDuration: React.FC<{
+  previousSeconds?: number;
   durationSeconds?: number;
   startedAtMs?: number;
   isActive?: boolean;
-}> = ({ durationSeconds, startedAtMs, isActive = false }) => {
+}> = ({ durationSeconds, previousSeconds = 0, startedAtMs, isActive = false }) => {
   const { t } = useI18n();
   // Use the caller-provided start time when available so the timer resumes from
   // the original start across remounts (e.g. reconnecting to a stream after a
@@ -439,7 +440,9 @@ export const WorkedDuration: React.FC<{
   return (
     <span className="shrink-0 whitespace-nowrap py-1 text-xs font-mono text-neutral-500 dark:text-neutral-400">
       {t('activityRail.workedFor', {
-        duration: formatActivityDuration(isActive ? elapsedSeconds : durationSeconds!),
+        duration: formatActivityDuration(
+          previousSeconds + (isActive ? elapsedSeconds : durationSeconds!)
+        ),
       })}
     </span>
   );
@@ -458,6 +461,9 @@ export function getFinalContentStart<T extends { type: string }>(
 }
 
 export const TurnActivity: React.FC<{
+  inlineHistory?: boolean;
+  previousWork?: React.ReactNode;
+  previousSeconds?: number;
   identity?: React.ReactNode;
   /** Regent turn layout: keeps the compact duration toggle even when identity is omitted on history. */
   regent?: boolean;
@@ -475,6 +481,9 @@ export const TurnActivity: React.FC<{
   /** The settled turn stopped on an approval nobody has answered yet. */
   approvalPending?: boolean;
 }> = ({
+  inlineHistory,
+  previousWork,
+  previousSeconds,
   identity,
   regent = false,
   children,
@@ -494,6 +503,7 @@ export const TurnActivity: React.FC<{
     wasStreaming.current = isStreaming;
   }, [isStreaming]);
   const mounted = useDisclosureBody(expanded);
+  if (inlineHistory) return <>{children}</>;
   const work = children
     .slice(0, finalStart)
     .filter((_, index) => !persistentIndices.includes(index));
@@ -546,7 +556,7 @@ export const TurnActivity: React.FC<{
       </>
     );
   }
-  if (isStreaming)
+  if (isStreaming && !previousWork)
     return (
       <>
         <div className="activity-rail-header activity-turn-duration">
@@ -559,7 +569,7 @@ export const TurnActivity: React.FC<{
     );
   return (
     <>
-      {finalStart > 0 && (work.length > 0 || !approvalPending) && (
+      {(previousWork || (finalStart > 0 && (work.length > 0 || !approvalPending))) && (
         <div className="min-w-0 w-full">
           <button
             type="button"
@@ -572,13 +582,24 @@ export const TurnActivity: React.FC<{
               <span className="shrink-0 whitespace-nowrap py-1 text-xs font-mono text-neutral-500 dark:text-neutral-400">
                 {t('activityRail.approvalNeeded')}
               </span>
+            ) : isStreaming ? (
+              <WorkedDuration
+                startedAtMs={startedAtMs}
+                previousSeconds={previousSeconds}
+                isActive
+              />
             ) : durationSeconds !== undefined &&
               Number.isFinite(durationSeconds) &&
               durationSeconds >= 0 ? (
-              <WorkedDuration durationSeconds={durationSeconds} startedAtMs={startedAtMs} />
+              <WorkedDuration durationSeconds={durationSeconds} previousSeconds={previousSeconds} />
             ) : (
               <span className="shrink-0 whitespace-nowrap py-1 text-xs font-mono text-neutral-500 dark:text-neutral-400">
                 {t('activityRail.activity')}
+              </span>
+            )}
+            {previousWork && !expanded && (
+              <span className="truncate font-sans text-xs font-normal normal-case text-neutral-500 dark:text-neutral-400">
+                · {t('chatMessage.trigger.restart')}
               </span>
             )}
             <DisclosureChevron expanded={expanded} className={`${chevronClass} text-neutral-400`} />
@@ -591,14 +612,30 @@ export const TurnActivity: React.FC<{
           >
             <div className="min-h-0 overflow-hidden">
               <div className="activity-turn-history space-y-2 py-1">
-                {expanded || mounted ? work : null}
+                {expanded || mounted ? (
+                  <>
+                    {previousWork}
+                    {previousWork && (
+                      <NoteLine icon={ArrowPathIcon} className="px-1 py-1">
+                        {t('activityRail.restartResumed')}
+                      </NoteLine>
+                    )}
+                    {!isStreaming && work}
+                  </>
+                ) : null}
               </div>
             </div>
           </div>
         </div>
       )}
-      {surfaces}
-      {children.slice(finalStart)}
+      {isStreaming ? (
+        <div className="activity-turn-history space-y-2 py-1">{children}</div>
+      ) : (
+        <>
+          {surfaces}
+          {children.slice(finalStart)}
+        </>
+      )}
     </>
   );
 };

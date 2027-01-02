@@ -127,6 +127,51 @@ describe('getApprovalPause', () => {
 });
 
 describe('AssistantMessage for a turn that stopped on an approval', () => {
+  it('combines restart work into one toggle and leaves the final reply visible', () => {
+    const markup = render(
+      <AssistantMessage
+        message={{
+          role: 'assistant',
+          content: 'Done',
+          parts: [finished, { type: 'text', text: 'Done' }],
+        }}
+        messageIndex={3}
+        isStreaming={false}
+        isLastMessage
+        workedDurationSeconds={84}
+        restartHistory={{ parts: [waiting], seconds: 183, messageIndex: 1 }}
+      />
+    );
+    expect(markup.match(/activity-turn-duration/g)).toHaveLength(1);
+    expect(markup).toContain('Worked for 4m 27s');
+    expect(markup).toContain('Continued after restart');
+    expect(markup).toContain('Done');
+    expect(markup).not.toContain('Approval needed');
+  });
+
+  it('keeps pre-restart work expandable without a stale approval or duplicate signature', () => {
+    const markup = render(
+      <AssistantMessage
+        message={{
+          role: 'assistant',
+          content: '',
+          parts: [finished, waiting],
+          model: 'gemini/gemini-4-carbon',
+        }}
+        messageIndex={3}
+        isStreaming={false}
+        isLastMessage={false}
+        workedDurationSeconds={69}
+        resumedAfterRestart
+      />
+    );
+    expect(markup).toContain('Worked for 1m 9s');
+    expect(markup).toContain('turn-chevron');
+    expect(markup).not.toContain('data-approval-pause');
+    expect(markup).not.toContain('Approval needed');
+    expect(markup).not.toContain('gemini-4-carbon');
+  });
+
   const renderTurn = (parts: AGUIPart[], repliedTo = false): string =>
     render(
       <AssistantMessage
