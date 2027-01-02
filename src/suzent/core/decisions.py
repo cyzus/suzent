@@ -69,10 +69,14 @@ async def decide(
     if model is None:
         if not model_id:
             return None
-        from suzent.core.model_factory import create_decision_model
+        from suzent.core.model_factory import (
+            bind_model_cache_loop,
+            create_decision_model,
+        )
 
         try:
-            model = create_decision_model(model_id)
+            with bind_model_cache_loop(asyncio.get_running_loop()):
+                model = await asyncio.to_thread(create_decision_model, model_id)
         except Exception as exc:
             logger.warning(
                 "Decision model {} is unavailable ({}): {}",

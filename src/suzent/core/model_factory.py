@@ -20,12 +20,16 @@ Dispatch strategy (in priority order):
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import importlib
 import json
 import os
 import re
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import threading
+import weakref
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
@@ -41,6 +45,109 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
 logger = get_logger(__name__)
+
+_model_cache_loop: contextvars.ContextVar[asyncio.AbstractEventLoop | None] = (
+    contextvars.ContextVar("suzent_model_cache_loop", default=None)
+)
+
+
+@contextmanager
+def bind_model_cache_loop(loop: asyncio.AbstractEventLoop | None) -> Iterator[None]:
+    """Bind the owning event loop across an ``asyncio.to_thread`` model build."""
+    token = _model_cache_loop.set(loop)
+    try:
+        yield
+    finally:
+        _model_cache_loop.reset(token)
+
+
+def _current_cache_loop() -> asyncio.AbstractEventLoop | None:
+    loop = _model_cache_loop.get()
+    if loop is None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return None
+    if loop.is_closed():
+        return None
+    return loop
+
+
+class _LoopScopedCache:
+    """Thread-safe, per-event-loop bounded cache with in-flight deduplication.
+
+    HTTP/TLS clients (such as ``GoogleProvider``'s ``google.genai.Client``) bind
+    connection pools to the event loop they run on and cost seconds to construct
+    on Windows due to ``ssl.create_default_context()``. Scoping the cache by
+    event loop reuses warm clients for the server's lifetime while preventing
+    cross-loop reuse in tests and freeing entries when a loop is collected.
+    """
+
+    def __init__(self, max_entries_per_loop: int) -> None:
+        self._max_entries = max_entries_per_loop
+        self._lock = threading.Lock()
+        self._by_loop: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, dict[tuple[Any, ...], Any]
+        ] = weakref.WeakKeyDictionary()
+        self._in_flight: dict[tuple[int, tuple[Any, ...]], threading.Event] = {}
+
+    def get_or_build(self, key: tuple[Any, ...], builder: Callable[[], Any]) -> Any:
+        loop = _current_cache_loop()
+        if loop is None:
+            return builder()
+
+        loop_key = (id(loop), key)
+        while True:
+            with self._lock:
+                if loop.is_closed():
+                    return builder()
+                bucket = self._by_loop.get(loop)
+                if bucket is not None and key in bucket:
+                    return bucket[key]
+                inflight = self._in_flight.get(loop_key)
+                if inflight is None:
+                    inflight = threading.Event()
+                    self._in_flight[loop_key] = inflight
+                    break
+            inflight.wait()
+
+        try:
+            value = builder()
+            with self._lock:
+                if not loop.is_closed():
+                    bucket = self._by_loop.setdefault(loop, {})
+                    if key not in bucket and len(bucket) >= self._max_entries:
+                        bucket.pop(next(iter(bucket)))
+                    bucket[key] = value
+            return value
+        finally:
+            with self._lock:
+                self._in_flight.pop(loop_key, None)
+            inflight.set()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._by_loop.clear()
+
+
+_google_provider_cache = _LoopScopedCache(max_entries_per_loop=16)
+_decision_model_cache = _LoopScopedCache(max_entries_per_loop=32)
+
+
+def clear_model_caches() -> None:
+    """Clear cached providers and decision models (primarily for tests)."""
+    _decision_model_cache.clear()
+    _google_provider_cache.clear()
+
+
+def _get_google_provider(api_key: str) -> Any:
+    from pydantic_ai.providers.google import GoogleProvider
+
+    return _google_provider_cache.get_or_build(
+        (GoogleProvider, api_key),
+        lambda: GoogleProvider(api_key=api_key),
+    )
+
 
 _CHATGPT_UNSUPPORTED_PARAMS = {
     "max_output_tokens",
@@ -453,7 +560,6 @@ def _create_anthropic_model(
 
 def _create_google_model(model_name: str, api_key: str, spec: ProviderSpec) -> object:
     from suzent.core.providers.google_stream import ObservedGoogleModel
-    from pydantic_ai.providers.google import GoogleProvider
     from pydantic_ai.settings import ModelSettings
 
     settings_kwargs = spec.model_settings or {
@@ -461,7 +567,7 @@ def _create_google_model(model_name: str, api_key: str, spec: ProviderSpec) -> o
     }
     settings = ModelSettings(**settings_kwargs)
     return ObservedGoogleModel(
-        model_name, provider=GoogleProvider(api_key=api_key), settings=settings
+        model_name, provider=_get_google_provider(api_key), settings=settings
     )
 
 
@@ -737,8 +843,18 @@ def create_decision_model(model_id: str) -> object:
             from pydantic_ai.models.google_decisions import GoogleDecisionsModel
             from pydantic_ai.providers.google import GoogleProvider
 
-            return GoogleDecisionsModel(
-                model_name, provider=GoogleProvider(api_key=api_key)
+            return _decision_model_cache.get_or_build(
+                (
+                    model_id,
+                    "gemini",
+                    api_key,
+                    None,
+                    GoogleDecisionsModel,
+                    GoogleProvider,
+                ),
+                lambda: GoogleDecisionsModel(
+                    model_name, provider=_get_google_provider(api_key)
+                ),
             )
         case "openai":
             from pydantic_ai.models.openai_decisions import OpenAIDecisionsModel
@@ -746,9 +862,20 @@ def create_decision_model(model_id: str) -> object:
 
             if spec.id == "openai":
                 base_url = base_url or os.environ.get("OPENAI_BASE_URL")
-            return OpenAIDecisionsModel(
-                model_name,
-                provider=OpenAIProvider(api_key=api_key or "none", base_url=base_url),
+            resolved_key = api_key or "none"
+            return _decision_model_cache.get_or_build(
+                (
+                    model_id,
+                    "openai",
+                    resolved_key,
+                    base_url,
+                    OpenAIDecisionsModel,
+                    OpenAIProvider,
+                ),
+                lambda: OpenAIDecisionsModel(
+                    model_name,
+                    provider=OpenAIProvider(api_key=resolved_key, base_url=base_url),
+                ),
             )
         case "system_one":
             from pydantic_ai.models.system_one import SystemOneModel
@@ -756,9 +883,19 @@ def create_decision_model(model_id: str) -> object:
 
             if not base_url:
                 raise RuntimeError(f"Provider '{prefix}' has no base URL set.")
-            return SystemOneModel(
-                model_name,
-                provider=SystemOneProvider(base_url=base_url, api_key=api_key),
+            return _decision_model_cache.get_or_build(
+                (
+                    model_id,
+                    "system_one",
+                    api_key,
+                    base_url,
+                    SystemOneModel,
+                    SystemOneProvider,
+                ),
+                lambda: SystemOneModel(
+                    model_name,
+                    provider=SystemOneProvider(base_url=base_url, api_key=api_key),
+                ),
             )
     raise RuntimeError(
         f"Provider '{prefix}' doesn't serve decision models. Use OpenAI, Gemini, "

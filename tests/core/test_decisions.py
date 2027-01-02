@@ -70,3 +70,42 @@ async def test_decide_logs_timeout_explicitly(monkeypatch, fake_decision_model):
 
     assert result is None
     assert warnings and "timed out" in warnings[0]
+
+
+@pytest.mark.asyncio
+async def test_decide_builds_decision_model_off_the_event_loop(
+    monkeypatch, fake_decision_model
+):
+    import asyncio
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+    loop_thread_id = threading.get_ident()
+    build_thread_ids: list[int] = []
+
+    def slow_create_decision_model(_model_id: str):
+        build_thread_ids.append(threading.get_ident())
+        entered.set()
+        assert release.wait(5), "create_decision_model was never released"
+        return fake_decision_model(lambda _key, options: options[0], confidence=0.9)
+
+    monkeypatch.setattr(decisions, "configured_decision_model", lambda: "acme/decider")
+    monkeypatch.setattr(
+        "suzent.core.model_factory.create_decision_model", slow_create_decision_model
+    )
+
+    task = asyncio.create_task(decisions.decide(Verdict, "x", instructions="Triage."))
+    await asyncio.to_thread(entered.wait, 3)
+
+    # Event loop must remain responsive while create_decision_model runs.
+    ticks = 0
+    for _ in range(3):
+        await asyncio.sleep(0.01)
+        ticks += 1
+    assert ticks == 3
+
+    release.set()
+    decided = await task
+    assert decided is not None
+    assert build_thread_ids and build_thread_ids[0] != loop_thread_id
