@@ -58,6 +58,10 @@ _worktree_cleanup_tasks: set[asyncio.Task[Any]] = set()
 # stream. Maps chat_id -> client_message_id so concurrent /chat/send requests
 # cannot both pass is_background_streaming() and overwrite each other.
 _in_flight_chat_sends: dict[str, str | None] = {}
+# Latest in-flight /chat/steer-send token per chat_id. Prevents an earlier steer
+# whose off-loop prewrite finishes last from registering over a newer steer.
+_in_flight_steers: dict[str, int] = {}
+_steer_token_seq: int = 0
 
 
 def _schedule_worktree_cleanup(coro: Any) -> None:
@@ -648,14 +652,28 @@ async def steer_chat_send(request: Request) -> JSONResponse:
     config_override = build_agent_config(
         config, require_social_tool=False, from_client=True
     )
-    effective_runtime = await asyncio.to_thread(_resolve_chat_runtime, chat_id, config)
-    stop_stream(chat_id, reason="Steered by user")
-    message, prewritten = await asyncio.to_thread(
-        prewrite_prompt, chat_id, message, files_list
-    )
+    global _steer_token_seq
+    _steer_token_seq += 1
+    steer_token = _steer_token_seq
+    _in_flight_steers[chat_id] = steer_token
+    try:
+        effective_runtime = await asyncio.to_thread(
+            _resolve_chat_runtime, chat_id, config
+        )
+        if _in_flight_steers.get(chat_id) != steer_token:
+            return JSONResponse({"chat_id": chat_id}, status_code=202)
+        stop_stream(chat_id, reason="Steered by user")
+        message, prewritten = await asyncio.to_thread(
+            prewrite_prompt, chat_id, message, files_list
+        )
+        if _in_flight_steers.get(chat_id) != steer_token:
+            return JSONResponse({"chat_id": chat_id}, status_code=202)
 
-    stream_queue = register_background_stream(chat_id)
-    attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+        stream_queue = register_background_stream(chat_id)
+        attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
+    finally:
+        if _in_flight_steers.get(chat_id) == steer_token:
+            _in_flight_steers.pop(chat_id, None)
 
     async def _run() -> None:
         bind_producer_replay(stream_queue.replay)

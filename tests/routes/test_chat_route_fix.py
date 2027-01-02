@@ -134,3 +134,65 @@ async def test_concurrent_chat_send_rejects_second_request_while_prewriting(
     assert resp2.status_code == 409
     assert prewrite_calls == ["first"]
     assert chat_id not in chat_routes._in_flight_chat_sends
+
+
+async def test_overlapping_steer_send_keeps_newest_steer_as_owner(monkeypatch, temp_db):
+    """If an earlier /chat/steer-send finishes prewrite after a newer steer, it must not clobber."""
+    import asyncio
+    import threading
+    from unittest.mock import MagicMock
+
+    from suzent.core.chat_processor import ChatProcessor
+    from suzent.routes import chat_routes
+
+    monkeypatch.setattr(chat_routes, "get_database", lambda: temp_db)
+    chat_id = temp_db.create_chat("Overlapping steer", {})
+
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    started_steers: list[str] = []
+
+    def staged_prewrite(cid, msg, files, client_message_id=None):
+        if msg == "older":
+            first_entered.set()
+            assert release_first.wait(5), "older steer prewrite was never released"
+        return msg, True
+
+    async def fake_process_steer(*args, **kwargs):
+        started_steers.append(kwargs["steer_message"])
+        yield 'data: {"type": "RUN_FINISHED"}\n\n'
+
+    monkeypatch.setattr(chat_routes, "prewrite_prompt", staged_prewrite)
+    monkeypatch.setattr(ChatProcessor, "process_steer", fake_process_steer)
+
+    def _make_request(payload: dict):
+        req = MagicMock()
+
+        async def _json():
+            return payload
+
+        req.json = _json
+        return req
+
+    task1 = asyncio.create_task(
+        chat_routes.steer_chat_send(
+            _make_request({"chat_id": chat_id, "message": "older"})
+        )
+    )
+    await asyncio.to_thread(first_entered.wait, 3)
+
+    resp2 = await chat_routes.steer_chat_send(
+        _make_request({"chat_id": chat_id, "message": "newer"})
+    )
+    release_first.set()
+    resp1 = await task1
+
+    if chat_routes._chat_send_tasks:
+        await asyncio.gather(
+            *list(chat_routes._chat_send_tasks), return_exceptions=True
+        )
+
+    assert resp1.status_code == 202
+    assert resp2.status_code == 202
+    assert started_steers == ["newer"]
+    assert chat_id not in chat_routes._in_flight_steers
