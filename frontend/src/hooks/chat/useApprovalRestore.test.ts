@@ -3,12 +3,39 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
   permissionApprovalsToParts,
+  reconcileApprovalSeed,
   resolvedApprovalToolCallIds,
   useApprovalRestore,
 } from './useApprovalRestore';
 import type { AGUIPart } from '../../types/agui';
 
 describe('restored approval resolution', () => {
+  it('keeps earlier steps but replaces cached decisions with confirmed permissions', () => {
+    const step: AGUIPart = { type: 'text', text: 'Checking the build' };
+    const cached: AGUIPart = {
+      type: 'tool',
+      state: 'approval-requested',
+      toolCallId: 'call',
+      approvalId: 'old',
+    };
+    const confirmed = { ...cached, args: 'updated' };
+    expect(reconcileApprovalSeed([step, cached], [confirmed])).toEqual([step, confirmed]);
+    const replacement = { ...confirmed, approvalId: 'new' };
+    expect(reconcileApprovalSeed([step, cached], [replacement])).toEqual([replacement]);
+    expect(reconcileApprovalSeed([step, cached], [])).toEqual([]);
+  });
+
+  it('drops stale pending calls when another client resolved part of the pause', () => {
+    const first: AGUIPart = {
+      type: 'tool',
+      state: 'approval-requested',
+      toolCallId: 'a',
+      approvalId: 'first',
+    };
+    const second = { ...first, toolCallId: 'b', approvalId: 'second' };
+    expect(reconcileApprovalSeed([first, second], [second])).toEqual([second]);
+  });
+
   function fixture() {
     let hook!: ReturnType<typeof useApprovalRestore>;
     const clearParts = vi.fn();

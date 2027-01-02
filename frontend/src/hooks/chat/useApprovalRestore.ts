@@ -87,8 +87,32 @@ export interface UseApprovalRestoreReturn {
   ) => void;
 }
 
-function seedHasPendingApprovals(parts: AGUIPart[]): boolean {
-  return parts.some((p) => p.type === 'tool' && p.state === 'approval-requested' && !!p.approvalId);
+export function seedHasPendingApprovals(parts: AGUIPart[]): boolean {
+  return parts.some(
+    (p) => p.type === 'tool' && p.state === 'approval-requested' && !p.output && !!p.approvalId
+  );
+}
+
+/** Only reuse the surrounding steps when the entire pause still matches. */
+export function reconcileApprovalSeed(seed: AGUIPart[], confirmed: AGUIPart[]): AGUIPart[] {
+  const pending = seed.filter(
+    (part) => part.type === 'tool' && part.state === 'approval-requested'
+  );
+  if (!confirmed.length || pending.length !== confirmed.length) return confirmed;
+  const replacements = new Map(confirmed.map((part) => [part.toolCallId, part]));
+  if (
+    pending.some(
+      (part) =>
+        !part.approvalId || replacements.get(part.toolCallId)?.approvalId !== part.approvalId
+    )
+  ) {
+    return confirmed;
+  }
+  return seed.map((part) =>
+    part.type === 'tool' && part.state === 'approval-requested'
+      ? replacements.get(part.toolCallId)!
+      : part
+  );
 }
 
 export function permissionApprovalsToParts(approvals: PendingPermissionApproval[]): AGUIPart[] {

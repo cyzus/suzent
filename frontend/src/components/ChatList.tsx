@@ -92,6 +92,9 @@ const ALL_PROJECTS_FILTER = '__all__';
 const PROJECT_PREFETCH_DELAY_MS = 3_000;
 const PROJECT_PREFETCH_LIMIT = 30;
 const ORGANIZATION_STORAGE_KEY = 'suzent-chat-organization';
+const rowTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const rowWeekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const rowDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const EMPTY_SELECTION: SelectionState = { selected: new Set(), anchor: null };
 type ChatKind = 'you' | 'subagent' | 'scheduled';
 type ChatOrganization = 'projects' | 'agents' | 'list';
@@ -2033,17 +2036,11 @@ export const ChatList: React.FC<ChatListProps> = ({
     await renameChat(chatId, name);
   };
 
-  const formatDate = (dateString: string) => {
+  const formatDate = (dateString: string): string => {
     const date = new Date(dateString);
-    const now = new Date();
-    const diffInHours = (now.getTime() - date.getTime()) / (1000 * 60 * 60);
-    if (diffInHours < 24) {
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    } else if (diffInHours < 24 * 7) {
-      return date.toLocaleDateString([], { weekday: 'short' });
-    } else {
-      return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
-    }
+    if (!Number.isFinite(date.getTime())) return '';
+    const hours = (Date.now() - date.getTime()) / 3_600_000;
+    return (hours < 24 ? rowTime : hours < 168 ? rowWeekday : rowDate).format(date);
   };
 
   // ── Project expansion / creation ──
