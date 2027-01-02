@@ -14,6 +14,7 @@
 - Dictate chat messages offline on iOS and Android, with optional TinyASR on desktop
 - Stabilize DashScope Qwen-Omni realtime sessions and error recovery
 - Keep chat events compact and open sources with a tap
+- Restore chat steps and pending approvals faster when switching conversations
 
 ## [mobile-v0.16.3] - 2026-12-26
 
