@@ -3948,6 +3948,7 @@ export const en = {
     gitPrCopyRef: 'Copy PR reference',
     gitPrCopyBranch: 'Copy branch name',
     gitPrRefreshStatus: 'Refresh PR status',
+    gitPrStatusUnavailable: 'Status unavailable',
   },
   codeBlock: {
     copyText: 'Copy text',

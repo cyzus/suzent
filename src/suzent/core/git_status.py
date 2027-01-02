@@ -149,23 +149,9 @@ def _parse_shortstat(output: str | None) -> tuple[int, int]:
 
 
 def _public_pr_dict(pr_info: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "number": int(pr_info["number"]),
-        "title": str(pr_info.get("title") or ""),
-        "state": str(pr_info.get("state") or ""),
-        "is_draft": bool(pr_info.get("is_draft", False)),
-        "url": str(pr_info["url"]),
-        "head_branch": str(pr_info.get("head_branch") or ""),
-        "owner": str(pr_info.get("owner") or ""),
-        "repo": str(pr_info.get("repo") or ""),
-        "review_status": str(pr_info.get("review_status") or "NONE"),
-        "merge_state": str(pr_info.get("merge_state") or ""),
-        "ci_status": str(pr_info.get("ci_status") or "NONE"),
-        "ci_passed": int(pr_info.get("ci_passed") or 0),
-        "ci_failed": int(pr_info.get("ci_failed") or 0),
-        "ci_pending": int(pr_info.get("ci_pending") or 0),
-        "ci_total": int(pr_info.get("ci_total") or 0),
-    }
+    from suzent.core.git_pr_status import public_pr_dict
+
+    return public_pr_dict(pr_info)
 
 
 def _pr_identity_key(pr: dict[str, Any]) -> tuple[str, int]:

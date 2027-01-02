@@ -290,3 +290,243 @@ def test_enrich_rest_pr_combines_commit_statuses_and_paginates_reviews(
     assert enriched["ci_failed"] == 2
     assert enriched["ci_total"] == 102
     assert enriched["review_status"] == "CHANGES_REQUESTED"
+
+
+def test_resolve_pr_statuses_async_batches_dedupes_and_caches_tiered_ttls(
+    monkeypatch,
+) -> None:
+    import asyncio
+
+    prs.clear_pr_status_cache()
+    probe_calls: list[tuple[str, str, int]] = []
+    fail_mode = False
+
+    def fake_gh(owner: str, repo: str, number: int):
+        probe_calls.append((owner, repo, number))
+        if fail_mode:
+            return False, None
+        if number == 1288:
+            return True, {
+                "number": 1288,
+                "title": "feat: refine PR chip hover card",
+                "state": "OPEN",
+                "is_draft": False,
+                "url": f"https://github.com/{owner}/{repo}/pull/1288",
+                "head_sha": "sha-open",
+                "head_branch": "feat/pr-chip",
+                "owner": owner,
+                "repo": repo,
+                "review_status": "NONE",
+                "merge_state": "CLEAN",
+                "ci_status": "PASSING",
+                "ci_passed": 5,
+                "ci_failed": 0,
+                "ci_pending": 0,
+                "ci_total": 5,
+            }
+        if number == 1200:
+            return True, {
+                "number": 1200,
+                "title": "fix: merged change",
+                "state": "MERGED",
+                "is_draft": False,
+                "url": f"https://github.com/{owner}/{repo}/pull/1200",
+                "head_sha": "sha-merged",
+                "head_branch": "fix/merged",
+                "owner": owner,
+                "repo": repo,
+                "review_status": "APPROVED",
+                "merge_state": "CLEAN",
+                "ci_status": "PASSING",
+                "ci_passed": 3,
+                "ci_failed": 0,
+                "ci_pending": 0,
+                "ci_total": 3,
+            }
+        return False, None
+
+    monkeypatch.setattr(prs, "_probe_by_number_via_gh", fake_gh)
+    monkeypatch.setattr(prs, "_probe_by_number_via_github_api", lambda o, r, n: None)
+
+    result = asyncio.run(
+        prs.resolve_pr_statuses_async(
+            [
+                ("cyzus", "suzent", 1288),
+                ("Cyzus", "Suzent", 1288),  # duplicate (case-insensitive)
+                ("cyzus", "suzent", 1200),
+                ("cyzus", "suzent", 9999),  # unavailable -> negative cache
+                ("../bad", "suzent", 1),  # invalid slug ignored
+                ("cyzus", "suzent", 0),  # invalid number ignored
+            ]
+        )
+    )
+
+    assert len(probe_calls) == 3
+    assert [p["number"] for p in result["pull_requests"]] == [1288, 1200]
+    assert result["unavailable"] == ["cyzus/suzent#9999"]
+
+    # Verify tiered TTLs in cache.
+    open_entry = prs._pr_cache[prs._number_cache_key("cyzus", "suzent", 1288)]
+    merged_entry = prs._pr_cache[prs._number_cache_key("cyzus", "suzent", 1200)]
+    neg_entry = prs._pr_cache[prs._number_cache_key("cyzus", "suzent", 9999)]
+    assert open_entry.ttl == prs._ON_DEMAND_OPEN_TTL_SECONDS
+    assert merged_entry.ttl == prs._ON_DEMAND_TERMINAL_TTL_SECONDS
+    assert neg_entry.ttl == prs._ON_DEMAND_NEGATIVE_TTL_SECONDS
+    assert merged_entry.ttl > open_entry.ttl
+
+    # Second call serves all three from cache (including negative cache) with zero new probes.
+    cached_result = asyncio.run(
+        prs.resolve_pr_statuses_async(
+            [
+                ("cyzus", "suzent", 1288),
+                ("cyzus", "suzent", 1200),
+                ("cyzus", "suzent", 9999),
+            ]
+        )
+    )
+    assert len(probe_calls) == 3
+    assert [p["number"] for p in cached_result["pull_requests"]] == [1288, 1200]
+    assert cached_result["unavailable"] == ["cyzus/suzent#9999"]
+
+    # Force refresh while offline preserves previously cached PR rather than downgrading.
+    fail_mode = True
+    preserved = asyncio.run(
+        prs.resolve_pr_statuses_async([("cyzus", "suzent", 1288)], force_refresh=True)
+    )
+    assert len(probe_calls) == 4
+    assert len(preserved["pull_requests"]) == 1
+    assert preserved["pull_requests"][0]["number"] == 1288
+    assert preserved["unavailable"] == []
+    prs.clear_pr_status_cache()
+
+
+def test_resolve_pr_statuses_async_single_flight_deduplicates_concurrent_requests(
+    monkeypatch,
+) -> None:
+    import asyncio
+
+    prs.clear_pr_status_cache()
+    calls = 0
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_gh(owner: str, repo: str, number: int):
+        nonlocal calls
+        calls += 1
+        started.set()
+        release.wait(timeout=2.0)
+        return True, {
+            "number": number,
+            "title": "Single flight PR",
+            "state": "OPEN",
+            "is_draft": True,
+            "url": f"https://github.com/{owner}/{repo}/pull/{number}",
+            "head_sha": "abc",
+            "head_branch": "feat/sf",
+            "owner": owner,
+            "repo": repo,
+            "review_status": "NONE",
+            "merge_state": "UNKNOWN",
+            "ci_status": "PENDING",
+            "ci_passed": 1,
+            "ci_failed": 0,
+            "ci_pending": 2,
+            "ci_total": 3,
+        }
+
+    monkeypatch.setattr(prs, "_probe_by_number_via_gh", slow_gh)
+    monkeypatch.setattr(prs, "_probe_by_number_via_github_api", lambda o, r, n: None)
+
+    async def _run():
+        t1 = asyncio.create_task(
+            prs.resolve_pr_statuses_async([("cyzus", "suzent", 1301)])
+        )
+        await asyncio.to_thread(started.wait, 1.0)
+        t2 = asyncio.create_task(
+            prs.resolve_pr_statuses_async([("cyzus", "suzent", 1301)])
+        )
+        await asyncio.sleep(0.05)
+        release.set()
+        return await asyncio.gather(t1, t2)
+
+    r1, r2 = asyncio.run(_run())
+    assert calls == 1
+    assert r1["pull_requests"][0]["number"] == 1301
+    assert r1["pull_requests"][0]["is_draft"] is True
+    assert r2["pull_requests"][0]["number"] == 1301
+    prs.clear_pr_status_cache()
+
+
+def test_pull_request_statuses_route_validation_and_response(monkeypatch) -> None:
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from suzent.routes.chat_routes import get_pull_request_statuses_route
+
+    prs.clear_pr_status_cache()
+
+    async def fake_resolve(refs, *, force_refresh: bool = False):
+        assert refs == [("cyzus", "suzent", 1288)]
+        assert force_refresh is True
+        return {
+            "pull_requests": [
+                {
+                    "number": 1288,
+                    "title": "PR 1288",
+                    "state": "OPEN",
+                    "is_draft": False,
+                    "url": "https://github.com/cyzus/suzent/pull/1288",
+                    "head_branch": "feat/x",
+                    "owner": "cyzus",
+                    "repo": "suzent",
+                    "review_status": "NONE",
+                    "merge_state": "CLEAN",
+                    "ci_status": "PASSING",
+                    "ci_passed": 2,
+                    "ci_failed": 0,
+                    "ci_pending": 0,
+                    "ci_total": 2,
+                }
+            ],
+            "unavailable": [],
+        }
+
+    monkeypatch.setattr(prs, "resolve_pr_statuses_async", fake_resolve)
+
+    app = Starlette(
+        routes=[
+            Route(
+                "/api/git/pull-requests/status",
+                get_pull_request_statuses_route,
+                methods=["POST"],
+            )
+        ]
+    )
+    client = TestClient(app)
+
+    bad_json = client.post(
+        "/api/git/pull-requests/status",
+        content="not-json",
+        headers={"Content-Type": "application/json"},
+    )
+    assert bad_json.status_code == 400
+
+    bad_schema = client.post(
+        "/api/git/pull-requests/status",
+        json={"pull_requests": [{"owner": "cyzus", "repo": "suzent", "number": -5}]},
+    )
+    assert bad_schema.status_code == 400
+
+    ok = client.post(
+        "/api/git/pull-requests/status",
+        json={
+            "pull_requests": [{"owner": "cyzus", "repo": "suzent", "number": 1288}],
+            "refresh": True,
+        },
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert len(body["pull_requests"]) == 1
+    assert body["pull_requests"][0]["number"] == 1288
+    assert body["unavailable"] == []
