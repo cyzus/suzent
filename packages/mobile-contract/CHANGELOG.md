@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.16.4] - 2027-01-01
+## [mobile-v0.16.4] - 2027-01-02
 
 ### Release notes
 - Edit suggested replies below the conversation and see Regent’s next steps on your phone
@@ -11,6 +11,7 @@
 - Auto-play TTS speech clips in the phone app
 - Align daily brief and resolved status mark colors across desktop and mobile
 - Render resolved status marks as neutral borderless checkmarks
+- Dictate chat messages offline on iOS and Android, with optional TinyASR on desktop
 
 ## [mobile-v0.16.3] - 2026-12-26
 
