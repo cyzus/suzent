@@ -4314,6 +4314,7 @@ export const en = {
       failed: 'Failed calls: {count}',
     },
     workedFor: 'Worked for {duration}',
+    restartResumed: 'Backend restarted and the task resumed',
     activity: 'Activity',
     approvalNeeded: 'Approval needed',
     approvalWaiting: 'Waiting for your approval to continue',

@@ -34,6 +34,8 @@ import { linkedChatsFromTools } from './chatToolLink';
 import { AcpSessionResetNotice } from './AcpSessionResetNotice';
 import { ModelRecoveryNotice } from './ModelRecoveryNotice';
 import { IncomingMessage } from './IncomingMessage';
+import type { RestartHistory } from '../../lib/messageRenderPlan';
+import { parseTrigger } from '../../lib/triggerRows';
 import { splitLeadingTriggers } from '../../lib/streamingDrafts';
 import type { SubAgentStatus } from './SubAgentCallBlock';
 import { CopyButton } from './CopyButton';
@@ -119,6 +121,7 @@ interface AssistantMessageProps {
   /** When false, streaming Regent turns won't swallow uppercase 'H'/'HE' prefixes that could start HEARTBEAT_OK. */
   suppressQuietPrefix?: boolean;
   message: Message;
+  restartHistory?: RestartHistory;
   /** Wall-clock seconds the agent worked on this message's whole turn. */
   workedDurationSeconds?: number;
   messageIndex: number;
@@ -150,6 +153,7 @@ interface AssistantMessageProps {
   onInlineAction?: (surfaceId: string, action: string, context: Record<string, unknown>) => void;
   /** The user has written since this message, so its question forms are answered. */
   repliedTo?: boolean;
+  resumedAfterRestart?: boolean;
   /** Sub-agent task state map: taskId -> status (driven by SSE events) */
   subAgentTasks?: Record<
     string,
@@ -202,6 +206,8 @@ function filterBlocks(blocks: ContentBlock[]): ContentBlock[] {
 /** Check if a message consists only of toolCall/codeStep blocks (no real prose/code content) */
 const AGUIPartsContent: React.FC<{
   parts: AGUIPart[];
+  restartHistory?: RestartHistory;
+  inlineHistory?: boolean;
   conversational?: boolean;
   regent?: boolean;
   showSuzentBot?: boolean;
@@ -225,6 +231,7 @@ const AGUIPartsContent: React.FC<{
   onInlineAction?: (surfaceId: string, action: string, context: Record<string, unknown>) => void;
   /** The user has written since this message, so its question forms are answered. */
   repliedTo?: boolean;
+  resumedAfterRestart?: boolean;
   subAgentTasks?: Record<
     string,
     { status: SubAgentStatus; resultSummary?: string; error?: string }
@@ -234,6 +241,8 @@ const AGUIPartsContent: React.FC<{
   onForceWebContext?: (contextId: string) => void;
 }> = ({
   parts,
+  restartHistory,
+  inlineHistory,
   conversational = false,
   regent = false,
   showSuzentBot = false,
@@ -247,6 +256,7 @@ const AGUIPartsContent: React.FC<{
   onRemoveApprovalPolicy,
   onInlineAction,
   repliedTo = false,
+  resumedAfterRestart = false,
   subAgentTasks,
   onOpenSubAgentSidebar,
   onStopSubAgent,
@@ -273,7 +283,7 @@ const AGUIPartsContent: React.FC<{
   const seenRailImages = new Set<string>();
   const currentActivityGroupIndex = findLastActivityGroupIndex(renderGroups);
   // Once the user has written since, an approval left open here is stale.
-  const showsPending = Boolean(isStreaming) || !repliedTo;
+  const showsPending = Boolean(isStreaming) || (!repliedTo && !resumedAfterRestart);
   const finalStart = getFinalContentStart(renderGroups);
   const pendingIndices = isStreaming
     ? []
@@ -288,6 +298,21 @@ const AGUIPartsContent: React.FC<{
 
   return (
     <TurnActivity
+      inlineHistory={inlineHistory}
+      previousSeconds={restartHistory?.seconds}
+      previousWork={
+        restartHistory && (
+          <AGUIPartsContent
+            parts={restartHistory.parts}
+            messageIndex={restartHistory.messageIndex}
+            inlineHistory
+            resumedAfterRestart
+            onFileClick={onFileClick}
+            subAgentTasks={subAgentTasks}
+            onOpenSubAgentSidebar={onOpenSubAgentSidebar}
+          />
+        )
+      }
       identity={identity}
       regent={regent}
       finalStart={finalStart}
@@ -954,11 +979,13 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   showRegentIdentity,
   suppressQuietPrefix,
   message,
+  restartHistory,
   workedDurationSeconds,
   messageIndex,
   isStreaming,
   isLastMessage,
   refreshing,
+  resumedAfterRestart = false,
   onFileClick,
   aguiParts,
   streamStartedAtMs,
@@ -1164,6 +1191,8 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
     );
   }
 
+  if (resumedAfterRestart) isPendingApproval = false;
+
   // 2. 核心动画容器 (丝滑形变 UI)
   // Two distinct badges depending on whether this turn is live:
   //  • Active (streaming / thinking / awaiting approval): the animated robot
@@ -1285,7 +1314,10 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
     />
   ) : null;
 
-  const messageFooter = refreshing ? null : conversational ? (
+  const priorActivityOnly =
+    resumedAfterRestart && hasActivityRail && !fullMessageText && !citationSourcesList.length;
+  const hideFooter = refreshing || priorActivityOnly;
+  const messageFooter = hideFooter ? null : conversational ? (
     !isThinking && (bottomSuzentBot || citationSourcesList.length > 0 || isLastMessage) ? (
       <div className="conversation-message-actions flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
         {bottomSuzentBot}
@@ -1342,7 +1374,9 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   if (effectiveParts !== undefined) {
     const { triggers, response } = splitLeadingTriggers(effectiveParts);
     const approvalPause =
-      hasParts && !isStreamingThis ? getApprovalPause(response, repliedTo) : undefined;
+      hasParts && !isStreamingThis && !resumedAfterRestart
+        ? getApprovalPause(response, repliedTo)
+        : undefined;
     return (
       <CitationProvider sources={citationSourcesMap}>
         <div
@@ -1350,26 +1384,32 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
           {...messageMenuProps}
         >
           {messageMenu}
-          {triggers.map((part, index) => (
-            <div key={`trigger-${index}`} className="mb-6">
-              <IncomingMessage text={part.text || ''} className={conversational ? undefined : ''} />
-            </div>
-          ))}
+          {triggers
+            .filter((part) => !restartHistory || parseTrigger(part.text).kind !== 'restart')
+            .map((part, index) => (
+              <div key={`trigger-${index}`} className="mb-6">
+                <IncomingMessage
+                  text={part.text || ''}
+                  className={conversational ? undefined : ''}
+                />
+              </div>
+            ))}
           {replyContext}
           {(!regent || !hasParts || isThinking) && badgeContainer}
 
           <div
             className={
               isStreamingThis
-                ? `grid transition-[grid-template-rows] duration-500 ease-out ${isThinking ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}`
+                ? `grid transition-[grid-template-rows] duration-500 ease-out ${isThinking && !restartHistory ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}`
                 : 'flow-root'
             }
           >
             <div
               className={`${isStreamingThis ? 'overflow-hidden' : ''} min-h-0 min-w-0 flex flex-col space-y-3 pr-2 pb-2`}
             >
-              {hasParts ? (
+              {hasParts || restartHistory ? (
                 <AGUIPartsContent
+                  restartHistory={restartHistory}
                   parts={response}
                   conversational={conversational}
                   regent={regent}
@@ -1385,6 +1425,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                   onRemoveApprovalPolicy={onRemoveApprovalPolicy}
                   onInlineAction={onInlineAction}
                   repliedTo={repliedTo}
+                  resumedAfterRestart={resumedAfterRestart}
                   subAgentTasks={subAgentTasks}
                   onOpenSubAgentSidebar={onOpenSubAgentSidebar}
                   onStopSubAgent={onStopSubAgent}
@@ -1394,7 +1435,9 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
               {approvalPause && <ApprovalPauseNote pause={approvalPause} />}
               {hasParts && (
                 <SentFiles
-                  calls={response.flatMap((part) => (part.type === 'tool' ? [part] : []))}
+                  calls={[...(restartHistory?.parts ?? []), ...response].filter(
+                    (part) => part.type === 'tool'
+                  )}
                   onFileClick={onFileClick}
                 />
               )}
@@ -1478,7 +1521,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
       )
   );
   const currentLegacyActivityGroupIndex = findLastActivityGroupIndex(legacyRenderGroups);
-  const legacyShowsPending = isStreamingThis || !repliedTo;
+  const legacyShowsPending = isStreamingThis || (!repliedTo && !resumedAfterRestart);
   const legacyFinalStart = getFinalContentStart(legacyRenderGroups);
   const legacyPendingIndices = isStreamingThis
     ? []
