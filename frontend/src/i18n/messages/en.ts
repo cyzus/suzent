@@ -3477,7 +3477,7 @@ export const en = {
     quietReply: 'Nothing needed from you',
     sentByRegent: 'Sent by Regent',
     forwardedByRegent: 'Your message, passed on by Regent',
-    regentNote: 'Regent: {note}',
+    regentNote: 'Regent’s note',
     dispatch: {
       sentTo: 'Sent to {target}',
       sentToMany: 'Sent to {count} chats',
@@ -3494,8 +3494,8 @@ export const en = {
       repliesTo: 'Replying to {source}',
       from: 'From {source}',
       wokenBy: 'Woken by {source}',
-      hideEarlier: 'Hide earlier events',
-      earlier: '{count} earlier events',
+      events: '{count} events',
+      statusCount: '{status} ×{count}',
       session: {
         blocked: 'Blocked',
         waiting: 'Waiting on you',
