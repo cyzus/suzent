@@ -19,7 +19,11 @@ import {
   prReviewBadge,
   prStateMeta,
   refreshActiveChatPullRequests,
+  refreshPullRequestStatus,
+  requestPullRequestStatusOnHover,
+  requestPullRequestStatusOnVisible,
   useActivePullRequestChatId,
+  usePullRequestLookupMeta,
   usePullRequestStatus,
   type ParsedPullRequestUrl,
   type PrStateKind,
@@ -270,6 +274,143 @@ function copyText(text: string): void {
   }
 }
 
+let sharedChipObserver: IntersectionObserver | null = null;
+const chipVisibilityCallbacks = new Map<Element, () => void>();
+
+function ensureChipObserver(): IntersectionObserver | null {
+  if (typeof IntersectionObserver === 'undefined') return null;
+  if (!sharedChipObserver) {
+    sharedChipObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const callback = chipVisibilityCallbacks.get(entry.target);
+          chipVisibilityCallbacks.delete(entry.target);
+          sharedChipObserver?.unobserve(entry.target);
+          if (chipVisibilityCallbacks.size === 0 && sharedChipObserver) {
+            sharedChipObserver.disconnect();
+            sharedChipObserver = null;
+          }
+          callback?.();
+        }
+      },
+      { rootMargin: '120px 0px', threshold: 0 }
+    );
+  }
+  return sharedChipObserver;
+}
+
+function observeChipVisibility(element: Element, onVisible: () => void): () => void {
+  const observer = ensureChipObserver();
+  if (!observer) return () => undefined;
+  chipVisibilityCallbacks.set(element, onVisible);
+  observer.observe(element);
+  return () => {
+    chipVisibilityCallbacks.delete(element);
+    sharedChipObserver?.unobserve(element);
+    if (chipVisibilityCallbacks.size === 0 && sharedChipObserver) {
+      sharedChipObserver.disconnect();
+      sharedChipObserver = null;
+    }
+  };
+}
+
+export const PullRequestHoverCardContent: React.FC<{
+  parsed: ParsedPullRequestUrl;
+  href: string;
+  pr?: GitPullRequestStatus | null;
+  isLoading?: boolean;
+  isUnavailable?: boolean;
+  onTitleClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
+}> = ({ parsed, href, pr, isLoading = false, isUnavailable = false, onTitleClick }) => {
+  const t = useTranslate();
+  const stateMeta = pr ? prStateMeta(t, pr) : null;
+  const closedOrMerged = pr ? isPrClosedOrMerged(pr) : false;
+  const ciBadge = pr && !closedOrMerged ? prCiBadge(t, pr) : null;
+  const reviewBadge = pr && !closedOrMerged ? prReviewBadge(t, pr) : null;
+  const mergeBadge = pr && !closedOrMerged ? prMergeBadge(t, pr) : null;
+  const metaBadges = [ciBadge, reviewBadge, mergeBadge].filter(
+    (entry): entry is { label: string; className: string } => entry !== null
+  );
+
+  return (
+    <div className="space-y-1.5 px-3 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-neutral-500 dark:text-zinc-400">
+          <PrStateIcon
+            pr={pr}
+            fallback
+            className={`h-3.5 w-3.5 shrink-0 ${isLoading ? 'animate-pulse' : ''}`}
+          />
+          <span className="truncate">
+            {parsed.owner}/{parsed.repo}#{parsed.number}
+          </span>
+        </span>
+        {stateMeta ? (
+          <span
+            className={`shrink-0 border px-1.5 py-px font-sans text-[10px] font-medium leading-tight ${BADGE_PILL_CLASSES[stateMeta.kind]}`}
+          >
+            {stateMeta.label}
+          </span>
+        ) : isLoading ? (
+          <span
+            aria-hidden="true"
+            className="h-4 w-11 shrink-0 animate-pulse bg-neutral-200/80 dark:bg-zinc-800"
+          />
+        ) : null}
+      </div>
+
+      {stateMeta ? (
+        <>
+          {pr?.title && (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onTitleClick}
+              className="block font-sans text-xs font-medium leading-snug text-zinc-900 hover:underline dark:text-zinc-100 line-clamp-2 no-underline"
+            >
+              {pr.title}
+            </a>
+          )}
+
+          {pr?.head_branch && (
+            <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400">
+              <GitBranchMiniIcon className="h-3 w-3 shrink-0 text-neutral-400 dark:text-zinc-500" />
+              <span className="truncate">{pr.head_branch}</span>
+            </div>
+          )}
+
+          {metaBadges.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5 font-mono text-[10.5px]">
+              {metaBadges.map((badge) => (
+                <span key={badge.label} className={badge.className}>
+                  {badge.label}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      ) : isLoading ? (
+        <div className="space-y-1.5 pt-0.5" data-pr-loading="true" aria-busy="true">
+          <div className="h-3.5 w-4/5 animate-pulse bg-neutral-200/80 dark:bg-zinc-800" />
+          <div className="flex items-center gap-2">
+            <div className="h-2.5 w-24 animate-pulse bg-neutral-200/65 dark:bg-zinc-800/80" />
+            <div className="h-2.5 w-14 animate-pulse bg-neutral-200/65 dark:bg-zinc-800/80" />
+          </div>
+        </div>
+      ) : isUnavailable ? (
+        <p
+          data-pr-unavailable="true"
+          className="font-sans text-[11px] text-neutral-400 dark:text-zinc-500"
+        >
+          {t('status.gitPrStatusUnavailable')}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
 export const PullRequestLinkChip: React.FC<{
   parsed: ParsedPullRequestUrl;
   href: string;
@@ -279,6 +420,7 @@ export const PullRequestLinkChip: React.FC<{
 }> = ({ parsed, href, rawText, children, onClick }) => {
   const t = useTranslate();
   const pr = usePullRequestStatus(parsed.key);
+  const lookupMeta = usePullRequestLookupMeta(parsed.key);
   const activeChatId = useActivePullRequestChatId();
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -287,6 +429,9 @@ export const PullRequestLinkChip: React.FC<{
   const { open, onEnter, onLeave, closeNow } = usePrHoverCard(menuAnchor !== null);
 
   const stateMeta = pr ? prStateMeta(t, pr) : null;
+  const hasState = Boolean(stateMeta);
+  const isLoading = !hasState && lookupMeta?.status === 'loading';
+  const isUnavailable = !hasState && lookupMeta?.status === 'unavailable';
   const toneKey: PrStateKind | 'unknown' = stateMeta?.kind ?? 'unknown';
   const closedOrMerged = pr ? isPrClosedOrMerged(pr) : false;
   const ciBadge = pr && !closedOrMerged ? prCiBadge(t, pr) : null;
@@ -307,6 +452,28 @@ export const PullRequestLinkChip: React.FC<{
     .join(' · ');
 
   useEffect(() => {
+    if (hasState) return;
+    const el = anchorRef.current;
+    if (!el) return;
+    return observeChipVisibility(el, () => {
+      requestPullRequestStatusOnVisible({
+        owner: parsed.owner,
+        repo: parsed.repo,
+        number: parsed.number,
+      });
+    });
+  }, [hasState, parsed.owner, parsed.repo, parsed.number]);
+
+  const handleChipEnter = () => {
+    requestPullRequestStatusOnHover({
+      owner: parsed.owner,
+      repo: parsed.repo,
+      number: parsed.number,
+    });
+    onEnter();
+  };
+
+  useEffect(() => {
     if (!open || !anchorRef.current) return;
 
     const updatePosition = () => {
@@ -322,7 +489,7 @@ export const PullRequestLinkChip: React.FC<{
         Math.max(rect.left + rect.width / 2 - width / 2, margin),
         vw - width - margin
       );
-      const naturalHeight = cardRef.current?.scrollHeight ?? 140;
+      const naturalHeight = cardRef.current?.scrollHeight ?? 96;
       const spaceBelow = vh - rect.bottom - margin - gap;
       const spaceAbove = rect.top - margin - gap;
       const placeBelow = naturalHeight <= spaceBelow || spaceBelow >= spaceAbove;
@@ -342,7 +509,7 @@ export const PullRequestLinkChip: React.FC<{
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open, pr]);
+  }, [open, pr, lookupMeta?.status]);
 
   const hoverPopover =
     open && typeof document !== 'undefined'
@@ -355,78 +522,17 @@ export const PullRequestLinkChip: React.FC<{
             onMouseEnter={onEnter}
             onMouseLeave={onLeave}
           >
-            <div className="space-y-1.5 px-3 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-neutral-500 dark:text-zinc-400">
-                  <PrStateIcon pr={pr} fallback className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    {parsed.owner}/{parsed.repo}#{parsed.number}
-                  </span>
-                </span>
-                {stateMeta && (
-                  <span
-                    className={`shrink-0 border px-1.5 py-px font-sans text-[10px] font-medium leading-tight ${BADGE_PILL_CLASSES[stateMeta.kind]}`}
-                  >
-                    {stateMeta.label}
-                  </span>
-                )}
-              </div>
-
-              {pr?.title && (
-                <a
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    closeNow();
-                    onClick(e);
-                  }}
-                  className="block font-sans text-xs font-medium leading-snug text-zinc-900 hover:underline dark:text-zinc-100 line-clamp-2 no-underline"
-                >
-                  {pr.title}
-                </a>
-              )}
-
-              {pr?.head_branch && (
-                <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400">
-                  <GitBranchMiniIcon className="h-3 w-3 shrink-0 text-neutral-400 dark:text-zinc-500" />
-                  <span className="truncate">{pr.head_branch}</span>
-                </div>
-              )}
-
-              {metaBadges.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5 font-mono text-[10.5px]">
-                  {metaBadges.map((badge) => (
-                    <span key={badge.label} className={badge.className}>
-                      {badge.label}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 border-t border-neutral-100 bg-neutral-50/80 px-3 py-1.5 dark:border-zinc-800 dark:bg-zinc-900/80">
-              <a
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => {
-                  closeNow();
-                  onClick(e);
-                }}
-                className="inline-flex min-w-0 items-center gap-1 font-sans text-[11px] font-medium text-neutral-600 hover:text-neutral-950 dark:text-zinc-400 dark:hover:text-white no-underline transition-colors"
-              >
-                <span className="truncate">{t('status.gitPrOpenOnGitHub')}</span>
-                <ArrowTopRightOnSquareIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-              </a>
-              <button
-                type="button"
-                onClick={() => copyText(href)}
-                className="shrink-0 font-sans text-[10.5px] text-neutral-500 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors cursor-pointer"
-              >
-                {t('status.gitPrCopyLink')}
-              </button>
-            </div>
+            <PullRequestHoverCardContent
+              parsed={parsed}
+              href={href}
+              pr={pr}
+              isLoading={isLoading}
+              isUnavailable={isUnavailable}
+              onTitleClick={(e) => {
+                closeNow();
+                onClick(e);
+              }}
+            />
           </InformationPopover>,
           document.body
         )
@@ -504,26 +610,26 @@ export const PullRequestLinkChip: React.FC<{
             <span>{t('status.gitPrCopyBranch')}</span>
           </button>
         )}
-        {activeChatId && (
-          <>
-            <div
-              className="my-0.5 border-t border-neutral-200 dark:border-zinc-700"
-              role="separator"
-            />
-            <button
-              type="button"
-              role="menuitem"
-              className={`${itemBase} ${itemDefault}`}
-              onClick={() => {
-                setMenuAnchor(null);
-                void refreshActiveChatPullRequests().catch(() => undefined);
-              }}
-            >
-              <ArrowPathIcon aria-hidden="true" />
-              <span>{t('status.gitPrRefreshStatus')}</span>
-            </button>
-          </>
-        )}
+        <div className="my-0.5 border-t border-neutral-200 dark:border-zinc-700" role="separator" />
+        <button
+          type="button"
+          role="menuitem"
+          className={`${itemBase} ${itemDefault}`}
+          onClick={() => {
+            setMenuAnchor(null);
+            void refreshPullRequestStatus({
+              owner: parsed.owner,
+              repo: parsed.repo,
+              number: parsed.number,
+            }).catch(() => undefined);
+            if (activeChatId) {
+              void refreshActiveChatPullRequests().catch(() => undefined);
+            }
+          }}
+        >
+          <ArrowPathIcon aria-hidden="true" />
+          <span>{t('status.gitPrRefreshStatus')}</span>
+        </button>
       </ContextMenu>
     ) : null;
 
@@ -538,7 +644,7 @@ export const PullRequestLinkChip: React.FC<{
           closeNow();
           onClick(e);
         }}
-        onMouseEnter={onEnter}
+        onMouseEnter={handleChipEnter}
         onMouseLeave={onLeave}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -551,7 +657,11 @@ export const PullRequestLinkChip: React.FC<{
         aria-label={ariaLabel}
         className={`group/pr inline-flex max-w-full items-center gap-1 mx-[0.15em] px-1.5 py-[0.06em] align-[-0.18em] border text-[0.84em] font-medium leading-[1.35] no-underline transition-colors cursor-pointer whitespace-nowrap ${CHIP_TONE_CLASSES[toneKey]}`}
       >
-        <PrStateIcon pr={pr} fallback className="h-[1.05em] w-[1.05em] shrink-0" />
+        <PrStateIcon
+          pr={pr}
+          fallback
+          className={`h-[1.05em] w-[1.05em] shrink-0 ${isLoading ? 'animate-pulse' : ''}`}
+        />
         {isBareUrl ? (
           pr?.title ? (
             <>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -24,9 +26,16 @@ _DEFAULT_SKIP_BRANCHES = frozenset({"main", "master", "HEAD", ""})
 _OPEN_TTL_SECONDS = 30.0
 _NONE_TTL_SECONDS = 30.0
 _TERMINAL_TTL_SECONDS = 300.0
+_ON_DEMAND_OPEN_TTL_SECONDS = 180.0
+_ON_DEMAND_TERMINAL_TTL_SECONDS = 3600.0
+_ON_DEMAND_NEGATIVE_TTL_SECONDS = 300.0
+_MAX_ON_DEMAND_BATCH = 20
+_MAX_ON_DEMAND_CONCURRENCY = 4
 _GH_TIMEOUT_SECONDS = 6.0
 _HTTP_TIMEOUT_SECONDS = 5.0
 _MAX_ETAG_ENTRIES = 256
+
+_GITHUB_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 
 _GH_PR_JSON_FIELDS = (
     "number,title,state,isDraft,url,headRefName,headRefOid,"
@@ -73,6 +82,7 @@ class CachedPRStatus:
 _cache_lock = threading.Lock()
 _pr_cache: dict[tuple[str, str], CachedPRStatus] = {}
 _in_flight: set[tuple[str, str]] = set()
+_sync_in_flight: dict[tuple[str, str], threading.Event] = {}
 _pending_notify: dict[tuple[str, str], set[str]] = {}
 _etag_cache: dict[str, tuple[str, Any]] = {}
 _repo_identity_cache: dict[str, tuple[float, tuple[str, str] | None]] = {}
@@ -87,11 +97,39 @@ def clear_pr_status_cache() -> None:
     with _cache_lock:
         _pr_cache.clear()
         _in_flight.clear()
+        for event in _sync_in_flight.values():
+            event.set()
+        _sync_in_flight.clear()
         _pending_notify.clear()
         _etag_cache.clear()
         _repo_identity_cache.clear()
     _gh_path_checked = False
     _gh_path_cached = None
+
+
+def public_pr_dict(pr_info: dict[str, Any]) -> dict[str, Any]:
+    """Serialize an internal PR record to the public API shape."""
+    return {
+        "number": int(pr_info["number"]),
+        "title": str(pr_info.get("title") or ""),
+        "state": str(pr_info.get("state") or ""),
+        "is_draft": bool(pr_info.get("is_draft", False)),
+        "url": str(pr_info["url"]),
+        "head_branch": str(pr_info.get("head_branch") or ""),
+        "owner": str(pr_info.get("owner") or ""),
+        "repo": str(pr_info.get("repo") or ""),
+        "review_status": str(pr_info.get("review_status") or "NONE"),
+        "merge_state": str(pr_info.get("merge_state") or ""),
+        "ci_status": str(pr_info.get("ci_status") or "NONE"),
+        "ci_passed": int(pr_info.get("ci_passed") or 0),
+        "ci_failed": int(pr_info.get("ci_failed") or 0),
+        "ci_pending": int(pr_info.get("ci_pending") or 0),
+        "ci_total": int(pr_info.get("ci_total") or 0),
+    }
+
+
+def is_valid_github_slug(value: str) -> bool:
+    return bool(value and _GITHUB_SLUG_RE.match(value))
 
 
 def _number_cache_key(owner: str, repo: str, number: int) -> tuple[str, str]:
@@ -649,11 +687,11 @@ def _probe_by_number_via_github_api(
     repo: str,
     number: int,
 ) -> dict[str, Any] | None:
-    """Fallback PR-by-number lookup using Suzent's stored GitHub token."""
+    """Fallback PR-by-number lookup using Suzent's stored GitHub token or GH_TOKEN."""
     try:
         from suzent.sync.github_api import GITHUB_API, resolve_github_token
 
-        token = resolve_github_token()
+        token = resolve_github_token() or os.environ.get("GH_TOKEN", "").strip() or None
     except Exception:
         return None
     if not token:
@@ -674,12 +712,18 @@ def _probe_by_number_via_github_api(
         return None
 
 
-def _ttl_for_pr(pr: dict[str, Any] | None) -> float:
+def _ttl_for_pr(
+    pr: dict[str, Any] | None,
+    *,
+    open_ttl: float = _OPEN_TTL_SECONDS,
+    terminal_ttl: float = _TERMINAL_TTL_SECONDS,
+    negative_ttl: float = _NONE_TTL_SECONDS,
+) -> float:
     if pr and pr.get("state") in {"MERGED", "CLOSED"}:
-        return _TERMINAL_TTL_SECONDS
+        return terminal_ttl
     if pr:
-        return _OPEN_TTL_SECONDS
-    return _NONE_TTL_SECONDS
+        return open_ttl
+    return negative_ttl
 
 
 def fetch_pr_status_sync(
@@ -722,6 +766,11 @@ def fetch_pr_by_number_sync(
     owner: str,
     repo: str,
     number: int,
+    *,
+    open_ttl: float = _OPEN_TTL_SECONDS,
+    terminal_ttl: float = _TERMINAL_TTL_SECONDS,
+    negative_ttl: float = _NONE_TTL_SECONDS,
+    preserve_on_error: bool = False,
 ) -> dict[str, Any] | None:
     """Synchronously fetch and cache PR status by repository and PR number."""
     if not owner or not repo or number <= 0:
@@ -730,12 +779,34 @@ def fetch_pr_by_number_sync(
     if not gh_ok:
         pr = _probe_by_number_via_github_api(owner, repo, number)
 
-    ttl = _ttl_for_pr(pr)
     now = time.monotonic()
     key = _number_cache_key(owner, repo, number)
     owner_l = owner.strip().lower()
     repo_l = repo.strip().lower()
     with _cache_lock:
+        existing_entry = _pr_cache.get(key)
+        if (
+            pr is None
+            and preserve_on_error
+            and not gh_ok
+            and existing_entry is not None
+            and existing_entry.pr is not None
+        ):
+            preserved = existing_entry.pr
+            _pr_cache[key] = CachedPRStatus(
+                pr=preserved,
+                head_sha=existing_entry.head_sha,
+                fetched_at=now,
+                ttl=negative_ttl,
+            )
+            return preserved
+
+        ttl = _ttl_for_pr(
+            pr,
+            open_ttl=open_ttl,
+            terminal_ttl=terminal_ttl,
+            negative_ttl=negative_ttl,
+        )
         _pr_cache[key] = CachedPRStatus(
             pr=pr,
             head_sha=str(pr.get("head_sha") or "") if pr else "",
@@ -763,6 +834,155 @@ def fetch_pr_by_number_sync(
                         ttl=ttl,
                     )
     return pr
+
+
+def _lookup_fresh_cached_by_number(
+    owner: str,
+    repo: str,
+    number: int,
+    *,
+    now: float | None = None,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return ``(hit, pr_or_none)`` if a fresh positive or negative cache entry exists."""
+    key = _number_cache_key(owner, repo, number)
+    current = time.monotonic() if now is None else now
+    with _cache_lock:
+        cached = _pr_cache.get(key)
+        if cached is not None and cached.is_fresh("", current):
+            return True, cached.pr
+    return False, None
+
+
+def resolve_pr_by_number_sync(
+    owner: str,
+    repo: str,
+    number: int,
+    *,
+    force_refresh: bool = False,
+) -> dict[str, Any] | None:
+    """Resolve PR status by number with tiered caching and single-flight deduplication.
+
+    Intended to run off the asyncio event loop via ``asyncio.to_thread``.
+    """
+    owner_clean = owner.strip()
+    repo_clean = repo.strip()
+    if (
+        not is_valid_github_slug(owner_clean)
+        or not is_valid_github_slug(repo_clean)
+        or number <= 0
+    ):
+        return None
+
+    key = _number_cache_key(owner_clean, repo_clean, number)
+    wait_event: threading.Event | None = None
+    own_event: threading.Event | None = None
+
+    with _cache_lock:
+        now = time.monotonic()
+        cached = _pr_cache.get(key)
+        if not force_refresh and cached is not None and cached.is_fresh("", now):
+            return cached.pr
+        existing_wait = _sync_in_flight.get(key)
+        if existing_wait is not None and not force_refresh:
+            wait_event = existing_wait
+        else:
+            own_event = threading.Event()
+            _sync_in_flight[key] = own_event
+
+    if wait_event is not None:
+        wait_event.wait(timeout=_GH_TIMEOUT_SECONDS + _HTTP_TIMEOUT_SECONDS + 2.0)
+        with _cache_lock:
+            cached = _pr_cache.get(key)
+            return cached.pr if cached is not None else None
+
+    try:
+        return fetch_pr_by_number_sync(
+            owner_clean,
+            repo_clean,
+            number,
+            open_ttl=_ON_DEMAND_OPEN_TTL_SECONDS,
+            terminal_ttl=_ON_DEMAND_TERMINAL_TTL_SECONDS,
+            negative_ttl=_ON_DEMAND_NEGATIVE_TTL_SECONDS,
+            preserve_on_error=force_refresh,
+        )
+    finally:
+        with _cache_lock:
+            if _sync_in_flight.get(key) is own_event:
+                _sync_in_flight.pop(key, None)
+        if own_event is not None:
+            own_event.set()
+
+
+async def resolve_pr_statuses_async(
+    refs: Sequence[tuple[str, str, int]],
+    *,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Resolve a deduplicated batch of PR refs without blocking the event loop."""
+    deduped: list[tuple[str, str, int, str]] = []
+    seen: set[str] = set()
+    for owner, repo, number in refs:
+        owner_clean = str(owner or "").strip()
+        repo_clean = str(repo or "").strip()
+        if (
+            not is_valid_github_slug(owner_clean)
+            or not is_valid_github_slug(repo_clean)
+            or not isinstance(number, int)
+            or isinstance(number, bool)
+            or number <= 0
+        ):
+            continue
+        norm_key = f"{owner_clean.lower()}/{repo_clean.lower()}#{number}"
+        if norm_key in seen:
+            continue
+        seen.add(norm_key)
+        deduped.append((owner_clean, repo_clean, number, norm_key))
+        if len(deduped) >= _MAX_ON_DEMAND_BATCH:
+            break
+
+    if not deduped:
+        return {"pull_requests": [], "unavailable": []}
+
+    semaphore = asyncio.Semaphore(_MAX_ON_DEMAND_CONCURRENCY)
+
+    async def _resolve_one(
+        owner_clean: str,
+        repo_clean: str,
+        number: int,
+        norm_key: str,
+    ) -> tuple[str, dict[str, Any] | None]:
+        if not force_refresh:
+            hit, cached_pr = _lookup_fresh_cached_by_number(
+                owner_clean, repo_clean, number
+            )
+            if hit:
+                return norm_key, cached_pr
+        async with semaphore:
+            pr = await asyncio.to_thread(
+                resolve_pr_by_number_sync,
+                owner_clean,
+                repo_clean,
+                number,
+                force_refresh=force_refresh,
+            )
+            return norm_key, pr
+
+    results = await asyncio.gather(
+        *(
+            _resolve_one(owner_clean, repo_clean, number, norm_key)
+            for owner_clean, repo_clean, number, norm_key in deduped
+        )
+    )
+
+    pull_requests: list[dict[str, Any]] = []
+    unavailable: list[str] = []
+    for norm_key, pr in results:
+        if pr is not None and pr.get("state"):
+            pull_requests.append(public_pr_dict(pr))
+        else:
+            unavailable.append(norm_key)
+
+    return {"pull_requests": pull_requests, "unavailable": unavailable}
 
 
 def _emit_git_status_updated(chat_ids: set[str], repo_path: str) -> None:

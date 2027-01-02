@@ -2386,6 +2386,17 @@ export interface ChatGitStatusResponse {
   pull_requests?: GitPullRequestStatus[];
 }
 
+export interface PullRequestLookupRef {
+  owner: string;
+  repo: string;
+  number: number;
+}
+
+export interface PullRequestStatusBatchResponse {
+  pull_requests: GitPullRequestStatus[];
+  unavailable: string[];
+}
+
 export async function fetchChatGitStatus(
   chatId: string,
   options?: { refresh?: boolean; signal?: AbortSignal }
@@ -2396,6 +2407,25 @@ export async function fetchChatGitStatus(
     options?.signal ? { signal: options.signal } : undefined
   );
   if (!response.ok) throw new Error('Failed to load git status');
+  return response.json();
+}
+
+export async function fetchPullRequestStatuses(
+  pullRequests: PullRequestLookupRef[],
+  options?: { refresh?: boolean; signal?: AbortSignal }
+): Promise<PullRequestStatusBatchResponse> {
+  const response = await fetch(`${getApiBase()}/api/git/pull-requests/status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      pull_requests: pullRequests,
+      refresh: Boolean(options?.refresh),
+    }),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to load pull request statuses: ${response.status}`);
+  }
   return response.json();
 }
 

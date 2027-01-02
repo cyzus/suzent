@@ -3727,6 +3727,7 @@ export const zhCN = {
     gitPrCopyRef: '复制 PR 编号',
     gitPrCopyBranch: '复制分支名',
     gitPrRefreshStatus: '刷新 PR 状态',
+    gitPrStatusUnavailable: '暂无状态信息',
   },
   codeBlock: {
     copyText: '复制文本',
