@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use subtle rounded scrollbars in light and dark mode
 - Collapse consecutive chat events and show details on demand
 - Unblock event loop, shorten SQLite write locks, and fix P2 runtime bugs
+- Restore EKG pulse animation, remove top-bar popover, and drop sidebar dividers
 
 ## [v0.34.7] - 2027-01-02
 
