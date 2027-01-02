@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from suzent.desktop.actor import WorkingContext
+from suzent.desktop.actor import FastActor, WorkingContext
 from suzent.desktop.elements import (
     CaptureRegion,
     DesktopFrame,
@@ -32,14 +32,23 @@ def case():
     )
     session._is_window_foreground = AsyncMock(return_value=True)
     session.observe_for_planner = AsyncMock(return_value=(frame, table, ""))
-    session.execute_lines = AsyncMock(return_value="ok: clicked")
+    session.observe_for_planner.side_effect = lambda **kw: (
+        replace(frame, captured_at=time.monotonic()),
+        table,
+        "",
+    )
+
+    async def dispatch(*args, **kwargs):
+        session.last_post_action_frame = replace(frame, captured_at=time.monotonic())
+        return "ok: clicked"
+
+    session.execute_lines = AsyncMock(side_effect=dispatch)
 
     async def snap(*args, **kwargs):
         return replace(frame, captured_at=time.monotonic())
 
     session.driver._zero_uia_windows = {(7, 8)}
     session.driver.capture_frame_only = AsyncMock(side_effect=snap)
-    session.last_post_action_frame = frame
     return dict(
         session=session,
         actor=AsyncMock(side_effect=[1, 0]),
@@ -48,6 +57,93 @@ def case():
         window_id=8,
         mode=PermissionMode.AUTO,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kind", ["match", "wrong", "stale", "foreign", "abort", "timeout"]
+)
+async def test_title_proof_and_wait(case, kind):
+    s = case["session"]
+    f, _, _ = s.observe_for_planner.return_value
+    wait = "wait_stable 0 0 1000 1000 500 100"
+    case["ctx"] = replace(case["ctx"], expected_title="Ready", after_action_wait=wait)
+
+    async def dispatch(lines, **kwargs):
+        assert lines == ["click 100 200", wait]
+        assert kwargs["approved_by_tool_gate"] is False
+        post = replace(
+            f,
+            captured_at=1 if kind == "stale" else time.monotonic(),
+            window_pid=99 if kind == "foreign" else 7,
+            window_title="ready" if kind == "wrong" else "Ready",
+        )
+        s.last_post_action_frame = post
+        s.store.ring.push(post)
+        s.store.latest_frame = post
+        if kind == "abort":
+            s.request_abort()
+        return (
+            "completed [click]; stopped -> timeout: wait_stable"
+            if kind == "timeout"
+            else "ok: clicked"
+        )
+
+    s.execute_lines.side_effect = dispatch
+    status, _ = await perform(**case)
+    assert status.startswith("ok:") == (kind == "match")
+    case["actor"].assert_awaited_once()
+    s.execute_lines.assert_awaited_once()
+    assert s.store.ring.newest() is None and s.store.latest_frame is None
+    assert s.last_post_action_frame is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [0, 100, THUMB_WIDTH * THUMB_HEIGHT])
+async def test_visual_change_only_controls_comparison(case, size):
+    s = case["session"]
+    f, _, _ = s.observe_for_planner.return_value
+
+    async def dispatch(*args, **kwargs):
+        s.last_post_action_frame = replace(
+            f,
+            captured_at=time.monotonic(),
+            jpeg=b"post",
+            thumb_luma=b"\xff" * size + f.thumb_luma[size:],
+        )
+        return "ok: clicked"
+
+    s.execute_lines.side_effect = dispatch
+    case["actor"].side_effect = [1, -1]
+    assert (await perform(**case))[0].startswith("stopped:")
+    first, last = case["actor"].await_args_list
+    assert first.args[0].previous_jpeg is None
+    assert last.args[0].previous_jpeg == (f.jpeg if size == 100 else None)
+    assert last.args[1] == b"post"
+
+
+@pytest.mark.asyncio
+async def test_wait_cannot_smuggle_an_input(case):
+    case["ctx"] = replace(
+        case["ctx"], after_action_wait="wait_change 0 0 100 100\nclick 10 20"
+    )
+    assert (await perform(**case))[0].startswith("invalid_argument:")
+    case["actor"].assert_not_called()
+    case["session"].execute_lines.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_actor_image_order_and_reset(case):
+    actor = FastActor.__new__(FastActor)
+    actor.agent = SimpleNamespace(
+        run=AsyncMock(return_value=SimpleNamespace(output=SimpleNamespace(index=0)))
+    )
+    await actor(replace(case["ctx"], previous_jpeg=b"before"), b"now")
+    await actor(case["ctx"], b"next")
+    assert [
+        [part.data for part in call.args[0] if not isinstance(part, str)]
+        for call in actor.agent.run.await_args_list
+    ] == [[b"before", b"now"], [b"next"]]
 
 
 @pytest.mark.asyncio
@@ -143,7 +239,7 @@ async def test_canvas_recheck_rejects_stale_target(case, reason):
     if reason == "unknown":
         session.driver._zero_uia_windows.clear()
         session.observe_for_planner.side_effect = [
-            (frame, table, ""),
+            (replace(frame, captured_at=time.monotonic()), table, ""),
             (replace(frame, window_pid=9), table, ""),
         ]
     assert (await perform(**case))[0].startswith("stopped:")
@@ -170,7 +266,7 @@ async def test_canvas_crop_fallback(case, changed, slow):
     s.observe_for_planner.side_effect = lambda **kw: (
         replace(f, captured_at=time.monotonic(), window_pid=9 if changed else 7)
         if s.observe_for_planner.await_count > 1
-        else f,
+        else replace(f, captured_at=time.monotonic()),
         t,
         "",
     )
