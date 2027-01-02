@@ -2057,6 +2057,8 @@ private actor DownloadGate {
             if action == "delete" {
                 drafts.removeValue(forKey: chat.id)
                 if let desktopID = cacheDesktopID { chatCache.remove(desktopID: desktopID, chatID: chat.id) }
+                suspendedChats.removeAll { $0.chat.id == chat.id }
+                prepared.removeAll { $0.id == chat.id }
                 queues.of(chat.id).flatMap(\.attachments).forEach { try? FileManager.default.removeItem(at: $0.url) }
                 queues.clear(chat.id)
                 chats.removeAll { $0.id == chat.id }
@@ -2065,6 +2067,8 @@ private actor DownloadGate {
                     speech.reset(chatID: nil)
                     selected = nil
                     streaming = false
+                    activityBuffer = nil
+                    liveCitationSources = []
                     liveParts = []; pendingApprovals = []; draft = ""; discardAttachments()
                 }
             }
@@ -2803,9 +2807,10 @@ private actor DownloadGate {
                         previousRunning = state.isRunning; previousPending = !visiblePending.isEmpty
                     }
                 } catch {
-                    if Task.isCancelled { return }
+                    guard !Task.isCancelled, generation == current, selected?.id == id else { return }
                     if case ClientError.http(let code) = error, [401, 403, 404].contains(code) {
                         pendingApprovals = []
+                        checkingApprovals = false
                         if code != 404 { handle(error) }; return
                     }
                 }

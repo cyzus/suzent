@@ -694,7 +694,7 @@ public actor LiveActivityAccumulator {
     func recovery() -> StreamRecovery { cursor }
     func applyFrame(_ events: [StreamEvent], recovery: StreamRecovery) {
         for event in events { consume(event) }
-        cursor = recovery
+        if !recovery.ended { cursor = recovery }
     }
     /// Whether any frame of the stream, a snapshot's reset included, has arrived yet.
     public private(set) var received = false

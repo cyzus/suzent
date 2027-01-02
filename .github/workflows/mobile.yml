@@ -115,6 +115,11 @@ jobs:
       - run: python3 scripts/generate_mobile_version.py --build-number "$MOBILE_BUILD"
         env:
           MOBILE_BUILD: ${{ needs.version.outputs.build }}
+      - name: Start iPhone before building
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
+          echo "BENCH_DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device" || xcrun simctl list devices booted
       - run: swift test --package-path packages/SuzentCore
       - run: brew install xcodegen
       - run: xcodegen generate
@@ -126,13 +131,13 @@ jobs:
         working-directory: apps/ios
       - name: Measure cached switches in Simulator
         working-directory: apps/ios
-        timeout-minutes: 6
+        timeout-minutes: 12
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,devices in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in devices if "iPhone" in d["name"]))')
+          device="$BENCH_DEVICE"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/Suzent.app
           SIMCTL_CHILD_NSUnbufferedIO=YES xcrun simctl launch --stdout="$RUNNER_TEMP/out.log" --stderr="$RUNNER_TEMP/err.log" "$device" com.suzent.mobile -switchbench
-          for i in {1..90}; do
+          for i in {1..160}; do
             if grep -qs 'BENCH done' "$RUNNER_TEMP/out.log"; then break; fi
             sleep 1
           done
@@ -182,9 +187,31 @@ jobs:
         run: |
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd -n bench -k 'system-images;android-35;google_apis;x86_64' -d pixel_6
-          "$ANDROID_HOME/emulator/emulator" -avd bench -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emu.log" 2>&1 &
-          timeout 240 adb wait-for-device || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME/bench.avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/bench.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/bench.ini"
+          cat > "$ANDROID_AVD_HOME/bench.avd/config.ini" <<'EOF'
+          AvdId=bench
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2400
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.lcd.density=420
+          hw.gpu.enabled=yes
+          hw.keyboard=yes
+          disk.dataPartition.size=3G
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
+          tag.id=google_apis
+          tag.display=Google APIs
+          EOF
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd bench -no-window -no-snapshot -no-audio -no-boot-anim -gpu software > "$RUNNER_TEMP/emu.log" 2>&1 &
+          pid=$!
+          sleep 8
+          kill -0 $pid || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
+          timeout 120 adb wait-for-device || { tail -30 "$RUNNER_TEMP/emu.log"; exit 1; }
           for i in {1..120}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2

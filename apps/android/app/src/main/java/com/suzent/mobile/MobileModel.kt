@@ -1891,6 +1891,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (action == "delete") {
                     drafts.remove(chat.id)
                     cacheDesktopId?.let { chatCache.remove(it, chat.id) }
+                    suspendedChats.remove(cacheDesktopId to chat.id)
+                    synchronized(preparedCache) { preparedCache.remove(chat.id) }
                     queues.of(chat.id).flatMap { it.attachments }.forEach { it.file.delete() }
                     queues = queues.clear(chat.id)
                     chats = chats.filterNot { it.id == chat.id }
@@ -1898,6 +1900,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         streamJob?.cancel(); api.cancelLive()
                         speech.reset(null)
                         selected = null; streaming = false
+                        activityBuffer = null
+                        liveCitationSources = emptyList()
                         liveParts = emptyList(); pendingApprovals = emptyList(); draft = ""; discardAttachments()
                     }
                 }
@@ -2598,8 +2602,13 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     }
                 } catch (failure: CancellationException) { throw failure }
                 catch (failure: Exception) {
-                    if (failure is BackendClient.HttpFailure && failure.code in listOf(401, 403)) { pendingApprovals = emptyList(); handle(failure); return }
-                    if (failure is BackendClient.HttpFailure && failure.code == 404) return
+                    if (generation != current || selected?.id != id) return
+                    if (failure is BackendClient.HttpFailure && failure.code in listOf(401, 403, 404)) {
+                        pendingApprovals = emptyList()
+                        checkingApprovals = false
+                        if (failure.code != 404) handle(failure)
+                        return
+                    }
                 }
             }
             delay(2500)
