@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildOrderByMessageIndex,
   isAtScrollEnd,
+  nearestTickIndex,
   orderForMessageIndex,
   positionFromAnchors,
   probeOffsetPx,
@@ -153,4 +154,12 @@ describe('positionFromAnchors', () => {
   it('has no answer with no anchors', () => {
     expect(positionFromAnchors([], 0)).toBeNull();
   });
+});
+
+it('rounds rail clicks to the nearest tick and clamps at either edge', () => {
+  expect(nearestTickIndex(0, 0, 4, 11)).toBe(-1);
+  expect(nearestTickIndex(0, 5000, 4, 11)).toBe(0);
+  expect(nearestTickIndex(9.5, 5000, 4, 11)).toBe(0);
+  expect(nearestTickIndex(9.6, 5000, 4, 11)).toBe(1);
+  expect(nearestTickIndex(55000, 5000, 4, 11)).toBe(4999);
 });

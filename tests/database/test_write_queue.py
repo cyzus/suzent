@@ -191,6 +191,16 @@ def test_writer_gives_up_on_a_holder_that_never_releases(
         queue.release(after)
 
 
+@pytest.mark.parametrize("config", [{}, {"unread_count": 0}])
+def test_already_read_skips_log_and_writer(
+    temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch, config: dict[str, int]
+) -> None:
+    chat_id = temp_db.create_chat("Read", config)
+    monkeypatch.setattr(temp_db.chat_log, "lock", lambda _: pytest.fail("log lock"))
+    monkeypatch.setattr(temp_db, "commit_chat_changes", lambda *_: pytest.fail("write"))
+    temp_db.mark_chat_read(chat_id)
+
+
 @pytest.mark.parametrize(
     "write",
     [
@@ -212,7 +222,7 @@ def test_write_waiting_on_a_chat_read_does_not_hold_other_chats(
     wait for the fold, so writes to unrelated chats queued behind the read.
     """
     db = temp_db
-    busy_id = db.create_chat("Being opened", {})
+    busy_id = db.create_chat("Being opened", {"unread_count": 1})
     other_id = db.create_chat("Other", {})
 
     with ThreadPoolExecutor(max_workers=2) as executor:

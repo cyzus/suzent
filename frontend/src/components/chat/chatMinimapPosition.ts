@@ -119,3 +119,14 @@ export function positionFromAnchors(anchors: MarkerAnchor[], probeY: number): nu
 
   return anchors[anchors.length - 1].order;
 }
+
+export function nearestTickIndex(
+  px: number,
+  count: number,
+  padding: number,
+  interval: number
+): number {
+  // At an exact midpoint the earlier tick wins, as in the preview.
+  const nearest = Math.ceil((px - padding) / interval - 0.5);
+  return Math.min(count - 1, Math.max(0, nearest));
+}
