@@ -6,7 +6,7 @@ import { editableVoiceSettings, VoiceSettingsCard } from './VoiceSettingsCard';
 import { ModelRolesTab } from './ModelRolesTab';
 import { realtimeModelVoiceOptions, resetRealtimeForModel } from './speechModels';
 
-it('shows the voice settings link only on the TTS role row', () => {
+it('keeps all three voice tabs available without a local engine and removes voice roles', () => {
   const voice = renderToStaticMarkup(
     <I18nProvider>
       <VoiceSettingsCard />
@@ -14,21 +14,20 @@ it('shows the voice settings link only on the TTS role row', () => {
   );
   expect(voice).toContain('data-tab="tts"');
   expect(voice).toContain('data-tab="realtime"');
-  expect(voice).not.toContain('data-tab="dictation"');
+  expect(voice).toContain('data-tab="dictation"');
   expect(voice).not.toContain('Choose the API speech model');
   const roles = renderToStaticMarkup(
     <I18nProvider>
       <ModelRolesTab
-        roleModels={{ tts: ['old-provider/voice'] }}
+        roleModels={{ tts: ['old-provider/voice'], transcription: ['p/stt'] }}
         suggestions={{}}
         unregisteredModels={[]}
         onChange={() => {}}
-        onOpenVoiceSettings={() => {}}
       />
     </I18nProvider>
   );
-  expect(roles.match(/Voice settings/g)).toHaveLength(1);
-  expect(roles).toContain('old-provider/voice');
+  expect(roles).not.toContain('role-editor-transcription');
+  expect(roles).not.toContain('old-provider/voice');
   expect(roles).not.toContain('Choose the API speech model');
 });
 

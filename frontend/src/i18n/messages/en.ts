@@ -36,7 +36,7 @@ export const en = {
       errors: {
         micDenied: 'Microphone permission was denied.',
         micUnavailable: 'The microphone is not available here.',
-        no_model: 'Pick a speech-to-text model in Settings → Model Roles → Transcription.',
+        no_model: 'Choose a model in Settings → Voice & audio → Dictation.',
         no_api_key: 'The transcription model has no API key. Add one in Models.',
         too_long: 'That recording is too long. Keep it under 3 minutes.',
         failed: 'Could not transcribe that. Try again.',
@@ -2153,6 +2153,8 @@ export const en = {
       modelOrder: 'Models are ordered by priority, with your first choice at the top.',
       compactIntro: 'Unassigned roles inherit their parent’s model.',
       fromRole: 'From {role}',
+      allModels: 'All',
+      favorites: 'Starred',
       chooseModel: 'Choose a model',
       inheritPreview: 'Use {model} from {role}.',
       emptyPreview: 'No model selected. Add one below to enable this role.',

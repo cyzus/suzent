@@ -36,7 +36,7 @@ export const zhCN = {
       errors: {
         micDenied: '麦克风权限被拒绝。',
         micUnavailable: '这里无法使用麦克风。',
-        no_model: '请在 设置 → 模型角色 → 语音转文字 里选一个模型。',
+        no_model: '请在「设置 → 语音与音频 → 听写」中选择模型。',
         no_api_key: '语音转文字模型缺少 API 密钥，请在模型页添加。',
         too_long: '录音太长了，请控制在 3 分钟以内。',
         failed: '没能转成文字，请再试一次。',
@@ -2186,6 +2186,8 @@ export const zhCN = {
       modelOrder: '模型按优先级排列，首选模型放在最上方。',
       compactIntro: '未单独配置的角色沿用上级模型。',
       fromRole: '继承自{role}',
+      allModels: '全部',
+      favorites: '收藏',
       chooseModel: '选择模型',
       inheritPreview: '将使用{role}的 {model}。',
       emptyPreview: '尚无可用模型，可在下方添加。',
