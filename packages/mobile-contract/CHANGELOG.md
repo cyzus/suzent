@@ -1,5 +1,21 @@
 # Mobile changelog
 
+## [mobile-v0.16.4] - 2027-01-02
+
+### Release notes
+- Edit suggested replies below the conversation and see Regent’s next steps on your phone
+- Read Regent’s daily brief and edit suggested next steps before sending
+- Send suggested replies with one click or tap and edit them on right-click or long press
+- Keep nested sub-agent and forked chats under their parent in the chat list
+- Keep phone connections recovering on foreground and network changes
+- Auto-play TTS speech clips in the phone app
+- Align daily brief and resolved status mark colors across desktop and mobile
+- Render resolved status marks as neutral borderless checkmarks
+- Dictate chat messages offline on iOS and Android, with optional TinyASR on desktop
+- Stabilize DashScope Qwen-Omni realtime sessions and error recovery
+- Keep chat events compact and open sources with a tap
+- Restore chat steps and pending approvals faster when switching conversations
+
 ## [mobile-v0.16.3] - 2026-12-26
 
 ### Release notes
